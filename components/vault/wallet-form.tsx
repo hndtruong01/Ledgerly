@@ -30,7 +30,9 @@ export const WalletForm = (): React.ReactElement => {
   const [formMessage, setFormMessage] = useState<string | null>(null)
 
   useEffect(() => {
-    setMnemonic(generate(12))
+    queueMicrotask(() => {
+      setMnemonic(generate(12))
+    })
   }, [])
 
   const normalizedPhrase: string = normalizeMnemonic(mnemonic)

@@ -1,6 +1,11 @@
-// lib/db/mongo.ts — Cached MongoDB client for Ledgerly reading MONGODB_URI and MONGODB_DB from env variables only
+// lib/db/mongo.ts — Cached MongoDB client and typed collections (wallet_addresses, rate_limits, app_settings)
 
 import { Collection, Db, MongoClient } from 'mongodb'
+import type {
+  ChainConfig,
+  ChainRpcMap,
+  Erc20TokenConfig,
+} from '@/types/wallet'
 
 export interface WalletAddressDocument {
   id: string
@@ -12,8 +17,26 @@ export interface WalletAddressDocument {
   createdAt: string
 }
 
+export interface RateLimitDocument {
+  key: string
+  ip: string
+  windowMinute: number
+  count: number
+  createdAt: Date
+  expiresAt: Date
+}
+
+export interface AppSettingsDocument {
+  key: 'global'
+  customChains: ChainConfig[]
+  rpcUrls: ChainRpcMap
+  tokens: Erc20TokenConfig[]
+  updatedAt: string
+}
+
 interface GlobalMongoCache {
   clientPromise: Promise<MongoClient> | null
+  rateLimitIndexesEnsured: boolean
 }
 
 const globalForMongo = globalThis as unknown as {
@@ -22,6 +45,7 @@ const globalForMongo = globalThis as unknown as {
 
 const cache: GlobalMongoCache = globalForMongo.__ledgerlyMongoCache ?? {
   clientPromise: null,
+  rateLimitIndexesEnsured: false,
 }
 
 globalForMongo.__ledgerlyMongoCache = cache
@@ -55,4 +79,31 @@ export const getWalletAddressesCollection = async (): Promise<
 > => {
   const db: Db = await getMongoDb()
   return db.collection<WalletAddressDocument>('wallet_addresses')
+}
+
+export const getRateLimitsCollection = async (): Promise<
+  Collection<RateLimitDocument>
+> => {
+  const db: Db = await getMongoDb()
+  const col = db.collection<RateLimitDocument>('rate_limits')
+
+  if (!cache.rateLimitIndexesEnsured) {
+    await Promise.all([
+      col.createIndex({ key: 1 }, { unique: true, name: 'idx_rate_limits_key_unique' }),
+      col.createIndex(
+        { expiresAt: 1 },
+        { expireAfterSeconds: 0, name: 'idx_rate_limits_expiresAt_ttl' }
+      ),
+    ])
+    cache.rateLimitIndexesEnsured = true
+  }
+
+  return col
+}
+
+export const getAppSettingsCollection = async (): Promise<
+  Collection<AppSettingsDocument>
+> => {
+  const db: Db = await getMongoDb()
+  return db.collection<AppSettingsDocument>('app_settings')
 }

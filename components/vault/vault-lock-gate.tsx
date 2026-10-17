@@ -31,7 +31,6 @@ export const VaultLockGate = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   useEffect(() => {
-    setHydrated(true)
     void (async () => {
       try {
         const res = await fetch('/api/auth', { method: 'GET' })
@@ -44,6 +43,8 @@ export const VaultLockGate = ({
         }
       } catch {
         // Ignore network errors during initial status check
+      } finally {
+        setHydrated(true)
       }
     })()
   }, [])

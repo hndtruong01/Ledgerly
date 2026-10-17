@@ -1,18 +1,19 @@
-// app/api/auth/route.ts — Exchanges APP_ACCESS_KEY for an httpOnly, secure, sameSite session cookie
+// app/api/auth/route.ts — Exchanges APP_ACCESS_KEY for a 7-day expiring httpOnly session cookie and handles logout
 
 import { NextRequest, NextResponse } from 'next/server'
 import {
   ACCESS_COOKIE_NAME,
   checkRateLimit,
-  computeSessionToken,
   extractClientIp,
+  SESSION_TTL_SECONDS,
+  signSessionToken,
   verifyAccessKey,
   verifySessionCookieValue,
 } from '@/lib/auth'
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   const ip: string = extractClientIp(req.headers)
-  const rate = checkRateLimit(ip)
+  const rate = await checkRateLimit(ip)
   if (!rate.allowed) {
     return NextResponse.json(
       { error: 'Too many requests', retryAfterSeconds: rate.retryAfterSeconds },
@@ -33,7 +34,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const ip: string = extractClientIp(req.headers)
-  const rate = checkRateLimit(ip)
+  const rate = await checkRateLimit(ip)
   if (!rate.allowed) {
     return NextResponse.json(
       { error: 'Too many requests', retryAfterSeconds: rate.retryAfterSeconds },
@@ -53,14 +54,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       )
     }
 
-    const token: string = computeSessionToken(accessKey)
-    const response = NextResponse.json({ authenticated: true })
+    const token: string = signSessionToken(accessKey)
+    const response = NextResponse.json({
+      authenticated: true,
+      maxAgeSeconds: SESSION_TTL_SECONDS,
+    })
     response.cookies.set(ACCESS_COOKIE_NAME, token, {
       httpOnly: true,
       secure: true,
       sameSite: 'strict',
       path: '/',
-      maxAge: 60 * 60 * 12,
+      maxAge: SESSION_TTL_SECONDS,
     })
     return response
   } catch {

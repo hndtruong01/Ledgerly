@@ -1,4 +1,4 @@
-// store/wallets.ts — Zustand store for Ledgerly with MongoDB write-through sync, localStorage cache, and WebCrypto vault
+// store/wallets.ts — Zustand store for Ledgerly with MongoDB address & settings sync, localStorage cache, and WebCrypto vault
 
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
@@ -9,8 +9,10 @@ import {
   buildSafeAddressPostBody,
   deleteRemoteAddress,
   fetchRemoteAddresses,
+  fetchRemoteSettings,
   patchRemoteAddress,
   postRemoteAddress,
+  putRemoteSettings,
 } from '@/lib/sync'
 import {
   createVaultVerifier,
@@ -149,7 +151,10 @@ export const useWalletStore = create<WalletStoreState>()(
           if (!get().hasUploadedInitialLocal) {
             await get().uploadLocalAddressesOnce()
           }
-          const remoteDocs = await fetchRemoteAddresses()
+          const [remoteDocs, remoteSettings] = await Promise.all([
+            fetchRemoteAddresses(),
+            fetchRemoteSettings(),
+          ])
           set((state) => {
             const localMap = new Map(state.wallets.map((w) => [w.id, w]))
             const nextWallets: Wallet[] = [...state.wallets]
@@ -187,6 +192,15 @@ export const useWalletStore = create<WalletStoreState>()(
             return {
               wallets: nextWallets,
               trackedAddresses: nextTracked,
+              customChains:
+                remoteSettings.customChains.length > 0
+                  ? remoteSettings.customChains
+                  : state.customChains,
+              rpcUrls: { ...getDefaultRpcUrls(), ...state.rpcUrls, ...remoteSettings.rpcUrls },
+              tokens:
+                remoteSettings.tokens.length > 0
+                  ? remoteSettings.tokens
+                  : state.tokens,
               syncStatus: 'online',
               syncError: null,
             }
@@ -371,39 +385,60 @@ export const useWalletStore = create<WalletStoreState>()(
 
       addCustomChain: (c): void => {
         const id = c.id.trim().toLowerCase().replace(/\s+/g, '-')
-        set((state) => ({
-          customChains: [
-            ...state.customChains.filter((x) => x.id !== id),
-            { ...c, id, isCustom: true },
-          ],
-          rpcUrls: { ...state.rpcUrls, [id]: c.defaultRpcUrl.trim() },
-        }))
+        const nextChains: ChainConfig[] = [
+          ...get().customChains.filter((x) => x.id !== id),
+          { ...c, id, isCustom: true },
+        ]
+        const nextRpcUrls: ChainRpcMap = {
+          ...get().rpcUrls,
+          [id]: c.defaultRpcUrl.trim(),
+        }
+        set({ customChains: nextChains, rpcUrls: nextRpcUrls })
+        void putRemoteSettings({
+          customChains: nextChains,
+          rpcUrls: nextRpcUrls,
+          tokens: get().tokens,
+        }).catch(() => set({ syncStatus: 'offline' }))
       },
 
       removeCustomChain: (id: string): void => {
-        set((state) => ({
-          customChains: state.customChains.filter((c) => c.id !== id),
-        }))
+        const nextChains = get().customChains.filter((c) => c.id !== id)
+        set({ customChains: nextChains })
+        void putRemoteSettings({
+          customChains: nextChains,
+          rpcUrls: get().rpcUrls,
+          tokens: get().tokens,
+        }).catch(() => set({ syncStatus: 'offline' }))
       },
 
       addToken: (t): void => {
         const clean = t.contractAddress.trim().toLowerCase()
-        set((state) => ({
-          tokens: [
-            ...state.tokens.filter(
-              (x) =>
-                !(
-                  x.chain === t.chain &&
-                  x.contractAddress.toLowerCase() === clean
-                )
-            ),
-            { ...t, id: createId('tok') },
-          ],
-        }))
+        const nextTokens: Erc20TokenConfig[] = [
+          ...get().tokens.filter(
+            (x) =>
+              !(
+                x.chain === t.chain &&
+                x.contractAddress.toLowerCase() === clean
+              )
+          ),
+          { ...t, id: createId('tok') },
+        ]
+        set({ tokens: nextTokens })
+        void putRemoteSettings({
+          customChains: get().customChains,
+          rpcUrls: get().rpcUrls,
+          tokens: nextTokens,
+        }).catch(() => set({ syncStatus: 'offline' }))
       },
 
       removeToken: (id: string): void => {
-        set((state) => ({ tokens: state.tokens.filter((t) => t.id !== id) }))
+        const nextTokens = get().tokens.filter((t) => t.id !== id)
+        set({ tokens: nextTokens })
+        void putRemoteSettings({
+          customChains: get().customChains,
+          rpcUrls: get().rpcUrls,
+          tokens: nextTokens,
+        }).catch(() => set({ syncStatus: 'offline' }))
       },
 
       importBackup: async (
@@ -488,13 +523,23 @@ export const useWalletStore = create<WalletStoreState>()(
       },
 
       setRpcUrl: (chain: string, url: string): void => {
-        set((state) => ({
-          rpcUrls: { ...state.rpcUrls, [chain]: url.trim() },
-        }))
+        const nextRpcUrls = { ...get().rpcUrls, [chain]: url.trim() }
+        set({ rpcUrls: nextRpcUrls })
+        void putRemoteSettings({
+          customChains: get().customChains,
+          rpcUrls: nextRpcUrls,
+          tokens: get().tokens,
+        }).catch(() => set({ syncStatus: 'offline' }))
       },
 
       resetRpcUrls: (): void => {
-        set({ rpcUrls: getDefaultRpcUrls() })
+        const defaults = getDefaultRpcUrls()
+        set({ rpcUrls: defaults })
+        void putRemoteSettings({
+          customChains: get().customChains,
+          rpcUrls: defaults,
+          tokens: get().tokens,
+        }).catch(() => set({ syncStatus: 'offline' }))
       },
     }),
     {

@@ -1,9 +1,9 @@
-// components/layout/header.tsx — Top navigation bar with manual Sync control and offline fallback status
+// components/layout/header.tsx — Top navigation bar with Wordlist link, Sync, Logout, and Lock Vault
 'use client'
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { CloudOff, Lock, RefreshCw } from 'lucide-react'
+import { CloudOff, Lock, LogOut, RefreshCw } from 'lucide-react'
 import { useWalletStore } from '@/store/wallets'
 
 export const Header = (): React.ReactElement => {
@@ -31,11 +31,24 @@ export const Header = (): React.ReactElement => {
       active: pathname.startsWith('/balances'),
     },
     {
+      label: 'Wordlist',
+      href: '/wordlist',
+      active: pathname.startsWith('/wordlist'),
+    },
+    {
       label: 'Settings',
       href: '/settings',
       active: pathname.startsWith('/settings'),
     },
   ]
+
+  const handleLogout = async (): Promise<void> => {
+    try {
+      await fetch('/api/auth', { method: 'DELETE', credentials: 'same-origin' })
+    } finally {
+      lockVault()
+    }
+  }
 
   return (
     <header className="flex items-center justify-between gap-8 px-6 py-4 border-b border-slate-800 bg-slate-950/90 backdrop-blur-sm sticky top-0 z-30">
@@ -62,7 +75,7 @@ export const Header = (): React.ReactElement => {
         ))}
       </nav>
 
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex items-center gap-2.5 shrink-0">
         {isUnlocked && syncStatus === 'offline' && (
           <span
             className="inline-flex items-center gap-1.5 text-xs text-amber-400 whitespace-nowrap shrink-0"
@@ -76,11 +89,9 @@ export const Header = (): React.ReactElement => {
         <button
           type="button"
           disabled={!isUnlocked || syncStatus === 'syncing'}
-          onClick={() => {
-            void syncWithMongo()
-          }}
+          onClick={() => void syncWithMongo()}
           className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-lg hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          title="Manual write-through sync with MongoDB /api/addresses"
+          title="Manual write-through sync with MongoDB"
         >
           <RefreshCw
             className={`w-3.5 h-3.5 text-sky-400 ${
@@ -94,11 +105,21 @@ export const Header = (): React.ReactElement => {
           type="button"
           disabled={!isUnlocked}
           onClick={() => lockVault()}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-lg hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-lg hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           title="Lock vault and clear all in-memory decrypted secrets"
         >
           <Lock className="w-3.5 h-3.5 text-amber-400" />
-          <span>{isUnlocked ? 'Lock Vault' : 'Vault Locked'}</span>
+          <span>{isUnlocked ? 'Lock' : 'Locked'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          title="Clear session cookie and lock vault"
+        >
+          <LogOut className="w-3.5 h-3.5 text-rose-400" />
+          <span>Logout</span>
         </button>
       </div>
     </header>

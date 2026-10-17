@@ -51,9 +51,9 @@ const toPublicDto = (doc: WalletAddressDocument) => ({
   createdAt: doc.createdAt,
 })
 
-const guardRequest = (req: NextRequest): NextResponse | null => {
+const guardRequest = async (req: NextRequest): Promise<NextResponse | null> => {
   const ip: string = extractClientIp(req.headers)
-  const rate = checkRateLimit(ip)
+  const rate = await checkRateLimit(ip)
   if (!rate.allowed) {
     return NextResponse.json(
       { error: 'Rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds },
@@ -81,7 +81,7 @@ const hasForbiddenSecretField = (obj: unknown): boolean => {
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = guardRequest(req)
+  const denied: NextResponse | null = await guardRequest(req)
   if (denied) {
     return denied
   }
@@ -101,7 +101,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = guardRequest(req)
+  const denied: NextResponse | null = await guardRequest(req)
   if (denied) {
     return denied
   }
@@ -161,7 +161,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 }
 
 export async function PATCH(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = guardRequest(req)
+  const denied: NextResponse | null = await guardRequest(req)
   if (denied) {
     return denied
   }
@@ -211,7 +211,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
 }
 
 export async function DELETE(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = guardRequest(req)
+  const denied: NextResponse | null = await guardRequest(req)
   if (denied) {
     return denied
   }

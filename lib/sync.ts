@@ -1,7 +1,12 @@
-// lib/sync.ts — Client HTTP write-through adapter for /api/addresses (strictly public metadata only)
+// lib/sync.ts — Client HTTP write-through adapter for /api/addresses and /api/settings (strictly public metadata)
 
 import { isPublicEvmAddress } from '@/lib/rpc'
-import type { RemoteAddressDto } from '@/types/wallet'
+import type {
+  ChainConfig,
+  ChainRpcMap,
+  Erc20TokenConfig,
+  RemoteAddressDto,
+} from '@/types/wallet'
 
 export interface CreateRemoteAddressInput {
   id: string
@@ -17,7 +22,13 @@ export interface UpdateRemoteAddressInput {
   tracked?: boolean
 }
 
-// Builds a sanitized JSON body guaranteed to contain ONLY id, label, chain, address, tracked
+export interface RemoteAppSettingsPayload {
+  key: 'global'
+  customChains: ChainConfig[]
+  rpcUrls: ChainRpcMap
+  tokens: Erc20TokenConfig[]
+}
+
 export const buildSafeAddressPostBody = (
   input: CreateRemoteAddressInput
 ): string => {
@@ -31,6 +42,34 @@ export const buildSafeAddressPostBody = (
     chain: input.chain.trim().toLowerCase(),
     address: cleanAddress,
     tracked: Boolean(input.tracked),
+  }
+  return JSON.stringify(safePayload)
+}
+
+export const buildSafeSettingsPutBody = (input: {
+  customChains: ChainConfig[]
+  rpcUrls: ChainRpcMap
+  tokens: Erc20TokenConfig[]
+}): string => {
+  const safePayload: RemoteAppSettingsPayload = {
+    key: 'global',
+    customChains: input.customChains.map((c) => ({
+      id: c.id,
+      name: c.name,
+      chainId: c.chainId,
+      symbol: c.symbol,
+      defaultRpcUrl: c.defaultRpcUrl,
+      isCustom: Boolean(c.isCustom),
+    })),
+    rpcUrls: { ...input.rpcUrls },
+    tokens: input.tokens.map((t) => ({
+      id: t.id,
+      chain: t.chain,
+      contractAddress: t.contractAddress,
+      symbol: t.symbol,
+      decimals: t.decimals,
+      ...(t.name ? { name: t.name } : {}),
+    })),
   }
   return JSON.stringify(safePayload)
 }
@@ -115,4 +154,47 @@ export const deleteRemoteAddress = async (id: string): Promise<void> => {
     }
     throw new Error(errBody.error || `HTTP ${response.status}`)
   }
+}
+
+export const fetchRemoteSettings =
+  async (): Promise<RemoteAppSettingsPayload> => {
+    const response: Response = await fetch('/api/settings', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+    })
+    if (!response.ok) {
+      const errBody = (await response.json().catch(() => ({}))) as {
+        error?: string
+      }
+      throw new Error(errBody.error || `HTTP ${response.status}`)
+    }
+    const data = (await response.json()) as {
+      settings: RemoteAppSettingsPayload
+    }
+    return data.settings
+  }
+
+export const putRemoteSettings = async (input: {
+  customChains: ChainConfig[]
+  rpcUrls: ChainRpcMap
+  tokens: Erc20TokenConfig[]
+}): Promise<{ settings: RemoteAppSettingsPayload; requestBodyJson: string }> => {
+  const requestBodyJson: string = buildSafeSettingsPutBody(input)
+  const response: Response = await fetch('/api/settings', {
+    method: 'PUT',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: requestBodyJson,
+  })
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => ({}))) as {
+      error?: string
+    }
+    throw new Error(errBody.error || `HTTP ${response.status}`)
+  }
+  const data = (await response.json()) as {
+    settings: RemoteAppSettingsPayload
+  }
+  return { settings: data.settings, requestBodyJson }
 }
