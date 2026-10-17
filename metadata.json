@@ -1,0 +1,6 @@
+{
+  "name": "SeedHunter",
+  "description": "Cryptographic seed phrase and key management utility with strict reveal boundaries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
