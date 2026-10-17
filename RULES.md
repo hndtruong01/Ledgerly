@@ -1,30 +1,42 @@
-# SeedHunter — Engineering & Architecture Rules
+# Ledgerly — Engineering & Architecture Rules
 
 ## 1. Folder Organization
 
-The codebase follows a strict, modular Next.js (App Router) structure with local-first (`localStorage`) and in-memory state management (no external database, no email integrations):
+The codebase follows a strict, modular Next.js (App Router) structure with local-first (`localStorage` ciphertext + WebCrypto AES-GCM), MongoDB public address write-through synchronization, and volatile in-memory secret isolation:
 
 ```text
 /
 ├── app/                  # Next.js App Router pages, layouts, and API route handlers
-│   ├── api/              # Server-side endpoints (list/GET metadata vs. dedicated reveal POST routes)
-│   │   ├── vaults/       # Vault metadata listing and creation endpoints
-│   │   └── reveal/       # Dedicated secret/seed/private-key reveal endpoints
+│   ├── api/              # Server-side endpoints (auth cookie exchange, public addresses CRUD, reveal)
+│   │   ├── addresses/    # Protected MongoDB CRUD for public wallet_addresses (no secrets)
+│   │   ├── auth/         # Single-user APP_ACCESS_KEY cookie exchange with IP rate limiting
+│   │   ├── vaults/       # Public vault metadata listing endpoint
+│   │   └── reveal/       # Dedicated secret/seed/private-key reveal endpoint
+│   ├── balances/         # Multi-chain native & ERC-20 balances view
+│   ├── derive/           # Indexed HD address derivation explorer (0..N)
+│   ├── settings/         # Chains, RPC URLs, ERC-20 tokens, and encrypted backup management
+│   ├── wallets/          # HD wallet generator, importer, and directory
 │   ├── globals.css       # Tailwind CSS imports
-│   ├── layout.tsx        # Root application layout
+│   ├── layout.tsx        # Root application layout with Header and VaultLockGate
 │   └── page.tsx          # Main entry view
 ├── components/           # Presentational and interactive UI components
 │   ├── layout/           # Structural shell, header, navigation
-│   ├── vault/            # Vault list cards, detail panels, and secret reveal modals
-│   └── ui/               # Reusable atomic UI primitives (buttons, inputs, badges)
-├── lib/                  # Pure utility modules, crypto helpers, and storage adapters
-│   ├── crypto.ts         # Masking, hashing, and ephemeral key utilities
-│   ├── storage.ts        # Browser localStorage and in-memory store adapters
-│   └── utils.ts          # Classname merging and formatting helpers
+│   ├── vault/            # Lock screen, wallet forms, derive table, balances, settings panels
+│   └── ui/               # Reusable atomic UI primitives
+├── lib/                  # Pure utility modules, crypto helpers, and storage/sync adapters
+│   ├── db/               # MongoDB connection pooling (mongo.ts)
+│   ├── auth.ts           # Access key HMAC verification and per-IP rate limiting
+│   ├── backup.ts         # Encrypted vault JSON export and Zod schema import validation
+│   ├── bip39.ts          # BIP-39 mnemonic generation and validation
+│   ├── derive.ts         # BIP-44 EVM address and batch derivation
+│   ├── rpc.ts            # Multi-chain public JSON-RPC native & ERC-20 balance readers
+│   ├── storage.ts        # Legacy localStorage key migration to Ledgerly keys
+│   ├── sync.ts           # Write-through client sync adapter for /api/addresses
+│   └── vault.ts          # WebCrypto PBKDF2-SHA256 + AES-GCM encryption and decryption
 ├── store/                # Client and in-memory state containers
-│   └── vault-store.ts    # Centralized state orchestration for vaults & masked records
+│   └── wallets.ts        # Zustand store for public metadata, MongoDB sync, and RAM secrets
 └── types/                # Shared TypeScript interfaces and domain contracts
-    └── vault.ts          # Public vs. sensitive data transfer and storage types
+    └── wallet.ts         # Public vs. encrypted and ephemeral secret types
 ```
 
 ---
@@ -51,9 +63,9 @@ Strict unidirectional dependency flow is enforced across directories:
 
 ## 4. Security Rule: Strict Secret & Seed Phrase Isolation
 
-> **CRITICAL RULE**: Secrets, mnemonic seed phrases, and private keys **MUST NEVER** appear in list or `GET` responses, initial page props, or general state snapshots. They may **ONLY** be returned via dedicated, explicit reveal endpoints (e.g., `POST /api/reveal/[id]`) or dedicated single-record reveal actions.
+> **CRITICAL RULE**: Secrets, mnemonic seed phrases, and private keys **MUST NEVER** appear in list or `GET` responses, API address sync payloads, RPC calls, initial page props, or general state snapshots. They may **ONLY** be returned via dedicated, explicit reveal endpoints or dedicated single-record reveal actions when the vault is unlocked.
 
 ### Enforcement Requirements:
-- **List & `GET` Sanitization**: Every `GET` endpoint (such as `GET /api/vaults` or `GET /api/vaults/[id]`) and every list selector must return a `PublicVaultItem` DTO that strips `seedPhrase`, `privateKey`, and `secret` fields entirely (or replaces them with boolean capability flags like `hasSeedPhrase: true` and a non-reversible fingerprint).
-- **Dedicated Reveal Endpoint**: Accessing raw cryptographic material requires an explicit `POST` request to `/api/reveal` (or `/api/vaults/[id]/reveal`) with a specific record ID and reveal intent.
-- **Ephemeral Client Handling**: Revealed secrets must be held only in transient component state while actively viewed and cleared immediately upon modal close, timeout, or navigation.
+- **List & `GET` Sanitization**: Every `GET` endpoint and every list selector must return a sanitized DTO that strips `seedPhrase`, `privateKey`, and `secret` fields entirely.
+- **Ciphertext-Only Persistence**: Local persistence (`ledgerly.wallets.v1`) stores only WebCrypto AES-GCM ciphertext derived via PBKDF2-SHA256 with random 16-byte salt and 12-byte IV.
+- **Ephemeral Client Handling**: Revealed secrets are held only in transient component state for at most 15 seconds while actively viewed and cleared immediately upon modal close, timeout, tab hide, or 5-minute idle auto-lock.

@@ -1,26 +1,35 @@
-// components/vault/vault-list.tsx — Saved wallet directory displaying public addresses and 15s secret reveal
+// components/vault/vault-list.tsx — Saved wallet directory with write-through edit, delete, sync, and 15s reveal
 'use client'
 
 import { useState } from 'react'
-import { Check, Copy, Trash2 } from 'lucide-react'
-import { CHAIN_REGISTRY } from '@/lib/rpc'
-import { selectWallets, useWalletStore } from '@/store/wallets'
+import { Check, CloudOff, Copy, Edit3, RefreshCw, Trash2 } from 'lucide-react'
+import { resolveChainConfig } from '@/lib/rpc'
+import {
+  selectCustomChains,
+  selectWallets,
+  useWalletStore,
+} from '@/store/wallets'
 import { EphemeralSecretReveal } from '@/components/vault/secret-reveal-modal'
-import type { Wallet, WalletSecretPayload } from '@/types/wallet'
+import type { ChainConfig, Wallet, WalletSecretPayload } from '@/types/wallet'
 
 export const VaultList = (): React.ReactElement => {
   const wallets: Wallet[] = useWalletStore(selectWallets)
+  const customChains: ChainConfig[] = useWalletStore(selectCustomChains)
+  const syncStatus = useWalletStore((state) => state.syncStatus)
+  const syncError = useWalletStore((state) => state.syncError)
+  const syncWithMongo = useWalletStore((state) => state.syncWithMongo)
+  const updateWalletLabel = useWalletStore((state) => state.updateWalletLabel)
   const removeWallet = useWalletStore((state) => state.removeWallet)
   const revealSecret = useWalletStore((state) => state.revealSecret)
 
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editLabelValue, setEditLabelValue] = useState<string>('')
   const [searchQuery, setSearchQuery] = useState<string>('')
 
   const filteredWallets: Wallet[] = wallets.filter((wallet) => {
     const q: string = searchQuery.trim().toLowerCase()
-    if (!q) {
-      return true
-    }
+    if (!q) return true
     return (
       wallet.label.toLowerCase().includes(q) ||
       wallet.address.toLowerCase().includes(q) ||
@@ -41,28 +50,62 @@ export const VaultList = (): React.ReactElement => {
     }
   }
 
+  const handleSaveLabel = async (id: string): Promise<void> => {
+    if (editLabelValue.trim()) {
+      await updateWalletLabel(id, editLabelValue.trim())
+    }
+    setEditingId(null)
+  }
+
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg">
       <div className="flex flex-wrap items-center justify-between gap-4 p-6 border-b border-slate-800">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">
-            Saved Wallets
-          </h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-lg font-semibold text-slate-100">
+              Saved Wallets
+            </h2>
+            {syncStatus === 'offline' ? (
+              <span className="inline-flex items-center gap-1 text-xs text-amber-400">
+                <CloudOff className="w-3.5 h-3.5" />
+                <span>Offline Cache ({syncError ?? 'Local fallback active'})</span>
+              </span>
+            ) : (
+              <span className="text-xs text-emerald-400">
+                {syncStatus === 'syncing'
+                  ? 'Syncing with MongoDB...'
+                  : 'MongoDB Synced'}
+              </span>
+            )}
+          </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Public metadata persisted in localStorage ·{' '}
+            Addresses synced with MongoDB ·{' '}
             <span className="font-mono tabular-nums">{wallets.length}</span>{' '}
-            total records · Secrets isolated in volatile RAM
+            records · Ciphertext in localStorage · Plaintext strictly in RAM
           </p>
         </div>
 
-        <div className="w-full sm:w-64">
+        <div className="flex items-center gap-3 w-full sm:w-auto">
           <input
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter by label, chain, or 0x..."
-            className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+            className="w-full sm:w-56 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
           />
+          <button
+            type="button"
+            disabled={syncStatus === 'syncing'}
+            onClick={() => void syncWithMongo()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${
+                syncStatus === 'syncing' ? 'animate-spin' : ''
+              }`}
+            />
+            <span>Sync</span>
+          </button>
         </div>
       </div>
 
@@ -74,24 +117,14 @@ export const VaultList = (): React.ReactElement => {
               : 'No wallets match your filter'}
           </p>
           <p className="text-xs text-slate-500 mt-1">
-            {wallets.length === 0
-              ? 'Generate or import a BIP-39 mnemonic above to derive an EVM address and save it to your local directory.'
-              : 'Try clearing the search query above.'}
+            Generate or import a BIP-39 mnemonic above to derive an EVM address
+            and encrypt its secret locally.
           </p>
         </div>
       ) : (
         <div className="divide-y divide-slate-800">
           {filteredWallets.map((wallet) => {
-            const chainMeta =
-              CHAIN_REGISTRY[wallet.chain] ?? CHAIN_REGISTRY.ethereum
-            const formattedDate: string = new Date(
-              wallet.createdAt
-            ).toLocaleString('en-US', {
-              month: 'short',
-              day: '2-digit',
-              hour: '2-digit',
-              minute: '2-digit',
-            })
+            const chainMeta = resolveChainConfig(wallet.chain, customChains)
 
             return (
               <div
@@ -100,26 +133,47 @@ export const VaultList = (): React.ReactElement => {
               >
                 <div className="space-y-1.5 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-slate-100">
-                      {wallet.label}
-                    </span>
-                    <span className="text-xs text-slate-500" aria-hidden="true">
-                      ·
-                    </span>
+                    {editingId === wallet.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={editLabelValue}
+                          onChange={(e) => setEditLabelValue(e.target.value)}
+                          className="px-2 py-0.5 text-xs bg-slate-950 border border-sky-500 rounded text-slate-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveLabel(wallet.id)}
+                          className="px-2 py-0.5 text-xs bg-sky-400 text-slate-950 font-medium rounded cursor-pointer"
+                        >
+                          Save
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-sm font-semibold text-slate-100">
+                          {wallet.label}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingId(wallet.id)
+                            setEditLabelValue(wallet.label)
+                          }}
+                          className="text-slate-500 hover:text-slate-300 cursor-pointer"
+                          title="Edit wallet label (writes through to MongoDB)"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                    <span className="text-xs text-slate-500">·</span>
                     <span className="text-xs text-slate-400">
                       {chainMeta.name}
                     </span>
-                    <span className="text-xs text-slate-500" aria-hidden="true">
-                      ·
-                    </span>
+                    <span className="text-xs text-slate-500">·</span>
                     <span className="text-xs font-mono text-slate-400 tabular-nums">
                       {wallet.derivationPath}
-                    </span>
-                    <span className="text-xs text-slate-500" aria-hidden="true">
-                      ·
-                    </span>
-                    <span className="text-xs font-mono text-slate-500 tabular-nums">
-                      {formattedDate}
                     </span>
                   </div>
 
@@ -129,11 +183,10 @@ export const VaultList = (): React.ReactElement => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={() =>
                         void handleCopyAddress(wallet.id, wallet.address)
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-xs text-slate-400 hover:text-slate-200 bg-slate-950 border border-slate-800 rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      title="Copy public EVM address"
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-1 text-xs text-slate-400 hover:text-slate-200 bg-slate-950 border border-slate-800 rounded transition-colors cursor-pointer"
                     >
                       {copiedId === wallet.id ? (
                         <>
@@ -164,8 +217,7 @@ export const VaultList = (): React.ReactElement => {
                   <button
                     type="button"
                     onClick={() => removeWallet(wallet.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-300 bg-slate-950 border border-slate-800 rounded-md hover:bg-rose-950/50 hover:border-rose-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    title="Delete wallet and purge in-memory secret"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-300 bg-slate-950 border border-slate-800 rounded-md hover:bg-rose-950/50 transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     <span>Remove</span>

@@ -1,155 +1,276 @@
-// components/vault/balances-table.tsx — On-chain native balance table with per-wallet and parallel refresh
+// components/vault/balances-table.tsx — Multi-chain native + ERC-20 balances with chain filter and per-row error resilience
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AlertCircle, RefreshCw } from 'lucide-react'
-import { CHAIN_REGISTRY, fetchNativeBalance } from '@/lib/rpc'
-import { selectRpcUrls, selectWallets, useWalletStore } from '@/store/wallets'
+import {
+  fetchErc20Balance,
+  fetchNativeBalance,
+  getAllChains,
+  resolveChainConfig,
+} from '@/lib/rpc'
+import {
+  selectCustomChains,
+  selectRpcUrls,
+  selectTokens,
+  selectTrackedAddresses,
+  selectWallets,
+  useWalletStore,
+} from '@/store/wallets'
 import type {
+  AddressChainBalanceRow,
+  ChainConfig,
   ChainRpcMap,
-  FetchBalanceResult,
+  Erc20TokenConfig,
+  TokenBalanceEntry,
+  TrackedAddress,
   Wallet,
-  WalletBalanceEntry,
 } from '@/types/wallet'
+
+interface TargetEntry {
+  rowKey: string
+  targetId: string
+  label: string
+  address: string
+  chain: string
+}
 
 export const BalancesTable = (): React.ReactElement => {
   const wallets: Wallet[] = useWalletStore(selectWallets)
+  const trackedAddresses: TrackedAddress[] = useWalletStore(
+    selectTrackedAddresses
+  )
+  const customChains: ChainConfig[] = useWalletStore(selectCustomChains)
+  const tokens: Erc20TokenConfig[] = useWalletStore(selectTokens)
   const rpcUrls: ChainRpcMap = useWalletStore(selectRpcUrls)
 
-  const [balances, setBalances] = useState<Record<string, WalletBalanceEntry>>(
-    {}
-  )
+  const [selectedChain, setSelectedChain] = useState<string>('all')
+  const [rowsState, setRowsState] = useState<
+    Record<string, AddressChainBalanceRow>
+  >({})
   const [isRefreshingAll, setIsRefreshingAll] = useState<boolean>(false)
 
-  const refreshSingleWallet = useCallback(
-    async (wallet: Wallet): Promise<void> => {
-      const chainMeta =
-        CHAIN_REGISTRY[wallet.chain] ?? CHAIN_REGISTRY.ethereum
-      const rpcUrl: string =
-        rpcUrls[wallet.chain] ?? chainMeta.defaultRpcUrl
+  const allChains: ChainConfig[] = getAllChains(customChains)
 
-      setBalances((prev) => ({
+  const targets: TargetEntry[] = useMemo(() => {
+    const combined: TargetEntry[] = []
+    const seen = new Set<string>()
+
+    for (const w of wallets) {
+      const key = `${w.chain}:${w.address.toLowerCase()}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        combined.push({
+          rowKey: key,
+          targetId: w.id,
+          label: w.label,
+          address: w.address,
+          chain: w.chain,
+        })
+      }
+    }
+    for (const t of trackedAddresses) {
+      const key = `${t.chain}:${t.address.toLowerCase()}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        combined.push({
+          rowKey: key,
+          targetId: t.id,
+          label: t.label,
+          address: t.address,
+          chain: t.chain,
+        })
+      }
+    }
+
+    if (selectedChain === 'all') {
+      return combined
+    }
+    return combined.filter((item) => item.chain === selectedChain)
+  }, [wallets, trackedAddresses, selectedChain])
+
+  const refreshRow = useCallback(
+    async (target: TargetEntry): Promise<void> => {
+      const chainMeta: ChainConfig = resolveChainConfig(
+        target.chain,
+        customChains
+      )
+      const rpcUrl: string = rpcUrls[target.chain] ?? chainMeta.defaultRpcUrl
+      const chainTokens: Erc20TokenConfig[] = tokens.filter(
+        (tok) => tok.chain === target.chain
+      )
+
+      setRowsState((prev) => ({
         ...prev,
-        [wallet.id]: {
-          walletId: wallet.id,
-          address: wallet.address,
-          chain: wallet.chain,
-          symbol: chainMeta.symbol,
-          rawWei: prev[wallet.id]?.rawWei ?? null,
-          formatted: prev[wallet.id]?.formatted ?? null,
+        [target.rowKey]: {
+          rowKey: target.rowKey,
+          targetId: target.targetId,
+          label: target.label,
+          address: target.address,
+          chain: target.chain,
+          nativeSymbol: chainMeta.symbol,
+          nativeFormatted: prev[target.rowKey]?.nativeFormatted ?? null,
+          tokenBalances: prev[target.rowKey]?.tokenBalances ?? [],
           status: 'loading',
           error: null,
-          updatedAt: prev[wallet.id]?.updatedAt ?? null,
+          updatedAt: prev[target.rowKey]?.updatedAt ?? null,
         },
       }))
 
       try {
-        // Strictly pass public wallet.address only — never mnemonics or private keys
-        const result: FetchBalanceResult = await fetchNativeBalance({
-          address: wallet.address,
-          chain: wallet.chain,
-          rpcUrl,
-        })
+        const [nativeResult, tokenResults] = await Promise.all([
+          fetchNativeBalance({
+            address: target.address,
+            chain: target.chain,
+            rpcUrl,
+            symbol: chainMeta.symbol,
+          }),
+          Promise.all(
+            chainTokens.map(async (tok): Promise<TokenBalanceEntry> => {
+              try {
+                const formatted = await fetchErc20Balance({
+                  walletAddress: target.address,
+                  token: tok,
+                  rpcUrl,
+                })
+                return {
+                  tokenId: tok.id,
+                  symbol: tok.symbol,
+                  contractAddress: tok.contractAddress,
+                  formatted,
+                  error: null,
+                }
+              } catch (tokErr: unknown) {
+                return {
+                  tokenId: tok.id,
+                  symbol: tok.symbol,
+                  contractAddress: tok.contractAddress,
+                  formatted: null,
+                  error:
+                    tokErr instanceof Error ? tokErr.message : 'Token RPC error',
+                }
+              }
+            })
+          ),
+        ])
 
-        setBalances((prev) => ({
+        setRowsState((prev) => ({
           ...prev,
-          [wallet.id]: {
-            walletId: wallet.id,
-            address: wallet.address,
-            chain: wallet.chain,
-            symbol: result.symbol,
-            rawWei: result.rawWei,
-            formatted: result.formatted,
+          [target.rowKey]: {
+            rowKey: target.rowKey,
+            targetId: target.targetId,
+            label: target.label,
+            address: target.address,
+            chain: target.chain,
+            nativeSymbol: nativeResult.symbol,
+            nativeFormatted: nativeResult.formatted,
+            tokenBalances: tokenResults,
             status: 'success',
             error: null,
-            updatedAt: result.fetchedAt,
+            updatedAt: nativeResult.fetchedAt,
           },
         }))
       } catch (err: unknown) {
-        const errorMessage: string =
-          err instanceof Error ? err.message : 'RPC balance query failed'
-        setBalances((prev) => ({
+        setRowsState((prev) => ({
           ...prev,
-          [wallet.id]: {
-            walletId: wallet.id,
-            address: wallet.address,
-            chain: wallet.chain,
-            symbol: chainMeta.symbol,
-            rawWei: null,
-            formatted: null,
+          [target.rowKey]: {
+            rowKey: target.rowKey,
+            targetId: target.targetId,
+            label: target.label,
+            address: target.address,
+            chain: target.chain,
+            nativeSymbol: chainMeta.symbol,
+            nativeFormatted: null,
+            tokenBalances: [],
             status: 'error',
-            error: errorMessage,
+            error: err instanceof Error ? err.message : 'RPC failure',
             updatedAt: new Date().toISOString(),
           },
         }))
       }
     },
-    [rpcUrls]
+    [customChains, rpcUrls, tokens]
   )
 
-  const refreshAllWallets = useCallback(async (): Promise<void> => {
-    if (wallets.length === 0) {
-      return
-    }
+  const refreshAll = useCallback(async (): Promise<void> => {
+    if (targets.length === 0) return
     setIsRefreshingAll(true)
     try {
-      await Promise.all(wallets.map((wallet) => refreshSingleWallet(wallet)))
+      await Promise.all(targets.map((t) => refreshRow(t)))
     } finally {
       setIsRefreshingAll(false)
     }
-  }, [wallets, refreshSingleWallet])
+  }, [targets, refreshRow])
 
   useEffect(() => {
-    if (wallets.length > 0) {
-      void refreshAllWallets()
+    if (targets.length > 0) {
+      void refreshAll()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wallets.length])
+  }, [targets.length, selectedChain])
 
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-4 p-6 border-b border-slate-800">
-        <div>
+        <div className="space-y-1">
           <h2 className="text-lg font-semibold text-slate-100">
-            On-Chain Native Balances
+            Native & ERC-20 Balances
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Queries eth_getBalance using public 0x addresses only · 8,000ms
-            timeout per request
+          <p className="text-xs text-slate-400">
+            Total tracked rows:{' '}
+            <span className="font-mono tabular-nums text-sky-400">
+              {targets.length}
+            </span>{' '}
+            · Public addresses only · Per-row RPC fault isolation
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={wallets.length === 0 || isRefreshingAll}
-          onClick={() => {
-            void refreshAllWallets()
-          }}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <RefreshCw
-            className={`w-3.5 h-3.5 ${isRefreshingAll ? 'animate-spin' : ''}`}
-          />
-          <span>{isRefreshingAll ? 'Refreshing All...' : 'Refresh All'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <select
+            value={selectedChain}
+            onChange={(e) => setSelectedChain(e.target.value)}
+            className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200"
+          >
+            <option value="all">All Chains ({allChains.length})</option>
+            {allChains.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.symbol})
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            disabled={targets.length === 0 || isRefreshingAll}
+            onClick={() => void refreshAll()}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isRefreshingAll ? 'animate-spin' : ''}`}
+            />
+            <span>{isRefreshingAll ? 'Refreshing...' : 'Refresh All'}</span>
+          </button>
+        </div>
       </div>
 
-      {wallets.length === 0 ? (
+      {targets.length === 0 ? (
         <div className="p-10 text-center space-y-3">
           <p className="text-sm text-slate-300 font-medium">
-            No saved wallets available to query
+            No wallets or tracked addresses for this chain filter
           </p>
-          <p className="text-xs text-slate-500">
-            Add or generate a wallet first to inspect its native balance across
-            your configured RPC endpoints.
-          </p>
-          <div>
+          <div className="flex justify-center gap-3">
             <Link
               href="/wallets"
-              className="inline-flex items-center px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md transition-colors whitespace-nowrap shrink-0"
+              className="px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 rounded-md"
             >
-              Go to Wallets
+              Add Wallet
+            </Link>
+            <Link
+              href="/derive"
+              className="px-4 py-2 text-xs font-medium text-slate-200 bg-slate-800 rounded-md"
+            >
+              Derive & Track Addresses
             </Link>
           </div>
         </div>
@@ -162,38 +283,37 @@ export const BalancesTable = (): React.ReactElement => {
                 <th className="py-3 px-4">Chain</th>
                 <th className="py-3 px-4">Public Address</th>
                 <th className="py-3 px-4 text-right">Native Balance</th>
-                <th className="py-3 px-4">Status / RPC Response</th>
+                <th className="py-3 px-4">ERC-20 Token Balances</th>
+                <th className="py-3 px-4">RPC Status</th>
                 <th className="py-3 px-4 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-sm">
-              {wallets.map((wallet) => {
-                const entry: WalletBalanceEntry | undefined =
-                  balances[wallet.id]
-                const chainMeta =
-                  CHAIN_REGISTRY[wallet.chain] ?? CHAIN_REGISTRY.ethereum
-                const isLoading: boolean = entry?.status === 'loading'
+              {targets.map((target) => {
+                const row = rowsState[target.rowKey]
+                const chainMeta = resolveChainConfig(target.chain, customChains)
+                const isLoading = row?.status === 'loading'
 
                 return (
                   <tr
-                    key={wallet.id}
+                    key={target.rowKey}
                     className="hover:bg-slate-900/80 transition-colors"
                   >
                     <td className="py-3.5 px-4 font-medium text-slate-100 whitespace-nowrap">
-                      {wallet.label}
+                      {target.label}
                     </td>
                     <td className="py-3.5 px-4 text-xs text-slate-300 whitespace-nowrap">
                       {chainMeta.name}
                     </td>
                     <td className="py-3.5 px-4 font-mono text-xs text-sky-400 tabular-nums">
-                      {wallet.address}
+                      {target.address}
                     </td>
                     <td className="py-3.5 px-4 text-right font-mono text-sm tabular-nums whitespace-nowrap">
                       {isLoading ? (
                         <span className="text-slate-500">Loading...</span>
-                      ) : entry?.status === 'success' && entry.formatted ? (
+                      ) : row?.status === 'success' && row.nativeFormatted ? (
                         <span className="text-slate-100 font-semibold">
-                          {entry.formatted} {entry.symbol}
+                          {row.nativeFormatted} {row.nativeSymbol}
                         </span>
                       ) : (
                         <span className="text-slate-500">
@@ -201,22 +321,35 @@ export const BalancesTable = (): React.ReactElement => {
                         </span>
                       )}
                     </td>
+                    <td className="py-3.5 px-4 text-xs font-mono tabular-nums">
+                      {!row || row.tokenBalances.length === 0 ? (
+                        <span className="text-slate-500">None configured</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {row.tokenBalances.map((tb) => (
+                            <span
+                              key={tb.tokenId}
+                              className={
+                                tb.error ? 'text-rose-400' : 'text-slate-200'
+                              }
+                            >
+                              {tb.formatted ?? 'ERR'} {tb.symbol}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </td>
                     <td className="py-3.5 px-4 text-xs">
                       {isLoading ? (
-                        <span className="text-sky-400">
-                          Querying RPC endpoint...
-                        </span>
-                      ) : entry?.status === 'error' ? (
-                        <span className="inline-flex items-center gap-1.5 text-rose-400">
+                        <span className="text-sky-400">Querying RPC...</span>
+                      ) : row?.status === 'error' ? (
+                        <span className="inline-flex items-center gap-1 text-rose-400">
                           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                          <span>{entry.error}</span>
+                          <span>{row.error}</span>
                         </span>
-                      ) : entry?.status === 'success' ? (
+                      ) : row?.status === 'success' ? (
                         <span className="text-emerald-400 font-mono tabular-nums">
-                          Synced{' '}
-                          {entry.updatedAt
-                            ? new Date(entry.updatedAt).toLocaleTimeString()
-                            : ''}
+                          Synced
                         </span>
                       ) : (
                         <span className="text-slate-500">Idle</span>
@@ -226,10 +359,8 @@ export const BalancesTable = (): React.ReactElement => {
                       <button
                         type="button"
                         disabled={isLoading}
-                        onClick={() => {
-                          void refreshSingleWallet(wallet)
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        onClick={() => void refreshRow(target)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
                       >
                         <RefreshCw
                           className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`}

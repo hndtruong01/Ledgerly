@@ -1,0 +1,132 @@
+// lib/backup.ts — Encrypted vault, wallets, tracked addresses, chains, and tokens backup export/import
+
+import { z } from 'zod'
+import type {
+  BackupPreviewSummary,
+  VaultBackupPayload,
+} from '@/types/wallet'
+
+const encryptedRecordSchema = z.object({
+  version: z.literal(1),
+  algorithm: z.literal('AES-GCM'),
+  kdf: z.literal('PBKDF2-SHA256'),
+  iterations: z.number().int().positive(),
+  salt: z.string().min(8),
+  iv: z.string().min(8),
+  ciphertext: z.string().min(8),
+})
+
+const walletSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  chain: z.string().min(1),
+  address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  derivationPath: z.string().min(1),
+  createdAt: z.string().min(1),
+  hasSecret: z.boolean(),
+})
+
+const trackedAddressSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  chain: z.string().min(1),
+  address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  derivationPath: z.string().optional(),
+  derivationIndex: z.number().int().nonnegative().optional(),
+  sourceWalletId: z.string().optional(),
+  tracked: z.boolean(),
+  createdAt: z.string().min(1),
+})
+
+const customChainSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  chainId: z.number().int().positive(),
+  symbol: z.string().min(1),
+  defaultRpcUrl: z.string().url(),
+  isCustom: z.boolean().optional(),
+})
+
+const tokenSchema = z.object({
+  id: z.string().min(1),
+  chain: z.string().min(1),
+  contractAddress: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  symbol: z.string().min(1),
+  decimals: z.number().int().min(0).max(36),
+  name: z.string().optional(),
+})
+
+export const vaultBackupSchema = z.object({
+  schemaVersion: z.literal(1),
+  exportedAt: z.string().min(1),
+  wallets: z.array(walletSchema),
+  trackedAddresses: z.array(trackedAddressSchema),
+  customChains: z.array(customChainSchema),
+  rpcUrls: z.record(z.string(), z.string()),
+  tokens: z.array(tokenSchema),
+  encryptedVault: z.object({
+    vaultVerifier: encryptedRecordSchema.nullable(),
+    encryptedSecrets: z.record(z.string(), encryptedRecordSchema),
+  }),
+})
+
+export const buildBackupJson = (
+  input: Omit<VaultBackupPayload, 'schemaVersion' | 'exportedAt'>
+): string => {
+  const payload: VaultBackupPayload = {
+    schemaVersion: 1,
+    exportedAt: new Date().toISOString(),
+    wallets: input.wallets.map((w) => ({
+      id: w.id,
+      label: w.label,
+      chain: w.chain,
+      address: w.address,
+      derivationPath: w.derivationPath,
+      createdAt: w.createdAt,
+      hasSecret: Boolean(input.encryptedVault.encryptedSecrets[w.id]),
+    })),
+    trackedAddresses: input.trackedAddresses,
+    customChains: input.customChains,
+    rpcUrls: input.rpcUrls,
+    tokens: input.tokens,
+    encryptedVault: {
+      vaultVerifier: input.encryptedVault.vaultVerifier,
+      encryptedSecrets: input.encryptedVault.encryptedSecrets,
+    },
+  }
+  return JSON.stringify(payload, null, 2)
+}
+
+export const parseAndValidateBackup = (
+  rawJson: string
+): {
+  payload: VaultBackupPayload
+  summary: BackupPreviewSummary
+} => {
+  let parsedUnknown: unknown
+  try {
+    parsedUnknown = JSON.parse(rawJson)
+  } catch {
+    throw new Error('Backup file is not valid JSON')
+  }
+
+  const result = vaultBackupSchema.safeParse(parsedUnknown)
+  if (!result.success) {
+    const firstIssue = result.error.issues[0]
+    throw new Error(
+      `Invalid backup schema at ${firstIssue?.path.join('.') || 'root'}: ${firstIssue?.message ?? 'Validation error'}`
+    )
+  }
+
+  const payload: VaultBackupPayload = result.data
+  const summary: BackupPreviewSummary = {
+    walletCount: payload.wallets.length,
+    trackedAddressCount: payload.trackedAddresses.length,
+    customChainCount: payload.customChains.length,
+    tokenCount: payload.tokens.length,
+    encryptedSecretCount: Object.keys(payload.encryptedVault.encryptedSecrets)
+      .length,
+  }
+
+  return { payload, summary }
+}

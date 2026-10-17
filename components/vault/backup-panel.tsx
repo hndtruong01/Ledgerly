@@ -1,0 +1,262 @@
+// components/vault/backup-panel.tsx — Export and import encrypted vault backups (secrets remain ciphertext)
+'use client'
+
+import { useState } from 'react'
+import { Download, Upload } from 'lucide-react'
+import { buildBackupJson, parseAndValidateBackup } from '@/lib/backup'
+import { useWalletStore } from '@/store/wallets'
+import type {
+  BackupPreviewSummary,
+  VaultBackupPayload,
+} from '@/types/wallet'
+
+export const BackupPanel = (): React.ReactElement => {
+  const wallets = useWalletStore((state) => state.wallets)
+  const trackedAddresses = useWalletStore((state) => state.trackedAddresses)
+  const customChains = useWalletStore((state) => state.customChains)
+  const rpcUrls = useWalletStore((state) => state.rpcUrls)
+  const tokens = useWalletStore((state) => state.tokens)
+  const vaultVerifier = useWalletStore((state) => state.vaultVerifier)
+  const encryptedSecrets = useWalletStore((state) => state.encryptedSecrets)
+  const importBackup = useWalletStore((state) => state.importBackup)
+
+  const [rawImportText, setRawImportText] = useState<string>('')
+  const [preview, setPreview] = useState<{
+    payload: VaultBackupPayload
+    summary: BackupPreviewSummary
+  } | null>(null)
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge')
+  const [masterPassword, setMasterPassword] = useState<string>('')
+  const [feedback, setFeedback] = useState<{
+    type: 'ok' | 'err'
+    text: string
+  } | null>(null)
+  const [isRestoring, setIsRestoring] = useState<boolean>(false)
+
+  const handleExport = (): void => {
+    const jsonString: string = buildBackupJson({
+      wallets,
+      trackedAddresses,
+      customChains,
+      rpcUrls,
+      tokens,
+      encryptedVault: {
+        vaultVerifier,
+        encryptedSecrets,
+      },
+    })
+    const blob = new Blob([jsonString], { type: 'application/json' })
+    const url: string = URL.createObjectURL(blob)
+    const anchor: HTMLAnchorElement = document.createElement('a')
+    anchor.href = url
+    anchor.download = `ledgerly-backup-${new Date().toISOString().slice(0, 10)}.json`
+    anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const handleFileUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ): Promise<void> => {
+    setFeedback(null)
+    const file: File | undefined = e.target.files?.[0]
+    if (!file) return
+    const text: string = await file.text()
+    setRawImportText(text)
+    try {
+      const parsed = parseAndValidateBackup(text)
+      setPreview(parsed)
+    } catch (err: unknown) {
+      setPreview(null)
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Invalid backup file',
+      })
+    }
+  }
+
+  const handleValidateText = (): void => {
+    setFeedback(null)
+    try {
+      const parsed = parseAndValidateBackup(rawImportText)
+      setPreview(parsed)
+    } catch (err: unknown) {
+      setPreview(null)
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Invalid backup JSON',
+      })
+    }
+  }
+
+  const handleRestore = async (
+    e: React.FormEvent<HTMLFormElement>
+  ): Promise<void> => {
+    e.preventDefault()
+    if (!preview || !masterPassword) return
+    setIsRestoring(true)
+    setFeedback(null)
+    try {
+      await importBackup(preview.payload, importMode, masterPassword)
+      setFeedback({
+        type: 'ok',
+        text: `Backup restored (${importMode.toUpperCase()} mode). Secrets verified and decrypted into memory.`,
+      })
+      setMasterPassword('')
+      setPreview(null)
+      setRawImportText('')
+    } catch (err: unknown) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Restore failed',
+      })
+    } finally {
+      setIsRestoring(false)
+    }
+  }
+
+  return (
+    <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-100">
+            Encrypted Vault Backup (Export & Restore)
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Exports wallets, tracked addresses, chains, tokens, and AES-GCM
+            ciphertext as one JSON bundle. Plaintext secrets never leave RAM.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleExport}
+          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Export Backup JSON</span>
+        </button>
+      </div>
+
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer">
+            <Upload className="w-3.5 h-3.5 text-sky-400" />
+            <span>Select Backup JSON File</span>
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => void handleFileUpload(e)}
+              className="hidden"
+            />
+          </label>
+          {rawImportText && !preview && (
+            <button
+              type="button"
+              onClick={handleValidateText}
+              className="px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-800 rounded-md cursor-pointer"
+            >
+              Validate JSON Schema
+            </button>
+          )}
+        </div>
+
+        <textarea
+          rows={4}
+          value={rawImportText}
+          onChange={(e) => {
+            setRawImportText(e.target.value)
+            try {
+              setPreview(parseAndValidateBackup(e.target.value))
+              setFeedback(null)
+            } catch {
+              setPreview(null)
+            }
+          }}
+          placeholder="Or paste backup JSON payload here to validate schema and preview counts..."
+          className="w-full p-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
+        />
+
+        {preview && (
+          <form
+            onSubmit={(e) => void handleRestore(e)}
+            className="p-4 rounded-md bg-slate-950 border border-slate-800 space-y-4"
+          >
+            <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums text-slate-300">
+              <span className="text-emerald-400 font-sans font-semibold">
+                Schema Validated
+              </span>
+              <span>·</span>
+              <span>{preview.summary.walletCount} Wallets</span>
+              <span>·</span>
+              <span>
+                {preview.summary.trackedAddressCount} Tracked Addresses
+              </span>
+              <span>·</span>
+              <span>{preview.summary.customChainCount} Custom Chains</span>
+              <span>·</span>
+              <span>{preview.summary.tokenCount} Tokens</span>
+              <span>·</span>
+              <span>
+                {preview.summary.encryptedSecretCount} Ciphertext Secrets
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="flex items-center gap-2 p-1 bg-slate-900 border border-slate-800 rounded-md">
+                <button
+                  type="button"
+                  onClick={() => setImportMode('merge')}
+                  className={`flex-1 py-1.5 text-xs font-medium rounded cursor-pointer ${
+                    importMode === 'merge'
+                      ? 'bg-slate-800 text-slate-100'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  Merge
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportMode('replace')}
+                  className={`flex-1 py-1.5 text-xs font-medium rounded cursor-pointer ${
+                    importMode === 'replace'
+                      ? 'bg-slate-800 text-slate-100'
+                      : 'text-slate-400'
+                  }`}
+                >
+                  Replace
+                </button>
+              </div>
+
+              <input
+                type="password"
+                required
+                value={masterPassword}
+                onChange={(e) => setMasterPassword(e.target.value)}
+                placeholder="Master password to decrypt secrets..."
+                className="px-3 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100"
+              />
+
+              <button
+                type="submit"
+                disabled={isRestoring || !masterPassword}
+                className="px-4 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded-md cursor-pointer"
+              >
+                {isRestoring ? 'Restoring Vault...' : 'Confirm Restore'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {feedback && (
+          <p
+            className={`text-xs font-mono ${
+              feedback.type === 'ok' ? 'text-emerald-400' : 'text-rose-400'
+            }`}
+          >
+            {feedback.text}
+          </p>
+        )}
+      </div>
+    </section>
+  )
+}

@@ -1,6 +1,6 @@
 {
-  "name": "SeedHunter",
-  "description": "Cryptographic seed phrase and key management utility with strict reveal boundaries.",
+  "name": "Ledgerly",
+  "description": "Ledgerly — Cryptographic HD wallet, multi-chain balance inspector, and WebCrypto vault.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

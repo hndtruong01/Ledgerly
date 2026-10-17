@@ -1,4 +1,4 @@
-// components/vault/wallet-form.tsx — Generate or import BIP-39 mnemonic, validate, derive EVM address, and save
+// components/vault/wallet-form.tsx — Generate or import BIP-39 mnemonic, validate, derive EVM address, and encrypt to store
 'use client'
 
 import { useEffect, useState } from 'react'
@@ -16,6 +16,7 @@ import type {
 
 export const WalletForm = (): React.ReactElement => {
   const addWallet = useWalletStore((state) => state.addWallet)
+  const isUnlocked = useWalletStore((state) => state.isUnlocked)
 
   const [mode, setMode] = useState<'generate' | 'import'>('generate')
   const [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
@@ -25,6 +26,7 @@ export const WalletForm = (): React.ReactElement => {
   const [derivationPath, setDerivationPath] = useState<string>(
     DEFAULT_DERIVATION_PATH
   )
+  const [isSaving, setIsSaving] = useState<boolean>(false)
   const [formMessage, setFormMessage] = useState<string | null>(null)
 
   useEffect(() => {
@@ -59,8 +61,14 @@ export const WalletForm = (): React.ReactElement => {
     }
   }
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>): void => {
+  const handleSubmit = async (
+    e: React.FormEvent<HTMLFormElement>
+  ): Promise<void> => {
     e.preventDefault()
+    if (!isUnlocked) {
+      setFormMessage('Unlock the vault first to encrypt and save wallets.')
+      return
+    }
     if (!isMnemonicValid || !derivation.isValid || !derivation.address) {
       setFormMessage(
         derivation.error ?? 'Provide a valid BIP-39 mnemonic and HD path.'
@@ -72,23 +80,34 @@ export const WalletForm = (): React.ReactElement => {
       label.trim() ||
       `${chain.charAt(0).toUpperCase() + chain.slice(1)} Vault ${derivation.address.slice(0, 6)}`
 
-    addWallet({
-      label: finalLabel,
-      chain,
-      address: derivation.address,
-      derivationPath: derivation.derivationPath,
-      seedPhrase: normalizedPhrase,
-      secret: normalizedPhrase,
-    })
+    setIsSaving(true)
+    try {
+      await addWallet({
+        label: finalLabel,
+        chain,
+        address: derivation.address,
+        derivationPath: derivation.derivationPath,
+        seedPhrase: normalizedPhrase,
+        secret: normalizedPhrase,
+      })
 
-    setLabel('')
-    if (mode === 'generate') {
-      setMnemonic(generate(wordCount))
-    } else {
-      setMnemonic('')
+      setLabel('')
+      if (mode === 'generate') {
+        setMnemonic(generate(wordCount))
+      } else {
+        setMnemonic('')
+      }
+      setFormMessage(
+        'Wallet saved. Secret encrypted with AES-GCM (PBKDF2) in localStorage.'
+      )
+      setTimeout(() => setFormMessage(null), 4000)
+    } catch (err: unknown) {
+      setFormMessage(
+        err instanceof Error ? err.message : 'Failed to save encrypted wallet'
+      )
+    } finally {
+      setIsSaving(false)
     }
-    setFormMessage('Wallet saved. Secret stored strictly in-memory.')
-    setTimeout(() => setFormMessage(null), 4000)
   }
 
   return (
@@ -100,7 +119,7 @@ export const WalletForm = (): React.ReactElement => {
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             BIP-39 entropy and BIP-44 EVM derivation ({DEFAULT_DERIVATION_PATH}).
-            Mnemonics never appear unmasked unless explicitly revealed.
+            Encrypted via WebCrypto AES-GCM before persistence.
           </p>
         </div>
 
@@ -130,7 +149,12 @@ export const WalletForm = (): React.ReactElement => {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-5 space-y-5">
+      <form
+        onSubmit={(e) => {
+          void handleSubmit(e)
+        }}
+        className="mt-5 space-y-5"
+      >
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
             <label
@@ -300,11 +324,11 @@ export const WalletForm = (): React.ReactElement => {
             )}
             <button
               type="submit"
-              disabled={!isMnemonicValid || !derivation.isValid}
+              disabled={!isMnemonicValid || !derivation.isValid || isSaving}
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>Save Wallet</span>
+              <span>{isSaving ? 'Encrypting...' : 'Save Wallet'}</span>
             </button>
           </div>
         </div>

@@ -1,7 +1,8 @@
-// app/layout.tsx — Root application shell with Plus Jakarta Sans, JetBrains Mono, and Top Bar
+// app/layout.tsx — Root application shell for Ledgerly with Plus Jakarta Sans, JetBrains Mono, Header, and VaultLockGate
 import type { Metadata } from 'next'
 import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google'
 import { Header } from '@/components/layout/header'
+import { VaultLockGate } from '@/components/vault/vault-lock-gate'
 import './globals.css'
 
 const jakarta = Plus_Jakarta_Sans({
@@ -17,20 +18,20 @@ const jetbrainsMono = JetBrains_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'SeedHunter',
+  title: 'Ledgerly',
   description:
-    'Cryptographic seed phrase and key management utility with strict reveal boundaries.',
+    'Ledgerly — Cryptographic HD wallet, multi-chain balance inspector, and WebCrypto vault.',
   openGraph: {
-    title: 'SeedHunter',
+    title: 'Ledgerly',
     description:
-      'Cryptographic seed phrase and key management utility with strict reveal boundaries.',
+      'Ledgerly — Cryptographic HD wallet, multi-chain balance inspector, and WebCrypto vault.',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'SeedHunter',
+    title: 'Ledgerly',
     description:
-      'Cryptographic seed phrase and key management utility with strict reveal boundaries.',
+      'Ledgerly — Cryptographic HD wallet, multi-chain balance inspector, and WebCrypto vault.',
   },
 }
 
@@ -49,7 +50,7 @@ export default function RootLayout({
         className="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200"
       >
         <Header />
-        {children}
+        <VaultLockGate>{children}</VaultLockGate>
       </body>
     </html>
   )
