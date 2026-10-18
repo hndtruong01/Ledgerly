@@ -1,13 +1,14 @@
-// app/api/auth/route.ts — Exchanges APP_ACCESS_KEY for a 7-day expiring httpOnly session cookie and handles logout
+// app/api/auth/route.ts — Exchanges client-derived access proof for 7-day session cookie against APP_ACCESS_HASH
 
 import { NextRequest, NextResponse } from 'next/server'
 import {
   ACCESS_COOKIE_NAME,
   checkRateLimit,
   extractClientIp,
+  getConfiguredAccessHash,
   SESSION_TTL_SECONDS,
   signSessionToken,
-  verifyAccessKey,
+  verifyAccessProof,
   verifySessionCookieValue,
 } from '@/lib/auth'
 
@@ -21,14 +22,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     )
   }
 
-  const configuredKey: string = process.env.APP_ACCESS_KEY?.trim() || ''
+  const configuredHash: string = getConfiguredAccessHash()
   const cookieVal: string | undefined =
     req.cookies.get(ACCESS_COOKIE_NAME)?.value
   const authenticated: boolean = verifySessionCookieValue(cookieVal)
 
   return NextResponse.json({
     authenticated,
-    keyConfigured: configuredKey.length > 0,
+    hashConfigured: configuredHash.length > 0,
   })
 }
 
@@ -43,18 +44,23 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const body = (await req.json()) as { accessKey?: unknown }
-    const accessKey: string =
-      typeof body.accessKey === 'string' ? body.accessKey.trim() : ''
+    const body = (await req.json()) as { proof?: unknown; accessProof?: unknown }
+    const rawProof =
+      typeof body.proof === 'string'
+        ? body.proof
+        : typeof body.accessProof === 'string'
+          ? body.accessProof
+          : ''
+    const proof = rawProof.trim()
 
-    if (!verifyAccessKey(accessKey)) {
+    if (!verifyAccessProof(proof)) {
       return NextResponse.json(
-        { error: 'Invalid or unconfigured APP_ACCESS_KEY' },
+        { error: 'Invalid or unconfigured access proof' },
         { status: 401 }
       )
     }
 
-    const token: string = signSessionToken(accessKey)
+    const token: string = signSessionToken()
     const isProduction: boolean = process.env.NODE_ENV === 'production'
     const response = NextResponse.json({
       authenticated: true,

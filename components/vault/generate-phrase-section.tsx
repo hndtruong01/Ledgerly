@@ -9,6 +9,7 @@ import {
   buildGeneratedPhraseChips,
   generate,
   type GeneratedPhraseChip,
+  validate,
 } from '@/lib/bip39'
 import type { MnemonicWordCount } from '@/types/wallet'
 import { GeneratedPhraseDeriveStep } from '@/components/vault/generated-phrase-derive-step'
@@ -62,6 +63,9 @@ export const GeneratePhraseSection = ({
   const handleGenerate = (count: MnemonicWordCount = wordCountOption): void => {
     setWordCountOption(count)
     const freshPhrase = generate(count, selectedLanguage)
+    if (!validate(freshPhrase, selectedLanguage)) {
+      return
+    }
     onUpdateGeneratedPhrase(freshPhrase)
     setCopied(false)
     setSecondsRemaining(IDLE_AUTO_CLEAR_SECONDS)

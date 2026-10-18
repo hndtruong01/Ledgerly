@@ -2,6 +2,7 @@
 
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
+import { normalizeMnemonic, validate } from '@/lib/bip39'
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
 import { getDefaultRpcUrls } from '@/lib/rpc'
 import { LEDGERLY_STORAGE_KEY, ledgerlyLocalStorage } from '@/lib/storage'
@@ -225,6 +226,14 @@ export const useWalletStore = create<WalletStoreState>()(
           input.privateKey ??
           ''
         ).trim()
+
+        if (input.seedPhrase) {
+          const cleanPhrase = normalizeMnemonic(input.seedPhrase)
+          if (!validate(cleanPhrase)) {
+            throw new Error('Refusing to save: mnemonic phrase failed BIP-39 validation')
+          }
+        }
+
         let encryptedRecord: EncryptedSecretRecord | null = null
         if (rawSecret) {
           encryptedRecord = await encryptSecret(rawSecret, activeMasterPassword)

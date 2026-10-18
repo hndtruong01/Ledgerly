@@ -5,6 +5,8 @@ import type { EncryptedSecretRecord } from '@/types/wallet'
 export const PBKDF2_ITERATIONS = 150000
 export const SALT_BYTE_LENGTH = 16
 export const IV_BYTE_LENGTH = 12
+export const ACCESS_PROOF_SALT = 'ledgerly-access-v1'
+export const ACCESS_PROOF_ITERATIONS = 150000
 const VAULT_VERIFIER_PLAINTEXT = 'LEDGERLY_VAULT_VERIFIER_V1'
 
 const toBase64 = (bytes: Uint8Array): string => {
@@ -29,6 +31,34 @@ const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
     bytes.byteOffset,
     bytes.byteOffset + bytes.byteLength
   ) as ArrayBuffer
+}
+
+export const deriveAccessProof = async (password: string): Promise<string> => {
+  const encoder = new TextEncoder()
+  const keyMaterial: CryptoKey = await globalThis.crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(encoder.encode(password)),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits']
+  )
+  const salt = encoder.encode(ACCESS_PROOF_SALT)
+  const derivedBits: ArrayBuffer = await globalThis.crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: toArrayBuffer(salt),
+      iterations: ACCESS_PROOF_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  )
+  const bytes = new Uint8Array(derivedBits)
+  let hex = ''
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i].toString(16).padStart(2, '0')
+  }
+  return hex
 }
 
 export const deriveAesGcmKey = async (

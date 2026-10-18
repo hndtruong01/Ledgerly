@@ -1,4 +1,4 @@
-// lib/auth.ts — Expiring 7-day HMAC session cookie verification and MongoDB-backed IP rate limiter
+// lib/auth.ts — Expiring 7-day HMAC session cookie verification using APP_ACCESS_HASH and MongoDB-backed IP rate limiter
 
 import { createHmac, timingSafeEqual } from 'crypto'
 import { getRateLimitsCollection } from '@/lib/db/mongo'
@@ -65,7 +65,6 @@ export const checkRateLimit = async (ip: string): Promise<RateLimitResult> => {
       retryAfterSeconds: 0,
     }
   } catch {
-    // When MONGODB_URI is not configured in local pre-DB check, allow request to reach auth check
     return {
       allowed: true,
       remaining: RATE_LIMIT_MAX_REQUESTS - 1,
@@ -74,39 +73,37 @@ export const checkRateLimit = async (ip: string): Promise<RateLimitResult> => {
   }
 }
 
-const getConfiguredAccessKey = (): string => {
-  return process.env.APP_ACCESS_KEY?.trim() || ''
+export const getConfiguredAccessHash = (): string => {
+  return process.env.APP_ACCESS_HASH?.trim().toLowerCase() || ''
 }
 
-const computeHmacHex = (accessKey: string, payload: string): string => {
-  return createHmac('sha256', accessKey).update(payload).digest('hex')
+const computeHmacHex = (secretKey: string, payload: string): string => {
+  return createHmac('sha256', secretKey).update(payload).digest('hex')
 }
 
 export const signSessionToken = (
-  accessKey: string,
+  accessHash: string = getConfiguredAccessHash(),
   expiresAtMs: number = Date.now() + SESSION_TTL_MS
 ): string => {
   const expiryStr = String(Math.floor(expiresAtMs))
   const signatureHex: string = computeHmacHex(
-    accessKey.trim(),
+    accessHash.trim().toLowerCase(),
     `ledgerly-session-v1:${expiryStr}`
   )
   return `${expiryStr}.${signatureHex}`
 }
 
-export const verifyAccessKey = (candidate: string): boolean => {
-  const configured: string = getConfiguredAccessKey()
+export const verifyAccessProof = (clientProofHex: string): boolean => {
+  const configured: string = getConfiguredAccessHash()
+  const candidate: string = clientProofHex.trim().toLowerCase()
   if (!configured || !candidate) {
     return false
   }
-  const bufA: Buffer = Buffer.from(
-    computeHmacHex(configured, 'ledgerly-key-check-v1'),
-    'utf8'
-  )
-  const bufB: Buffer = Buffer.from(
-    computeHmacHex(candidate.trim(), 'ledgerly-key-check-v1'),
-    'utf8'
-  )
+  if (!/^[a-f0-9]{64}$/.test(candidate) || !/^[a-f0-9]{64}$/.test(configured)) {
+    return false
+  }
+  const bufA: Buffer = Buffer.from(configured, 'hex')
+  const bufB: Buffer = Buffer.from(candidate, 'hex')
   if (bufA.length !== bufB.length) {
     return false
   }
@@ -116,9 +113,11 @@ export const verifyAccessKey = (candidate: string): boolean => {
 export const verifySessionCookieValue = (
   cookieValue: string | undefined,
   nowMs: number = Date.now(),
-  overrideAccessKey?: string
+  overrideAccessHash?: string
 ): boolean => {
-  const configured: string = (overrideAccessKey ?? getConfiguredAccessKey()).trim()
+  const configured: string = (
+    overrideAccessHash ?? getConfiguredAccessHash()
+  ).trim().toLowerCase()
   if (!configured || !cookieValue) {
     return false
   }

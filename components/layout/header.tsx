@@ -21,6 +21,11 @@ export const Header = (): React.ReactElement => {
       active: pathname === '/' || pathname.startsWith('/wallets'),
     },
     {
+      label: 'Batch',
+      href: '/batch',
+      active: pathname.startsWith('/batch'),
+    },
+    {
       label: 'Derive',
       href: '/derive',
       active: pathname.startsWith('/derive'),
