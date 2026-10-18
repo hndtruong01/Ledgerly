@@ -1,21 +1,8 @@
-// app/layout.tsx — Root application shell for Ledgerly with Plus Jakarta Sans, JetBrains Mono, Header, and VaultLockGate
+// app/layout.tsx — Root application shell for Ledgerly with Header and VaultLockGate
 import type { Metadata } from 'next'
-import { JetBrains_Mono, Plus_Jakarta_Sans } from 'next/font/google'
 import { Header } from '@/components/layout/header'
 import { VaultLockGate } from '@/components/vault/vault-lock-gate'
 import './globals.css'
-
-const jakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  variable: '--font-sans',
-  weight: ['400', '500', '600', '700'],
-})
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  variable: '--font-mono',
-  weight: ['400', '500', '600'],
-})
 
 export const metadata: Metadata = {
   title: 'Ledgerly',
@@ -41,10 +28,7 @@ export default function RootLayout({
   children: React.ReactNode
 }): React.ReactElement {
   return (
-    <html
-      lang="en"
-      className={`${jakarta.variable} ${jetbrainsMono.variable} dark`}
-    >
+    <html lang="en" className="dark">
       <body
         suppressHydrationWarning
         className="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200"

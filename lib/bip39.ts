@@ -2,12 +2,33 @@
 
 import { generateMnemonic, validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
+import {
+  type Bip39LanguageId,
+  getIndexedWordlist,
+  type IndexedBip39Word,
+} from '@/lib/bip39-wordlists'
 import type { MnemonicWordCount } from '@/types/wallet'
 
-export interface IndexedBip39Word {
-  index: number
-  word: string
-}
+export type { IndexedBip39Word, Bip39LanguageId }
+export {
+  BIP39_LANGUAGES,
+  buildWordlistExportContent,
+  detectPhraseLanguage,
+  format11BitBinary,
+  getIndexedWordlist,
+  getLanguageOption,
+  getWordlistByLanguage,
+} from '@/lib/bip39-wordlists'
+export {
+  type DetailedPhraseInspection,
+  type FinalWordHelperResult,
+  inspectPhraseDetailed,
+  pickRandomCandidateWord,
+  type PhraseChipStatus,
+  type PhraseWordChip,
+  solveValidFinalWords,
+  suggestNearestWords,
+} from '@/lib/bip39-inspector'
 
 export interface OfflinePhraseCheckResult {
   normalizedPhrase: string
@@ -21,10 +42,7 @@ export interface OfflinePhraseCheckResult {
 export const ENGLISH_WORDLIST: readonly string[] = wordlist
 
 export const INDEXED_ENGLISH_WORDLIST: readonly IndexedBip39Word[] =
-  wordlist.map((word, index) => ({
-    index,
-    word,
-  }))
+  getIndexedWordlist('english')
 
 const WORD_SET = new Set<string>(wordlist)
 
@@ -32,7 +50,7 @@ export const normalizeMnemonic = (phrase: string): string => {
   return phrase
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, ' ')
+    .replace(/[\u3000\s]+/g, ' ')
 }
 
 export const generate = (wordCount: MnemonicWordCount = 12): string => {
@@ -58,14 +76,15 @@ export const getWordCount = (phrase: string): number => {
 
 export const getPrefixAutocomplete = (
   prefix: string,
-  limit: number = 12
+  limit: number = 12,
+  lang: Bip39LanguageId = 'english'
 ): IndexedBip39Word[] => {
   const clean: string = prefix.trim().toLowerCase()
   if (!clean) {
     return []
   }
   const matches: IndexedBip39Word[] = []
-  for (const entry of INDEXED_ENGLISH_WORDLIST) {
+  for (const entry of getIndexedWordlist(lang)) {
     if (entry.word.startsWith(clean)) {
       matches.push(entry)
       if (matches.length >= limit) {
