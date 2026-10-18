@@ -1,4 +1,4 @@
-// components/vault/wordlist-directory-section.tsx — Multi-language virtualized BIP-39 directory with first-letter filter, 4-letter prefix, click-to-copy, and TXT/CSV export
+// components/vault/wordlist-directory-section.tsx — Multi-language virtualized BIP-39 directory with highlighted phrase words, first-letter filter, 4-letter prefix, click-to-copy, and TXT/CSV export
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -19,11 +19,13 @@ const VIEWPORT_HEIGHT_PX = 464
 export interface WordlistDirectorySectionProps {
   selectedLanguage: Bip39LanguageId
   onSelectLanguage: (lang: Bip39LanguageId) => void
+  highlightedIndices?: ReadonlySet<number>
 }
 
 export const WordlistDirectorySection = ({
   selectedLanguage,
   onSelectLanguage,
+  highlightedIndices,
 }: WordlistDirectorySectionProps): React.ReactElement => {
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [letterFilter, setLetterFilter] = useState<string>('ALL')
@@ -90,9 +92,7 @@ export const WordlistDirectorySection = ({
   const handleExport = (format: 'txt' | 'csv'): void => {
     const content = buildWordlistExportContent(filteredWords, format)
     const mime =
-      format === 'csv'
-        ? 'text/csv;charset=utf-8'
-        : 'text/plain;charset=utf-8'
+      format === 'csv' ? 'text/csv;charset=utf-8' : 'text/plain;charset=utf-8'
     const blob = new Blob([content], { type: mime })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
@@ -103,6 +103,8 @@ export const WordlistDirectorySection = ({
     document.body.removeChild(anchor)
     URL.revokeObjectURL(url)
   }
+
+  const highlightCount = highlightedIndices?.size ?? 0
 
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-6 space-y-5">
@@ -117,7 +119,13 @@ export const WordlistDirectorySection = ({
               {filteredWords.length}
             </span>{' '}
             of <span className="font-mono tabular-nums">2048</span> canonical
-            words · Click any word card to copy · Virtualized grid
+            words · Click any word card to copy
+            {highlightCount > 0 && (
+              <span className="text-emerald-400 font-mono tabular-nums">
+                {' '}
+                · {highlightCount} active phrase word(s) highlighted
+              </span>
+            )}
           </p>
         </div>
 
@@ -236,12 +244,18 @@ export const WordlistDirectorySection = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
             {visibleSlice.map((entry) => {
               const isCopied = copiedIndex === entry.index
+              const isHighlighted =
+                highlightedIndices?.has(entry.index) ?? false
               return (
                 <button
                   key={entry.index}
                   type="button"
                   onClick={() => void handleCopyWord(entry)}
-                  className="h-[50px] px-3 py-1.5 rounded bg-slate-950 border border-slate-800/90 hover:border-sky-500/70 flex flex-col justify-between text-left font-mono text-xs transition-colors cursor-pointer"
+                  className={`h-[50px] px-3 py-1.5 rounded border flex flex-col justify-between text-left font-mono text-xs transition-colors cursor-pointer ${
+                    isHighlighted
+                      ? 'bg-emerald-950/35 border-emerald-400 text-emerald-100'
+                      : 'bg-slate-950 border-slate-800/90 hover:border-sky-500/70'
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-2 w-full">
                     <span className="text-slate-500 tabular-nums">

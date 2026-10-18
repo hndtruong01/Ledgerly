@@ -4,7 +4,10 @@ import { generateMnemonic, validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
 import {
   type Bip39LanguageId,
+  format11BitBinary,
   getIndexedWordlist,
+  getWordIndexMap,
+  getWordlistByLanguage,
   type IndexedBip39Word,
 } from '@/lib/bip39-wordlists'
 import type { MnemonicWordCount } from '@/types/wallet'
@@ -17,6 +20,7 @@ export {
   format11BitBinary,
   getIndexedWordlist,
   getLanguageOption,
+  getWordIndexMap,
   getWordlistByLanguage,
 } from '@/lib/bip39-wordlists'
 export {
@@ -39,6 +43,13 @@ export interface OfflinePhraseCheckResult {
   checksumValid: boolean
 }
 
+export interface GeneratedPhraseChip {
+  position: number
+  word: string
+  index: number
+  binary11: string
+}
+
 export const ENGLISH_WORDLIST: readonly string[] = wordlist
 
 export const INDEXED_ENGLISH_WORDLIST: readonly IndexedBip39Word[] =
@@ -53,9 +64,34 @@ export const normalizeMnemonic = (phrase: string): string => {
     .replace(/[\u3000\s]+/g, ' ')
 }
 
-export const generate = (wordCount: MnemonicWordCount = 12): string => {
+export const generate = (
+  wordCount: MnemonicWordCount = 12,
+  lang: Bip39LanguageId = 'english'
+): string => {
   const strength: number = wordCount === 24 ? 256 : 128
-  return generateMnemonic(wordlist, strength)
+  const list = getWordlistByLanguage(lang) as string[]
+  return generateMnemonic(list, strength)
+}
+
+export const buildGeneratedPhraseChips = (
+  phrase: string,
+  lang: Bip39LanguageId = 'english'
+): GeneratedPhraseChip[] => {
+  const normalized = normalizeMnemonic(phrase)
+  if (!normalized) return []
+  const map = getWordIndexMap(lang)
+  return normalized
+    .split(' ')
+    .filter(Boolean)
+    .map((word, idx) => {
+      const index = map.get(word) ?? 0
+      return {
+        position: idx + 1,
+        word,
+        index,
+        binary11: format11BitBinary(index),
+      }
+    })
 }
 
 export const validate = (phrase: string): boolean => {

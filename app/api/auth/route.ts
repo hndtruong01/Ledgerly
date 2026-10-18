@@ -55,13 +55,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     const token: string = signSessionToken(accessKey)
+    const isProduction: boolean = process.env.NODE_ENV === 'production'
     const response = NextResponse.json({
       authenticated: true,
       maxAgeSeconds: SESSION_TTL_SECONDS,
     })
     response.cookies.set(ACCESS_COOKIE_NAME, token, {
       httpOnly: true,
-      secure: true,
+      secure: isProduction,
       sameSite: 'strict',
       path: '/',
       maxAge: SESSION_TTL_SECONDS,
@@ -73,10 +74,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 }
 
 export async function DELETE(): Promise<NextResponse> {
+  const isProduction: boolean = process.env.NODE_ENV === 'production'
   const response = NextResponse.json({ authenticated: false })
   response.cookies.set(ACCESS_COOKIE_NAME, '', {
     httpOnly: true,
-    secure: true,
+    secure: isProduction,
     sameSite: 'strict',
     path: '/',
     maxAge: 0,

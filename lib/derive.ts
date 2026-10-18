@@ -1,7 +1,7 @@
 // lib/derive.ts — Deterministic EVM address and indexed batch derivation from BIP-39 mnemonic
 
 import { mnemonicToAccount } from 'viem/accounts'
-import { normalizeMnemonic, validate } from '@/lib/bip39'
+import { inspectPhraseDetailed, normalizeMnemonic, validate } from '@/lib/bip39'
 import type {
   DerivedIndexedAddress,
   DerivedWalletPreview,
@@ -36,6 +36,13 @@ export const isValidPathTemplate = (template: string): boolean => {
   return isValidDerivationPath(samplePath)
 }
 
+const isChecksumValidAnyLanguage = (normalizedMnemonic: string): boolean => {
+  if (validate(normalizedMnemonic)) {
+    return true
+  }
+  return inspectPhraseDetailed(normalizedMnemonic).checksumValid
+}
+
 export const derive = (
   mnemonic: string,
   path: string = DEFAULT_DERIVATION_PATH
@@ -43,7 +50,7 @@ export const derive = (
   const normalizedMnemonic: string = normalizeMnemonic(mnemonic)
   const normalizedPath: string = path.trim() || DEFAULT_DERIVATION_PATH
 
-  if (!validate(normalizedMnemonic)) {
+  if (!isChecksumValidAnyLanguage(normalizedMnemonic)) {
     throw new Error('Invalid BIP-39 mnemonic phrase')
   }
 
@@ -67,7 +74,7 @@ export const deriveAddressBatch = (params: {
   count: number
 }): DerivedIndexedAddress[] => {
   const normalizedMnemonic: string = normalizeMnemonic(params.mnemonic)
-  if (!validate(normalizedMnemonic)) {
+  if (!isChecksumValidAnyLanguage(normalizedMnemonic)) {
     throw new Error('Invalid BIP-39 mnemonic phrase')
   }
 
