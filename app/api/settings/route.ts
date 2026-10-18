@@ -1,13 +1,7 @@
-// app/api/settings/route.ts — Cookie-protected GET/PUT routes for app_settings (key: "global", no secrets)
+// app/api/settings/route.ts — Public GET/PUT routes for app_settings (key: "global", no secrets)
 
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import {
-  ACCESS_COOKIE_NAME,
-  checkRateLimit,
-  extractClientIp,
-  verifySessionCookieValue,
-} from '@/lib/auth'
 import {
   getAppSettingsCollection,
   type AppSettingsDocument,
@@ -24,6 +18,7 @@ const FORBIDDEN_SECRET_KEYS = [
   'encryptedSecrets',
   'encryptedVault',
   'vaultVerifier',
+  'plaintextSecret',
 ]
 
 const customChainSchema = z
@@ -57,49 +52,15 @@ const putSettingsSchema = z
   })
   .strict()
 
-const guardSettingsRequest = async (
-  req: NextRequest
-): Promise<NextResponse | null> => {
-  const ip: string = extractClientIp(req.headers)
-  const rate = await checkRateLimit(ip)
-  if (!rate.allowed) {
-    return NextResponse.json(
-      { error: 'Rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds },
-      { status: 429 }
-    )
-  }
-
-  const cookieVal: string | undefined =
-    req.cookies.get(ACCESS_COOKIE_NAME)?.value
-  if (!verifySessionCookieValue(cookieVal)) {
-    return NextResponse.json(
-      { error: 'Unauthorized: Valid session cookie required' },
-      { status: 401 }
-    )
-  }
-
-  return null
-}
-
 const hasForbiddenKey = (obj: unknown): boolean => {
-  if (!obj || typeof obj !== 'object') {
-    return false
-  }
+  if (!obj || typeof obj !== 'object') return false
   return FORBIDDEN_SECRET_KEYS.some((k) => k in obj)
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = await guardSettingsRequest(req)
-  if (denied) {
-    return denied
-  }
-
+export async function GET(): Promise<NextResponse> {
   try {
     const col = await getAppSettingsCollection()
-    const doc: AppSettingsDocument | null = await col.findOne(
-      { key: 'global' },
-      { projection: { _id: 0 } }
-    )
+    const doc = await col.findOne({ key: 'global' }, { projection: { _id: 0 } })
 
     if (!doc) {
       return NextResponse.json({
@@ -115,18 +76,12 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ settings: doc })
   } catch (err: unknown) {
-    const message: string =
-      err instanceof Error ? err.message : 'Failed to load app_settings'
+    const message = err instanceof Error ? err.message : 'Failed to load app_settings'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
 
 export async function PUT(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = await guardSettingsRequest(req)
-  if (denied) {
-    return denied
-  }
-
   try {
     const rawBody: unknown = await req.json()
     if (hasForbiddenKey(rawBody)) {
@@ -153,16 +108,10 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
       updatedAt: new Date().toISOString(),
     }
 
-    await col.updateOne(
-      { key: 'global' },
-      { $set: nextDoc },
-      { upsert: true }
-    )
-
+    await col.updateOne({ key: 'global' }, { $set: nextDoc }, { upsert: true })
     return NextResponse.json({ settings: nextDoc })
   } catch (err: unknown) {
-    const message: string =
-      err instanceof Error ? err.message : 'Failed to save app_settings'
+    const message = err instanceof Error ? err.message : 'Failed to save app_settings'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }

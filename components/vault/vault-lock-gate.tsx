@@ -1,12 +1,13 @@
-// components/vault/vault-lock-gate.tsx — Simplified single-field Master Password unlock screen with PBKDF2 proof authentication
+// components/vault/vault-lock-gate.tsx — Vault unlock gate with auto session check and unified Unlock flow
 'use client'
 
 import { useEffect, useState } from 'react'
-import { KeyRound, Lock, ShieldCheck } from 'lucide-react'
-import { deriveAccessProof } from '@/lib/vault'
+import { CheckCircle2, KeyRound, Lock, ShieldCheck } from 'lucide-react'
+import { useIdleLock } from '@/hooks/use-idle-lock'
 import { useWalletStore } from '@/store/wallets'
 
-const IDLE_LOCK_TIMEOUT_MS = 5 * 60 * 1000
+const inputClasses =
+  'w-full px-3 py-2 text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500'
 
 export const VaultLockGate = ({
   children,
@@ -20,61 +21,34 @@ export const VaultLockGate = ({
   const lockVault = useWalletStore((state) => state.lockVault)
 
   const [hydrated, setHydrated] = useState<boolean>(false)
+  const [accessKey, setAccessKey] = useState<string>('')
   const [password, setPassword] = useState<string>('')
   const [confirmPassword, setConfirmPassword] = useState<string>('')
   const [apiAuthenticated, setApiAuthenticated] = useState<boolean>(false)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const res = await fetch('/api/auth', {
-          method: 'GET',
-          credentials: 'same-origin',
-        })
-        if (res.ok) {
-          const data = (await res.json()) as { authenticated?: boolean }
-          setApiAuthenticated(Boolean(data.authenticated))
-        }
-      } catch {
-        // Server unreachable; keep apiAuthenticated false for local fallback
-      } finally {
-        setHydrated(true)
-      }
-    })()
-  }, [isUnlocked])
+  useIdleLock(isUnlocked, lockVault)
 
   useEffect(() => {
-    if (!isUnlocked) return
-    let idleTimer = setTimeout(() => lockVault(), IDLE_LOCK_TIMEOUT_MS)
-    const resetIdle = (): void => {
-      clearTimeout(idleTimer)
-      idleTimer = setTimeout(() => lockVault(), IDLE_LOCK_TIMEOUT_MS)
-    }
-    const handleVisibility = (): void => {
-      if (document.visibilityState === 'hidden') {
-        clearTimeout(idleTimer)
-        lockVault()
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch('/api/auth', { method: 'GET', credentials: 'same-origin' })
+        if (res.ok) {
+          const data = (await res.json()) as { authenticated?: boolean }
+          if (!cancelled) setApiAuthenticated(Boolean(data.authenticated))
+        }
+      } catch {
+        // Server unreachable; allow local offline unlock
+      } finally {
+        if (!cancelled) setHydrated(true)
       }
-    }
-    const events: Array<keyof WindowEventMap> = [
-      'mousemove',
-      'mousedown',
-      'keydown',
-      'touchstart',
-      'scroll',
-    ]
-    for (const ev of events) {
-      window.addEventListener(ev, resetIdle, { passive: true })
-    }
-    document.addEventListener('visibilitychange', handleVisibility)
+    })()
     return () => {
-      clearTimeout(idleTimer)
-      for (const ev of events) window.removeEventListener(ev, resetIdle)
-      document.removeEventListener('visibilitychange', handleVisibility)
+      cancelled = true
     }
-  }, [isUnlocked, lockVault])
+  }, [isUnlocked])
 
   if (!hydrated) {
     return (
@@ -84,9 +58,7 @@ export const VaultLockGate = ({
     )
   }
 
-  if (isUnlocked) {
-    return <>{children}</>
-  }
+  if (isUnlocked) return <>{children}</>
 
   const isFirstRun: boolean = vaultVerifier === null
 
@@ -99,52 +71,46 @@ export const VaultLockGate = ({
       if (isFirstRun) {
         if (password.trim().length < 8) {
           setErrorMessage('Master password must be at least 8 characters.')
-          setIsSubmitting(false)
           return
         }
         if (password !== confirmPassword) {
           setErrorMessage('Master password confirmation does not match.')
-          setIsSubmitting(false)
           return
         }
       }
 
-      if (!apiAuthenticated) {
+      if (!apiAuthenticated && accessKey.trim()) {
         try {
-          const proof = await deriveAccessProof(password)
           const authRes = await fetch('/api/auth', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
-            body: JSON.stringify({ proof }),
+            body: JSON.stringify({ key: accessKey.trim() }),
           })
-
           if (authRes.ok) {
             setApiAuthenticated(true)
           } else if (authRes.status === 401) {
             const errBody = (await authRes.json().catch(() => ({}))) as { error?: string }
-            setErrorMessage(errBody.error ?? 'Invalid master password proof (401).')
-            setIsSubmitting(false)
+            setErrorMessage(errBody.error ?? 'Invalid access key (401).')
             return
           }
         } catch {
-          // If server is unreachable, proceed to unlock locally (Offline mode)
+          // Server unreachable; continue local unlock
         }
       }
 
       if (isFirstRun) {
         await setupMasterPassword(password)
-        setPassword('')
-        setConfirmPassword('')
-        return
-      }
-
-      const ok = await unlockVault(password)
-      if (!ok) {
-        setErrorMessage('Invalid master password. AES-GCM decryption failed.')
       } else {
-        setPassword('')
+        const ok = await unlockVault(password)
+        if (!ok) {
+          setErrorMessage('Invalid master password. AES-GCM decryption failed.')
+          return
+        }
       }
+      setPassword('')
+      setConfirmPassword('')
+      setAccessKey('')
     } catch (err: unknown) {
       setErrorMessage(err instanceof Error ? err.message : 'Unable to unlock vault')
     } finally {
@@ -156,19 +122,43 @@ export const VaultLockGate = ({
     <main className="min-h-[calc(100vh-65px)] flex items-center justify-center p-6">
       <div className="w-full max-w-md border border-slate-800 bg-slate-900/60 rounded-lg p-6 space-y-6">
         <div className="space-y-2">
-          <div className="inline-flex items-center gap-2 text-xs font-mono text-sky-400">
-            {isFirstRun ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-            <span>{isFirstRun ? 'First-Run Vault Setup' : 'Vault Locked · Secrets Isolated'}</span>
+          <div className="flex items-center justify-between">
+            <div className="inline-flex items-center gap-2 text-xs font-mono text-sky-400">
+              {isFirstRun ? <ShieldCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+              <span>{isFirstRun ? 'First-Run Vault Setup' : 'Vault Locked · Secrets Isolated'}</span>
+            </div>
+            {apiAuthenticated && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-400 bg-emerald-950/40 border border-emerald-800/60 rounded px-2 py-0.5">
+                <CheckCircle2 className="w-3 h-3" />
+                Session active
+              </span>
+            )}
           </div>
           <h1 className="text-xl font-bold tracking-tight text-slate-100">
             {isFirstRun ? 'Set Master Vault Password' : 'Unlock Ledgerly'}
           </h1>
           <p className="text-xs text-slate-400 leading-relaxed">
-            Enter your master password. Client derives PBKDF2 access proof for server sync and unlocks local AES-GCM ciphertext. Password never leaves your browser.
+            Enter your credentials. Master password decrypts local AES-GCM ciphertext in memory. Credentials never leave your browser unencrypted.
           </p>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          {!apiAuthenticated && (
+            <div>
+              <label htmlFor="vault-access-key" className="block text-xs font-medium text-slate-300 mb-1.5">
+                Access key
+              </label>
+              <input
+                id="vault-access-key"
+                type="password"
+                value={accessKey}
+                onChange={(e) => setAccessKey(e.target.value)}
+                placeholder="Enter server access key..."
+                className={inputClasses}
+              />
+            </div>
+          )}
+
           <div>
             <label htmlFor="vault-master-password" className="block text-xs font-medium text-slate-300 mb-1.5">
               Master Password
@@ -176,12 +166,12 @@ export const VaultLockGate = ({
             <input
               id="vault-master-password"
               type="password"
-              autoFocus
+              autoFocus={apiAuthenticated}
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder={isFirstRun ? 'Minimum 8 characters...' : 'Enter master password...'}
-              className="w-full px-3 py-2 text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+              className={inputClasses}
             />
           </div>
 
@@ -197,7 +187,7 @@ export const VaultLockGate = ({
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Re-enter master password..."
-                className="w-full px-3 py-2 text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+                className={inputClasses}
               />
             </div>
           )}

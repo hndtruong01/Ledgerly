@@ -1,11 +1,6 @@
 // types/wallet.ts — Domain types for wallets, derivation, chains, ERC-20 tokens, backups, and MongoDB sync
 
-export type BuiltinChainId =
-  | 'ethereum'
-  | 'bnb'
-  | 'polygon'
-  | 'arbitrum'
-  | 'base'
+export type BuiltinChainId = 'ethereum' | 'bnb' | 'polygon' | 'arbitrum' | 'base'
 
 export type SupportedChain = BuiltinChainId | (string & {})
 
@@ -138,6 +133,9 @@ export interface AddressChainBalanceRow {
   status: BalanceStatus
   error: string | null
   updatedAt: string | null
+  endpointUsed?: string | null
+  blockNumber?: number | null
+  latencyMs?: number | null
 }
 
 export interface FetchBalanceResult {
@@ -145,6 +143,9 @@ export interface FetchBalanceResult {
   formatted: string
   symbol: string
   rpcUrl: string
+  endpointUsed?: string
+  blockNumber?: number
+  latencyMs?: number
   fetchedAt: string
 }
 

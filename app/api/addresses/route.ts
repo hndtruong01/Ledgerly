@@ -1,13 +1,7 @@
-// app/api/addresses/route.ts — Protected CRUD API for wallet_addresses collection (never accepts/returns secrets)
+// app/api/addresses/route.ts — Public CRUD API for wallet_addresses collection (never accepts/returns secrets)
 
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import {
-  ACCESS_COOKIE_NAME,
-  checkRateLimit,
-  extractClientIp,
-  verifySessionCookieValue,
-} from '@/lib/auth'
 import {
   getWalletAddressesCollection,
   type WalletAddressDocument,
@@ -20,6 +14,8 @@ const FORBIDDEN_SECRET_KEYS = [
   'privateKey',
   'seed',
   'encryptedSecret',
+  'encryptedSecrets',
+  'plaintextSecret',
 ]
 
 const evmAddressRegex = /^0x[a-fA-F0-9]{40}$/
@@ -51,69 +47,28 @@ const toPublicDto = (doc: WalletAddressDocument) => ({
   createdAt: doc.createdAt,
 })
 
-const guardRequest = async (req: NextRequest): Promise<NextResponse | null> => {
-  const ip: string = extractClientIp(req.headers)
-  const rate = await checkRateLimit(ip)
-  if (!rate.allowed) {
-    return NextResponse.json(
-      { error: 'Rate limit exceeded', retryAfterSeconds: rate.retryAfterSeconds },
-      { status: 429 }
-    )
-  }
-
-  const cookieVal: string | undefined =
-    req.cookies.get(ACCESS_COOKIE_NAME)?.value
-  if (!verifySessionCookieValue(cookieVal)) {
-    return NextResponse.json(
-      { error: 'Unauthorized: Valid session cookie required' },
-      { status: 401 }
-    )
-  }
-
-  return null
-}
-
 const hasForbiddenSecretField = (obj: unknown): boolean => {
-  if (!obj || typeof obj !== 'object') {
-    return false
-  }
+  if (!obj || typeof obj !== 'object') return false
   return FORBIDDEN_SECRET_KEYS.some((key) => key in obj)
 }
 
-export async function GET(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = await guardRequest(req)
-  if (denied) {
-    return denied
-  }
-
+export async function GET(): Promise<NextResponse> {
   try {
     const col = await getWalletAddressesCollection()
-    const docs: WalletAddressDocument[] = await col
-      .find({}, { projection: { _id: 0 } })
-      .sort({ createdAt: -1 })
-      .toArray()
+    const docs = await col.find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray()
     return NextResponse.json({ addresses: docs.map(toPublicDto) })
   } catch (err: unknown) {
-    const message: string =
-      err instanceof Error ? err.message : 'Database query failed'
+    const message = err instanceof Error ? err.message : 'Database query failed'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = await guardRequest(req)
-  if (denied) {
-    return denied
-  }
-
   try {
     const rawBody: unknown = await req.json()
     if (hasForbiddenSecretField(rawBody)) {
       return NextResponse.json(
-        {
-          error:
-            'Security Policy Violation: Secrets, mnemonics, and private keys are never accepted.',
-        },
+        { error: 'Security Violation: Secrets and keys are never accepted.' },
         { status: 400 }
       )
     }
@@ -127,18 +82,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     const col = await getWalletAddressesCollection()
-    const chainClean: string = parsed.data.chain.trim().toLowerCase()
-    const addressLower: string = parsed.data.address.trim().toLowerCase()
+    const chainClean = parsed.data.chain.trim().toLowerCase()
+    const addressLower = parsed.data.address.trim().toLowerCase()
 
-    const duplicate = await col.findOne({
-      chain: chainClean,
-      addressLower,
-    })
+    const duplicate = await col.findOne({ chain: chainClean, addressLower })
     if (duplicate) {
-      return NextResponse.json(
-        { error: 'Duplicate EVM address for this chain' },
-        { status: 409 }
-      )
+      return NextResponse.json({ error: 'Duplicate EVM address for this chain' }, { status: 409 })
     }
 
     const doc: WalletAddressDocument = {
@@ -154,23 +103,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     await col.insertOne(doc)
     return NextResponse.json({ address: toPublicDto(doc) }, { status: 201 })
   } catch (err: unknown) {
-    const message: string =
-      err instanceof Error ? err.message : 'Failed to create address'
+    const message = err instanceof Error ? err.message : 'Create address failed'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
 
 export async function PATCH(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = await guardRequest(req)
-  if (denied) {
-    return denied
-  }
-
   try {
     const rawBody: unknown = await req.json()
     if (hasForbiddenSecretField(rawBody)) {
       return NextResponse.json(
-        { error: 'Secrets and keys are never accepted' },
+        { error: 'Security Violation: Secrets are never accepted.' },
         { status: 400 }
       )
     }
@@ -185,15 +128,11 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
 
     const col = await getWalletAddressesCollection()
     const updateFields: Partial<WalletAddressDocument> = {}
-    if (parsed.data.label !== undefined) {
-      updateFields.label = parsed.data.label.trim()
-    }
-    if (parsed.data.tracked !== undefined) {
-      updateFields.tracked = parsed.data.tracked
-    }
+    if (parsed.data.label !== undefined) updateFields.label = parsed.data.label.trim()
+    if (parsed.data.tracked !== undefined) updateFields.tracked = parsed.data.tracked
 
     const updated = await col.findOneAndUpdate(
-      { id: parsed.data.id },
+      { id: parsed.data.id.trim() },
       { $set: updateFields },
       { returnDocument: 'after', projection: { _id: 0 } }
     )
@@ -204,36 +143,28 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
 
     return NextResponse.json({ address: toPublicDto(updated) })
   } catch (err: unknown) {
-    const message: string =
-      err instanceof Error ? err.message : 'Failed to update address'
+    const message = err instanceof Error ? err.message : 'Update failed'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
 
 export async function DELETE(req: NextRequest): Promise<NextResponse> {
-  const denied: NextResponse | null = await guardRequest(req)
-  if (denied) {
-    return denied
-  }
-
   try {
-    const id: string | null = req.nextUrl.searchParams.get('id')
+    const { searchParams } = new URL(req.url)
+    const id = searchParams.get('id')?.trim()
     if (!id) {
-      return NextResponse.json(
-        { error: 'Missing required id query parameter' },
-        { status: 400 }
-      )
+      return NextResponse.json({ error: 'Missing id query parameter' }, { status: 400 })
     }
 
     const col = await getWalletAddressesCollection()
-    const res = await col.deleteOne({ id })
-    if (res.deletedCount === 0) {
+    const result = await col.deleteOne({ id })
+    if (result.deletedCount === 0) {
       return NextResponse.json({ error: 'Address not found' }, { status: 404 })
     }
-    return NextResponse.json({ deletedId: id })
+
+    return NextResponse.json({ success: true, id })
   } catch (err: unknown) {
-    const message: string =
-      err instanceof Error ? err.message : 'Failed to delete address'
+    const message = err instanceof Error ? err.message : 'Delete failed'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
