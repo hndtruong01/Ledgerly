@@ -34,6 +34,11 @@ export const Header = (): React.ReactElement => {
       active: pathname.startsWith('/wordlist'),
     },
     {
+      label: 'Recover',
+      href: '/recover',
+      active: pathname.startsWith('/recover'),
+    },
+    {
       label: 'Vanity',
       href: '/vanity',
       active: pathname.startsWith('/vanity'),
