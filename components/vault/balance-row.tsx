@@ -1,8 +1,8 @@
-// components/vault/balance-row.tsx — Single address balance row with endpoint, block, latency, and error state
+// components/vault/balance-row.tsx — Single address balance row with token columns, endpoint, block, and latency
 'use client'
 
 import { AlertCircle, RefreshCw } from 'lucide-react'
-import type { AddressChainBalanceRow, ChainConfig } from '@/types/wallet'
+import type { AddressChainBalanceRow, ChainConfig, Erc20TokenConfig } from '@/types/wallet'
 
 export interface TargetEntry {
   rowKey: string
@@ -15,6 +15,7 @@ export interface TargetEntry {
 export interface BalanceRowProps {
   target: TargetEntry
   chainMeta: ChainConfig
+  tokens: Erc20TokenConfig[]
   row?: AddressChainBalanceRow
   onRefresh: (target: TargetEntry) => void
 }
@@ -22,6 +23,7 @@ export interface BalanceRowProps {
 export const BalanceRow = ({
   target,
   chainMeta,
+  tokens,
   row,
   onRefresh,
 }: BalanceRowProps): React.ReactElement => {
@@ -34,16 +36,16 @@ export const BalanceRow = ({
 
   return (
     <tr className="hover:bg-slate-900/80 transition-colors border-b border-slate-800/80">
-      <td className="py-3.5 px-4 font-medium text-slate-100 whitespace-nowrap">
+      <td className="py-3 px-4 font-medium text-slate-100 whitespace-nowrap">
         {target.label}
       </td>
-      <td className="py-3.5 px-4 text-xs text-slate-300 whitespace-nowrap">
+      <td className="py-3 px-3 text-xs text-slate-300 whitespace-nowrap">
         {chainMeta.name}
       </td>
-      <td className="py-3.5 px-4 font-mono text-xs text-sky-400 tabular-nums">
+      <td className="py-3 px-4 font-mono text-xs text-sky-400 tabular-nums">
         {target.address}
       </td>
-      <td className="py-3.5 px-4 text-right font-mono text-sm tabular-nums whitespace-nowrap">
+      <td className="py-3 px-4 text-right font-mono text-sm tabular-nums whitespace-nowrap">
         {isLoading ? (
           <span className="text-slate-500 text-xs">Querying...</span>
         ) : row?.status === 'success' && row.nativeFormatted ? (
@@ -54,32 +56,52 @@ export const BalanceRow = ({
           <span className="text-slate-500">— {chainMeta.symbol}</span>
         )}
       </td>
-      <td className="py-3.5 px-4 text-xs font-mono tabular-nums">
+
+      {tokens.map((tok) => {
+        const tb = row?.tokenBalances?.find(
+          (b) => b.tokenId === tok.id || b.contractAddress.toLowerCase() === tok.contractAddress.toLowerCase()
+        )
+        return (
+          <td key={tok.id} className="py-3 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap">
+            {isLoading ? (
+              <span className="text-slate-600 text-xs">...</span>
+            ) : tb?.error ? (
+              <span className="text-rose-400 font-medium" title={tb.error}>
+                ERR
+              </span>
+            ) : tb?.formatted ? (
+              <span className="text-slate-200 font-medium">{tb.formatted}</span>
+            ) : (
+              <span className="text-slate-600">—</span>
+            )}
+          </td>
+        )
+      })}
+
+      <td className="py-3 px-3 text-xs font-mono tabular-nums">
         {cleanEndpoint ? (
           <div className="space-y-0.5">
-            <span className="text-slate-300 font-medium">{cleanEndpoint}</span>
+            <span className="text-slate-300 font-medium text-[11px]">{cleanEndpoint}</span>
             {row?.latencyMs !== undefined && row?.latencyMs !== null && (
-              <span className="block text-[11px] text-slate-500">
-                {row.latencyMs}ms
-              </span>
+              <span className="block text-[10px] text-slate-500">{row.latencyMs}ms</span>
             )}
           </div>
         ) : (
           <span className="text-slate-600">—</span>
         )}
       </td>
-      <td className="py-3.5 px-4 text-xs font-mono tabular-nums">
+      <td className="py-3 px-3 text-xs font-mono tabular-nums">
         {row?.blockNumber ? (
-          <span className="text-emerald-400">#{row.blockNumber}</span>
+          <span className="text-emerald-400 text-xs">#{row.blockNumber}</span>
         ) : (
           <span className="text-slate-600">—</span>
         )}
       </td>
-      <td className="py-3.5 px-4 text-xs">
+      <td className="py-3 px-3 text-xs">
         {isLoading ? (
-          <span className="text-sky-400 text-xs">Testing chainId & balance...</span>
+          <span className="text-sky-400 text-xs">Checking...</span>
         ) : isError ? (
-          <div className="flex items-start gap-1 text-rose-400 max-w-xs">
+          <div className="flex items-start gap-1 text-rose-400 max-w-[180px]">
             <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span className="text-[11px] leading-tight break-words">{row.error}</span>
           </div>
@@ -89,7 +111,7 @@ export const BalanceRow = ({
           <span className="text-slate-500 text-xs">Pending</span>
         )}
       </td>
-      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+      <td className="py-3 px-4 text-right whitespace-nowrap">
         <button
           type="button"
           disabled={isLoading}

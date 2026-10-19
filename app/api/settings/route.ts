@@ -57,6 +57,25 @@ const hasForbiddenKey = (obj: unknown): boolean => {
   return FORBIDDEN_SECRET_KEYS.some((k) => k in obj)
 }
 
+const DEFAULT_PRELOADED_TOKENS = [
+  {
+    id: 'tok_usdt_ethereum',
+    chain: 'ethereum',
+    contractAddress: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    symbol: 'USDT',
+    decimals: 6,
+    name: 'Tether USD',
+  },
+  {
+    id: 'tok_usdc_ethereum',
+    chain: 'ethereum',
+    contractAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    symbol: 'USDC',
+    decimals: 6,
+    name: 'USD Coin',
+  },
+]
+
 export async function GET(): Promise<NextResponse> {
   try {
     const col = await getAppSettingsCollection()
@@ -68,7 +87,7 @@ export async function GET(): Promise<NextResponse> {
           key: 'global',
           customChains: [],
           rpcUrls: getDefaultRpcUrls(),
-          tokens: [],
+          tokens: DEFAULT_PRELOADED_TOKENS,
           updatedAt: new Date().toISOString(),
         },
       })

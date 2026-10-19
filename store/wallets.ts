@@ -55,13 +55,32 @@ const createId = (prefix: string): string =>
     ? crypto.randomUUID()
     : `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
 
+export const DEFAULT_PRELOADED_TOKENS: Erc20TokenConfig[] = [
+  {
+    id: 'tok_usdt_ethereum',
+    chain: 'ethereum',
+    contractAddress: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    symbol: 'USDT',
+    decimals: 6,
+    name: 'Tether USD',
+  },
+  {
+    id: 'tok_usdc_ethereum',
+    chain: 'ethereum',
+    contractAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    symbol: 'USDC',
+    decimals: 6,
+    name: 'USD Coin',
+  },
+]
+
 export const useWalletStore = create<WalletStoreState>()(
   persist(
     (set, get) => ({
       wallets: [],
       trackedAddresses: [],
       customChains: [],
-      tokens: [],
+      tokens: [...DEFAULT_PRELOADED_TOKENS],
       encryptedSecrets: {},
       vaultVerifier: null,
       isUnlocked: false,
@@ -579,7 +598,10 @@ export const useWalletStore = create<WalletStoreState>()(
           ),
           trackedAddresses: typed?.trackedAddresses ?? [],
           customChains: typed?.customChains ?? [],
-          tokens: typed?.tokens ?? [],
+          tokens:
+            typed?.tokens && typed.tokens.length > 0
+              ? typed.tokens
+              : [...DEFAULT_PRELOADED_TOKENS],
           encryptedSecrets: enc,
           vaultVerifier: typed?.vaultVerifier ?? null,
           hasUploadedInitialLocal: typed?.hasUploadedInitialLocal ?? false,
