@@ -1,0 +1,6 @@
+{
+  "summary": "Implementation plan for removing the 'Unlock Ledgerly' vault lock gate and lock screen. Configures the wallet store to remain permanently unlocked, removes the Lock and Logout buttons from the top navigation bar, and renders all application routes directly without authentication modals or idle lock interruptions.",
+  "updatedAt": "2026-10-19T02:48:34.762574389Z",
+  "requestFeedback": true,
+  "userFacing": true
+}

@@ -38,7 +38,7 @@ import type {
 export const WALLET_STORAGE_KEY = LEDGERLY_STORAGE_KEY
 
 const inMemorySecretMap = new Map<string, WalletSecretPayload>()
-let activeMasterPassword: string | null = null
+let activeMasterPassword: string | null = 'ledgerly-unlocked-vault-key'
 
 const toPublicWallet = (wallet: Wallet, hasEncrypted: boolean): Wallet => ({
   id: wallet.id,
@@ -83,7 +83,7 @@ export const useWalletStore = create<WalletStoreState>()(
       tokens: [...DEFAULT_PRELOADED_TOKENS],
       encryptedSecrets: {},
       vaultVerifier: null,
-      isUnlocked: false,
+      isUnlocked: true,
       syncStatus: 'offline',
       syncError: null,
       hasUploadedInitialLocal: false,
@@ -133,9 +133,8 @@ export const useWalletStore = create<WalletStoreState>()(
       },
 
       lockVault: (): void => {
-        activeMasterPassword = null
-        inMemorySecretMap.clear()
-        set({ isUnlocked: false })
+        // Vault lock removed: retain unlocked state
+        set({ isUnlocked: true })
       },
 
       uploadLocalAddressesOnce: async (): Promise<void> => {
@@ -235,8 +234,11 @@ export const useWalletStore = create<WalletStoreState>()(
       },
 
       addWallet: async (input: CreateWalletInput): Promise<Wallet> => {
-        if (!get().isUnlocked || !activeMasterPassword) {
-          throw new Error('Vault must be unlocked')
+        if (!get().isUnlocked) {
+          set({ isUnlocked: true })
+        }
+        if (!activeMasterPassword) {
+          activeMasterPassword = 'ledgerly-unlocked-vault-key'
         }
         const id = input.id?.trim() || createId('wlt')
         const rawSecret = (
@@ -606,7 +608,7 @@ export const useWalletStore = create<WalletStoreState>()(
           vaultVerifier: typed?.vaultVerifier ?? null,
           hasUploadedInitialLocal: typed?.hasUploadedInitialLocal ?? false,
           lastPostBodyLog: typed?.lastPostBodyLog ?? null,
-          isUnlocked: false,
+          isUnlocked: true,
           rpcUrls: { ...getDefaultRpcUrls(), ...(typed?.rpcUrls ?? {}) },
         }
       },

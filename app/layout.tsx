@@ -1,7 +1,6 @@
-// app/layout.tsx — Root application shell for Ledgerly with Header and VaultLockGate
+// app/layout.tsx — Root application shell for Ledgerly with Header
 import type { Metadata } from 'next'
 import { Header } from '@/components/layout/header'
-import { VaultLockGate } from '@/components/vault/vault-lock-gate'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -34,7 +33,7 @@ export default function RootLayout({
         className="min-h-screen bg-slate-950 text-slate-100 font-sans antialiased selection:bg-sky-500/30 selection:text-sky-200"
       >
         <Header />
-        <VaultLockGate>{children}</VaultLockGate>
+        {children}
       </body>
     </html>
   )
