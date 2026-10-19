@@ -7,9 +7,7 @@ export const DEFAULT_RPC_TIMEOUT_MS = 8000
 export const DEFAULT_CHAIN_RPC_URLS: Record<string, string[]> = {
   ethereum: [
     'https://ethereum-rpc.publicnode.com',
-    'https://1rpc.io/eth',
-    'https://cloudflare-eth.com',
-    'https://eth.llamarpc.com',
+    'https://eth.drpc.org',
   ],
   bnb: [
     'https://bsc-dataseed.binance.org',
@@ -106,6 +104,16 @@ export const isValidRpcUrl = (url: string): boolean => {
   }
 }
 
+const REJECTED_ETH_ENDPOINTS = new Set([
+  'https://rpc.flashbots.net',
+  'https://eth.merkle.io',
+  'https://endpoints.omniatech.io/v1/eth/mainnet/public',
+  'https://1rpc.io/eth',
+  'https://cloudflare-eth.com',
+  'https://eth.llamarpc.com',
+  'https://rpc.ankr.com/eth',
+])
+
 export const getChainRpcUrls = (
   chainKey: string,
   userRpcMap?: ChainRpcMap
@@ -115,7 +123,7 @@ export const getChainRpcUrls = (
     const list = configured
       .split(/[\n,]+/)
       .map((u) => u.trim())
-      .filter(isValidRpcUrl)
+      .filter((u) => isValidRpcUrl(u) && !REJECTED_ETH_ENDPOINTS.has(u.replace(/\/+$/, '')))
     if (list.length > 0) return list
   }
   return DEFAULT_CHAIN_RPC_URLS[chainKey] ?? [

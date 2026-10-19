@@ -1,0 +1,193 @@
+// components/vault/wallet-balance-types.ts — Unified wallet & balance row types, batch tag extractor, and queued fetcher
+
+import {
+  enqueueBalanceRequest,
+  fetchErc20Balance,
+  fetchNativeBalance,
+  getCachedWalletBalance,
+  isRateLimitError,
+  resolveChainConfig,
+  setCachedWalletBalance,
+} from '@/lib/rpc'
+import type {
+  ChainConfig,
+  ChainRpcMap,
+  Erc20TokenConfig,
+  TrackedAddress,
+  Wallet,
+} from '@/types/wallet'
+
+export type ShortBalanceStatus = 'Not checked' | 'OK' | 'Rate limited' | 'Offline'
+
+export interface RowBalanceState {
+  eth: string | null
+  usdt: string | null
+  usdc: string | null
+  status: ShortBalanceStatus
+  isRefreshing?: boolean
+  errorTooltip: string | null
+  updatedAt: string | null
+  isStale: boolean
+  endpointUsed: string | null
+  blockNumber: number | null
+}
+
+export interface UnifiedWalletRow {
+  rowKey: string
+  walletId: string | null
+  trackedId: string | null
+  label: string
+  batchTag: string
+  address: string
+  chain: string
+  derivationPath: string
+  hasSecret: boolean
+  isTracked: boolean
+  createdAt: string
+}
+
+export type BalanceSortField = 'default' | 'eth_desc' | 'eth_asc' | 'usdt_desc' | 'usdc_desc'
+
+export const extractBatchTag = (label: string, isTrackedOnly: boolean): string => {
+  const trimmed = label.trim()
+  const prefixMatch = trimmed.match(/^([A-Za-z0-9]+)[-_#\s]\d+/)
+  if (prefixMatch?.[1]) {
+    return prefixMatch[1]
+  }
+  if (trimmed.toLowerCase().startsWith('recovered')) return 'Recovered'
+  if (trimmed.toLowerCase().startsWith('batch')) return 'Batch'
+  if (trimmed.toLowerCase().startsWith('vanity')) return 'Vanity'
+  if (isTrackedOnly || trimmed.includes('#')) return 'Derived'
+  return 'Manual'
+}
+
+export const buildUnifiedRows = (
+  wallets: Wallet[],
+  trackedAddresses: TrackedAddress[]
+): UnifiedWalletRow[] => {
+  const map = new Map<string, UnifiedWalletRow>()
+
+  for (const w of wallets) {
+    const key = `${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`
+    const matchingTracked = trackedAddresses.find(
+      (t) => t.chain.toLowerCase() === w.chain.toLowerCase() && t.address.trim().toLowerCase() === w.address.trim().toLowerCase()
+    )
+    map.set(key, {
+      rowKey: key,
+      walletId: w.id,
+      trackedId: matchingTracked?.id ?? null,
+      label: w.label,
+      batchTag: extractBatchTag(w.label, false),
+      address: w.address,
+      chain: w.chain,
+      derivationPath: w.derivationPath,
+      hasSecret: w.hasSecret,
+      isTracked: Boolean(matchingTracked?.tracked),
+      createdAt: w.createdAt,
+    })
+  }
+
+  for (const t of trackedAddresses) {
+    const key = `${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}`
+    if (!map.has(key)) {
+      map.set(key, {
+        rowKey: key,
+        walletId: null,
+        trackedId: t.id,
+        label: t.label,
+        batchTag: extractBatchTag(t.label, true),
+        address: t.address,
+        chain: t.chain,
+        derivationPath: t.derivationPath ?? "m/44'/60'/0'/0/0",
+        hasSecret: false,
+        isTracked: t.tracked,
+        createdAt: t.createdAt,
+      })
+    }
+  }
+
+  return Array.from(map.values())
+}
+
+export const fetchSingleRowBalanceQueued = async (params: {
+  row: UnifiedWalletRow
+  customChains: ChainConfig[]
+  tokens: Erc20TokenConfig[]
+  rpcUrls: ChainRpcMap
+  prevBalance?: RowBalanceState
+  bypassCache?: boolean
+}): Promise<RowBalanceState> => {
+  const { row, customChains, tokens, rpcUrls, prevBalance } = params
+  const cached = getCachedWalletBalance(row.chain, row.address)
+  if (cached && cached.isFresh && !params.bypassCache) {
+    return {
+      eth: cached.entry.eth,
+      usdt: cached.entry.usdt,
+      usdc: cached.entry.usdc,
+      status: 'OK',
+      isRefreshing: false,
+      errorTooltip: cached.entry.endpointUsed ? `Cached · ${cached.entry.endpointUsed}` : 'Cached (60s TTL)',
+      updatedAt: cached.entry.updatedAt,
+      isStale: false,
+      endpointUsed: cached.entry.endpointUsed,
+      blockNumber: cached.entry.blockNumber,
+    }
+  }
+
+  return enqueueBalanceRequest(async (): Promise<RowBalanceState> => {
+    const chainMeta = resolveChainConfig(row.chain, customChains)
+    const chainTokens = tokens.filter((t) => t.chain.toLowerCase() === row.chain.toLowerCase())
+    const usdtToken = chainTokens.find((t) => t.symbol.toUpperCase() === 'USDT')
+    const usdcToken = chainTokens.find((t) => t.symbol.toUpperCase() === 'USDC')
+
+    try {
+      const [nativeRes, usdtVal, usdcVal] = await Promise.all([
+        fetchNativeBalance({ address: row.address, chain: row.chain, userRpcMap: rpcUrls, symbol: chainMeta.symbol }),
+        usdtToken ? fetchErc20Balance({ walletAddress: row.address, token: usdtToken, userRpcMap: rpcUrls }) : Promise.resolve('0.0000'),
+        usdcToken ? fetchErc20Balance({ walletAddress: row.address, token: usdcToken, userRpcMap: rpcUrls }) : Promise.resolve('0.0000'),
+      ])
+
+      const nowIso = nativeRes.fetchedAt
+      setCachedWalletBalance(row.chain, row.address, {
+        eth: nativeRes.formatted,
+        usdt: usdtVal,
+        usdc: usdcVal,
+        updatedAt: nowIso,
+        fetchedAtMs: Date.now(),
+        endpointUsed: nativeRes.endpointUsed ?? nativeRes.rpcUrl,
+        blockNumber: nativeRes.blockNumber ?? null,
+        latencyMs: nativeRes.latencyMs ?? null,
+      })
+
+      return {
+        eth: nativeRes.formatted,
+        usdt: usdtVal,
+        usdc: usdcVal,
+        status: 'OK',
+        isRefreshing: false,
+        errorTooltip: `Endpoint: ${nativeRes.endpointUsed ?? nativeRes.rpcUrl} · Block #${nativeRes.blockNumber ?? 0} (${nativeRes.latencyMs ?? 0}ms)`,
+        updatedAt: nowIso,
+        isStale: false,
+        endpointUsed: nativeRes.endpointUsed ?? nativeRes.rpcUrl,
+        blockNumber: nativeRes.blockNumber ?? null,
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'RPC connection failed'
+      const badge: ShortBalanceStatus = isRateLimitError(msg) ? 'Rate limited' : 'Offline'
+      const fallback = cached?.entry
+      const hadPrevious = Boolean(prevBalance?.eth || fallback?.eth)
+      return {
+        eth: prevBalance?.eth ?? fallback?.eth ?? null,
+        usdt: prevBalance?.usdt ?? fallback?.usdt ?? null,
+        usdc: prevBalance?.usdc ?? fallback?.usdc ?? null,
+        status: badge,
+        isRefreshing: false,
+        errorTooltip: msg,
+        updatedAt: prevBalance?.updatedAt ?? fallback?.updatedAt ?? null,
+        isStale: hadPrevious,
+        endpointUsed: prevBalance?.endpointUsed ?? fallback?.endpointUsed ?? null,
+        blockNumber: prevBalance?.blockNumber ?? fallback?.blockNumber ?? null,
+      }
+    }
+  })
+}

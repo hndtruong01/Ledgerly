@@ -1,33 +1,25 @@
-// lib/rpc.ts — Hardened multi-chain RPC caller with chainId validation, failover, and retry
+// lib/rpc.ts — Hardened multi-chain RPC caller with 429 cooldowns, chainId validation, and failover
 
 import { decodeFunctionResult, encodeFunctionData, erc20Abi, formatEther, formatUnits } from 'viem'
-import {
-  DEFAULT_RPC_TIMEOUT_MS,
-  getChainRpcUrls,
-  isValidRpcUrl,
-  resolveChainConfig,
-} from '@/lib/rpc-constants'
-import type {
-  ChainConnectivityResult,
-  ChainRpcMap,
-  Erc20TokenConfig,
-  FetchBalanceResult,
-} from '@/types/wallet'
+import { DEFAULT_RPC_TIMEOUT_MS, getChainRpcUrls, isValidRpcUrl, resolveChainConfig } from '@/lib/rpc-constants'
+import { isEndpointCoolingDown, recordEndpoint429, recordEndpointSuccess } from '@/lib/rpc-queue'
+import type { ChainConnectivityResult, ChainRpcMap, Erc20TokenConfig, FetchBalanceResult } from '@/types/wallet'
 
 export * from '@/lib/rpc-constants'
+export * from '@/lib/rpc-queue'
 
-export const isPublicEvmAddress = (value: string): boolean => {
-  const trimmed = value.trim()
-  return !trimmed.includes(' ') && /^0x[a-fA-F0-9]{40}$/.test(trimmed)
-}
+export const isPublicEvmAddress = (value: string): boolean =>
+  !value.trim().includes(' ') && /^0x[a-fA-F0-9]{40}$/.test(value.trim())
 
 export const formatDecimalAmount = (raw: bigint, decimals: number = 18): string => {
   const full = decimals === 18 ? formatEther(raw) : formatUnits(raw, decimals)
   const [whole, fraction = ''] = full.split('.')
   if (!fraction) return `${whole}.0000`
-  const trimmed = fraction.slice(0, 6).replace(/0+$/, '')
-  return `${whole}.${trimmed.padEnd(4, '0')}`
+  return `${whole}.${fraction.slice(0, 6).replace(/0+$/, '').padEnd(4, '0')}`
 }
+
+export const isRateLimitError = (msg: string): boolean =>
+  /429|rate limit|too many requests/i.test(msg)
 
 const rpcPost = async (
   rpcUrl: string,
@@ -45,9 +37,14 @@ const rpcPost = async (
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       signal: controller.signal,
     })
+    if (res.status === 429) throw new Error(`RPC HTTP 429: Too Many Requests (${rpcUrl})`)
     if (!res.ok) throw new Error(`RPC HTTP ${res.status}: ${res.statusText}`)
-    const json = (await res.json()) as { result?: string; error?: { message?: string } }
-    if (json.error) throw new Error(json.error.message || 'JSON-RPC error')
+    const json = (await res.json()) as { result?: string; error?: { code?: number; message?: string } }
+    if (json.error) {
+      const errMsg = json.error.message || 'JSON-RPC error'
+      if (json.error.code === 429 || isRateLimitError(errMsg)) throw new Error(`RPC HTTP 429: ${errMsg}`)
+      throw new Error(errMsg)
+    }
     if (typeof json.result !== 'string') throw new Error(`Invalid ${method} response`)
     return json.result
   } finally {
@@ -73,8 +70,14 @@ export const executeHardenedRpcCall = async (params: {
   const candidateUrls = getChainRpcUrls(params.chain, params.userRpcMap)
   const timeoutMs = params.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS
   const errors: string[] = []
+  let skippedCooldown = 0
 
   for (const url of candidateUrls) {
+    if (isEndpointCoolingDown(url)) {
+      skippedCooldown += 1
+      errors.push(`${url}: HTTP 429 cooldown active`)
+      continue
+    }
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       const start = performance.now()
       try {
@@ -83,25 +86,31 @@ export const executeHardenedRpcCall = async (params: {
         if (observedChainId !== chainMeta.chainId) {
           throw new Error(`Chain ID mismatch: expected ${chainMeta.chainId}, got ${observedChainId}`)
         }
-
         const [resultHex, blockHex] = await Promise.all([
           rpcPost(url, params.method, params.rpcParams, timeoutMs),
           rpcPost(url, 'eth_blockNumber', [], timeoutMs).catch(() => '0x0'),
         ])
-
-        const latencyMs = Math.round(performance.now() - start)
-        const blockNumber = blockHex !== '0x0' ? Number(BigInt(blockHex)) : 0
-
-        return { resultHex, endpointUsed: url, blockNumber, latencyMs }
+        recordEndpointSuccess(url)
+        return {
+          resultHex,
+          endpointUsed: url,
+          blockNumber: blockHex !== '0x0' ? Number(BigInt(blockHex)) : 0,
+          latencyMs: Math.round(performance.now() - start),
+        }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Unknown RPC failure'
-        if (attempt === 2) {
-          errors.push(`${url}: ${msg}`)
+        if (isRateLimitError(msg)) {
+          const waitMs = recordEndpoint429(url)
+          errors.push(`${url}: HTTP 429 rate limited (cooldown ${Math.round(waitMs / 1000)}s)`)
+          break
         }
+        if (attempt === 2) errors.push(`${url}: ${msg}`)
       }
     }
   }
-
+  if (skippedCooldown > 0 && skippedCooldown === candidateUrls.length) {
+    throw new Error(`HTTP 429 Rate limited: All ${chainMeta.name} endpoints in cooldown. ${errors.join('; ')}`)
+  }
   throw new Error(`All RPC endpoints failed for ${chainMeta.name}. Details: ${errors.join('; ')}`)
 }
 
@@ -119,7 +128,6 @@ export const fetchNativeBalance = async (params: {
   }
   const chainMeta = resolveChainConfig(params.chain)
   const customMap = params.rpcUrl ? { [params.chain]: params.rpcUrl } : params.userRpcMap
-
   const callResult = await executeHardenedRpcCall({
     chain: params.chain,
     method: 'eth_getBalance',
@@ -127,7 +135,6 @@ export const fetchNativeBalance = async (params: {
     userRpcMap: customMap,
     timeoutMs: params.timeoutMs,
   })
-
   const wei = BigInt(callResult.resultHex)
   return {
     rawWei: wei.toString(10),
@@ -151,23 +158,9 @@ export const testChainConnectivity = async (
       rpcPost(rpcUrl, 'eth_chainId', [], timeoutMs),
       rpcPost(rpcUrl, 'eth_blockNumber', [], timeoutMs),
     ])
-    return {
-      chainIdHex,
-      chainIdNumber: Number(BigInt(chainIdHex)),
-      blockNumber: Number(BigInt(blockHex)),
-      latencyMs: Math.round(performance.now() - start),
-      ok: true,
-      error: null,
-    }
+    return { chainIdHex, chainIdNumber: Number(BigInt(chainIdHex)), blockNumber: Number(BigInt(blockHex)), latencyMs: Math.round(performance.now() - start), ok: true, error: null }
   } catch (err: unknown) {
-    return {
-      chainIdHex: '0x0',
-      chainIdNumber: 0,
-      blockNumber: 0,
-      latencyMs: Math.round(performance.now() - start),
-      ok: false,
-      error: err instanceof Error ? err.message : 'Connectivity check failed',
-    }
+    return { chainIdHex: '0x0', chainIdNumber: 0, blockNumber: 0, latencyMs: Math.round(performance.now() - start), ok: false, error: err instanceof Error ? err.message : 'Connectivity check failed' }
   }
 }
 
@@ -180,11 +173,7 @@ export const fetchErc20Balance = async (params: {
   if (!isPublicEvmAddress(params.walletAddress) || !isPublicEvmAddress(params.token.contractAddress)) {
     throw new Error('Invalid public address for ERC-20 balanceOf')
   }
-  const callData = encodeFunctionData({
-    abi: erc20Abi,
-    functionName: 'balanceOf',
-    args: [params.walletAddress.trim() as `0x${string}`],
-  })
+  const callData = encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [params.walletAddress.trim() as `0x${string}`] })
   const customMap = params.rpcUrl ? { [params.token.chain]: params.rpcUrl } : params.userRpcMap
   const callResult = await executeHardenedRpcCall({
     chain: params.token.chain,
@@ -192,11 +181,7 @@ export const fetchErc20Balance = async (params: {
     rpcParams: [{ to: params.token.contractAddress.trim(), data: callData }, 'latest'],
     userRpcMap: customMap,
   })
-  const rawBalance = decodeFunctionResult({
-    abi: erc20Abi,
-    functionName: 'balanceOf',
-    data: callResult.resultHex as `0x${string}`,
-  })
+  const rawBalance = decodeFunctionResult({ abi: erc20Abi, functionName: 'balanceOf', data: callResult.resultHex as `0x${string}` })
   return formatDecimalAmount(rawBalance, params.token.decimals)
 }
 

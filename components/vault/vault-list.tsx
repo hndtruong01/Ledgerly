@@ -1,233 +1,191 @@
-// components/vault/vault-list.tsx — Saved wallet directory with write-through edit, delete, sync, and 15s reveal
+// components/vault/vault-list.tsx — Unified Wallets & Balances table with search, batch filter, sort, 25-row pagination, and queued refresh
 'use client'
 
-import { useState } from 'react'
-import { Check, CloudOff, Copy, Edit3, RefreshCw, Trash2 } from 'lucide-react'
-import { resolveChainConfig } from '@/lib/rpc'
-import {
-  selectCustomChains,
-  selectWallets,
-  useWalletStore,
-} from '@/store/wallets'
-import { EphemeralSecretReveal } from '@/components/vault/secret-reveal-modal'
-import type { ChainConfig, Wallet, WalletSecretPayload } from '@/types/wallet'
+import { useCallback, useMemo, useState } from 'react'
+import { getCachedWalletBalance } from '@/lib/rpc'
+import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+import { VaultListPagination, VaultListToolbar } from '@/components/vault/vault-list-toolbar'
+import { type BalanceSortField, buildUnifiedRows, fetchSingleRowBalanceQueued, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
+import { WalletTableRow } from '@/components/vault/wallet-table-row'
+
+const PAGE_SIZE = 25
+const MAX_REFRESH_BATCH = 20
 
 export const VaultList = (): React.ReactElement => {
-  const wallets: Wallet[] = useWalletStore(selectWallets)
-  const customChains: ChainConfig[] = useWalletStore(selectCustomChains)
-  const syncStatus = useWalletStore((state) => state.syncStatus)
-  const syncError = useWalletStore((state) => state.syncError)
-  const syncWithMongo = useWalletStore((state) => state.syncWithMongo)
-  const updateWalletLabel = useWalletStore((state) => state.updateWalletLabel)
-  const removeWallet = useWalletStore((state) => state.removeWallet)
-  const revealSecret = useWalletStore((state) => state.revealSecret)
+  const wallets = useWalletStore(selectWallets)
+  const trackedAddresses = useWalletStore(selectTrackedAddresses)
+  const customChains = useWalletStore(selectCustomChains)
+  const tokens = useWalletStore(selectTokens)
+  const rpcUrls = useWalletStore(selectRpcUrls)
+  const updateWalletLabel = useWalletStore((s) => s.updateWalletLabel)
+  const removeWallet = useWalletStore((s) => s.removeWallet)
+  const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
+  const removeTrackedAddress = useWalletStore((s) => s.removeTrackedAddress)
+  const revealSecret = useWalletStore((s) => s.revealSecret)
 
-  const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [editingId, setEditingId] = useState<string | null>(null)
-  const [editLabelValue, setEditLabelValue] = useState<string>('')
   const [searchQuery, setSearchQuery] = useState<string>('')
+  const [batchFilter, setBatchFilter] = useState<string>('all')
+  const [hideZero, setHideZero] = useState<boolean>(false)
+  const [sortBy, setSortBy] = useState<BalanceSortField>('default')
+  const [page, setPage] = useState<number>(1)
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
+  const [isRefreshingBatch, setIsRefreshingBatch] = useState<boolean>(false)
 
-  const filteredWallets: Wallet[] = wallets.filter((wallet) => {
-    const q: string = searchQuery.trim().toLowerCase()
-    if (!q) return true
-    return (
-      wallet.label.toLowerCase().includes(q) ||
-      wallet.address.toLowerCase().includes(q) ||
-      wallet.chain.toLowerCase().includes(q)
-    )
-  })
+  const allRows = useMemo(() => buildUnifiedRows(wallets, trackedAddresses), [wallets, trackedAddresses])
+  const batchTags = useMemo(() => Array.from(new Set(allRows.map((r) => r.batchTag))).sort(), [allRows])
 
-  const handleCopyAddress = async (
-    id: string,
-    address: string
-  ): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(address)
-      setCopiedId(id)
-      setTimeout(() => setCopiedId(null), 2000)
-    } catch {
-      setCopiedId(null)
+  const resolvedBalances = useMemo(() => {
+    const next: Record<string, RowBalanceState> = { ...balances }
+    for (const r of allRows) {
+      if (!next[r.rowKey]) {
+        const cached = getCachedWalletBalance(r.chain, r.address)
+        if (cached) {
+          next[r.rowKey] = {
+            eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc,
+            status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached',
+            updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh,
+            endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber,
+          }
+        }
+      }
     }
+    return next
+  }, [allRows, balances])
+
+  const filteredAndSortedRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    const list = allRows.filter((row) => {
+      if (batchFilter !== 'all' && row.batchTag !== batchFilter) return false
+      if (q && !row.label.toLowerCase().includes(q) && !row.address.toLowerCase().includes(q) && !row.batchTag.toLowerCase().includes(q)) return false
+      if (hideZero) {
+        const b = resolvedBalances[row.rowKey]
+        if (b?.status === 'OK' && (parseFloat(b.eth || '0') || 0) === 0 && (parseFloat(b.usdt || '0') || 0) === 0 && (parseFloat(b.usdc || '0') || 0) === 0) return false
+      }
+      return true
+    })
+    if (sortBy === 'default') return list
+    return [...list].sort((a, b) => {
+      const ba = resolvedBalances[a.rowKey], bb = resolvedBalances[b.rowKey]
+      if (sortBy === 'eth_desc') return (parseFloat(bb?.eth || '0') || 0) - (parseFloat(ba?.eth || '0') || 0)
+      if (sortBy === 'eth_asc') return (parseFloat(ba?.eth || '0') || 0) - (parseFloat(bb?.eth || '0') || 0)
+      if (sortBy === 'usdt_desc') return (parseFloat(bb?.usdt || '0') || 0) - (parseFloat(ba?.usdt || '0') || 0)
+      if (sortBy === 'usdc_desc') return (parseFloat(bb?.usdc || '0') || 0) - (parseFloat(ba?.usdc || '0') || 0)
+      return 0
+    })
+  }, [allRows, searchQuery, batchFilter, hideZero, sortBy, resolvedBalances])
+
+  const totalPages = Math.max(1, Math.ceil(filteredAndSortedRows.length / PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
+  const pageRows = useMemo(() => filteredAndSortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filteredAndSortedRows, safePage])
+
+  const refreshSingleRow = useCallback(async (row: UnifiedWalletRow, bypassCache: boolean = false): Promise<void> => {
+    setBalances((prev) => ({
+      ...prev,
+      [row.rowKey]: {
+        eth: prev[row.rowKey]?.eth ?? null, usdt: prev[row.rowKey]?.usdt ?? null, usdc: prev[row.rowKey]?.usdc ?? null,
+        status: prev[row.rowKey]?.status ?? 'Not checked', isRefreshing: true,
+        errorTooltip: prev[row.rowKey]?.errorTooltip ?? 'Queued for balance refresh...',
+        updatedAt: prev[row.rowKey]?.updatedAt ?? null, isStale: Boolean(prev[row.rowKey]?.eth),
+        endpointUsed: prev[row.rowKey]?.endpointUsed ?? null, blockNumber: prev[row.rowKey]?.blockNumber ?? null,
+      },
+    }))
+    const nextState = await fetchSingleRowBalanceQueued({ row, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[row.rowKey], bypassCache })
+    setBalances((prev) => ({ ...prev, [row.rowKey]: nextState }))
+  }, [customChains, tokens, rpcUrls, resolvedBalances])
+
+  const handleRefreshSelected = async (): Promise<void> => {
+    if (isRefreshingBatch) return
+    const targetRows = selectedKeys.size > 0
+      ? allRows.filter((r) => selectedKeys.has(r.rowKey)).slice(0, MAX_REFRESH_BATCH)
+      : pageRows.slice(0, MAX_REFRESH_BATCH)
+    if (targetRows.length === 0) return
+    setIsRefreshingBatch(true)
+    try { await Promise.all(targetRows.map((r) => refreshSingleRow(r, false))) }
+    finally { setIsRefreshingBatch(false) }
   }
 
-  const handleSaveLabel = async (id: string): Promise<void> => {
-    if (editLabelValue.trim()) {
-      await updateWalletLabel(id, editLabelValue.trim())
-    }
-    setEditingId(null)
+  const handleToggleSelectRow = (rowKey: string): void => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev)
+      if (next.has(rowKey)) next.delete(rowKey)
+      else if (next.size < MAX_REFRESH_BATCH) next.add(rowKey)
+      return next
+    })
   }
+
+  const handleToggleSelectPage = (): void => {
+    const pageSlice = pageRows.slice(0, MAX_REFRESH_BATCH)
+    const allSelected = pageSlice.length > 0 && pageSlice.every((r) => selectedKeys.has(r.rowKey))
+    setSelectedKeys(allSelected ? new Set() : new Set(pageSlice.map((r) => r.rowKey)))
+  }
+
+  const totals = useMemo(() => filteredAndSortedRows.reduce((acc, r) => {
+    const b = resolvedBalances[r.rowKey]
+    acc.eth += parseFloat(b?.eth || '0') || 0
+    acc.usdt += parseFloat(b?.usdt || '0') || 0
+    acc.usdc += parseFloat(b?.usdc || '0') || 0
+    return acc
+  }, { eth: 0, usdt: 0, usdc: 0 }), [filteredAndSortedRows, resolvedBalances])
 
   return (
-    <section className="border border-slate-800 bg-slate-900/50 rounded-lg">
-      <div className="flex flex-wrap items-center justify-between gap-4 p-6 border-b border-slate-800">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-lg font-semibold text-slate-100">
-              Saved Wallets
-            </h2>
-            {syncStatus === 'offline' ? (
-              <span className="inline-flex items-center gap-1 text-xs text-amber-400">
-                <CloudOff className="w-3.5 h-3.5" />
-                <span>Offline Cache ({syncError ?? 'Local fallback active'})</span>
-              </span>
-            ) : (
-              <span className="text-xs text-emerald-400">
-                {syncStatus === 'syncing'
-                  ? 'Syncing with MongoDB...'
-                  : 'MongoDB Synced'}
-              </span>
-            )}
-          </div>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Addresses synced with MongoDB ·{' '}
-            <span className="font-mono tabular-nums">{wallets.length}</span>{' '}
-            records · Ciphertext in localStorage · Plaintext strictly in RAM
-          </p>
-        </div>
+    <section className="border border-slate-800 bg-slate-900/50 rounded-lg overflow-hidden">
+      <VaultListToolbar
+        visibleCount={filteredAndSortedRows.length} totalCount={allRows.length} pageCount={pageRows.length}
+        selectedCount={selectedKeys.size} maxRefreshBatch={MAX_REFRESH_BATCH} isRefreshingBatch={isRefreshingBatch}
+        searchQuery={searchQuery} onSearchChange={(q) => { setSearchQuery(q); setPage(1) }}
+        batchFilter={batchFilter} batchTags={batchTags} onBatchFilterChange={(b) => { setBatchFilter(b); setPage(1) }}
+        sortBy={sortBy} onSortChange={setSortBy} hideZero={hideZero} onHideZeroChange={(h) => { setHideZero(h); setPage(1) }}
+        onRefreshSelected={() => void handleRefreshSelected()}
+      />
 
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter by label, chain, or 0x..."
-            className="w-full sm:w-56 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
-          />
-          <button
-            type="button"
-            disabled={syncStatus === 'syncing'}
-            onClick={() => void syncWithMongo()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RefreshCw
-              className={`w-3.5 h-3.5 ${
-                syncStatus === 'syncing' ? 'animate-spin' : ''
-              }`}
-            />
-            <span>Sync</span>
-          </button>
-        </div>
-      </div>
-
-      {filteredWallets.length === 0 ? (
-        <div className="p-10 text-center">
-          <p className="text-sm text-slate-300 font-medium">
-            {wallets.length === 0
-              ? 'No wallets saved yet'
-              : 'No wallets match your filter'}
-          </p>
-          <p className="text-xs text-slate-500 mt-1">
-            Generate or import a BIP-39 mnemonic above to derive an EVM address
-            and encrypt its secret locally.
-          </p>
-        </div>
+      {pageRows.length === 0 ? (
+        <div className="p-10 text-center text-xs text-slate-400">No wallets or tracked addresses match your current filters.</div>
       ) : (
-        <div className="divide-y divide-slate-800">
-          {filteredWallets.map((wallet) => {
-            const chainMeta = resolveChainConfig(wallet.chain, customChains)
-
-            return (
-              <div
-                key={wallet.id}
-                className="p-5 flex flex-col lg:flex-row lg:items-start justify-between gap-4 hover:bg-slate-900/80 transition-colors"
-              >
-                <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {editingId === wallet.id ? (
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={editLabelValue}
-                          onChange={(e) => setEditLabelValue(e.target.value)}
-                          className="px-2 py-0.5 text-xs bg-slate-950 border border-sky-500 rounded text-slate-100"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveLabel(wallet.id)}
-                          className="px-2 py-0.5 text-xs bg-sky-400 text-slate-950 font-medium rounded cursor-pointer"
-                        >
-                          Save
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sm font-semibold text-slate-100">
-                          {wallet.label}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingId(wallet.id)
-                            setEditLabelValue(wallet.label)
-                          }}
-                          className="text-slate-500 hover:text-slate-300 cursor-pointer"
-                          title="Edit wallet label (writes through to MongoDB)"
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-                    <span className="text-xs text-slate-500">·</span>
-                    <span className="text-xs text-slate-400">
-                      {chainMeta.name}
-                    </span>
-                    <span className="text-xs text-slate-500">·</span>
-                    <span className="text-xs font-mono text-slate-400 tabular-nums">
-                      {wallet.derivationPath}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs sm:text-sm text-sky-400 tabular-nums break-all">
-                      {wallet.address}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleCopyAddress(wallet.id, wallet.address)
-                      }
-                      className="inline-flex items-center gap-1 px-2 py-1 text-xs text-slate-400 hover:text-slate-200 bg-slate-950 border border-slate-800 rounded transition-colors cursor-pointer"
-                    >
-                      {copiedId === wallet.id ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-400" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2 shrink-0">
-                  <EphemeralSecretReveal
-                    onResolveSecret={() => {
-                      const payload: WalletSecretPayload | null = revealSecret(
-                        wallet.id
-                      )
-                      return payload?.seedPhrase ?? payload?.secret ?? null
-                    }}
-                    buttonLabel="Reveal (15s)"
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => removeWallet(wallet.id)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-300 bg-slate-950 border border-slate-800 rounded-md hover:bg-rose-950/50 transition-colors cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Remove</span>
-                  </button>
-                </div>
-              </div>
-            )
-          })}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/70">
+                <th className="py-2.5 px-3 w-9">
+                  <input type="checkbox" checked={pageRows.slice(0, MAX_REFRESH_BATCH).length > 0 && pageRows.slice(0, MAX_REFRESH_BATCH).every((r) => selectedKeys.has(r.rowKey))} onChange={handleToggleSelectPage} title="Select up to 20 rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+                </th>
+                <th className="py-2.5 px-3">Label</th>
+                <th className="py-2.5 px-3">Batch</th>
+                <th className="py-2.5 px-3">Address</th>
+                <th className="py-2.5 px-3 text-right">ETH</th>
+                <th className="py-2.5 px-3 text-right">USDT</th>
+                <th className="py-2.5 px-3 text-right">USDC</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3">Last Checked</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800">
+              {pageRows.map((row) => (
+                <WalletTableRow
+                  key={row.rowKey} row={row} balance={resolvedBalances[row.rowKey]} selected={selectedKeys.has(row.rowKey)}
+                  onToggleSelect={handleToggleSelectRow} onSaveLabel={updateWalletLabel}
+                  onResolveSecret={(id) => { const p = revealSecret(id); return p?.seedPhrase ?? p?.secret ?? null }}
+                  onToggleTrack={(r) => toggleTrackedAddress({ address: r.address, chain: r.chain, label: r.label, derivationPath: r.derivationPath })}
+                  onRefreshRow={(r) => void refreshSingleRow(r, true)}
+                  onDeleteRow={(r) => { if (r.walletId) removeWallet(r.walletId); if (r.trackedId) removeTrackedAddress(r.trackedId) }}
+                />
+              ))}
+            </tbody>
+            <tfoot className="border-t-2 border-slate-700 bg-slate-950/90 text-xs font-semibold text-slate-200">
+              <tr>
+                <td className="py-2.5 px-3" colSpan={4}>Total ({filteredAndSortedRows.length} addresses)</td>
+                <td className="py-2.5 px-3 text-right font-mono tabular-nums">{totals.eth.toFixed(4)}</td>
+                <td className="py-2.5 px-3 text-right font-mono tabular-nums">{totals.usdt.toFixed(4)}</td>
+                <td className="py-2.5 px-3 text-right font-mono tabular-nums">{totals.usdc.toFixed(4)}</td>
+                <td className="py-2.5 px-3" colSpan={3}></td>
+              </tr>
+            </tfoot>
+          </table>
         </div>
       )}
+
+      <VaultListPagination page={safePage} totalPages={totalPages} pageSize={PAGE_SIZE} onPrev={() => setPage((p) => Math.max(1, p - 1))} onNext={() => setPage((p) => Math.min(totalPages, p + 1))} />
     </section>
   )
 }

@@ -1,161 +1,125 @@
-// scripts/check-eth.ts — End-to-end Ethereum mainnet native & ERC-20 token verification
+// scripts/check-eth.ts — Test candidate Ethereum mainnet RPC endpoints for native & ERC-20 balance reads
 
-import { decodeFunctionResult, encodeFunctionData, erc20Abi } from 'viem'
-import {
-  fetchNativeBalance,
-  formatDecimalAmount,
-  resolveChainConfig,
-} from '../lib/rpc'
+import { decodeFunctionResult, encodeFunctionData, erc20Abi, formatEther } from 'viem'
+import { formatDecimalAmount } from '../lib/rpc'
 
 const DEAD_ADDRESS = '0x000000000000000000000000000000000000dEaD'
 const TARGET_WHALE = '0x28C6c06298d514Db089934071355E5743bf21d60'
+const USDT_ADDR = '0xdAC17F958D2ee523a2206206994597C13D831ec7' as const
+const USDC_ADDR = '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' as const
 
-const TOKENS = [
-  {
-    name: 'USDT',
-    address: '0xdAC17F958D2ee523a2206206994597C13D831ec7' as const,
-  },
-  {
-    name: 'USDC',
-    address: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48' as const,
-  },
+const CANDIDATE_ENDPOINTS = [
+  'https://ethereum-rpc.publicnode.com',
+  'https://eth.drpc.org',
+  'https://rpc.flashbots.net',
+  'https://eth.merkle.io',
+  'https://endpoints.omniatech.io/v1/eth/mainnet/public',
+  'https://1rpc.io/eth',
+  'https://cloudflare-eth.com',
+  'https://eth.llamarpc.com',
 ]
 
-async function main(): Promise<void> {
-  const chainMeta = resolveChainConfig('ethereum')
-  const rpcUrl = chainMeta.defaultRpcUrl
+async function rpcPost(url: string, method: string, params: unknown[]): Promise<{ status: number; result?: string; error?: string }> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 8000)
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      signal: controller.signal,
+    })
+    if (!res.ok) {
+      return { status: res.status, error: `HTTP ${res.status}` }
+    }
+    const text = await res.text()
+    try {
+      const json = JSON.parse(text) as { result?: unknown; error?: { message?: string } }
+      if (json.error) {
+        return { status: res.status, error: json.error.message ?? 'JSON-RPC error' }
+      }
+      if (typeof json.result !== 'string' || !/^0x[0-9a-fA-F]+$/.test(json.result)) {
+        return { status: res.status, error: `Invalid hex result (${JSON.stringify(json.result).slice(0, 60)})` }
+      }
+      return { status: res.status, result: json.result }
+    } catch {
+      return { status: res.status, error: 'Non-JSON response' }
+    }
+  } catch (err: unknown) {
+    return { status: 0, error: err instanceof Error ? err.message : 'Network error' }
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
-  console.log('=== 1. Ethereum Mainnet Native Balance Verification ===')
-  console.log('Target Address:', DEAD_ADDRESS)
-  console.log('Configured Ethereum RPC URL:', rpcUrl)
+async function testEndpoint(url: string): Promise<boolean> {
+  const start = Date.now()
+  console.log(`\n------------------------------------------------------------`)
+  console.log(`Endpoint: ${url}`)
+  const chainIdRes = await rpcPost(url, 'eth_chainId', [])
+  if (!chainIdRes.result || chainIdRes.result.toLowerCase() !== '0x1') {
+    console.log(`Status: FAILED (eth_chainId: ${chainIdRes.error ?? chainIdRes.result ?? 'none'})`)
+    return false
+  }
 
-  const [chainIdRes, blockNumRes, balanceRes] = await Promise.all([
-    fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_chainId', params: [] }),
-    }).then((r) => r.json()),
-    fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'eth_blockNumber', params: [] }),
-    }).then((r) => r.json()),
-    fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 3,
-        method: 'eth_getBalance',
-        params: [DEAD_ADDRESS, 'latest'],
-      }),
-    }).then((r) => r.json()),
+  const [blockRes, balRes] = await Promise.all([
+    rpcPost(url, 'eth_blockNumber', []),
+    rpcPost(url, 'eth_getBalance', [DEAD_ADDRESS, 'latest']),
   ])
 
-  console.log('Raw eth_chainId Response:', JSON.stringify(chainIdRes))
-  console.log('Raw eth_blockNumber Response:', JSON.stringify(blockNumRes))
-  console.log('Raw eth_getBalance Response:', JSON.stringify(balanceRes))
+  if (!blockRes.result || !balRes.result) {
+    console.log(`Status: FAILED (block/balance: ${blockRes.error ?? balRes.error ?? 'missing'})`)
+    return false
+  }
 
-  const rawChainId: string = chainIdRes.result ?? 'unknown'
-  const rawBlockHex: string = blockNumRes.result ?? '0x0'
-  const rawBalanceHex: string = balanceRes.result ?? '0x0'
+  const callData = encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [TARGET_WHALE] })
+  const [usdtRes, usdcRes] = await Promise.all([
+    rpcPost(url, 'eth_call', [{ to: USDT_ADDR, data: callData }, 'latest']),
+    rpcPost(url, 'eth_call', [{ to: USDC_ADDR, data: callData }, 'latest']),
+  ])
 
-  const blockNumber = Number(BigInt(rawBlockHex))
-  const rawWei = BigInt(rawBalanceHex).toString(10)
+  if (!usdtRes.result || !usdcRes.result) {
+    console.log(`Status: FAILED (ERC-20 eth_call: ${usdtRes.error ?? usdcRes.error ?? 'missing'})`)
+    return false
+  }
 
-  const balanceResult = await fetchNativeBalance({
-    address: DEAD_ADDRESS,
-    chain: 'ethereum',
-  })
-
-  console.log('eth_chainId:', rawChainId)
-  console.log('eth_blockNumber:', blockNumber, `(${rawBlockHex})`)
-  console.log('Wei Value:', rawWei)
-  console.log('Formatted ETH Value:', balanceResult.formatted, balanceResult.symbol)
-  console.log('Endpoint Used:', balanceResult.endpointUsed)
-  console.log('Latency:', balanceResult.latencyMs, 'ms')
-
-  console.log('\n=== 2. ERC-20 Reads on Ethereum Mainnet ===')
-  console.log('Target Wallet Address:', TARGET_WHALE)
-
-  for (const token of TOKENS) {
-    console.log(`\n--- Inspecting ${token.name} (${token.address}) ---`)
-
-    const balData = encodeFunctionData({
-      abi: erc20Abi,
-      functionName: 'balanceOf',
-      args: [TARGET_WHALE],
-    })
-    const decData = encodeFunctionData({
-      abi: erc20Abi,
-      functionName: 'decimals',
-    })
-    const symData = encodeFunctionData({
-      abi: erc20Abi,
-      functionName: 'symbol',
-    })
-
-    const [rawBal, rawDec, rawSym] = await Promise.all([
-      fetch(rpcUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 10,
-          method: 'eth_call',
-          params: [{ to: token.address, data: balData }, 'latest'],
-        }),
-      }).then((r) => r.json()),
-      fetch(rpcUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 11,
-          method: 'eth_call',
-          params: [{ to: token.address, data: decData }, 'latest'],
-        }),
-      }).then((r) => r.json()),
-      fetch(rpcUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 12,
-          method: 'eth_call',
-          params: [{ to: token.address, data: symData }, 'latest'],
-        }),
-      }).then((r) => r.json()),
-    ])
-
-    console.log('Raw balanceOf hex response:', rawBal.result)
-    console.log('Raw decimals hex response:', rawDec.result)
-    console.log('Raw symbol hex response:', rawSym.result)
-
-    const balanceInt: bigint = decodeFunctionResult({
-      abi: erc20Abi,
-      functionName: 'balanceOf',
-      data: rawBal.result as `0x${string}`,
-    })
-    const decimalsInt: number = Number(
-      decodeFunctionResult({
-        abi: erc20Abi,
-        functionName: 'decimals',
-        data: rawDec.result as `0x${string}`,
-      })
+  try {
+    const blockNum = Number(BigInt(blockRes.result))
+    const ethVal = formatEther(BigInt(balRes.result))
+    const usdtVal = formatDecimalAmount(
+      decodeFunctionResult({ abi: erc20Abi, functionName: 'balanceOf', data: usdtRes.result as `0x${string}` }),
+      6
     )
-    const symbolStr: string = decodeFunctionResult({
-      abi: erc20Abi,
-      functionName: 'symbol',
-      data: rawSym.result as `0x${string}`,
-    })
+    const usdcVal = formatDecimalAmount(
+      decodeFunctionResult({ abi: erc20Abi, functionName: 'balanceOf', data: usdcRes.result as `0x${string}` }),
+      6
+    )
+    const latency = Date.now() - start
 
-    const formattedAmount = formatDecimalAmount(balanceInt, decimalsInt)
+    console.log(`Status: OK (${latency} ms)`)
+    console.log(`  eth_chainId:     ${chainIdRes.result}`)
+    console.log(`  eth_blockNumber: ${blockNum} (${blockRes.result})`)
+    console.log(`  dEaD ETH:        ${ethVal} ETH`)
+    console.log(`  Whale USDT:      ${usdtVal} USDT`)
+    console.log(`  Whale USDC:      ${usdcVal} USDC`)
+    return true
+  } catch (err: unknown) {
+    console.log(`Status: FAILED (Decode error: ${err instanceof Error ? err.message : 'unknown'})`)
+    return false
+  }
+}
 
-    console.log('Integer Balance Value (base units):', balanceInt.toString(10))
-    console.log('Decimals Integer:', decimalsInt)
-    console.log('Decoded Symbol:', symbolStr)
-    console.log('Formatted Amount:', formattedAmount, symbolStr)
+async function main(): Promise<void> {
+  console.log('=== Testing Candidate Ethereum Mainnet Endpoints ===')
+  const kept: string[] = []
+  for (const url of CANDIDATE_ENDPOINTS) {
+    const ok = await testEndpoint(url)
+    if (ok) kept.push(url)
+  }
+  console.log(`\n============================================================`)
+  console.log(`Verified & Kept Endpoints (${kept.length}/${CANDIDATE_ENDPOINTS.length}):`)
+  for (const u of kept) {
+    console.log(`  - ${u}`)
   }
 }
 
