@@ -1,197 +1,199 @@
-// lib/recovery-worker.ts — Web Worker for recovering 1 or 2 missing BIP-39 mnemonic words
+// lib/recovery-worker.ts — Resumable Web Worker for BIP-39 recovery (missing words, wrong word, adjacent swap)
 import { validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
-import { DEFAULT_DERIVATION_PATH, derive } from '@/lib/derive'
+import { DEFAULT_PATH_TEMPLATE, matchTargetAcrossIndexRange } from '@/lib/derive'
+import {
+  filterWordlistByHint,
+  type RecoveryCommand,
+  type RecoveryFoundResult,
+  type RecoveryProgressResult,
+  type RecoveryStartCommand,
+  type RecoveryWorkerEvent,
+} from '@/lib/recovery-helpers'
 
-export interface RecoveryStartCommand {
-  type: 'start'
-  knownWords: string[]
-  targetAddress: string
-  derivationPath?: string
+export type {
+  RecoveryCommand,
+  RecoveryFoundResult,
+  RecoveryProgressResult,
+  RecoveryStartCommand,
+  RecoveryWorkerEvent,
 }
 
-export type RecoveryCommand = RecoveryStartCommand | { type: 'stop' }
-
-export type RecoveryWorkerEvent =
-  | {
-      type: 'progress'
-      tested: number
-      total: number
-      validChecksums: number
-      elapsedMs: number
-      ratePerSec: number
-    }
-  | {
-      type: 'found'
-      phrase: string
-      recoveredWords: Array<{ index: number; word: string }>
-      address: string
-      tested: number
-      elapsedMs: number
-    }
-  | {
-      type: 'finished'
-      found: boolean
-      tested: number
-      elapsedMs: number
-    }
-  | { type: 'error'; message: string }
-
-export type RecoveryFoundResult = Extract<RecoveryWorkerEvent, { type: 'found' }>
-export type RecoveryProgressResult = Extract<RecoveryWorkerEvent, { type: 'progress' }>
+const CHUNK_SIZE = 2048
 
 let isRunning = false
+let isPaused = false
 let loopTimer: ReturnType<typeof setTimeout> | null = null
+let resumeStep: (() => void) | null = null
+let accumulatedMs = 0
+let lastResumeTimestamp = 0
+
+const getElapsedMs = (): number =>
+  accumulatedMs + (isRunning && !isPaused ? performance.now() - lastResumeTimestamp : 0)
+
+const stopLoop = (): void => {
+  isRunning = false
+  isPaused = false
+  resumeStep = null
+  if (loopTimer !== null) clearTimeout(loopTimer)
+  loopTimer = null
+}
 
 self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
-  const data = e.data
-  if (data.type === 'stop') {
-    isRunning = false
-    if (loopTimer) clearTimeout(loopTimer)
+  const cmd = e.data
+  if (cmd.type === 'stop') return stopLoop()
+  if (cmd.type === 'pause') {
+    if (isRunning && !isPaused) {
+      accumulatedMs = getElapsedMs()
+      isPaused = true
+      if (loopTimer !== null) clearTimeout(loopTimer)
+      loopTimer = null
+      resumeStep?.()
+    }
+    return
+  }
+  if (cmd.type === 'resume') {
+    if (isRunning && isPaused && resumeStep) {
+      isPaused = false
+      lastResumeTimestamp = performance.now()
+      loopTimer = setTimeout(resumeStep, 0)
+    }
     return
   }
 
-  if (data.type === 'start') {
-    const { knownWords, targetAddress, derivationPath = DEFAULT_DERIVATION_PATH } = data
-    const cleanTarget = targetAddress.trim().toLowerCase()
-    if (!cleanTarget || !cleanTarget.startsWith('0x') || cleanTarget.length !== 42) {
-      self.postMessage({ type: 'error', message: 'Target address must be a valid 42-character 0x EVM address.' })
-      return
-    }
+  stopLoop()
+  const {
+    mode,
+    knownWords,
+    targetAddress,
+    pathTemplate = DEFAULT_PATH_TEMPLATE,
+    indexFrom = 0,
+    indexTo = 0,
+    passphrase = '',
+    wrongWordPosition = 0,
+    hints = {},
+  } = cmd
 
-    const missingIndices = knownWords
-      .map((w, idx) => (!w || w.trim() === '?' || w.trim() === '' ? idx : -1))
-      .filter((idx) => idx !== -1)
-
-    if (missingIndices.length === 0) {
-      try {
-        const candidate = knownWords.join(' ')
-        const addr = derive(candidate, derivationPath).toLowerCase()
-        if (addr === cleanTarget) {
-          self.postMessage({
-            type: 'found',
-            phrase: candidate,
-            recoveredWords: [],
-            address: addr,
-            tested: 1,
-            elapsedMs: 1,
-          })
-        } else {
-          self.postMessage({ type: 'finished', found: false, tested: 1, elapsedMs: 1 })
-        }
-      } catch (err: unknown) {
-        self.postMessage({ type: 'error', message: err instanceof Error ? err.message : 'Invalid phrase' })
-      }
-      return
-    }
-
-    if (missingIndices.length > 2) {
-      self.postMessage({ type: 'error', message: 'Recovery supports at most 2 missing words.' })
-      return
-    }
-
-    isRunning = true
-    const totalCombinations = missingIndices.length === 1 ? wordlist.length : wordlist.length * wordlist.length
-    const startTime = performance.now()
-    let testedCount = 0
-    let validChecksumCount = 0
-
-    if (missingIndices.length === 1) {
-      const idx0 = missingIndices[0]
-      const words = [...knownWords]
-      for (let i = 0; i < wordlist.length; i += 1) {
-        words[idx0] = wordlist[i]
-        const candidate = words.join(' ')
-        testedCount += 1
-        if (validateMnemonic(candidate, wordlist)) {
-          validChecksumCount += 1
-          try {
-            const addr = derive(candidate, derivationPath).toLowerCase()
-            if (addr === cleanTarget) {
-              const elapsed = performance.now() - startTime
-              self.postMessage({
-                type: 'found',
-                phrase: candidate,
-                recoveredWords: [{ index: idx0, word: wordlist[i] }],
-                address: addr,
-                tested: testedCount,
-                elapsedMs: Math.round(elapsed),
-              })
-              isRunning = false
-              return
-            }
-          } catch {}
-        }
-      }
-      const elapsed = performance.now() - startTime
-      self.postMessage({ type: 'finished', found: false, tested: testedCount, elapsedMs: Math.round(elapsed) })
-      isRunning = false
-      return
-    }
-
-    // 2 missing words: process in chunks across outer loop to keep worker cancelable
-    const [idx0, idx1] = missingIndices
-    const words = [...knownWords]
-    let outerIdx = 0
-    const CHUNK_OUTER_SIZE = 32 // 32 * 2048 = 65,536 combinations per chunk
-
-    const processNextChunk = (): void => {
-      if (!isRunning) return
-      const outerLimit = Math.min(outerIdx + CHUNK_OUTER_SIZE, wordlist.length)
-
-      for (let o = outerIdx; o < outerLimit; o += 1) {
-        words[idx0] = wordlist[o]
-        for (let inner = 0; inner < wordlist.length; inner += 1) {
-          words[idx1] = wordlist[inner]
-          const candidate = words.join(' ')
-          testedCount += 1
-
-          if (validateMnemonic(candidate, wordlist)) {
-            validChecksumCount += 1
-            try {
-              const addr = derive(candidate, derivationPath).toLowerCase()
-              if (addr === cleanTarget) {
-                const elapsed = performance.now() - startTime
-                self.postMessage({
-                  type: 'found',
-                  phrase: candidate,
-                  recoveredWords: [
-                    { index: idx0, word: wordlist[o] },
-                    { index: idx1, word: wordlist[inner] },
-                  ],
-                  address: addr,
-                  tested: testedCount,
-                  elapsedMs: Math.round(elapsed),
-                })
-                isRunning = false
-                return
-              }
-            } catch {}
-          }
-        }
-      }
-
-      outerIdx = outerLimit
-      const elapsed = performance.now() - startTime
-      const rate = elapsed > 0 ? Math.round((testedCount / elapsed) * 1000) : 0
-
-      self.postMessage({
-        type: 'progress',
-        tested: testedCount,
-        total: totalCombinations,
-        validChecksums: validChecksumCount,
-        elapsedMs: Math.round(elapsed),
-        ratePerSec: rate,
-      })
-
-      if (outerIdx < wordlist.length) {
-        loopTimer = setTimeout(processNextChunk, 0)
-      } else {
-        self.postMessage({ type: 'finished', found: false, tested: testedCount, elapsedMs: Math.round(elapsed) })
-        isRunning = false
-      }
-    }
-
-    processNextChunk()
+  const cleanTarget = targetAddress.trim().toLowerCase()
+  if (!cleanTarget || !cleanTarget.startsWith('0x') || cleanTarget.length !== 42) {
+    self.postMessage({ type: 'error', message: 'Target address must be a valid 42-character 0x EVM address.' })
+    return
   }
+
+  const baseWords = knownWords.map((w) => (w ?? '').trim().toLowerCase())
+  const missingIndices = baseWords.map((w, idx) => (!w || w === '?' ? idx : -1)).filter((i) => i !== -1)
+
+  if (mode === 'missing' && missingIndices.length > 2) {
+    self.postMessage({ type: 'error', message: 'Recovery supports at most 2 missing words.' })
+    return
+  }
+  if (mode !== 'missing' && missingIndices.length > 0) {
+    self.postMessage({ type: 'error', message: 'Fill all word slots when using Wrong Word or Adjacent Swap mode.' })
+    return
+  }
+
+  const pos = Math.max(0, Math.min(baseWords.length - 1, wrongWordPosition))
+  const list0 =
+    mode === 'missing' && missingIndices.length >= 1
+      ? filterWordlistByHint(hints[missingIndices[0]])
+      : mode === 'wrong-word'
+        ? filterWordlistByHint(hints[pos])
+        : []
+  const list1 = mode === 'missing' && missingIndices.length === 2 ? filterWordlistByHint(hints[missingIndices[1]]) : []
+
+  const totalCandidates =
+    mode === 'missing'
+      ? missingIndices.length === 0
+        ? 1
+        : missingIndices.length === 1
+          ? list0.length
+          : list0.length * list1.length
+      : mode === 'wrong-word'
+        ? list0.length
+        : baseWords.length
+
+  isRunning = true
+  isPaused = false
+  accumulatedMs = 0
+  lastResumeTimestamp = performance.now()
+  let cursor = 0
+  let validChecksums = 0
+
+  const emitProgress = (): void => {
+    const elapsedMs = Math.max(1, Math.round(getElapsedMs()))
+    const ratePerSec = Math.round((cursor / elapsedMs) * 1000)
+    const etaSec = ratePerSec > 0 ? Math.max(0, totalCandidates - cursor) / ratePerSec : 0
+    self.postMessage({ type: 'progress', tested: cursor, total: totalCandidates, validChecksums, elapsedMs, ratePerSec, etaSec, paused: isPaused })
+  }
+
+  const stepChunk = (): void => {
+    if (!isRunning) return
+    if (isPaused) return emitProgress()
+
+    const limit = Math.min(cursor + CHUNK_SIZE, totalCandidates)
+    const workWords = [...baseWords]
+
+    while (cursor < limit) {
+      let recoveredWords: Array<{ index: number; word: string }> = []
+      if (mode === 'missing') {
+        if (missingIndices.length === 1) {
+          const w0 = list0[cursor]
+          workWords[missingIndices[0]] = w0
+          recoveredWords = [{ index: missingIndices[0], word: w0 }]
+        } else if (missingIndices.length === 2) {
+          const w0 = list0[Math.floor(cursor / list1.length)]
+          const w1 = list1[cursor % list1.length]
+          workWords[missingIndices[0]] = w0
+          workWords[missingIndices[1]] = w1
+          recoveredWords = [{ index: missingIndices[0], word: w0 }, { index: missingIndices[1], word: w1 }]
+        }
+      } else if (mode === 'wrong-word') {
+        workWords[pos] = list0[cursor]
+        recoveredWords = [{ index: pos, word: list0[cursor] }]
+      } else {
+        for (let k = 0; k < baseWords.length; k += 1) workWords[k] = baseWords[k]
+        if (cursor > 0) {
+          const s = cursor - 1
+          workWords[s] = baseWords[s + 1]
+          workWords[s + 1] = baseWords[s]
+          recoveredWords = [{ index: s, word: workWords[s] }, { index: s + 1, word: workWords[s + 1] }]
+        }
+      }
+
+      cursor += 1
+      const candidate = workWords.join(' ')
+
+      // Checksum prefilter before derivation
+      if (validateMnemonic(candidate, wordlist)) {
+        validChecksums += 1
+        try {
+          const matched = matchTargetAcrossIndexRange({ mnemonic: candidate, targetAddressLower: cleanTarget, pathTemplate, indexFrom, indexTo, passphrase })
+          if (matched) {
+            self.postMessage({
+              type: 'found',
+              phrase: candidate,
+              recoveredWords,
+              address: matched.address,
+              matchedPath: matched.path,
+              matchedIndex: matched.index,
+              tested: cursor,
+              elapsedMs: Math.max(1, Math.round(getElapsedMs())),
+            })
+            return stopLoop()
+          }
+        } catch {}
+      }
+    }
+
+    emitProgress()
+    if (cursor < totalCandidates) {
+      loopTimer = setTimeout(stepChunk, 0)
+    } else {
+      self.postMessage({ type: 'finished', found: false, tested: cursor, elapsedMs: Math.max(1, Math.round(getElapsedMs())) })
+      stopLoop()
+    }
+  }
+
+  resumeStep = stepChunk
+  stepChunk()
 }

@@ -1,29 +1,85 @@
-// components/vault/recovery-result-card.tsx — Display recovered mnemonic with word highlights and save action
+// components/vault/recovery-result-card.tsx — Masked recovered phrase with 15s auto-hide reveal, matched path/index, save to wallets, and no-match checklist
 'use client'
 
-import { useState } from 'react'
-import { Check, CheckCircle2, Copy, PlusCircle } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { AlertTriangle, Check, CheckCircle2, Copy, Eye, EyeOff, PlusCircle, ShieldCheck } from 'lucide-react'
 import { useWalletStore } from '@/store/wallets'
 
 interface RecoveryResultCardProps {
-  phrase: string
-  recoveredWords: Array<{ index: number; word: string }>
-  address: string
-  tested: number
-  elapsedMs: number
+  phrase: string; recoveredWords: Array<{ index: number; word: string }>
+  address: string; matchedPath: string; matchedIndex: number
+  tested: number; elapsedMs: number
 }
 
+const REVEAL_DURATION_SEC = 15
+
+const NO_MATCH_CAUSES = [
+  { title: 'Wrong order', detail: 'Words may be transposed in positions beyond adjacent pairs.' },
+  { title: 'Wrong word', detail: 'Another known word slot may contain a typo or substitution.' },
+  { title: 'Different path', detail: "Try switching between MetaMask (m/44'/60'/0'/0/{i}), Ledger Live (m/44'/60'/{i}'/0/0), and Legacy (m/44'/60'/0'/{i}) or widening the index range (0–20)." },
+  { title: 'Passphrase', detail: 'A BIP-39 passphrase (25th word) may have been used during wallet creation.' },
+  { title: 'Other chain', detail: 'The address may originate from a non-EVM curve or smart account.' },
+] as const
+
+export const RecoveryNoMatchCard = ({ tested, elapsedMs }: { tested: number; elapsedMs: number }): React.ReactElement => (
+  <div className="border border-amber-800/70 bg-amber-950/20 rounded-lg p-5 space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-900/50 pb-3">
+      <div className="flex items-center gap-2 text-amber-300">
+        <AlertTriangle className="w-5 h-5 shrink-0" />
+        <h3 className="text-sm font-semibold">No Match Found After Searching {tested.toLocaleString()} Candidates ({(elapsedMs / 1000).toFixed(2)}s)</h3>
+      </div>
+    </div>
+    <p className="text-xs text-slate-300 font-medium">Checklist of potential causes to verify:</p>
+    <ul className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+      {NO_MATCH_CAUSES.map((item) => (
+        <li key={item.title} className="flex items-start gap-2 p-2.5 rounded border border-slate-800 bg-slate-950/70 text-xs">
+          <span className="mt-0.5 w-4 h-4 rounded border border-amber-600/60 bg-amber-950/50 text-amber-300 flex items-center justify-center text-[10px] font-mono shrink-0">?</span>
+          <div>
+            <span className="font-semibold text-slate-100">{item.title}: </span>
+            <span className="text-slate-400">{item.detail}</span>
+          </div>
+        </li>
+      ))}
+    </ul>
+    <div className="flex items-center gap-2 pt-1 text-xs text-sky-300/90 font-medium">
+      <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
+      <span>Verify with a trusted offline wallet before funding.</span>
+    </div>
+  </div>
+)
+
 export const RecoveryResultCard = ({
-  phrase,
-  recoveredWords,
-  address,
-  tested,
-  elapsedMs,
+  phrase, recoveredWords, address, matchedPath, matchedIndex, tested, elapsedMs,
 }: RecoveryResultCardProps): React.ReactElement => {
   const addWallet = useWalletStore((state) => state.addWallet)
-  const [copiedType, setCopiedType] = useState<'phrase' | 'words' | null>(null)
+  const [isRevealed, setIsRevealed] = useState<boolean>(false)
+  const [secondsLeft, setSecondsLeft] = useState<number>(0)
+  const [copiedType, setCopiedType] = useState<'phrase' | null>(null)
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false)
   const [isSaving, setIsSaving] = useState<boolean>(false)
+
+  useEffect(() => {
+    if (!isRevealed) return
+    const interval = setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) { setIsRevealed(false); return 0 }
+        return prev - 1
+      })
+    }, 1000)
+    const handleVisibility = (): void => {
+      if (document.visibilityState === 'hidden') { setIsRevealed(false); setSecondsLeft(0) }
+    }
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [isRevealed])
+
+  const handleToggleReveal = (): void => {
+    if (isRevealed) { setIsRevealed(false); setSecondsLeft(0) }
+    else { setIsRevealed(true); setSecondsLeft(REVEAL_DURATION_SEC) }
+  }
 
   const words = phrase.split(' ')
   const recoveredIndices = new Set(recoveredWords.map((r) => r.index))
@@ -31,13 +87,6 @@ export const RecoveryResultCard = ({
   const handleCopyPhrase = async (): Promise<void> => {
     await navigator.clipboard.writeText(phrase)
     setCopiedType('phrase')
-    setTimeout(() => setCopiedType(null), 2000)
-  }
-
-  const handleCopyRecoveredWords = async (): Promise<void> => {
-    const text = recoveredWords.map((r) => `#${r.index + 1}: ${r.word}`).join(', ')
-    await navigator.clipboard.writeText(text)
-    setCopiedType('words')
     setTimeout(() => setCopiedType(null), 2000)
   }
 
@@ -49,7 +98,7 @@ export const RecoveryResultCard = ({
         label: `Recovered-${address.slice(0, 6)}`,
         chain: 'ethereum',
         address,
-        derivationPath: "m/44'/60'/0'/0/0",
+        derivationPath: matchedPath,
         seedPhrase: phrase,
       })
       setSavedSuccess(true)
@@ -63,50 +112,63 @@ export const RecoveryResultCard = ({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-900/60 pb-3">
         <div className="flex items-center gap-2 text-emerald-400">
           <CheckCircle2 className="w-5 h-5 shrink-0" />
-          <h3 className="text-base font-semibold text-slate-100">Seed Phrase Recovered Successfully!</h3>
+          <h3 className="text-base font-semibold text-slate-100">Seed Phrase Recovered Successfully</h3>
         </div>
         <div className="text-xs font-mono tabular-nums text-slate-400">
           Tested {tested.toLocaleString()} candidates in {(elapsedMs / 1000).toFixed(2)}s
         </div>
       </div>
 
-      <div className="space-y-2">
-        <span className="text-xs font-medium text-slate-300">Complete Recovered Mnemonic:</span>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 bg-slate-950/80 border border-slate-800 p-3 rounded-lg">
-          {words.map((w, idx) => {
-            const isRecovered = recoveredIndices.has(idx)
-            return (
-              <div
-                key={idx}
-                className={`flex items-center justify-between px-2.5 py-1.5 rounded text-xs font-mono border ${
-                  isRecovered
-                    ? 'bg-emerald-950/60 border-emerald-500/80 text-emerald-300 font-semibold shadow-[0_0_12px_rgba(16,185,129,0.2)]'
-                    : 'bg-slate-900/80 border-slate-800 text-slate-300'
-                }`}
-              >
-                <span className="text-[10px] text-slate-500 mr-1.5">{idx + 1}.</span>
-                <span className="truncate">{w}</span>
-              </div>
-            )
-          })}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-md bg-slate-950/80 border border-slate-800 text-xs font-mono">
+        <div>
+          <span className="text-slate-500 block text-[10px]">Matched Address</span>
+          <span className="text-sky-400 font-semibold break-all">{address}</span>
+        </div>
+        <div>
+          <span className="text-slate-500 block text-[10px]">Matched Derivation Path</span>
+          <span className="text-emerald-300 font-semibold">{matchedPath}</span>
+        </div>
+        <div>
+          <span className="text-slate-500 block text-[10px]">Matched Address Index</span>
+          <span className="text-amber-300 font-semibold">Index #{matchedIndex}</span>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
-        <div className="text-xs font-mono text-slate-400">
-          Derived Address: <span className="text-sky-400 select-all font-semibold">{address}</span>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-medium text-slate-300">
+            Recovered Mnemonic {isRevealed ? `(Auto-hides in ${secondsLeft}s)` : '(Masked)'}:
+          </span>
+          <button
+            type="button"
+            onClick={handleToggleReveal}
+            className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded border border-emerald-600/60 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/60 transition-colors cursor-pointer"
+          >
+            {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            <span>{isRevealed ? `Hide (${secondsLeft}s)` : 'Reveal (15s)'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 bg-slate-950/80 border border-slate-800 p-3 rounded-lg">
+          {words.map((w, idx) => (
+            <div
+              key={idx}
+              className={`flex items-center justify-between px-2.5 py-1.5 rounded text-xs font-mono border ${recoveredIndices.has(idx) ? 'bg-emerald-950/60 border-emerald-500/80 text-emerald-300 font-semibold' : 'bg-slate-900/80 border-slate-800 text-slate-300'}`}
+            >
+              <span className="text-[10px] text-slate-500 mr-1.5">{idx + 1}.</span>
+              <span className="truncate">{isRevealed ? w : '••••••'}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-emerald-900/50">
+        <div className="flex items-center gap-2 text-xs text-sky-300 font-medium">
+          <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
+          <span>Verify with a trusted offline wallet before funding.</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleCopyRecoveredWords()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
-          >
-            {copiedType === 'words' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
-            <span>Copy Recovered Word(s)</span>
-          </button>
-
           <button
             type="button"
             onClick={() => void handleCopyPhrase()}

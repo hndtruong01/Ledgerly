@@ -1,0 +1,198 @@
+// components/vault/recovery-options-bar.tsx — Recovery search modes, saved wallet target picker, path presets, index range, and passphrase
+'use client'
+
+import { useState } from 'react'
+import { Eye, EyeOff, KeyRound, Wallet as WalletIcon } from 'lucide-react'
+import { DERIVATION_PATH_PRESETS, type DerivationPresetId } from '@/lib/derive'
+import type { RecoverySearchMode } from '@/lib/recovery-helpers'
+import { useWalletStore } from '@/store/wallets'
+
+interface RecoveryOptionsBarProps {
+  wordCount: 12 | 24; onChangeWordCount: (count: 12 | 24) => void
+  targetAddress: string; onChangeTargetAddress: (addr: string) => void
+  mode: RecoverySearchMode; onChangeMode: (mode: RecoverySearchMode) => void
+  wrongWordPosition: number; onChangeWrongWordPosition: (pos: number) => void
+  presetId: DerivationPresetId; onChangePresetId: (id: DerivationPresetId) => void
+  indexFrom: number; indexTo: number; onChangeIndexRange: (from: number, to: number) => void
+  passphrase: string; onChangePassphrase: (val: string) => void
+  disabled: boolean
+}
+
+export const RecoveryOptionsBar = ({
+  wordCount, onChangeWordCount, targetAddress, onChangeTargetAddress,
+  mode, onChangeMode, wrongWordPosition, onChangeWrongWordPosition,
+  presetId, onChangePresetId, indexFrom, indexTo, onChangeIndexRange,
+  passphrase, onChangePassphrase, disabled,
+}: RecoveryOptionsBarProps): React.ReactElement => {
+  const wallets = useWalletStore((s) => s.wallets)
+  const trackedAddresses = useWalletStore((s) => s.trackedAddresses)
+  const [showPassphrase, setShowPassphrase] = useState<boolean>(false)
+
+  const savedTargets = [
+    ...wallets.map((w) => ({ id: w.id, label: w.label, address: w.address })),
+    ...trackedAddresses
+      .filter((t) => !wallets.some((w) => w.address.toLowerCase() === t.address.toLowerCase()))
+      .map((t) => ({ id: t.id, label: `${t.label} (Tracked)`, address: t.address })),
+  ]
+
+  const selectedSaved = savedTargets.some((t) => t.address.toLowerCase() === targetAddress.trim().toLowerCase())
+    ? targetAddress.trim()
+    : ''
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div className="md:col-span-5 space-y-1.5">
+          <label className="block text-xs font-medium text-slate-300">Expected Target EVM Address</label>
+          <input
+            type="text"
+            disabled={disabled}
+            value={targetAddress}
+            onChange={(e) => onChangeTargetAddress(e.target.value)}
+            placeholder="0x..."
+            className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+          />
+        </div>
+
+        <div className="md:col-span-4 space-y-1.5">
+          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-300">
+            <WalletIcon className="w-3.5 h-3.5 text-sky-400" />
+            <span>Pick target from saved wallets</span>
+          </label>
+          <select
+            disabled={disabled || savedTargets.length === 0}
+            value={selectedSaved}
+            onChange={(e) => { if (e.target.value) onChangeTargetAddress(e.target.value) }}
+            className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
+          >
+            <option value="">{savedTargets.length === 0 ? 'No saved wallets available' : 'Select a saved wallet...'}</option>
+            {savedTargets.map((item) => (
+              <option key={item.id} value={item.address}>
+                {item.label} — {item.address.slice(0, 8)}...{item.address.slice(-6)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="md:col-span-3 space-y-1.5">
+          <label className="block text-xs font-medium text-slate-300">Word Count</label>
+          <div className="flex rounded-md border border-slate-800 bg-slate-950 p-1">
+            {([12, 24] as const).map((n) => (
+              <button
+                key={n}
+                type="button"
+                disabled={disabled}
+                onClick={() => onChangeWordCount(n)}
+                className={`flex-1 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${wordCount === n ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                {n} Words
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-slate-800/80">
+        <div className="md:col-span-4 space-y-1.5">
+          <label className="block text-xs font-medium text-slate-300">Search Mode</label>
+          <div className="flex gap-1.5">
+            <select
+              disabled={disabled}
+              value={mode}
+              onChange={(e) => onChangeMode(e.target.value as RecoverySearchMode)}
+              className="flex-1 px-2.5 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+            >
+              <option value="missing">1. Missing Words (max 2)</option>
+              <option value="wrong-word">2. One Wrong Word (known position)</option>
+              <option value="adjacent-swap">3. Two Adjacent Words Swapped</option>
+            </select>
+            {mode === 'wrong-word' && (
+              <select
+                disabled={disabled}
+                value={wrongWordPosition}
+                onChange={(e) => onChangeWrongWordPosition(Number(e.target.value))}
+                title="Known wrong word position"
+                className="w-24 px-2 py-2 text-xs font-mono bg-slate-950 border border-sky-500/60 rounded-md text-sky-300 focus:outline-none"
+              >
+                {Array.from({ length: wordCount }, (_, i) => (
+                  <option key={i} value={i}>Slot #{i + 1}</option>
+                ))}
+              </select>
+            )}
+          </div>
+        </div>
+
+        <div className="md:col-span-4 space-y-1.5">
+          <label className="block text-xs font-medium text-slate-300">Derivation Path Preset</label>
+          <select
+            disabled={disabled}
+            value={presetId}
+            onChange={(e) => onChangePresetId(e.target.value as DerivationPresetId)}
+            className="w-full px-2.5 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+          >
+            {DERIVATION_PATH_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>{p.label}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="md:col-span-2 space-y-1.5">
+          <label className="block text-xs font-medium text-slate-300">Index Range (0–20)</label>
+          <div className="flex items-center gap-1">
+            <input
+              type="number"
+              min={0}
+              max={20}
+              disabled={disabled}
+              value={indexFrom}
+              onChange={(e) => {
+                const from = Math.max(0, Math.min(20, Number(e.target.value) || 0))
+                onChangeIndexRange(from, Math.max(from, indexTo))
+              }}
+              className="w-full px-2 py-2 text-xs font-mono text-center bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+            />
+            <span className="text-xs text-slate-500">–</span>
+            <input
+              type="number"
+              min={0}
+              max={20}
+              disabled={disabled}
+              value={indexTo}
+              onChange={(e) => {
+                const to = Math.max(0, Math.min(20, Number(e.target.value) || 0))
+                onChangeIndexRange(Math.min(indexFrom, to), to)
+              }}
+              className="w-full px-2 py-2 text-xs font-mono text-center bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+            />
+          </div>
+        </div>
+
+        <div className="md:col-span-2 space-y-1.5">
+          <label className="flex items-center gap-1 text-xs font-medium text-slate-300">
+            <KeyRound className="w-3 h-3 text-slate-400" />
+            <span>BIP-39 Passphrase</span>
+          </label>
+          <div className="relative flex items-center">
+            <input
+              type={showPassphrase ? 'text' : 'password'}
+              disabled={disabled}
+              value={passphrase}
+              onChange={(e) => onChangePassphrase(e.target.value)}
+              placeholder="Optional"
+              autoComplete="off"
+              className="w-full pl-2.5 pr-7 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassphrase((prev) => !prev)}
+              className="absolute right-2 text-slate-500 hover:text-slate-300 cursor-pointer"
+              title={showPassphrase ? 'Hide passphrase' : 'Show passphrase'}
+            >
+              {showPassphrase ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

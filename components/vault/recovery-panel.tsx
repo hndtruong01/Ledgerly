@@ -1,78 +1,125 @@
-// components/vault/recovery-panel.tsx — Missing BIP-39 mnemonic word recovery orchestrator with Web Worker
+// components/vault/recovery-panel.tsx — BIP-39 mnemonic recovery orchestrator with single Web Worker, pause/cancel, and auto-clear
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Search, Square } from 'lucide-react'
-import type {
-  RecoveryFoundResult,
-  RecoveryProgressResult,
-  RecoveryStartCommand,
-  RecoveryWorkerEvent,
-} from '@/lib/recovery-worker'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertCircle, Pause, Play, Search, ShieldCheck, Square } from 'lucide-react'
 import { RecoveryGrid } from '@/components/vault/recovery-grid'
-import { RecoveryResultCard } from '@/components/vault/recovery-result-card'
+import { RecoveryOptionsBar } from '@/components/vault/recovery-options-bar'
+import { RecoveryNoMatchCard, RecoveryResultCard } from '@/components/vault/recovery-result-card'
+import { RecoveryStatusBar } from '@/components/vault/recovery-status-bar'
+import { DERIVATION_PATH_PRESETS, type DerivationPresetId } from '@/lib/derive'
+import {
+  computeRecoveryMetrics,
+  formatDurationEstimate,
+  type RecoveryCellHint,
+  type RecoveryFoundResult,
+  type RecoveryProgressResult,
+  type RecoverySearchMode,
+  type RecoveryStartCommand,
+  type RecoveryWorkerEvent,
+} from '@/lib/recovery-helpers'
+
+const IDLE_TIMEOUT_MS = 5 * 60 * 1000
 
 export const RecoveryPanel = (): React.ReactElement => {
   const [wordCount, setWordCount] = useState<12 | 24>(12)
   const [targetAddress, setTargetAddress] = useState<string>('')
-  const [derivationPath] = useState<string>("m/44'/60'/0'/0/0")
+  const [mode, setMode] = useState<RecoverySearchMode>('missing')
+  const [wrongWordPosition, setWrongWordPosition] = useState<number>(0)
+  const [presetId, setPresetId] = useState<DerivationPresetId>('metamask')
+  const [indexFrom, setIndexFrom] = useState<number>(0)
+  const [indexTo, setIndexTo] = useState<number>(0)
+  const [passphrase, setPassphrase] = useState<string>('')
   const [words, setWords] = useState<string[]>(() => Array.from({ length: 12 }, () => ''))
+  const [hints, setHints] = useState<Record<number, RecoveryCellHint>>({})
 
   const [isSearching, setIsSearching] = useState<boolean>(false)
+  const [isPaused, setIsPaused] = useState<boolean>(false)
   const [progressData, setProgressData] = useState<RecoveryProgressResult | null>(null)
   const [foundResult, setFoundResult] = useState<RecoveryFoundResult | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [exhaustedNotFound, setExhaustedNotFound] = useState<boolean>(false)
+  const [noMatchStats, setNoMatchStats] = useState<{ tested: number; elapsedMs: number } | null>(null)
 
   const workerRef = useRef<Worker | null>(null)
 
-  useEffect(() => {
-    return () => {
-      workerRef.current?.terminate()
-      workerRef.current = null
-    }
+  const terminateWorker = useCallback((): void => {
+    workerRef.current?.terminate()
+    workerRef.current = null
+    setIsSearching(false)
+    setIsPaused(false)
   }, [])
+
+  const handleResetAll = useCallback((): void => {
+    terminateWorker()
+    setWords(Array.from({ length: wordCount }, () => ''))
+    setHints({})
+    setPassphrase('')
+    setTargetAddress('')
+    setProgressData(null)
+    setFoundResult(null)
+    setErrorMessage(null)
+    setNoMatchStats(null)
+  }, [terminateWorker, wordCount])
+
+  useEffect(() => {
+    let idleTimer: ReturnType<typeof setTimeout> = setTimeout(handleResetAll, IDLE_TIMEOUT_MS)
+    const resetIdle = (): void => { clearTimeout(idleTimer); idleTimer = setTimeout(handleResetAll, IDLE_TIMEOUT_MS) }
+    const handleVisibility = (): void => { if (document.visibilityState === 'hidden') handleResetAll() }
+    const events = ['mousemove', 'keydown', 'mousedown', 'touchstart'] as const
+    events.forEach((ev) => window.addEventListener(ev, resetIdle, { passive: true }))
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      clearTimeout(idleTimer)
+      events.forEach((ev) => window.removeEventListener(ev, resetIdle))
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [handleResetAll])
+
+  useEffect(() => () => terminateWorker(), [terminateWorker])
+
+  const activePreset = DERIVATION_PATH_PRESETS.find((p) => p.id === presetId) ?? DERIVATION_PATH_PRESETS[0]
+
+  const metrics = useMemo(
+    () => computeRecoveryMetrics({ words, wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, liveRatePerSec: progressData?.ratePerSec }),
+    [words, wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, progressData?.ratePerSec]
+  )
 
   const handleChangeWordCount = (count: 12 | 24): void => {
     setWordCount(count)
     setWords((prev) => Array.from({ length: count }, (_, i) => prev[i] ?? ''))
+    setWrongWordPosition((prev) => Math.min(prev, count - 1))
     setFoundResult(null)
-    setExhaustedNotFound(false)
+    setNoMatchStats(null)
   }
 
   const handlePasteFullPhrase = (phrase: string): void => {
     const tokens = phrase.trim().split(/[\s,]+/).filter(Boolean)
-    setWords(Array.from({ length: wordCount }, (_, i) => tokens[i] ?? '?'))
+    setWords(Array.from({ length: wordCount }, (_, i) => tokens[i]?.toLowerCase() ?? '?'))
     setFoundResult(null)
-    setExhaustedNotFound(false)
+    setNoMatchStats(null)
   }
 
   const handleStartSearch = (): void => {
     const cleanAddr = targetAddress.trim().toLowerCase()
     if (!cleanAddr || !cleanAddr.startsWith('0x') || cleanAddr.length !== 42) {
-      setErrorMessage('Enter a valid 42-character 0x Ethereum target address.')
-      return
+      return setErrorMessage('Enter a valid 42-character 0x Ethereum target address.')
     }
-
-    const currentWords = words.slice(0, wordCount)
-    const missing = currentWords.filter((w) => !w || w.trim() === '?' || w.trim() === '')
-    if (missing.length > 2) {
-      setErrorMessage(`Found ${missing.length} missing words. Maximum 2 missing words supported.`)
-      return
+    if (metrics.invalidCells.length > 0) {
+      return setErrorMessage(`Fix ${metrics.invalidCells.length} word(s) not in the BIP-39 wordlist before starting.`)
+    }
+    if (mode === 'missing' && metrics.exceedsMissingCap) {
+      return setErrorMessage(`Found ${metrics.missingCount} missing words. Maximum 2 missing words supported.`)
+    }
+    if (mode !== 'missing' && metrics.missingCount > 0) {
+      return setErrorMessage('Fill all word positions when using Wrong Word or Adjacent Swap mode.')
     }
 
     setErrorMessage(null)
     setFoundResult(null)
-    setExhaustedNotFound(false)
-    setProgressData({
-      type: 'progress',
-      tested: 0,
-      total: missing.length === 1 ? 2048 : missing.length === 0 ? 1 : 4194304,
-      ratePerSec: 0,
-      elapsedMs: 0,
-      validChecksums: 0,
-    })
+    setNoMatchStats(null)
+    setProgressData({ type: 'progress', tested: 0, total: metrics.phraseCombinations, validChecksums: 0, elapsedMs: 0, ratePerSec: 0, etaSec: metrics.estimatedSeconds, paused: false })
     setIsSearching(true)
+    setIsPaused(false)
 
     workerRef.current?.terminate()
     const worker = new Worker(new URL('@/lib/recovery-worker.ts', import.meta.url), { type: 'module' })
@@ -80,38 +127,23 @@ export const RecoveryPanel = (): React.ReactElement => {
 
     worker.onmessage = (e: MessageEvent<RecoveryWorkerEvent>) => {
       const ev = e.data
-      if (ev.type === 'progress') {
-        setProgressData(ev)
-      } else if (ev.type === 'found') {
-        setFoundResult(ev)
-        setIsSearching(false)
-        workerRef.current?.terminate()
-        workerRef.current = null
-      } else if (ev.type === 'finished') {
-        setIsSearching(false)
-        if (!ev.found) setExhaustedNotFound(true)
-        workerRef.current?.terminate()
-        workerRef.current = null
-      } else if (ev.type === 'error') {
-        setIsSearching(false)
-        setErrorMessage(ev.message)
-      }
+      if (ev.type === 'progress') { setProgressData(ev); setIsPaused(ev.paused) }
+      else if (ev.type === 'found') { setFoundResult(ev); terminateWorker() }
+      else if (ev.type === 'finished') { if (!ev.found) setNoMatchStats({ tested: ev.tested, elapsedMs: ev.elapsedMs }); terminateWorker() }
+      else if (ev.type === 'error') { setErrorMessage(ev.message); terminateWorker() }
     }
 
     const cmd: RecoveryStartCommand = {
-      type: 'start',
-      knownWords: currentWords,
-      targetAddress: cleanAddr,
-      derivationPath,
+      type: 'start', mode, knownWords: words.slice(0, wordCount), targetAddress: cleanAddr,
+      pathTemplate: activePreset.template, indexFrom, indexTo, passphrase, wrongWordPosition, hints,
     }
     worker.postMessage(cmd)
   }
 
-  const handleStopSearch = (): void => {
-    workerRef.current?.postMessage({ type: 'stop' })
-    workerRef.current?.terminate()
-    workerRef.current = null
-    setIsSearching(false)
+  const handleTogglePause = (): void => {
+    if (!workerRef.current || !isSearching) return
+    workerRef.current.postMessage({ type: isPaused ? 'resume' : 'pause' })
+    setIsPaused((prev) => !prev)
   }
 
   const percent = progressData && progressData.total > 0 ? Math.min(100, (progressData.tested / progressData.total) * 100) : 0
@@ -119,47 +151,24 @@ export const RecoveryPanel = (): React.ReactElement => {
   return (
     <div className="space-y-6">
       <div className="border border-slate-800 bg-slate-900/50 rounded-lg p-6 space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="md:col-span-2 space-y-1.5">
-            <label className="block text-xs font-medium text-slate-300">Expected Target EVM Address</label>
-            <input
-              type="text"
-              disabled={isSearching}
-              value={targetAddress}
-              onChange={(e) => setTargetAddress(e.target.value)}
-              placeholder="0x..."
-              className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
-            />
-          </div>
+        <RecoveryOptionsBar
+          wordCount={wordCount} onChangeWordCount={handleChangeWordCount}
+          targetAddress={targetAddress} onChangeTargetAddress={setTargetAddress}
+          mode={mode} onChangeMode={setMode}
+          wrongWordPosition={wrongWordPosition} onChangeWrongWordPosition={setWrongWordPosition}
+          presetId={presetId} onChangePresetId={setPresetId}
+          indexFrom={indexFrom} indexTo={indexTo} onChangeIndexRange={(from, to) => { setIndexFrom(from); setIndexTo(to) }}
+          passphrase={passphrase} onChangePassphrase={setPassphrase}
+          disabled={isSearching}
+        />
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-slate-300">Word Count</label>
-            <div className="flex rounded-md border border-slate-800 bg-slate-950 p-1">
-              {(['12', '24'] as const).map((cnt) => {
-                const n = Number(cnt) as 12 | 24
-                return (
-                  <button
-                    key={cnt}
-                    type="button"
-                    disabled={isSearching}
-                    onClick={() => handleChangeWordCount(n)}
-                    className={`flex-1 py-1 text-xs font-medium rounded transition-colors ${wordCount === n ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
-                  >
-                    {cnt} Words
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        </div>
+        <RecoveryStatusBar metrics={metrics} mode={mode} wrongWordPosition={wrongWordPosition} />
 
         <RecoveryGrid
-          wordCount={wordCount}
-          words={words}
+          wordCount={wordCount} words={words} hints={hints} mode={mode} wrongWordPosition={wrongWordPosition}
           onChangeWord={(idx, val) => setWords((prev) => { const n = [...prev]; n[idx] = val; return n })}
-          onPasteFullPhrase={handlePasteFullPhrase}
-          onClearAll={() => setWords(Array.from({ length: wordCount }, () => ''))}
-          disabled={isSearching}
+          onChangeHint={(idx, h) => setHints((prev) => ({ ...prev, [idx]: h }))}
+          onPasteFullPhrase={handlePasteFullPhrase} onResetAll={handleResetAll} disabled={isSearching}
         />
 
         {errorMessage && (
@@ -169,50 +178,48 @@ export const RecoveryPanel = (): React.ReactElement => {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-slate-800">
-          <span className="text-xs text-slate-400 font-mono">Path: {derivationPath}</span>
-          {!isSearching ? (
-            <button
-              type="button"
-              onClick={handleStartSearch}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md transition-colors cursor-pointer"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Search Missing Words</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleStopSearch}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-md transition-colors cursor-pointer"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-              <span>Stop Search</span>
-            </button>
-          )}
+        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-800">
+          <div className="flex items-center gap-2 text-xs text-sky-300/90 font-medium">
+            <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
+            <span>Verify with a trusted offline wallet before funding.</span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!isSearching ? (
+              <button type="button" disabled={metrics.exceedsMissingCap} onClick={handleStartSearch} className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md transition-colors cursor-pointer">
+                <Search className="w-3.5 h-3.5" />
+                <span>Start Recovery Search</span>
+              </button>
+            ) : (
+              <>
+                <button type="button" onClick={handleTogglePause} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md transition-colors cursor-pointer">
+                  {isPaused ? <Play className="w-3.5 h-3.5 text-emerald-400" /> : <Pause className="w-3.5 h-3.5 text-amber-400" />}
+                  <span>{isPaused ? 'Resume' : 'Pause'}</span>
+                </button>
+                <button type="button" onClick={terminateWorker} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-md transition-colors cursor-pointer">
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>Cancel</span>
+                </button>
+              </>
+            )}
+          </div>
         </div>
 
         {isSearching && progressData && (
           <div className="space-y-2 pt-2 border-t border-slate-800">
-            <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-400">
-              <span>Progress: {progressData.tested.toLocaleString()} / {progressData.total.toLocaleString()} ({percent.toFixed(1)}%)</span>
-              <span>{progressData.ratePerSec.toLocaleString()} c/s · {(progressData.elapsedMs / 1000).toFixed(1)}s</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-slate-300">
+              <span>{isPaused ? '[PAUSED] ' : ''}Tested: {progressData.tested.toLocaleString()} / {progressData.total.toLocaleString()} ({percent.toFixed(1)}%) · Valid checksums: {progressData.validChecksums.toLocaleString()}</span>
+              <span>{progressData.ratePerSec.toLocaleString()} c/s · Elapsed: {(progressData.elapsedMs / 1000).toFixed(1)}s · ETA: {formatDurationEstimate(progressData.etaSec)}</span>
             </div>
             <div className="w-full h-2 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
-              <div className="h-full bg-sky-400 transition-all duration-150 rounded-full" style={{ width: `${percent}%` }} />
+              <div className={`h-full transition-all duration-150 rounded-full ${isPaused ? 'bg-amber-400' : 'bg-sky-400'}`} style={{ width: `${percent}%` }} />
             </div>
-          </div>
-        )}
-
-        {exhaustedNotFound && (
-          <div className="p-4 text-xs text-amber-300 bg-amber-950/20 border border-amber-800/60 rounded-md space-y-1">
-            <p className="font-semibold">Exhaustive search completed without a match.</p>
-            <p className="text-slate-400">Verify that the known words are spelled correctly and that the expected address was derived from derivation path {derivationPath}.</p>
           </div>
         )}
       </div>
 
       {foundResult && <RecoveryResultCard {...foundResult} />}
+      {noMatchStats && <RecoveryNoMatchCard tested={noMatchStats.tested} elapsedMs={noMatchStats.elapsedMs} />}
     </div>
   )
 }
