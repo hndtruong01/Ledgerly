@@ -2,7 +2,12 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import type { BatchGeneratorCommand, BatchGeneratorEvent, GeneratedWalletResult } from '@/lib/batch-generator-worker'
+import type {
+  BatchGeneratorCommand,
+  BatchGeneratorEvent,
+  BatchThrottle,
+  GeneratedWalletResult,
+} from '@/lib/batch-generator-worker'
 import { BatchGeneratorControls } from '@/components/vault/batch-generator-controls'
 import { BatchGeneratorResults } from '@/components/vault/batch-generator-results'
 import { useWalletStore } from '@/store/wallets'
@@ -13,6 +18,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   const [runMode, setRunMode] = useState<'quantity' | 'duration'>('quantity')
   const [targetQuantity, setTargetQuantity] = useState<number>(50)
   const [targetDuration, setTargetDuration] = useState<number>(10)
+  const [throttle, setThrottle] = useState<BatchThrottle>('Medium')
   const [autoSave, setAutoSave] = useState<boolean>(true)
   const [labelPrefix, setLabelPrefix] = useState<string>('Batch-')
 
@@ -48,7 +54,12 @@ export const BatchGeneratorSection = (): React.ReactElement => {
     setElapsedMs(0)
     setIsRunning(true)
 
-    if (workerRef.current) workerRef.current.terminate()
+    // Enforce strictly one worker at all times
+    if (workerRef.current) {
+      workerRef.current.terminate()
+      workerRef.current = null
+    }
+
     const worker = new Worker(new URL('@/lib/batch-generator-worker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
 
@@ -62,26 +73,29 @@ export const BatchGeneratorSection = (): React.ReactElement => {
           if (autoSaveRef.current) {
             const add = useWalletStore.getState().addWallet
             const prefix = prefixRef.current.trim() || 'Batch-'
-            for (const item of ev.items) {
-              void add({
-                label: `${prefix}${item.index + 1}`,
-                chain: 'ethereum',
-                address: item.address,
-                derivationPath: "m/44'/60'/0'/0/0",
-                seedPhrase: item.phrase,
-              }).then(() => setSavedCount((c) => c + 1)).catch(() => {})
-            }
+            void (async () => {
+              for (const item of ev.items) {
+                try {
+                  await add({
+                    label: `${prefix}${item.index}`,
+                    chain: 'ethereum',
+                    address: item.address,
+                    derivationPath: "m/44'/60'/0'/0/0",
+                    seedPhrase: item.phrase,
+                  })
+                  setSavedCount((c) => c + 1)
+                } catch {
+                  // Ignore per-item save failures
+                }
+              }
+            })()
           }
         }
-      } else if (ev.type === 'completed') {
-        setLiveCount(ev.count)
-        setElapsedMs(ev.elapsedMs)
-        setIsRunning(false)
-        if (workerRef.current) {
-          workerRef.current.terminate()
-          workerRef.current = null
+      } else if (ev.type === 'completed' || ev.type === 'error') {
+        if (ev.type === 'completed') {
+          setLiveCount(ev.count)
+          setElapsedMs(ev.elapsedMs)
         }
-      } else if (ev.type === 'error') {
         setIsRunning(false)
         if (workerRef.current) {
           workerRef.current.terminate()
@@ -94,15 +108,20 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       type: 'start',
       wordCount,
       runMode,
-      targetQuantity,
-      targetDurationSeconds: targetDuration,
+      targetQuantity: Math.min(500, Math.max(1, targetQuantity)),
+      targetDurationSeconds: Math.min(60, Math.max(1, targetDuration)),
+      throttle,
     }
     worker.postMessage(cmd)
   }
 
   const handleStop = (): void => {
-    if (!isRunning || !workerRef.current) return
-    workerRef.current.postMessage({ type: 'stop' })
+    // Terminate worker immediately on stop
+    if (workerRef.current) {
+      workerRef.current.terminate()
+      workerRef.current = null
+    }
+    setIsRunning(false)
   }
 
   return (
@@ -148,6 +167,8 @@ export const BatchGeneratorSection = (): React.ReactElement => {
         setTargetQuantity={setTargetQuantity}
         targetDuration={targetDuration}
         setTargetDuration={setTargetDuration}
+        throttle={throttle}
+        setThrottle={setThrottle}
         autoSave={autoSave}
         setAutoSave={setAutoSave}
         labelPrefix={labelPrefix}

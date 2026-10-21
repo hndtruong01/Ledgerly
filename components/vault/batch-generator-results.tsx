@@ -1,12 +1,16 @@
-// components/vault/batch-generator-results.tsx — Memory-only batch results table with masking, copy, export, and save
+// components/vault/batch-generator-results.tsx — Virtualized 25-row paginated batch results table
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { Check, Copy, Download, Eye, EyeOff, PlusCircle, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { downloadBatchCsv, downloadBatchTxt } from '@/lib/batch-export'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
+import { BatchResultRow } from '@/components/vault/batch-generator-row'
+import { BatchGeneratorToolbar } from '@/components/vault/batch-generator-toolbar'
 import { useWalletStore } from '@/store/wallets'
 
 const IDLE_AUTO_CLEAR_MS = 5 * 60 * 1000
+const PAGE_SIZE = 25
 
 export interface BatchGeneratorResultsProps {
   items: GeneratedWalletResult[]
@@ -25,6 +29,7 @@ export const BatchGeneratorResults = ({
   const [revealedIndices, setRevealedIndices] = useState<Set<number>>(new Set())
   const [copiedId, setCopiedId] = useState<number | 'all' | null>(null)
   const [saveStatus, setSaveStatus] = useState<string | null>(null)
+  const [currentPage, setCurrentPage] = useState<number>(1)
 
   useEffect(() => {
     let timer = setTimeout(() => onClear(), IDLE_AUTO_CLEAR_MS)
@@ -40,6 +45,14 @@ export const BatchGeneratorResults = ({
     }
   }, [onClear])
 
+  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE))
+  const safePage = Math.min(currentPage, totalPages)
+
+  const pageItems = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE
+    return items.slice(start, start + PAGE_SIZE)
+  }, [items, safePage])
+
   const allSelected = useMemo(
     () => items.length > 0 && selectedIndices.size === items.length,
     [items.length, selectedIndices.size]
@@ -50,29 +63,29 @@ export const BatchGeneratorResults = ({
     else setSelectedIndices(new Set(items.map((i) => i.index)))
   }
 
-  const toggleRowSelect = (index: number): void => {
+  const toggleRowSelect = useCallback((index: number): void => {
     setSelectedIndices((prev) => {
       const next = new Set(prev)
       if (next.has(index)) next.delete(index)
       else next.add(index)
       return next
     })
-  }
+  }, [])
 
-  const toggleRowReveal = (index: number): void => {
+  const toggleRowReveal = useCallback((index: number): void => {
     setRevealedIndices((prev) => {
       const next = new Set(prev)
       if (next.has(index)) next.delete(index)
       else next.add(index)
       return next
     })
-  }
+  }, [])
 
-  const handleCopyRow = async (item: GeneratedWalletResult): Promise<void> => {
+  const handleCopyRow = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
     await navigator.clipboard.writeText(`${item.address}\t${item.phrase}`)
     setCopiedId(item.index)
     setTimeout(() => setCopiedId(null), 1500)
-  }
+  }, [])
 
   const handleCopyAll = async (): Promise<void> => {
     const text = items.map((i) => `${i.index}\t${i.address}\t${i.phrase}`).join('\n')
@@ -82,26 +95,11 @@ export const BatchGeneratorResults = ({
   }
 
   const handleExportCsv = (): void => {
-    const header = 'Index,Address,SeedPhrase\n'
-    const rows = items.map((i) => `${i.index},"${i.address}","${i.phrase}"`).join('\n')
-    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `batch-wallets-${Date.now()}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadBatchCsv(items)
   }
 
   const handleExportTxt = (): void => {
-    const lines = items.map((i) => `#${i.index}\nAddress: ${i.address}\nSeed: ${i.phrase}\n`).join('\n')
-    const blob = new Blob([lines], { type: 'text/plain;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `batch-wallets-${Date.now()}.txt`
-    a.click()
-    URL.revokeObjectURL(url)
+    downloadBatchTxt(items)
   }
 
   const handleSaveSelected = async (): Promise<void> => {
@@ -128,129 +126,86 @@ export const BatchGeneratorResults = ({
 
   return (
     <div className="space-y-4 pt-4 border-t border-slate-800">
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-950 border border-slate-800 rounded-lg">
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-semibold text-slate-200">
-            {items.length} Wallets Generated ({selectedIndices.size} selected)
-          </span>
-          <button
-            type="button"
-            onClick={() => setShowAllSeeds((prev) => !prev)}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer"
-          >
-            {showAllSeeds ? <EyeOff className="w-3.5 h-3.5 text-amber-400" /> : <Eye className="w-3.5 h-3.5 text-sky-400" />}
-            <span>{showAllSeeds ? 'Mask All Seeds' : 'Show All Seeds'}</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleCopyAll()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer"
-          >
-            {copiedId === 'all' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-            <span>{copiedId === 'all' ? 'Copied All' : 'Copy All'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer"
-          >
-            <Download className="w-3 h-3 text-sky-400" />
-            <span>CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportTxt}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer"
-          >
-            <Download className="w-3 h-3 text-sky-400" />
-            <span>TXT</span>
-          </button>
-          <button
-            type="button"
-            disabled={selectedIndices.size === 0 || !isUnlocked}
-            onClick={() => void handleSaveSelected()}
-            className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer"
-          >
-            <PlusCircle className="w-3.5 h-3.5" />
-            <span>Save Selected ({selectedIndices.size})</span>
-          </button>
-          <button
-            type="button"
-            onClick={onClear}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-rose-400 hover:text-rose-300 border border-rose-900/50 bg-rose-950/20 rounded cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Clear</span>
-          </button>
-        </div>
-      </div>
+      <BatchGeneratorToolbar
+        totalCount={items.length}
+        selectedCount={selectedIndices.size}
+        showAllSeeds={showAllSeeds}
+        copiedId={copiedId}
+        isUnlocked={isUnlocked}
+        onToggleShowAllSeeds={() => setShowAllSeeds((p) => !p)}
+        onCopyAll={() => void handleCopyAll()}
+        onExportCsv={handleExportCsv}
+        onExportTxt={handleExportTxt}
+        onSaveSelected={() => void handleSaveSelected()}
+        onClear={onClear}
+      />
 
       <div className="flex items-center justify-between text-xs text-rose-400 bg-rose-950/30 border border-rose-900/60 rounded px-3 py-2">
         <p className="font-medium">
-          Warning: Export files and clipboard copies contain unencrypted plaintext seed phrases. Store securely or delete after use.
+          Warning: Export files and clipboard copies contain unencrypted plaintext seed phrases.
         </p>
-        <span className="text-[11px] text-slate-400 font-mono">Memory-only · Auto-clears in 5m idle</span>
+        <span className="text-[11px] text-slate-400 font-mono">Auto-clears in 5m idle</span>
       </div>
 
       {saveStatus && <p className="text-xs font-mono text-sky-400">{saveStatus}</p>}
 
-      <div className="overflow-x-auto border border-slate-800 rounded-lg max-h-[500px]">
-        <table className="w-full text-left text-xs font-mono border-collapse">
-          <thead className="sticky top-0 bg-slate-950 text-slate-400 border-b border-slate-800">
-            <tr>
-              <th className="py-2.5 px-3 w-10">
-                <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} className="rounded border-slate-700 bg-slate-900 text-sky-500" />
-              </th>
-              <th className="py-2.5 px-3 w-16">Index</th>
-              <th className="py-2.5 px-3">Address</th>
-              <th className="py-2.5 px-3">Seed Phrase</th>
-              <th className="py-2.5 px-3 text-right w-24">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/80 bg-slate-900/40">
-            {items.map((item) => {
-              const isRevealed = showAllSeeds || revealedIndices.has(item.index)
-              const isSelected = selectedIndices.has(item.index)
-              return (
-                <tr key={item.index} className={`hover:bg-slate-800/40 ${isSelected ? 'bg-sky-950/20' : ''}`}>
-                  <td className="py-2.5 px-3">
-                    <input type="checkbox" checked={isSelected} onChange={() => toggleRowSelect(item.index)} className="rounded border-slate-700 bg-slate-900 text-sky-500" />
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-400 font-mono tabular-nums">#{item.index}</td>
-                  <td className="py-2.5 px-3 text-sky-400 select-all font-mono">{item.address}</td>
-                  <td className="py-2.5 px-3 text-slate-300 font-mono">
-                    <div className="flex items-center gap-2">
-                      <span className={isRevealed ? 'text-amber-200 select-all' : 'text-slate-600 select-none'}>
-                        {isRevealed ? item.phrase : item.phrase.split(' ').map(() => '••••').join(' ')}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => toggleRowReveal(item.index)}
-                        className="text-slate-500 hover:text-slate-300 cursor-pointer p-0.5"
-                        title={isRevealed ? 'Mask seed' : 'Reveal seed'}
-                      >
-                        {isRevealed ? <EyeOff className="w-3.5 h-3.5 text-amber-400" /> : <Eye className="w-3.5 h-3.5 text-slate-400" />}
-                      </button>
-                    </div>
-                  </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyRow(item)}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer"
-                    >
-                      {copiedId === item.index ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                      <span>{copiedId === item.index ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+      <div className="border border-slate-800 rounded-lg overflow-hidden bg-slate-950">
+        <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+          <table className="w-full text-left text-xs font-mono border-collapse">
+            <thead className="sticky top-0 z-10 bg-slate-950 text-slate-400 border-b border-slate-800 shadow-sm">
+              <tr>
+                <th className="py-2.5 px-3 w-10">
+                  <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" />
+                </th>
+                <th className="py-2.5 px-3 w-16">Index</th>
+                <th className="py-2.5 px-3">Address</th>
+                <th className="py-2.5 px-3">Seed Phrase</th>
+                <th className="py-2.5 px-3 text-right w-24">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80 bg-slate-900/40">
+              {pageItems.map((item) => (
+                <BatchResultRow
+                  key={item.index}
+                  item={item}
+                  isSelected={selectedIndices.has(item.index)}
+                  isRevealed={showAllSeeds || revealedIndices.has(item.index)}
+                  isCopied={copiedId === item.index}
+                  onToggleSelect={toggleRowSelect}
+                  onToggleReveal={toggleRowReveal}
+                  onCopy={handleCopyRow}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="flex items-center justify-between px-4 py-2.5 border-t border-slate-800 bg-slate-950 text-xs">
+          <span className="text-slate-400 font-mono">
+            Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, items.length)} of {items.length}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={safePage <= 1}
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              className="p-1 rounded border border-slate-800 bg-slate-900 text-slate-300 disabled:opacity-30 hover:bg-slate-800 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="font-mono text-slate-300">
+              Page {safePage} / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages}
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              className="p-1 rounded border border-slate-800 bg-slate-900 text-slate-300 disabled:opacity-30 hover:bg-slate-800 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   )

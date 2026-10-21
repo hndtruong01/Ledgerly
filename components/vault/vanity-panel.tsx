@@ -4,10 +4,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy, Play, Save, Square, RotateCcw } from 'lucide-react'
 import {
-  createVanityWorkerController,
   MAX_VANITY_HEX_LENGTH,
   validateVanityPattern,
-  type VanityWorkerController,
+  type VanityWorkerCommand,
   type VanityWorkerEvent,
 } from '@/lib/vanity'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
@@ -33,7 +32,7 @@ export const VanityPanel = (): React.ReactElement => {
   const [selectedChain, setSelectedChain] = useState<string>('ethereum')
   const [savedNotice, setSavedNotice] = useState<boolean>(false)
 
-  const controllerRef = useRef<VanityWorkerController | null>(null)
+  const workerRef = useRef<Worker | null>(null)
   const privateKeyRef = useRef<`0x${string}` | null>(null)
 
   const validation = useMemo(
@@ -55,7 +54,36 @@ export const VanityPanel = (): React.ReactElement => {
   }, [attempts, expectedAttempts, status])
 
   useEffect(() => {
-    const ctrl = createVanityWorkerController((event: VanityWorkerEvent) => {
+    return () => {
+      privateKeyRef.current = null
+      if (workerRef.current) {
+        workerRef.current.terminate()
+        workerRef.current = null
+      }
+    }
+  }, [])
+
+  const handleStart = (): void => {
+    if (!validation.valid) return
+    privateKeyRef.current = null
+    setFoundAddress(null)
+    setErrorMessage(null)
+    setSavedNotice(false)
+    setAttempts(0)
+    setAttemptsPerSecond(0)
+    setElapsedMs(0)
+    setStatus('running')
+
+    if (workerRef.current) {
+      workerRef.current.terminate()
+      workerRef.current = null
+    }
+
+    const worker = new Worker(new URL('@/lib/vanity-worker.ts', import.meta.url), { type: 'module' })
+    workerRef.current = worker
+
+    worker.onmessage = (e: MessageEvent<VanityWorkerEvent>) => {
+      const event = e.data
       if (event.type === 'progress') {
         setAttempts(event.attempts)
         setAttemptsPerSecond(event.attemptsPerSecond)
@@ -74,33 +102,32 @@ export const VanityPanel = (): React.ReactElement => {
         setErrorMessage(event.message)
         setStatus('error')
       }
-    })
-    controllerRef.current = ctrl
-    return () => {
-      privateKeyRef.current = null
-      ctrl.terminate()
     }
-  }, [])
 
-  const handleStart = (): void => {
-    if (!validation.valid || !controllerRef.current) return
-    privateKeyRef.current = null
-    setFoundAddress(null)
-    setErrorMessage(null)
-    setSavedNotice(false)
-    setAttempts(0)
-    setAttemptsPerSecond(0)
-    setElapsedMs(0)
-    setStatus('running')
-    controllerRef.current.start({ prefix, suffix })
+    worker.onerror = (err: ErrorEvent) => {
+      setErrorMessage(err.message || 'Vanity Web Worker execution error')
+      setStatus('error')
+    }
+
+    const cmd: VanityWorkerCommand = {
+      type: 'start',
+      prefix: validation.cleanPrefix,
+      suffix: validation.cleanSuffix,
+    }
+    worker.postMessage(cmd)
   }
 
   const handleStop = (): void => {
-    controllerRef.current?.stop()
+    if (workerRef.current) {
+      workerRef.current.postMessage({ type: 'stop' })
+    }
   }
 
   const handleReset = (): void => {
-    controllerRef.current?.stop()
+    if (workerRef.current) {
+      workerRef.current.terminate()
+      workerRef.current = null
+    }
     privateKeyRef.current = null
     setFoundAddress(null)
     setErrorMessage(null)

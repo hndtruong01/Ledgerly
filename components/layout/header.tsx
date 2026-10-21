@@ -24,11 +24,6 @@ export const Header = (): React.ReactElement => {
       active: pathname.startsWith('/derive'),
     },
     {
-      label: 'Balances',
-      href: '/balances',
-      active: pathname.startsWith('/balances'),
-    },
-    {
       label: 'Wordlist',
       href: '/wordlist',
       active: pathname.startsWith('/wordlist'),

@@ -1,8 +1,9 @@
-// lib/batch-generator-worker.ts — Dedicated Web Worker for offline BIP-39 mnemonic batch generation and derivation
-
+// lib/batch-generator-worker.ts — Dedicated Web Worker for offline BIP-39 batch generation with throttling
 import { generate, validate } from '@/lib/bip39'
 import { derive } from '@/lib/derive'
 import type { MnemonicWordCount } from '@/types/wallet'
+
+export type BatchThrottle = 'Low' | 'Medium' | 'High'
 
 export interface GeneratedWalletResult {
   index: number
@@ -17,6 +18,7 @@ export type BatchGeneratorCommand =
       runMode: 'quantity' | 'duration'
       targetQuantity: number
       targetDurationSeconds: number
+      throttle: BatchThrottle
     }
   | { type: 'stop' }
 
@@ -35,24 +37,39 @@ export type BatchGeneratorEvent =
     }
   | { type: 'error'; message: string }
 
-const MAX_RESULTS_CAP = 5000
-const CHUNK_SIZE = 15
-const EMIT_INTERVAL_MS = 100
+export const MAX_RESULTS_CAP = 1000
+export const MAX_QUANTITY_CAP = 500
+export const MAX_DURATION_SECONDS_CAP = 60
+export const CHUNK_SIZE = 25
+export const POST_CHUNK_SIZE = 50
+
+export const THROTTLE_PAUSE_MS: Record<BatchThrottle, number> = {
+  Low: 10,
+  Medium: 50,
+  High: 150,
+}
 
 let isRunning = false
 let loopTimer: ReturnType<typeof setTimeout> | null = null
 let currentCount = 0
 let startTimeMs = 0
-let lastEmitTimeMs = 0
 let pendingItems: GeneratedWalletResult[] = []
 
 let activeWordCount: MnemonicWordCount = 12
 let activeRunMode: 'quantity' | 'duration' = 'quantity'
 let activeTargetQuantity = 100
 let activeTargetDurationSeconds = 10
+let activePauseMs = THROTTLE_PAUSE_MS.Medium
 
 const emit = (event: BatchGeneratorEvent): void => {
   globalThis.postMessage(event)
+}
+
+const flushPendingItems = (elapsedMs: number): void => {
+  if (pendingItems.length > 0) {
+    emit({ type: 'progress', count: currentCount, elapsedMs, items: pendingItems })
+    pendingItems = []
+  }
 }
 
 const runBatchStep = (): void => {
@@ -63,32 +80,24 @@ const runBatchStep = (): void => {
 
   if (activeRunMode === 'duration' && elapsedMs >= activeTargetDurationSeconds * 1000) {
     isRunning = false
-    if (pendingItems.length > 0) {
-      emit({ type: 'progress', count: currentCount, elapsedMs, items: pendingItems })
-      pendingItems = []
-    }
+    flushPendingItems(elapsedMs)
     emit({ type: 'completed', count: currentCount, elapsedMs, reason: 'duration_reached' })
     return
   }
 
   for (let i = 0; i < CHUNK_SIZE; i += 1) {
     if (!isRunning) break
+
     if (currentCount >= MAX_RESULTS_CAP) {
       isRunning = false
-      if (pendingItems.length > 0) {
-        emit({ type: 'progress', count: currentCount, elapsedMs, items: pendingItems })
-        pendingItems = []
-      }
+      flushPendingItems(elapsedMs)
       emit({ type: 'completed', count: currentCount, elapsedMs, reason: 'capped' })
       return
     }
 
     if (activeRunMode === 'quantity' && currentCount >= activeTargetQuantity) {
       isRunning = false
-      if (pendingItems.length > 0) {
-        emit({ type: 'progress', count: currentCount, elapsedMs, items: pendingItems })
-        pendingItems = []
-      }
+      flushPendingItems(elapsedMs)
       emit({ type: 'completed', count: currentCount, elapsedMs, reason: 'quantity_reached' })
       return
     }
@@ -108,16 +117,16 @@ const runBatchStep = (): void => {
     }
   }
 
-  if (now - lastEmitTimeMs >= EMIT_INTERVAL_MS || pendingItems.length >= 50) {
-    lastEmitTimeMs = now
-    if (pendingItems.length > 0) {
-      emit({ type: 'progress', count: currentCount, elapsedMs, items: pendingItems })
-      pendingItems = []
-    }
+  // Post results to the main thread in chunks of 50, not per wallet
+  if (pendingItems.length >= POST_CHUNK_SIZE) {
+    const chunkToPost = pendingItems.slice(0, POST_CHUNK_SIZE)
+    pendingItems = pendingItems.slice(POST_CHUNK_SIZE)
+    emit({ type: 'progress', count: currentCount, elapsedMs, items: chunkToPost })
   }
 
   if (isRunning) {
-    loopTimer = setTimeout(runBatchStep, 0)
+    // Yield to the event loop every 25 wallets with throttle pause between chunks
+    loopTimer = setTimeout(runBatchStep, activePauseMs)
   }
 }
 
@@ -131,10 +140,7 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
       loopTimer = null
     }
     const elapsedMs = startTimeMs ? Math.round(performance.now() - startTimeMs) : 0
-    if (pendingItems.length > 0) {
-      emit({ type: 'progress', count: currentCount, elapsedMs, items: pendingItems })
-      pendingItems = []
-    }
+    flushPendingItems(elapsedMs)
     emit({ type: 'completed', count: currentCount, elapsedMs, reason: 'stopped' })
     return
   }
@@ -146,12 +152,12 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
     }
     activeWordCount = cmd.wordCount
     activeRunMode = cmd.runMode
-    activeTargetQuantity = Math.min(1000, Math.max(1, cmd.targetQuantity))
-    activeTargetDurationSeconds = Math.min(300, Math.max(1, cmd.targetDurationSeconds))
+    activeTargetQuantity = Math.min(MAX_QUANTITY_CAP, Math.max(1, cmd.targetQuantity))
+    activeTargetDurationSeconds = Math.min(MAX_DURATION_SECONDS_CAP, Math.max(1, cmd.targetDurationSeconds))
+    activePauseMs = cmd.throttle ? THROTTLE_PAUSE_MS[cmd.throttle] ?? 50 : 50
     currentCount = 0
     pendingItems = []
     startTimeMs = performance.now()
-    lastEmitTimeMs = startTimeMs
     isRunning = true
     runBatchStep()
   }
