@@ -1,7 +1,7 @@
-// scripts/check-eth.ts — Test candidate Ethereum mainnet RPC endpoints for native & ERC-20 balance reads
+// scripts/check-eth.ts — Test candidate Ethereum mainnet RPC endpoints and print stored URL list
 
 import { decodeFunctionResult, encodeFunctionData, erc20Abi, formatEther } from 'viem'
-import { formatDecimalAmount } from '../lib/rpc'
+import { formatDecimalAmount, mergeRpcUrlsWithDefaults } from '../lib/rpc'
 
 const DEAD_ADDRESS = '0x000000000000000000000000000000000000dEaD'
 const TARGET_WHALE = '0x28C6c06298d514Db089934071355E5743bf21d60'
@@ -119,6 +119,13 @@ async function main(): Promise<void> {
   console.log(`\n============================================================`)
   console.log(`Verified & Kept Endpoints (${kept.length}/${CANDIDATE_ENDPOINTS.length}):`)
   for (const u of kept) {
+    console.log(`  - ${u}`)
+  }
+
+  console.log(`\n============================================================`)
+  console.log(`Stored URL List (Merged on load with defaults):`)
+  const storedList = mergeRpcUrlsWithDefaults('ethereum')
+  for (const u of storedList) {
     console.log(`  - ${u}`)
   }
 }

@@ -4,7 +4,7 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { normalizeMnemonic, validate } from '@/lib/bip39'
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
-import { getDefaultRpcUrls } from '@/lib/rpc'
+import { getDefaultRpcUrls, mergeAllStoredRpcMapWithDefaults } from '@/lib/rpc'
 import { LEDGERLY_STORAGE_KEY, ledgerlyLocalStorage } from '@/lib/storage'
 import {
   buildSafeAddressPostBody,
@@ -215,7 +215,7 @@ export const useWalletStore = create<WalletStoreState>()(
                 remoteSettings.customChains.length > 0
                   ? remoteSettings.customChains
                   : state.customChains,
-              rpcUrls: { ...getDefaultRpcUrls(), ...state.rpcUrls, ...remoteSettings.rpcUrls },
+              rpcUrls: mergeAllStoredRpcMapWithDefaults({ ...state.rpcUrls, ...remoteSettings.rpcUrls }),
               tokens:
                 remoteSettings.tokens.length > 0
                   ? remoteSettings.tokens
@@ -531,10 +531,11 @@ export const useWalletStore = create<WalletStoreState>()(
             mode === 'replace'
               ? payload.tokens
               : [...state.tokens, ...payload.tokens],
-          rpcUrls:
+          rpcUrls: mergeAllStoredRpcMapWithDefaults(
             mode === 'replace'
-              ? { ...getDefaultRpcUrls(), ...payload.rpcUrls }
-              : { ...state.rpcUrls, ...payload.rpcUrls },
+              ? payload.rpcUrls
+              : { ...state.rpcUrls, ...payload.rpcUrls }
+          ),
           encryptedSecrets: mergedSecrets,
           vaultVerifier:
             payload.encryptedVault.vaultVerifier ?? state.vaultVerifier,
@@ -609,7 +610,7 @@ export const useWalletStore = create<WalletStoreState>()(
           hasUploadedInitialLocal: typed?.hasUploadedInitialLocal ?? false,
           lastPostBodyLog: typed?.lastPostBodyLog ?? null,
           isUnlocked: true,
-          rpcUrls: { ...getDefaultRpcUrls(), ...(typed?.rpcUrls ?? {}) },
+          rpcUrls: mergeAllStoredRpcMapWithDefaults(typed?.rpcUrls),
         }
       },
     }

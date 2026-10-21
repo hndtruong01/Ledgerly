@@ -36,15 +36,7 @@ const formatCheckedTime = (iso: string | null | undefined, isStale?: boolean): s
 }
 
 export const WalletTableRow = ({
-  row,
-  balance,
-  selected,
-  onToggleSelect,
-  onSaveLabel,
-  onResolveSecret,
-  onToggleTrack,
-  onRefreshRow,
-  onDeleteRow,
+  row, balance, selected, onToggleSelect, onSaveLabel, onResolveSecret, onToggleTrack, onRefreshRow, onDeleteRow,
 }: WalletTableRowProps): React.ReactElement => {
   const [copied, setCopied] = useState<boolean>(false)
   const [isEditing, setIsEditing] = useState<boolean>(false)
@@ -65,53 +57,27 @@ export const WalletTableRow = ({
   }
 
   const handleCommitLabel = async (): Promise<void> => {
-    if (row.walletId && labelDraft.trim()) {
-      await onSaveLabel(row.walletId, labelDraft.trim())
-    }
+    if (row.walletId && labelDraft.trim()) await onSaveLabel(row.walletId, labelDraft.trim())
     setIsEditing(false)
   }
 
   return (
     <tr className={`hover:bg-slate-900/70 transition-colors ${selected ? 'bg-sky-950/15' : ''}`}>
       <td className="py-2.5 px-3 w-9">
-        <input
-          type="checkbox"
-          checked={selected}
-          onChange={() => onToggleSelect(row.rowKey)}
-          className="rounded border-slate-700 bg-slate-950 text-sky-400 focus:ring-0 cursor-pointer"
-        />
+        <input type="checkbox" checked={selected} onChange={() => onToggleSelect(row.rowKey)} className="rounded border-slate-700 bg-slate-950 text-sky-400 focus:ring-0 cursor-pointer" />
       </td>
 
       <td className="py-2.5 px-3 whitespace-nowrap">
         {isEditing && row.walletId ? (
           <div className="flex items-center gap-1">
-            <input
-              type="text"
-              value={labelDraft}
-              onChange={(e) => setLabelDraft(e.target.value)}
-              className="w-28 px-2 py-0.5 text-xs bg-slate-950 border border-sky-500 rounded text-slate-100"
-            />
-            <button
-              type="button"
-              onClick={() => void handleCommitLabel()}
-              className="px-2 py-0.5 text-[11px] bg-sky-400 text-slate-950 font-semibold rounded cursor-pointer"
-            >
-              Save
-            </button>
+            <input type="text" value={labelDraft} onChange={(e) => setLabelDraft(e.target.value)} className="w-28 px-2 py-0.5 text-xs bg-slate-950 border border-sky-500 rounded text-slate-100" />
+            <button type="button" onClick={() => void handleCommitLabel()} className="px-2 py-0.5 text-[11px] bg-sky-400 text-slate-950 font-semibold rounded cursor-pointer">Save</button>
           </div>
         ) : (
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-semibold text-slate-100">{row.label}</span>
             {row.walletId && (
-              <button
-                type="button"
-                onClick={() => {
-                  setLabelDraft(row.label)
-                  setIsEditing(true)
-                }}
-                className="text-slate-500 hover:text-slate-300 cursor-pointer"
-                title="Edit label"
-              >
+              <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="text-slate-500 hover:text-slate-300 cursor-pointer" title="Edit label">
                 <Edit3 className="w-3 h-3" />
               </button>
             )}
@@ -119,25 +85,11 @@ export const WalletTableRow = ({
         )}
       </td>
 
-      <td className="py-2.5 px-3 whitespace-nowrap text-xs text-slate-400 font-mono">
-        {row.batchTag}
-      </td>
-
-      <td className="py-2.5 px-3 font-mono text-xs text-sky-400 tabular-nums whitespace-nowrap">
-        {row.address}
-      </td>
-
-      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isStale ? 'text-slate-400' : 'text-slate-100'}`}>
-        {balance?.eth ?? '—'}
-      </td>
-
-      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isStale ? 'text-slate-400' : 'text-slate-200'}`}>
-        {balance?.usdt ?? '—'}
-      </td>
-
-      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isStale ? 'text-slate-400' : 'text-slate-200'}`}>
-        {balance?.usdc ?? '—'}
-      </td>
+      <td className="py-2.5 px-3 whitespace-nowrap text-xs text-slate-400 font-mono">{row.batchTag}</td>
+      <td className="py-2.5 px-3 font-mono text-xs text-sky-400 tabular-nums whitespace-nowrap">{row.address}</td>
+      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isStale ? 'text-slate-400' : 'text-slate-100'}`}>{balance?.eth ?? '—'}</td>
+      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isStale ? 'text-slate-400' : 'text-slate-200'}`}>{balance?.usdt ?? '—'}</td>
+      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isStale ? 'text-slate-400' : 'text-slate-200'}`}>{balance?.usdc ?? '—'}</td>
 
       <td className="py-2.5 px-3 whitespace-nowrap">
         <span
@@ -146,6 +98,11 @@ export const WalletTableRow = ({
         >
           {status}
         </span>
+        {status === 'Rate limited' && balance?.retryTime && (
+          <span className="block text-[10px] text-amber-400/90 font-mono mt-0.5 tabular-nums" title={balance?.errorTooltip ?? `Retry after ${balance.retryTime}`}>
+            retry {balance.retryTime}
+          </span>
+        )}
       </td>
 
       <td className="py-2.5 px-3 font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
@@ -154,35 +111,22 @@ export const WalletTableRow = ({
 
       <td className="py-2.5 px-3 text-right whitespace-nowrap">
         <div className="inline-flex items-center justify-end gap-1.5">
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
-            title="Copy address"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer"
-          >
+          <button type="button" onClick={() => void handleCopy()} title="Copy address" className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer">
             {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
           </button>
 
           {row.walletId && row.hasSecret ? (
-            <EphemeralSecretReveal
-              onResolveSecret={() => onResolveSecret(row.walletId!)}
-              buttonLabel="Reveal"
-            />
+            <EphemeralSecretReveal onResolveSecret={() => onResolveSecret(row.walletId!)} buttonLabel="Reveal" />
           ) : (
-            <span className="px-2 py-1 text-[11px] text-slate-600 font-mono select-none" title="Tracked public address (no seed stored)">
-              —
-            </span>
+            <span className="px-2 py-1 text-[11px] text-slate-600 font-mono select-none" title="Tracked public address">—</span>
           )}
 
           <button
-            type="button"
-            onClick={() => onToggleTrack(row)}
+            type="button" onClick={() => onToggleTrack(row)}
             title={row.isTracked ? 'Untrack address' : 'Track address'}
             className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border cursor-pointer ${
-              row.isTracked
-                ? 'bg-emerald-950/50 border-emerald-800/70 text-emerald-300'
-                : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
+              row.isTracked ? 'bg-emerald-950/50 border-emerald-800/70 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
             }`}
           >
             {row.isTracked ? <BookmarkCheck className="w-3 h-3 text-emerald-400" /> : <Bookmark className="w-3 h-3" />}
@@ -190,9 +134,7 @@ export const WalletTableRow = ({
           </button>
 
           <button
-            type="button"
-            disabled={isChecking}
-            onClick={() => onRefreshRow(row)}
+            type="button" disabled={isChecking} onClick={() => onRefreshRow(row)}
             title="Refresh row balances"
             className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
           >
@@ -201,9 +143,7 @@ export const WalletTableRow = ({
           </button>
 
           <button
-            type="button"
-            onClick={() => onDeleteRow(row)}
-            title="Delete row"
+            type="button" onClick={() => onDeleteRow(row)} title="Delete row"
             className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-rose-300 bg-slate-950 border border-slate-800 rounded hover:bg-rose-950/50 cursor-pointer"
           >
             <Trash2 className="w-3 h-3" />

@@ -11,7 +11,21 @@ interface CooldownEntry {
   lastDurationMs: number
 }
 
+// In-memory only: clears automatically on page reload
 const endpointCooldownMap = new Map<string, CooldownEntry>()
+
+export const clearAllRpcCooldowns = (): void => {
+  endpointCooldownMap.clear()
+}
+
+export const getActiveCooldownCount = (): number => {
+  const now = Date.now()
+  let count = 0
+  for (const entry of endpointCooldownMap.values()) {
+    if (entry.cooldownUntil > now) count += 1
+  }
+  return count
+}
 
 export const recordEndpoint429 = (url: string): number => {
   const key = url.trim().toLowerCase()
@@ -35,10 +49,69 @@ export const isEndpointCoolingDown = (url: string): boolean => {
   const key = url.trim().toLowerCase()
   const entry = endpointCooldownMap.get(key)
   if (!entry) return false
-  if (Date.now() >= entry.cooldownUntil) {
-    return false
+  return Date.now() < entry.cooldownUntil
+}
+
+export interface ChainCooldownStatus {
+  allCoolingDown: boolean
+  availableEndpoints: string[]
+  cooledEndpoints: Array<{ url: string; cooldownUntil: number; secondsLeft: number }>
+  earliestRetryMs: number
+  secondsLeft: number
+  retryTimeFormatted: string | null
+}
+
+export const checkEndpointsCooldown = (urls: string[]): ChainCooldownStatus => {
+  const available: string[] = []
+  const cooled: Array<{ url: string; cooldownUntil: number; secondsLeft: number }> = []
+  const now = Date.now()
+
+  for (const url of urls) {
+    const key = url.trim().toLowerCase()
+    const entry = endpointCooldownMap.get(key)
+    if (entry && entry.cooldownUntil > now) {
+      cooled.push({
+        url,
+        cooldownUntil: entry.cooldownUntil,
+        secondsLeft: Math.max(1, Math.ceil((entry.cooldownUntil - now) / 1000)),
+      })
+    } else {
+      available.push(url)
+    }
   }
-  return true
+
+  if (available.length > 0 || cooled.length === 0) {
+    return {
+      allCoolingDown: false,
+      availableEndpoints: available,
+      cooledEndpoints: cooled,
+      earliestRetryMs: 0,
+      secondsLeft: 0,
+      retryTimeFormatted: null,
+    }
+  }
+
+  const earliestRetryMs = Math.min(...cooled.map((c) => c.cooldownUntil))
+  const secondsLeft = Math.max(1, Math.ceil((earliestRetryMs - now) / 1000))
+  let retryTimeFormatted: string | null = null
+  try {
+    retryTimeFormatted = new Date(earliestRetryMs).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+  } catch {
+    retryTimeFormatted = `${secondsLeft}s`
+  }
+
+  return {
+    allCoolingDown: true,
+    availableEndpoints: [],
+    cooledEndpoints: cooled,
+    earliestRetryMs,
+    secondsLeft,
+    retryTimeFormatted,
+  }
 }
 
 export interface CachedWalletBalance {

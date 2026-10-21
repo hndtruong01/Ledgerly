@@ -1,15 +1,15 @@
-// lib/rpc.ts — Hardened multi-chain RPC caller with 429 cooldowns, chainId validation, and failover
+// lib/rpc.ts — Multi-chain RPC caller with per-endpoint 429 cooldowns, chainId validation, and failover
 
 import { decodeFunctionResult, encodeFunctionData, erc20Abi, formatEther, formatUnits } from 'viem'
 import { DEFAULT_RPC_TIMEOUT_MS, getChainRpcUrls, isValidRpcUrl, resolveChainConfig } from '@/lib/rpc-constants'
-import { isEndpointCoolingDown, recordEndpoint429, recordEndpointSuccess } from '@/lib/rpc-queue'
+import { checkEndpointsCooldown, isEndpointCoolingDown, recordEndpoint429, recordEndpointSuccess } from '@/lib/rpc-queue'
 import type { ChainConnectivityResult, ChainRpcMap, Erc20TokenConfig, FetchBalanceResult } from '@/types/wallet'
 
 export * from '@/lib/rpc-constants'
 export * from '@/lib/rpc-queue'
 
-export const isPublicEvmAddress = (value: string): boolean =>
-  !value.trim().includes(' ') && /^0x[a-fA-F0-9]{40}$/.test(value.trim())
+export const isPublicEvmAddress = (val: string): boolean =>
+  !val.trim().includes(' ') && /^0x[a-fA-F0-9]{40}$/.test(val.trim())
 
 export const formatDecimalAmount = (raw: bigint, decimals: number = 18): string => {
   const full = decimals === 18 ? formatEther(raw) : formatUnits(raw, decimals)
@@ -69,15 +69,17 @@ export const executeHardenedRpcCall = async (params: {
   const chainMeta = resolveChainConfig(params.chain)
   const candidateUrls = getChainRpcUrls(params.chain, params.userRpcMap)
   const timeoutMs = params.timeoutMs ?? DEFAULT_RPC_TIMEOUT_MS
+
+  const cdStatus = checkEndpointsCooldown(candidateUrls)
+  if (cdStatus.allCoolingDown) {
+    throw new Error(`HTTP 429 Rate limited: All ${chainMeta.name} endpoints in cooldown. Next retry at ${cdStatus.retryTimeFormatted} (${cdStatus.secondsLeft}s).`)
+  }
+
   const errors: string[] = []
-  let skippedCooldown = 0
 
   for (const url of candidateUrls) {
-    if (isEndpointCoolingDown(url)) {
-      skippedCooldown += 1
-      errors.push(`${url}: HTTP 429 cooldown active`)
-      continue
-    }
+    if (isEndpointCoolingDown(url)) continue
+
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       const start = performance.now()
       try {
@@ -101,16 +103,14 @@ export const executeHardenedRpcCall = async (params: {
         const msg = err instanceof Error ? err.message : 'Unknown RPC failure'
         if (isRateLimitError(msg)) {
           const waitMs = recordEndpoint429(url)
-          errors.push(`${url}: HTTP 429 rate limited (cooldown ${Math.round(waitMs / 1000)}s)`)
+          errors.push(`${url}: HTTP 429 (cooldown ${Math.round(waitMs / 1000)}s)`)
           break
         }
         if (attempt === 2) errors.push(`${url}: ${msg}`)
       }
     }
   }
-  if (skippedCooldown > 0 && skippedCooldown === candidateUrls.length) {
-    throw new Error(`HTTP 429 Rate limited: All ${chainMeta.name} endpoints in cooldown. ${errors.join('; ')}`)
-  }
+
   throw new Error(`All RPC endpoints failed for ${chainMeta.name}. Details: ${errors.join('; ')}`)
 }
 
@@ -123,9 +123,7 @@ export const fetchNativeBalance = async (params: {
   userRpcMap?: ChainRpcMap
 }): Promise<FetchBalanceResult> => {
   const cleanAddress = params.address.trim()
-  if (!isPublicEvmAddress(cleanAddress)) {
-    throw new Error('Security Violation: Only a 42-character public EVM address may be sent to an RPC.')
-  }
+  if (!isPublicEvmAddress(cleanAddress)) throw new Error('Invalid public EVM address')
   const chainMeta = resolveChainConfig(params.chain)
   const customMap = params.rpcUrl ? { [params.chain]: params.rpcUrl } : params.userRpcMap
   const callResult = await executeHardenedRpcCall({
@@ -171,7 +169,7 @@ export const fetchErc20Balance = async (params: {
   userRpcMap?: ChainRpcMap
 }): Promise<string> => {
   if (!isPublicEvmAddress(params.walletAddress) || !isPublicEvmAddress(params.token.contractAddress)) {
-    throw new Error('Invalid public address for ERC-20 balanceOf')
+    throw new Error('Invalid address for ERC-20')
   }
   const callData = encodeFunctionData({ abi: erc20Abi, functionName: 'balanceOf', args: [params.walletAddress.trim() as `0x${string}`] })
   const customMap = params.rpcUrl ? { [params.token.chain]: params.rpcUrl } : params.userRpcMap
