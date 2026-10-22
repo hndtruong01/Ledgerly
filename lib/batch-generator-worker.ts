@@ -1,5 +1,6 @@
-// lib/batch-generator-worker.ts — Dedicated Web Worker for offline BIP-39 batch generation with throttling
+// lib/batch-generator-worker.ts — Dedicated Web Worker for offline BIP-39 batch generation (full wordlist or custom pool rejection sampling)
 import { generate, validate } from '@/lib/bip39'
+import { samplePhraseFromCustomPool, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { derive } from '@/lib/derive'
 import type { MnemonicWordCount } from '@/types/wallet'
 
@@ -9,6 +10,7 @@ export interface GeneratedWalletResult {
   index: number
   address: string
   phrase: string
+  attempts?: number
 }
 
 export type BatchGeneratorCommand =
@@ -19,6 +21,9 @@ export type BatchGeneratorCommand =
       targetQuantity: number
       targetDurationSeconds: number
       throttle: BatchThrottle
+      sourceMode?: WordPoolSourceMode
+      customPool?: string[]
+      allowRepeats?: boolean
     }
   | { type: 'stop' }
 
@@ -26,22 +31,27 @@ export type BatchGeneratorEvent =
   | {
       type: 'progress'
       count: number
+      totalAttempts: number
+      attemptsPerValid: number
       elapsedMs: number
       items: GeneratedWalletResult[]
     }
   | {
       type: 'completed'
       count: number
+      totalAttempts: number
+      attemptsPerValid: number
       elapsedMs: number
       reason: 'quantity_reached' | 'duration_reached' | 'capped' | 'stopped'
     }
   | { type: 'error'; message: string }
 
 export const MAX_RESULTS_CAP = 1000
-export const MAX_QUANTITY_CAP = 500
+export const MAX_QUANTITY_CAP = 1000
 export const MAX_DURATION_SECONDS_CAP = 60
 export const CHUNK_SIZE = 25
 export const POST_CHUNK_SIZE = 50
+const MAX_REJECTION_TRIES_PER_STEP = 2500
 
 export const THROTTLE_PAUSE_MS: Record<BatchThrottle, number> = {
   Low: 10,
@@ -52,6 +62,8 @@ export const THROTTLE_PAUSE_MS: Record<BatchThrottle, number> = {
 let isRunning = false
 let loopTimer: ReturnType<typeof setTimeout> | null = null
 let currentCount = 0
+let totalAttempts = 0
+let sinceLastValidAttempts = 0
 let startTimeMs = 0
 let pendingItems: GeneratedWalletResult[] = []
 
@@ -60,6 +72,12 @@ let activeRunMode: 'quantity' | 'duration' = 'quantity'
 let activeTargetQuantity = 100
 let activeTargetDurationSeconds = 10
 let activePauseMs = THROTTLE_PAUSE_MS.Medium
+let activeSourceMode: WordPoolSourceMode = 'full-bip39'
+let activeCustomPool: string[] = []
+let activeAllowRepeats = true
+
+const getAttemptsPerValid = (): number =>
+  currentCount > 0 ? Number((totalAttempts / currentCount).toFixed(2)) : totalAttempts
 
 const emit = (event: BatchGeneratorEvent): void => {
   globalThis.postMessage(event)
@@ -67,9 +85,29 @@ const emit = (event: BatchGeneratorEvent): void => {
 
 const flushPendingItems = (elapsedMs: number): void => {
   if (pendingItems.length > 0) {
-    emit({ type: 'progress', count: currentCount, elapsedMs, items: pendingItems })
+    emit({
+      type: 'progress',
+      count: currentCount,
+      totalAttempts,
+      attemptsPerValid: getAttemptsPerValid(),
+      elapsedMs,
+      items: pendingItems,
+    })
     pendingItems = []
   }
+}
+
+const finishRun = (elapsedMs: number, reason: 'quantity_reached' | 'duration_reached' | 'capped' | 'stopped'): void => {
+  isRunning = false
+  flushPendingItems(elapsedMs)
+  emit({
+    type: 'completed',
+    count: currentCount,
+    totalAttempts,
+    attemptsPerValid: getAttemptsPerValid(),
+    elapsedMs,
+    reason,
+  })
 }
 
 const runBatchStep = (): void => {
@@ -79,53 +117,65 @@ const runBatchStep = (): void => {
   const elapsedMs = Math.round(now - startTimeMs)
 
   if (activeRunMode === 'duration' && elapsedMs >= activeTargetDurationSeconds * 1000) {
-    isRunning = false
-    flushPendingItems(elapsedMs)
-    emit({ type: 'completed', count: currentCount, elapsedMs, reason: 'duration_reached' })
+    finishRun(elapsedMs, 'duration_reached')
     return
   }
 
-  for (let i = 0; i < CHUNK_SIZE; i += 1) {
+  let validInChunk = 0
+  let stepAttempts = 0
+
+  while (validInChunk < CHUNK_SIZE && stepAttempts < MAX_REJECTION_TRIES_PER_STEP) {
     if (!isRunning) break
-
     if (currentCount >= MAX_RESULTS_CAP) {
-      isRunning = false
-      flushPendingItems(elapsedMs)
-      emit({ type: 'completed', count: currentCount, elapsedMs, reason: 'capped' })
+      finishRun(elapsedMs, 'capped')
+      return
+    }
+    if (activeRunMode === 'quantity' && currentCount >= activeTargetQuantity) {
+      finishRun(elapsedMs, 'quantity_reached')
       return
     }
 
-    if (activeRunMode === 'quantity' && currentCount >= activeTargetQuantity) {
-      isRunning = false
-      flushPendingItems(elapsedMs)
-      emit({ type: 'completed', count: currentCount, elapsedMs, reason: 'quantity_reached' })
-      return
-    }
+    stepAttempts += 1
+    totalAttempts += 1
+    sinceLastValidAttempts += 1
 
     try {
-      const phrase = generate(activeWordCount)
+      const phrase =
+        activeSourceMode === 'custom-pool'
+          ? samplePhraseFromCustomPool(activeCustomPool, activeWordCount, activeAllowRepeats)
+          : generate(activeWordCount)
+
       if (!validate(phrase)) continue
+
       const address = derive(phrase, "m/44'/60'/0'/0/0")
       currentCount += 1
+      validInChunk += 1
       pendingItems.push({
         index: currentCount,
         address,
         phrase,
+        attempts: sinceLastValidAttempts,
       })
+      sinceLastValidAttempts = 0
     } catch {
-      // Continue next attempt if entropy generation hiccups
+      // Continue next attempt
     }
   }
 
-  // Post results to the main thread in chunks of 50, not per wallet
   if (pendingItems.length >= POST_CHUNK_SIZE) {
     const chunkToPost = pendingItems.slice(0, POST_CHUNK_SIZE)
     pendingItems = pendingItems.slice(POST_CHUNK_SIZE)
-    emit({ type: 'progress', count: currentCount, elapsedMs, items: chunkToPost })
+    emit({
+      type: 'progress',
+      count: currentCount,
+      totalAttempts,
+      attemptsPerValid: getAttemptsPerValid(),
+      elapsedMs,
+      items: chunkToPost,
+    })
   }
 
   if (isRunning) {
-    // Yield to the event loop every 25 wallets with throttle pause between chunks
     loopTimer = setTimeout(runBatchStep, activePauseMs)
   }
 }
@@ -134,28 +184,34 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
   const cmd = e.data
 
   if (cmd.type === 'stop') {
-    isRunning = false
-    if (loopTimer) {
-      clearTimeout(loopTimer)
-      loopTimer = null
-    }
+    if (loopTimer) { clearTimeout(loopTimer); loopTimer = null }
     const elapsedMs = startTimeMs ? Math.round(performance.now() - startTimeMs) : 0
-    flushPendingItems(elapsedMs)
-    emit({ type: 'completed', count: currentCount, elapsedMs, reason: 'stopped' })
+    finishRun(elapsedMs, 'stopped')
     return
   }
 
   if (cmd.type === 'start') {
-    if (loopTimer) {
-      clearTimeout(loopTimer)
-      loopTimer = null
-    }
+    if (loopTimer) { clearTimeout(loopTimer); loopTimer = null }
     activeWordCount = cmd.wordCount
     activeRunMode = cmd.runMode
     activeTargetQuantity = Math.min(MAX_QUANTITY_CAP, Math.max(1, cmd.targetQuantity))
     activeTargetDurationSeconds = Math.min(MAX_DURATION_SECONDS_CAP, Math.max(1, cmd.targetDurationSeconds))
     activePauseMs = cmd.throttle ? THROTTLE_PAUSE_MS[cmd.throttle] ?? 50 : 50
+    activeSourceMode = cmd.sourceMode ?? 'full-bip39'
+    activeCustomPool = cmd.customPool ?? []
+    activeAllowRepeats = cmd.allowRepeats ?? true
+
+    if (activeSourceMode === 'custom-pool') {
+      const minRequired = activeAllowRepeats ? 12 : activeWordCount
+      if (activeCustomPool.length < minRequired) {
+        emit({ type: 'error', message: `Custom pool requires at least ${minRequired} distinct valid BIP-39 words.` })
+        return
+      }
+    }
+
     currentCount = 0
+    totalAttempts = 0
+    sinceLastValidAttempts = 0
     pendingItems = []
     startTimeMs = performance.now()
     isRunning = true

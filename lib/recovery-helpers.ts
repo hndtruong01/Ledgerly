@@ -1,8 +1,11 @@
-// lib/recovery-helpers.ts — Pure BIP-39 recovery grid validation, hint filtering, combination math, and time estimates
+// lib/recovery-helpers.ts — Pure BIP-39 recovery grid & word-pool validation, hint filtering, combination math, and 10^11 cap
 import { ENGLISH_WORDLIST, suggestNearestWords, validate } from '@/lib/bip39'
 import type { IndexedBip39Word } from '@/lib/bip39-wordlists'
+import { computeOrderedPoolCombinations } from '@/lib/custom-pool'
 
-export type RecoverySearchMode = 'missing' | 'wrong-word' | 'adjacent-swap'
+export type RecoverySearchMode = 'missing' | 'wrong-word' | 'adjacent-swap' | 'word-pool'
+
+export const MAX_RECOVERY_COMBINATIONS_CAP = 1e11
 
 export interface RecoveryCellHint {
   prefix: string
@@ -13,6 +16,8 @@ export interface RecoveryStartCommand {
   type: 'start'
   mode: RecoverySearchMode
   knownWords: string[]
+  wordPool?: string[]
+  targetWordCount?: 12 | 24
   targetAddress: string
   pathTemplate?: string
   indexFrom?: number
@@ -70,6 +75,9 @@ export interface RecoveryGridMetrics {
   estimatedSeconds: number
   formattedTimeEstimate: string
   exceedsMissingCap: boolean
+  exceedsCombinationsCap: boolean
+  poolWordCount: number
+  isPoolCountValid: boolean
 }
 
 const VALID_WORD_SET = new Set<string>(ENGLISH_WORDLIST)
@@ -120,6 +128,7 @@ export const formatDurationEstimate = (seconds: number): string => {
 
 export const computeRecoveryMetrics = (params: {
   words: string[]
+  poolWords?: string[]
   wordCount: 12 | 24
   hints: Record<number, RecoveryCellHint>
   mode: RecoverySearchMode
@@ -128,26 +137,37 @@ export const computeRecoveryMetrics = (params: {
   indexTo: number
   liveRatePerSec?: number
 }): RecoveryGridMetrics => {
-  const { words, wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, liveRatePerSec } = params
+  const { words, poolWords = [], wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, liveRatePerSec } = params
   const activeWords = Array.from({ length: wordCount }, (_, i) => (words[i] ?? '').trim().toLowerCase())
   const missingIndices: number[] = []
   const invalidCells: Array<{ index: number; word: string }> = []
 
-  activeWords.forEach((w, idx) => {
-    if (isCellMissing(w)) missingIndices.push(idx)
-    else if (!VALID_WORD_SET.has(w)) invalidCells.push({ index: idx, word: w })
-  })
+  if (mode === 'word-pool') {
+    poolWords.forEach((w, idx) => {
+      if (!VALID_WORD_SET.has(w)) invalidCells.push({ index: idx, word: w })
+    })
+  } else {
+    activeWords.forEach((w, idx) => {
+      if (isCellMissing(w)) missingIndices.push(idx)
+      else if (!VALID_WORD_SET.has(w)) invalidCells.push({ index: idx, word: w })
+    })
+  }
 
   const missingCount = missingIndices.length
   const exceedsMissingCap = mode === 'missing' && missingCount > 2
+  const poolWordCount = poolWords.length
+  const isPoolCountValid = poolWordCount >= 12 && poolWordCount <= 16
+
   const checksumState: RecoveryChecksumState =
     invalidCells.length > 0
       ? 'invalid-words'
-      : missingCount === 0
-        ? validate(activeWords.join(' '), 'english')
-          ? 'valid'
-          : 'invalid'
-        : 'incomplete'
+      : mode === 'word-pool'
+        ? 'incomplete'
+        : missingCount === 0
+          ? validate(activeWords.join(' '), 'english')
+            ? 'valid'
+            : 'invalid'
+          : 'incomplete'
 
   let phraseCombinations = 1
   if (mode === 'missing') {
@@ -155,6 +175,8 @@ export const computeRecoveryMetrics = (params: {
   } else if (mode === 'wrong-word') {
     const pos = Math.max(0, Math.min(wordCount - 1, wrongWordPosition))
     phraseCombinations = filterWordlistByHint(hints[pos]).length
+  } else if (mode === 'word-pool') {
+    phraseCombinations = isPoolCountValid ? computeOrderedPoolCombinations(poolWordCount, wordCount) : 0
   } else {
     phraseCombinations = wordCount
   }
@@ -163,21 +185,15 @@ export const computeRecoveryMetrics = (params: {
   const clampedTo = Math.max(clampedFrom, Math.min(20, indexTo))
   const indexCount = clampedTo - clampedFrom + 1
   const totalCombinations = phraseCombinations * indexCount
+  const exceedsCombinationsCap = phraseCombinations > MAX_RECOVERY_COMBINATIONS_CAP
   const estimatedValidChecksums = Math.max(1, Math.round(phraseCombinations / (wordCount === 24 ? 256 : 16)))
   const rate = liveRatePerSec && liveRatePerSec > 0 ? liveRatePerSec : DEFAULT_COMBINATIONS_PER_SEC
   const estimatedSeconds = phraseCombinations <= 1 ? 0.02 : phraseCombinations / rate
 
   return {
-    missingIndices,
-    missingCount,
-    invalidCells,
-    checksumState,
-    phraseCombinations,
-    indexCount,
-    totalCombinations,
-    estimatedValidChecksums,
-    estimatedSeconds,
+    missingIndices, missingCount, invalidCells, checksumState, phraseCombinations,
+    indexCount, totalCombinations, estimatedValidChecksums, estimatedSeconds,
     formattedTimeEstimate: formatDurationEstimate(estimatedSeconds),
-    exceedsMissingCap,
+    exceedsMissingCap, exceedsCombinationsCap, poolWordCount, isPoolCountValid,
   }
 }

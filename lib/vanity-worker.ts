@@ -1,4 +1,4 @@
-// lib/vanity-worker.ts — Dedicated Web Worker for multi-pattern & repeating-char secp256k1 vanity address search
+// lib/vanity-worker.ts — Dedicated Web Worker for continuous secp256k1 vanity search and 10/sec candidate sampling (no private keys in samples)
 import {
   createVanityStepper,
   type VanityMatchMode,
@@ -9,6 +9,7 @@ import {
 
 const BATCH_SIZE = 1024
 const PROGRESS_INTERVAL_MS = 200
+const SAMPLE_INTERVAL_MS = 100 // At most 10 candidate samples per second
 
 let isRunning = false
 let activeMode: VanityMatchMode = 'prefix'
@@ -17,6 +18,7 @@ let activeRepeating: VanityRepeatingConfig = { enabled: false, length: 5 }
 let totalAttempts = 0
 let startTimeMs = 0
 let lastProgressReportMs = 0
+let lastSampleReportMs = 0
 let loopTimer: ReturnType<typeof setTimeout> | null = null
 let stepper: ReturnType<typeof createVanityStepper> | null = null
 
@@ -28,26 +30,47 @@ const runBatch = (): void => {
   if (!isRunning || !stepper) return
 
   try {
-    const { matched, attemptsDone } = stepper.stepBatch(
+    const { matches, bestSample, attemptsDone } = stepper.stepBatch(
       activeMode,
       activePatterns,
       activeRepeating,
       BATCH_SIZE
     )
+    const baseAttempts = totalAttempts
     totalAttempts += attemptsDone
 
-    if (matched) {
-      isRunning = false
-      const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
+    const now = performance.now()
+    const elapsedMs = Math.max(1, Math.round(now - startTimeMs))
+    const attemptsPerSecond = Math.round((totalAttempts / elapsedMs) * 1000)
+
+    if (bestSample && now - lastSampleReportMs >= SAMPLE_INTERVAL_MS) {
+      lastSampleReportMs = now
+      emit({
+        type: 'sample',
+        sample: bestSample,
+        workerAttemptsPerSec: attemptsPerSecond,
+      })
+    }
+
+    for (const m of matches) {
       emit({
         type: 'found',
-        address: matched.address,
-        privateKey: matched.privateKey,
-        matchedPattern: matched.matchedPattern,
-        attempts: totalAttempts,
+        address: m.address,
+        privateKey: m.privateKey,
+        matchedPattern: m.matchedPattern,
+        attempts: baseAttempts + m.stepIndex,
         elapsedMs,
       })
-      return
+    }
+
+    if (now - lastProgressReportMs >= PROGRESS_INTERVAL_MS) {
+      lastProgressReportMs = now
+      emit({
+        type: 'progress',
+        attempts: totalAttempts,
+        attemptsPerSecond,
+        elapsedMs,
+      })
     }
   } catch (err: unknown) {
     isRunning = false
@@ -58,20 +81,9 @@ const runBatch = (): void => {
     return
   }
 
-  const now = performance.now()
-  if (now - lastProgressReportMs >= PROGRESS_INTERVAL_MS) {
-    lastProgressReportMs = now
-    const elapsedMs = Math.max(1, Math.round(now - startTimeMs))
-    const attemptsPerSecond = Math.round((totalAttempts / elapsedMs) * 1000)
-    emit({
-      type: 'progress',
-      attempts: totalAttempts,
-      attemptsPerSecond,
-      elapsedMs,
-    })
+  if (isRunning) {
+    loopTimer = setTimeout(runBatch, 0)
   }
-
-  loopTimer = setTimeout(runBatch, 0)
 }
 
 globalThis.onmessage = (e: MessageEvent<VanityWorkerCommand>): void => {
@@ -99,6 +111,7 @@ globalThis.onmessage = (e: MessageEvent<VanityWorkerCommand>): void => {
     totalAttempts = 0
     startTimeMs = performance.now()
     lastProgressReportMs = startTimeMs
+    lastSampleReportMs = startTimeMs
     stepper = createVanityStepper()
     isRunning = true
     runBatch()

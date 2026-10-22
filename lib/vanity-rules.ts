@@ -1,9 +1,10 @@
-// lib/vanity-rules.ts — Vanity match modes (prefix, suffix, either, both), multi-pattern compiler, repeating chars, and odds math
+// lib/vanity-rules.ts — Vanity match modes, multi-pattern compiler, repeating chars, prefix scoring, and highlight helpers
 export const WARN_VANITY_HEX_LENGTH = 8
 export const MAX_VANITY_HEX_LENGTH = 12
 export const MAX_VANITY_PATTERNS = 10
 
 export type VanityMatchMode = 'prefix' | 'suffix' | 'either' | 'both'
+export type VanityStopMode = 'matches' | 'duration' | 'manual'
 
 export interface VanityPatternInput {
   id?: string
@@ -176,4 +177,30 @@ export const matchAddressAgainstRules = (
     if (mode === 'both' && pMatch && sMatch) return `Repeating ${len}× '${addrBody[0]}'…'${addrBody[39]}'`
   }
   return null
+}
+
+export const scoreCandidatePrefix = (
+  addrBody: string,
+  patterns: Array<{ cleanPrefix: string; cleanSuffix: string }>,
+  repeating: VanityRepeatingConfig
+): { matchedPrefixLen: number; targetLen: number; isNearMiss: boolean } => {
+  let bestLen = 0
+  let bestTarget = 4
+  for (let i = 0; i < patterns.length; i += 1) {
+    const pat = patterns[i].cleanPrefix || patterns[i].cleanSuffix
+    if (!pat) continue
+    let m = 0
+    while (m < pat.length && addrBody[m] === pat[m]) m += 1
+    if (m > bestLen || (m === bestLen && pat.length < bestTarget)) {
+      bestLen = m
+      bestTarget = pat.length
+    }
+  }
+  if (repeating.enabled) {
+    let run = 1
+    while (run < repeating.length && addrBody[run] === addrBody[0]) run += 1
+    if (run > bestLen) { bestLen = run; bestTarget = repeating.length }
+  }
+  const isNearMiss = bestTarget >= 2 && bestLen >= bestTarget - 1
+  return { matchedPrefixLen: bestLen, targetLen: bestTarget, isNearMiss }
 }

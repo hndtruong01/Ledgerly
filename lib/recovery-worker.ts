@@ -1,9 +1,15 @@
-// lib/recovery-worker.ts — Resumable Web Worker for BIP-39 recovery (missing words, wrong word, adjacent swap)
+// lib/recovery-worker.ts — Resumable Web Worker for BIP-39 recovery (missing words, wrong word, adjacent swap, and 12–16 word pool ordered arrangements)
 import { validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
+import {
+  buildPermutationStrides,
+  computeOrderedPoolCombinations,
+  unrankOrderedArrangement,
+} from '@/lib/custom-pool'
 import { DEFAULT_PATH_TEMPLATE, matchTargetAcrossIndexRange } from '@/lib/derive'
 import {
   filterWordlistByHint,
+  MAX_RECOVERY_COMBINATIONS_CAP,
   type RecoveryCommand,
   type RecoveryFoundResult,
   type RecoveryProgressResult,
@@ -64,7 +70,20 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
   }
 
   stopLoop()
-  const { mode, knownWords, targetAddress, pathTemplate, indexFrom = 0, indexTo = 0, passphrase = '', wrongWordPosition = 0, hints = {} } = cmd
+  const {
+    mode,
+    knownWords,
+    wordPool = [],
+    targetWordCount = 12,
+    targetAddress,
+    pathTemplate,
+    indexFrom = 0,
+    indexTo = mode === 'word-pool' ? 5 : 0,
+    passphrase = '',
+    wrongWordPosition = 0,
+    hints = {},
+  } = cmd
+
   const cleanTarget = targetAddress.trim().toLowerCase()
   if (!cleanTarget || !cleanTarget.startsWith('0x') || cleanTarget.length !== 42) {
     self.postMessage({ type: 'error', message: 'Target address must be a valid 42-character 0x EVM address.' })
@@ -72,19 +91,26 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
   }
 
   const baseWords = knownWords.map((w) => (w ?? '').trim().toLowerCase())
+  const cleanPool = wordPool.map((w) => (w ?? '').trim().toLowerCase()).filter(Boolean)
   const missingIndices = baseWords.map((w, idx) => (!w || w === '?' ? idx : -1)).filter((i) => i !== -1)
-  if (mode === 'missing' && missingIndices.length > 2) {
+
+  if (mode === 'word-pool') {
+    if (cleanPool.length < 12 || cleanPool.length > 16) {
+      self.postMessage({ type: 'error', message: 'Word pool mode requires between 12 and 16 known words.' })
+      return
+    }
+  } else if (mode === 'missing' && missingIndices.length > 2) {
     self.postMessage({ type: 'error', message: 'Recovery supports at most 2 missing words.' })
     return
-  }
-  if (mode !== 'missing' && missingIndices.length > 0) {
+  } else if (mode !== 'missing' && missingIndices.length > 0) {
     self.postMessage({ type: 'error', message: 'Fill all word slots when using Wrong Word or Adjacent Swap mode.' })
     return
   }
 
   const effectiveTemplate = resolveTemplate(pathTemplate)
-  const clampedFrom = Math.max(0, Math.min(20, Math.floor(indexFrom)))
-  const clampedTo = Math.max(clampedFrom, Math.min(20, Math.floor(indexTo)))
+  const maxIdxCap = mode === 'word-pool' ? 5 : 20
+  const clampedFrom = Math.max(0, Math.min(maxIdxCap, Math.floor(indexFrom)))
+  const clampedTo = Math.max(clampedFrom, Math.min(maxIdxCap, Math.floor(indexTo)))
   const cleanPassphrase = passphrase.normalize('NFKD')
   const pos = Math.max(0, Math.min(baseWords.length - 1, wrongWordPosition))
 
@@ -93,9 +119,24 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
     : mode === 'wrong-word' ? filterWordlistByHint(hints[pos]) : []
   const list1 = mode === 'missing' && missingIndices.length === 2 ? filterWordlistByHint(hints[missingIndices[1]]) : []
 
-  const totalCandidates = mode === 'missing'
-    ? (missingIndices.length === 0 ? 1 : missingIndices.length === 1 ? list0.length : list0.length * list1.length)
-    : mode === 'wrong-word' ? list0.length : baseWords.length
+  const totalCandidates =
+    mode === 'word-pool'
+      ? computeOrderedPoolCombinations(cleanPool.length, targetWordCount)
+      : mode === 'missing'
+        ? missingIndices.length === 0 ? 1 : missingIndices.length === 1 ? list0.length : list0.length * list1.length
+        : mode === 'wrong-word' ? list0.length : baseWords.length
+
+  if (totalCandidates > MAX_RECOVERY_COMBINATIONS_CAP) {
+    self.postMessage({
+      type: 'error',
+      message: `Combination count (${totalCandidates.toExponential(2)}) exceeds the 10^11 limit. Please narrow the word pool before searching.`,
+    })
+    return
+  }
+
+  const poolStrides = mode === 'word-pool' && targetWordCount <= cleanPool.length
+    ? buildPermutationStrides(cleanPool.length, targetWordCount)
+    : []
 
   isRunning = true
   isPaused = false
@@ -118,11 +159,14 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
     if (isPaused) return emitProgress()
 
     const limit = Math.min(cursor + CHUNK_SIZE, totalCandidates)
-    const workWords = [...baseWords]
+    let workWords = [...baseWords]
 
     while (cursor < limit) {
       let recoveredWords: Array<{ index: number; word: string }> = []
-      if (mode === 'missing') {
+      if (mode === 'word-pool') {
+        workWords = unrankOrderedArrangement(cleanPool, targetWordCount, poolStrides, cursor)
+        recoveredWords = workWords.map((word, index) => ({ index, word }))
+      } else if (mode === 'missing') {
         if (missingIndices.length === 1) {
           const w0 = list0[cursor]
           workWords[missingIndices[0]] = w0
@@ -150,7 +194,6 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
       cursor += 1
       const candidate = workWords.join(' ')
 
-      // BIP-39 checksum prefilter before seed derivation
       if (validateMnemonic(candidate, wordlist)) {
         validChecksums += 1
         try {
@@ -164,13 +207,8 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
           })
           if (matched) {
             self.postMessage({
-              type: 'found',
-              phrase: candidate,
-              recoveredWords,
-              address: matched.address,
-              matchedPath: matched.path,
-              matchedIndex: matched.index,
-              tested: cursor,
+              type: 'found', phrase: candidate, recoveredWords, address: matched.address,
+              matchedPath: matched.path, matchedIndex: matched.index, tested: cursor,
               elapsedMs: Math.max(1, Math.round(getElapsedMs())),
             })
             return stopLoop()

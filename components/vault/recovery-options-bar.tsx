@@ -1,4 +1,4 @@
-// components/vault/recovery-options-bar.tsx — Recovery search modes, saved wallet target picker, path presets, index range, and passphrase
+// components/vault/recovery-options-bar.tsx — Recovery search modes (including Word pool), saved wallet target picker, path presets, index range, and passphrase
 'use client'
 
 import { useState } from 'react'
@@ -27,6 +27,7 @@ export const RecoveryOptionsBar = ({
   const wallets = useWalletStore((s) => s.wallets)
   const trackedAddresses = useWalletStore((s) => s.trackedAddresses)
   const [showPassphrase, setShowPassphrase] = useState<boolean>(false)
+  const maxIdx = mode === 'word-pool' ? 5 : 20
 
   const savedTargets = [
     ...wallets.map((w) => ({ id: w.id, label: w.label, address: w.address })),
@@ -45,11 +46,8 @@ export const RecoveryOptionsBar = ({
         <div className="md:col-span-5 space-y-1.5">
           <label className="block text-xs font-medium text-slate-300">Expected Target EVM Address</label>
           <input
-            type="text"
-            disabled={disabled}
-            value={targetAddress}
-            onChange={(e) => onChangeTargetAddress(e.target.value)}
-            placeholder="0x..."
+            type="text" disabled={disabled} value={targetAddress}
+            onChange={(e) => onChangeTargetAddress(e.target.value)} placeholder="0x..."
             className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
           />
         </div>
@@ -60,8 +58,7 @@ export const RecoveryOptionsBar = ({
             <span>Pick target from saved wallets</span>
           </label>
           <select
-            disabled={disabled || savedTargets.length === 0}
-            value={selectedSaved}
+            disabled={disabled || savedTargets.length === 0} value={selectedSaved}
             onChange={(e) => { if (e.target.value) onChangeTargetAddress(e.target.value) }}
             className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
           >
@@ -75,14 +72,11 @@ export const RecoveryOptionsBar = ({
         </div>
 
         <div className="md:col-span-3 space-y-1.5">
-          <label className="block text-xs font-medium text-slate-300">Word Count</label>
+          <label className="block text-xs font-medium text-slate-300">Ordered Phrase Length</label>
           <div className="flex rounded-md border border-slate-800 bg-slate-950 p-1">
             {([12, 24] as const).map((n) => (
               <button
-                key={n}
-                type="button"
-                disabled={disabled}
-                onClick={() => onChangeWordCount(n)}
+                key={n} type="button" disabled={disabled} onClick={() => onChangeWordCount(n)}
                 className={`flex-1 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${wordCount === n ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
               >
                 {n} Words
@@ -97,19 +91,18 @@ export const RecoveryOptionsBar = ({
           <label className="block text-xs font-medium text-slate-300">Search Mode</label>
           <div className="flex gap-1.5">
             <select
-              disabled={disabled}
-              value={mode}
+              disabled={disabled} value={mode}
               onChange={(e) => onChangeMode(e.target.value as RecoverySearchMode)}
               className="flex-1 px-2.5 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
             >
               <option value="missing">1. Missing Words (max 2)</option>
               <option value="wrong-word">2. One Wrong Word (known position)</option>
               <option value="adjacent-swap">3. Two Adjacent Words Swapped</option>
+              <option value="word-pool">4. Word pool (12–16 known words)</option>
             </select>
             {mode === 'wrong-word' && (
               <select
-                disabled={disabled}
-                value={wrongWordPosition}
+                disabled={disabled} value={wrongWordPosition}
                 onChange={(e) => onChangeWrongWordPosition(Number(e.target.value))}
                 title="Known wrong word position"
                 className="w-24 px-2 py-2 text-xs font-mono bg-slate-950 border border-sky-500/60 rounded-md text-sky-300 focus:outline-none"
@@ -125,8 +118,7 @@ export const RecoveryOptionsBar = ({
         <div className="md:col-span-4 space-y-1.5">
           <label className="block text-xs font-medium text-slate-300">Derivation Path Preset</label>
           <select
-            disabled={disabled}
-            value={presetId}
+            disabled={disabled} value={presetId}
             onChange={(e) => onChangePresetId(e.target.value as DerivationPresetId)}
             className="w-full px-2.5 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
           >
@@ -137,29 +129,21 @@ export const RecoveryOptionsBar = ({
         </div>
 
         <div className="md:col-span-2 space-y-1.5">
-          <label className="block text-xs font-medium text-slate-300">Index Range (0–20)</label>
+          <label className="block text-xs font-medium text-slate-300">Index Range (0–{maxIdx})</label>
           <div className="flex items-center gap-1">
             <input
-              type="number"
-              min={0}
-              max={20}
-              disabled={disabled}
-              value={indexFrom}
+              type="number" min={0} max={maxIdx} disabled={disabled} value={indexFrom}
               onChange={(e) => {
-                const from = Math.max(0, Math.min(20, Number(e.target.value) || 0))
-                onChangeIndexRange(from, Math.max(from, indexTo))
+                const from = Math.max(0, Math.min(maxIdx, Number(e.target.value) || 0))
+                onChangeIndexRange(from, Math.max(from, Math.min(maxIdx, indexTo)))
               }}
               className="w-full px-2 py-2 text-xs font-mono text-center bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
             />
             <span className="text-xs text-slate-500">–</span>
             <input
-              type="number"
-              min={0}
-              max={20}
-              disabled={disabled}
-              value={indexTo}
+              type="number" min={0} max={maxIdx} disabled={disabled} value={indexTo}
               onChange={(e) => {
-                const to = Math.max(0, Math.min(20, Number(e.target.value) || 0))
+                const to = Math.max(0, Math.min(maxIdx, Number(e.target.value) || 0))
                 onChangeIndexRange(Math.min(indexFrom, to), to)
               }}
               className="w-full px-2 py-2 text-xs font-mono text-center bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
@@ -174,17 +158,12 @@ export const RecoveryOptionsBar = ({
           </label>
           <div className="relative flex items-center">
             <input
-              type={showPassphrase ? 'text' : 'password'}
-              disabled={disabled}
-              value={passphrase}
-              onChange={(e) => onChangePassphrase(e.target.value)}
-              placeholder="Optional"
-              autoComplete="off"
+              type={showPassphrase ? 'text' : 'password'} disabled={disabled} value={passphrase}
+              onChange={(e) => onChangePassphrase(e.target.value)} placeholder="Optional" autoComplete="off"
               className="w-full pl-2.5 pr-7 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
             />
             <button
-              type="button"
-              onClick={() => setShowPassphrase((prev) => !prev)}
+              type="button" onClick={() => setShowPassphrase((prev) => !prev)}
               className="absolute right-2 text-slate-500 hover:text-slate-300 cursor-pointer"
               title={showPassphrase ? 'Hide passphrase' : 'Show passphrase'}
             >

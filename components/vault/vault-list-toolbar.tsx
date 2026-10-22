@@ -1,74 +1,90 @@
-// components/vault/vault-list-toolbar.tsx — Search, batch filter, sort, hide-zero toggle, refresh button, and pagination bar
+// components/vault/vault-list-toolbar.tsx — Search, batch filter, balance status filter (All, Funded, Zero, Not checked, Errors), sort, and Check selected (max 20)
 'use client'
 
-import { ChevronLeft, ChevronRight, Filter, RefreshCw } from 'lucide-react'
-import type { BalanceSortField } from '@/components/vault/wallet-balance-types'
+import { ChevronLeft, ChevronRight, Clock, RefreshCw } from 'lucide-react'
+import type { BalanceFilterStatus, BalanceSortField } from '@/components/vault/wallet-balance-types'
 
 interface VaultListToolbarProps {
   visibleCount: number
   totalCount: number
-  pageCount: number
   selectedCount: number
   maxRefreshBatch: number
   isRefreshingBatch: boolean
+  cooldownSec: number
   searchQuery: string
   onSearchChange: (q: string) => void
   batchFilter: string
   batchTags: string[]
   onBatchFilterChange: (b: string) => void
+  statusFilter: BalanceFilterStatus
+  onStatusFilterChange: (f: BalanceFilterStatus) => void
   sortBy: BalanceSortField
   onSortChange: (s: BalanceSortField) => void
-  hideZero: boolean
-  onHideZeroChange: (h: boolean) => void
-  onRefreshSelected: () => void
+  onCheckSelected: () => void
+}
+
+const formatCooldown = (sec: number): string => {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return m > 0 ? `${m}m ${s.toString().padStart(2, '0')}s` : `${s}s`
 }
 
 export const VaultListToolbar = ({
   visibleCount,
   totalCount,
-  pageCount,
   selectedCount,
   maxRefreshBatch,
   isRefreshingBatch,
+  cooldownSec,
   searchQuery,
   onSearchChange,
   batchFilter,
   batchTags,
   onBatchFilterChange,
+  statusFilter,
+  onStatusFilterChange,
   sortBy,
   onSortChange,
-  hideZero,
-  onHideZeroChange,
-  onRefreshSelected,
+  onCheckSelected,
 }: VaultListToolbarProps): React.ReactElement => {
   return (
-    <div className="p-5 border-b border-slate-800 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="p-4 sm:p-5 border-b border-slate-800 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">Wallets & Multi-Asset Balances</h2>
+          <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets & Multi-Asset Balances</h2>
           <p className="text-xs text-slate-400">
             Showing <span className="font-mono text-sky-400 tabular-nums">{visibleCount}</span> of{' '}
-            <span className="font-mono tabular-nums">{totalCount}</span> saved & tracked addresses · Queue: 2 concurrent, 300ms spacing, 60s cache
+            <span className="font-mono tabular-nums">{totalCount}</span> addresses · Hover status dot for ETH, USDT, USDC, endpoint &amp; time
           </p>
         </div>
-        <button
-          type="button"
-          disabled={pageCount === 0 || isRefreshingBatch}
-          onClick={onRefreshSelected}
-          className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingBatch ? 'animate-spin' : ''}`} />
-          <span>
-            {isRefreshingBatch
-              ? 'Refreshing Queue...'
-              : selectedCount > 0
-                ? `Refresh Selected (${selectedCount}/${maxRefreshBatch})`
-                : `Refresh Selected (Top ${Math.min(maxRefreshBatch, pageCount)})`}
-          </span>
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {cooldownSec > 0 && (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono text-amber-300 bg-amber-950/40 border border-amber-800/60 rounded tabular-nums">
+              <Clock className="w-3 h-3 text-amber-400" />
+              <span>Group cooldown: {formatCooldown(cooldownSec)}</span>
+            </span>
+          )}
+          <button
+            type="button"
+            disabled={selectedCount === 0 || isRefreshingBatch || cooldownSec > 0}
+            onClick={onCheckSelected}
+            title="Check ETH, USDT, and USDC for ticked rows only (max 20 per click, min 2m between group runs)"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingBatch ? 'animate-spin' : ''}`} />
+            <span>
+              {isRefreshingBatch
+                ? 'Checking Selected...'
+                : cooldownSec > 0
+                  ? `Check selected (${formatCooldown(cooldownSec)})`
+                  : `Check selected (${Math.min(selectedCount, maxRefreshBatch)}/${maxRefreshBatch})`}
+            </span>
+          </button>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
         <input
           type="search"
           value={searchQuery}
@@ -85,6 +101,18 @@ export const VaultListToolbar = ({
           {batchTags.map((tag) => (<option key={tag} value={tag}>Batch: {tag}</option>))}
         </select>
         <select
+          value={statusFilter}
+          onChange={(e) => onStatusFilterChange(e.target.value as BalanceFilterStatus)}
+          aria-label="Filter by balance status"
+          className="px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200"
+        >
+          <option value="all">Filter: All</option>
+          <option value="funded">Filter: Funded</option>
+          <option value="zero">Filter: Zero</option>
+          <option value="not-checked">Filter: Not checked</option>
+          <option value="errors">Filter: Errors</option>
+        </select>
+        <select
           value={sortBy}
           onChange={(e) => onSortChange(e.target.value as BalanceSortField)}
           className="px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200"
@@ -95,11 +123,6 @@ export const VaultListToolbar = ({
           <option value="usdt_desc">Sort: USDT High → Low</option>
           <option value="usdc_desc">Sort: USDC High → Low</option>
         </select>
-        <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs text-slate-300 bg-slate-950 border border-slate-800 rounded-md cursor-pointer select-none">
-          <input type="checkbox" checked={hideZero} onChange={(e) => onHideZeroChange(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400" />
-          <Filter className="w-3.5 h-3.5 text-slate-400" />
-          <span>Hide zero balances</span>
-        </label>
       </div>
     </div>
   )
@@ -118,9 +141,9 @@ export const VaultListPagination = ({
   onPrev: () => void
   onNext: () => void
 }): React.ReactElement => (
-  <div className="flex items-center justify-between px-5 py-3 border-t border-slate-800 bg-slate-950/60 text-xs text-slate-400">
+  <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-t border-slate-800 bg-slate-950/60 text-xs text-slate-400">
     <span>
-      Page <span className="font-mono text-slate-200">{page}</span> of <span className="font-mono text-slate-200">{totalPages}</span> ({pageSize} rows/page)
+      Page <span className="font-mono text-slate-200">{page}</span> of <span className="font-mono text-slate-200">{totalPages}</span> ({pageSize}/page)
     </span>
     <div className="flex items-center gap-2">
       <button type="button" disabled={page <= 1} onClick={onPrev} className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer">

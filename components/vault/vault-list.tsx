@@ -1,4 +1,4 @@
-// components/vault/vault-list.tsx — Unified Wallets & Watchlist table with Track toggle (max 50), Track/Untrack batch, and manual Refresh watchlist (2m cooldown)
+// components/vault/vault-list.tsx — Unified Wallets & Watchlist table with single Balance status dot column, 3 manual check actions, and 2m group cooldown
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -6,9 +6,12 @@ import { getCachedWalletBalance, getWatchlistCooldownRemainingSec, markWatchlist
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 import { VaultListPagination, VaultListToolbar } from '@/components/vault/vault-list-toolbar'
 import {
+  type BalanceFilterStatus,
   type BalanceSortField,
   buildUnifiedRows,
+  classifyWalletBalance,
   fetchAddressBalanceQueued,
+  hasPositiveBalance,
   type RowBalanceState,
   type UnifiedWalletRow,
 } from '@/components/vault/wallet-balance-types'
@@ -33,7 +36,7 @@ export const VaultList = (): React.ReactElement => {
   const [viewMode, setViewMode] = useState<'all' | 'watchlist'>('all')
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [batchFilter, setBatchFilter] = useState<string>('all')
-  const [hideZero, setHideZero] = useState<boolean>(false)
+  const [statusFilter, setStatusFilter] = useState<BalanceFilterStatus>('all')
   const [sortBy, setSortBy] = useState<BalanceSortField>('default')
   const [page, setPage] = useState<number>(1)
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
@@ -85,9 +88,9 @@ export const VaultList = (): React.ReactElement => {
     const list = baseRows.filter((row) => {
       if (batchFilter !== 'all' && row.batchTag !== batchFilter) return false
       if (q && !row.label.toLowerCase().includes(q) && !row.address.toLowerCase().includes(q) && !row.batchTag.toLowerCase().includes(q)) return false
-      if (hideZero) {
-        const b = resolvedBalances[row.rowKey]
-        if (b?.status === 'OK' && (parseFloat(b.eth || '0') || 0) === 0 && (parseFloat(b.usdt || '0') || 0) === 0 && (parseFloat(b.usdc || '0') || 0) === 0) return false
+      if (statusFilter !== 'all') {
+        const info = classifyWalletBalance(resolvedBalances[row.rowKey])
+        if (info.filterCategory !== statusFilter) return false
       }
       return true
     })
@@ -100,19 +103,19 @@ export const VaultList = (): React.ReactElement => {
       if (sortBy === 'usdc_desc') return (parseFloat(bb?.usdc || '0') || 0) - (parseFloat(ba?.usdc || '0') || 0)
       return 0
     })
-  }, [baseRows, searchQuery, batchFilter, hideZero, sortBy, resolvedBalances])
+  }, [baseRows, searchQuery, batchFilter, statusFilter, sortBy, resolvedBalances])
 
   const totalPages = Math.max(1, Math.ceil(filteredAndSortedRows.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
   const pageRows = useMemo(() => filteredAndSortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filteredAndSortedRows, safePage])
 
-  const refreshSingleRow = useCallback(async (row: UnifiedWalletRow, bypassCache: boolean = false): Promise<RowBalanceState> => {
+  const checkSingleRow = useCallback(async (row: UnifiedWalletRow, bypassCache: boolean = false): Promise<RowBalanceState> => {
     setBalances((prev) => ({
       ...prev,
       [row.rowKey]: {
         eth: prev[row.rowKey]?.eth ?? null, usdt: prev[row.rowKey]?.usdt ?? null, usdc: prev[row.rowKey]?.usdc ?? null,
         status: prev[row.rowKey]?.status ?? 'Not checked', isRefreshing: true,
-        errorTooltip: prev[row.rowKey]?.errorTooltip ?? 'Queued for balance refresh...',
+        errorTooltip: prev[row.rowKey]?.errorTooltip ?? 'Checking via hardened RPC queue...',
         updatedAt: prev[row.rowKey]?.updatedAt ?? null, isStale: Boolean(prev[row.rowKey]?.eth),
         endpointUsed: prev[row.rowKey]?.endpointUsed ?? null, blockNumber: prev[row.rowKey]?.blockNumber ?? null,
       },
@@ -122,35 +125,39 @@ export const VaultList = (): React.ReactElement => {
     return nextState
   }, [customChains, tokens, rpcUrls, resolvedBalances])
 
-  const handleRefreshSelected = async (): Promise<void> => {
-    if (isRefreshingBatch || isRefreshingWatchlist) return
-    const targetRows = selectedKeys.size > 0
-      ? filteredAndSortedRows.filter((r) => selectedKeys.has(r.rowKey)).slice(0, MAX_REFRESH_BATCH)
-      : pageRows.slice(0, MAX_REFRESH_BATCH)
+  // Action 2: "Check selected" for ticked rows only, max 20 per click, shares 2-minute group cooldown
+  const handleCheckSelected = async (): Promise<void> => {
+    if (isRefreshingBatch || isRefreshingWatchlist || getWatchlistCooldownRemainingSec() > 0) return
+    const targetRows = filteredAndSortedRows.filter((r) => selectedKeys.has(r.rowKey)).slice(0, MAX_REFRESH_BATCH)
     if (targetRows.length === 0) return
+    markWatchlistRefreshStarted()
+    setCooldownSec(getWatchlistCooldownRemainingSec())
     setIsRefreshingBatch(true)
-    try { await Promise.all(targetRows.map((r) => refreshSingleRow(r, false))) }
+    try { await Promise.all(targetRows.map((r) => checkSingleRow(r, false))) }
     finally { setIsRefreshingBatch(false) }
   }
 
+  // Action 3: "Refresh watchlist" for tracked wallets, max 50, with progress, Cancel, and summary (funded, zero, errors)
   const handleRefreshWatchlist = async (): Promise<void> => {
-    if (isRefreshingWatchlist || trackedRows.length === 0 || getWatchlistCooldownRemainingSec() > 0) return
+    if (isRefreshingWatchlist || isRefreshingBatch || trackedRows.length === 0 || getWatchlistCooldownRemainingSec() > 0) return
     cancelWatchlistRef.current = false
     markWatchlistRefreshStarted()
     setCooldownSec(getWatchlistCooldownRemainingSec())
     setIsRefreshingWatchlist(true)
-    setWatchlistSummary({ total: trackedRows.length, completed: 0, ok: 0, rateLimited: 0, offline: 0, cancelled: false })
+    setWatchlistSummary({ total: trackedRows.length, completed: 0, funded: 0, zero: 0, errors: 0, cancelled: false })
     try {
       await Promise.all(trackedRows.map(async (row) => {
         if (cancelWatchlistRef.current) return
-        const res = await refreshSingleRow(row, false)
+        const res = await checkSingleRow(row, false)
         if (cancelWatchlistRef.current) return
+        const isErr = res.status === 'Rate limited' || res.status === 'Offline'
+        const isFun = !isErr && hasPositiveBalance(res)
         setWatchlistSummary((prev) => prev ? {
           ...prev,
           completed: prev.completed + 1,
-          ok: prev.ok + (res.status === 'OK' ? 1 : 0),
-          rateLimited: prev.rateLimited + (res.status === 'Rate limited' ? 1 : 0),
-          offline: prev.offline + (res.status === 'Offline' ? 1 : 0),
+          funded: prev.funded + (isFun ? 1 : 0),
+          zero: prev.zero + (!isErr && !isFun ? 1 : 0),
+          errors: prev.errors + (isErr ? 1 : 0),
         } : null)
       }))
     } finally {
@@ -162,11 +169,6 @@ export const VaultList = (): React.ReactElement => {
     cancelWatchlistRef.current = true
     setIsRefreshingWatchlist(false)
     setWatchlistSummary((prev) => (prev ? { ...prev, cancelled: true } : null))
-  }
-
-  const handleToggleTrackRow = (row: UnifiedWalletRow): void => {
-    if (!row.isTracked && trackedRows.length >= MAX_WATCHLIST_WALLETS) return
-    toggleTrackedAddress({ address: row.address, chain: row.chain, label: row.label, derivationPath: row.derivationPath })
   }
 
   const handleTrackBatchSlice = (startIndex: number, endIndex: number): void => {
@@ -186,12 +188,6 @@ export const VaultList = (): React.ReactElement => {
     }
   }
 
-  const totals = useMemo(() => filteredAndSortedRows.reduce((acc, r) => {
-    const b = resolvedBalances[r.rowKey]
-    acc.eth += parseFloat(b?.eth || '0') || 0; acc.usdt += parseFloat(b?.usdt || '0') || 0; acc.usdc += parseFloat(b?.usdc || '0') || 0
-    return acc
-  }, { eth: 0, usdt: 0, usdc: 0 }), [filteredAndSortedRows, resolvedBalances])
-
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg overflow-hidden">
       <WatchlistRefreshBar
@@ -203,28 +199,31 @@ export const VaultList = (): React.ReactElement => {
         onTrackBatchSlice={handleTrackBatchSlice} onUntrackBatch={handleUntrackBatch}
       />
       <VaultListToolbar
-        visibleCount={filteredAndSortedRows.length} totalCount={baseRows.length} pageCount={pageRows.length}
-        selectedCount={selectedKeys.size} maxRefreshBatch={MAX_REFRESH_BATCH} isRefreshingBatch={isRefreshingBatch}
+        visibleCount={filteredAndSortedRows.length} totalCount={baseRows.length}
+        selectedCount={selectedKeys.size} maxRefreshBatch={MAX_REFRESH_BATCH}
+        isRefreshingBatch={isRefreshingBatch} cooldownSec={cooldownSec}
         searchQuery={searchQuery} onSearchChange={(q) => { setSearchQuery(q); setPage(1) }}
         batchFilter={batchFilter} batchTags={batchTags} onBatchFilterChange={(b) => { setBatchFilter(b); setPage(1) }}
-        sortBy={sortBy} onSortChange={setSortBy} hideZero={hideZero} onHideZeroChange={(h) => { setHideZero(h); setPage(1) }}
-        onRefreshSelected={() => void handleRefreshSelected()}
+        statusFilter={statusFilter} onStatusFilterChange={(f) => { setStatusFilter(f); setPage(1) }}
+        sortBy={sortBy} onSortChange={setSortBy} onCheckSelected={() => void handleCheckSelected()}
       />
       {pageRows.length === 0 ? (
         <div className="p-10 text-center text-xs text-slate-400">
-          {viewMode === 'watchlist' ? 'No tracked wallets in Watchlist (max 50). Click Track on any wallet or Track batch to add.' : 'No wallets or tracked addresses match your current filters.'}
+          {viewMode === 'watchlist' ? 'No tracked wallets in Watchlist (max 50). Use the row menu (…) or Track batch to add.' : 'No wallets or tracked addresses match your current filters.'}
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/70">
-                <th className="py-2.5 px-3 w-9">
+                <th className="py-2.5 px-2 sm:px-3 w-8">
                   <input type="checkbox" checked={pageRows.slice(0, MAX_REFRESH_BATCH).length > 0 && pageRows.slice(0, MAX_REFRESH_BATCH).every((r) => selectedKeys.has(r.rowKey))} onChange={() => { const ps = pageRows.slice(0, MAX_REFRESH_BATCH); setSelectedKeys(ps.every((r) => selectedKeys.has(r.rowKey)) ? new Set() : new Set(ps.map((r) => r.rowKey))) }} title="Select up to 20 rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
                 </th>
-                <th className="py-2.5 px-3">Label</th><th className="py-2.5 px-3">Batch</th><th className="py-2.5 px-3">Address</th>
-                <th className="py-2.5 px-3 text-right">ETH</th><th className="py-2.5 px-3 text-right">USDT</th><th className="py-2.5 px-3 text-right">USDC</th>
-                <th className="py-2.5 px-3">Status</th><th className="py-2.5 px-3">Last Checked</th><th className="py-2.5 px-3 text-right">Actions</th>
+                <th className="py-2.5 px-2 sm:px-3">Label</th>
+                <th className="hidden md:table-cell py-2.5 px-3">Batch</th>
+                <th className="hidden sm:table-cell py-2.5 px-3">Address</th>
+                <th className="py-2.5 px-2 sm:px-3">Balance</th>
+                <th className="py-2.5 px-2 sm:px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
@@ -235,20 +234,12 @@ export const VaultList = (): React.ReactElement => {
                   onToggleSelect={(rk) => setSelectedKeys((p) => { const n = new Set(p); if (n.has(rk)) n.delete(rk); else if (n.size < MAX_REFRESH_BATCH) n.add(rk); return n })}
                   onSaveLabel={updateWalletLabel}
                   onResolveSecret={(id) => { const p = revealSecret(id); return p?.seedPhrase ?? p?.secret ?? null }}
-                  onToggleTrack={handleToggleTrackRow} onRefreshRow={(r) => void refreshSingleRow(r, true)}
+                  onToggleTrack={(r) => { if (!r.isTracked && trackedRows.length >= MAX_WATCHLIST_WALLETS) return; toggleTrackedAddress({ address: r.address, chain: r.chain, label: r.label, derivationPath: r.derivationPath }) }}
+                  onCheckRow={(r) => void checkSingleRow(r, true)}
                   onDeleteRow={(r) => { if (r.walletId) removeWallet(r.walletId); if (r.trackedId) removeTrackedAddress(r.trackedId) }}
                 />
               ))}
             </tbody>
-            <tfoot className="border-t-2 border-slate-700 bg-slate-950/90 text-xs font-semibold text-slate-200">
-              <tr>
-                <td className="py-2.5 px-3" colSpan={4}>Total ({filteredAndSortedRows.length} addresses)</td>
-                <td className="py-2.5 px-3 text-right font-mono tabular-nums">{totals.eth.toFixed(4)}</td>
-                <td className="py-2.5 px-3 text-right font-mono tabular-nums">{totals.usdt.toFixed(4)}</td>
-                <td className="py-2.5 px-3 text-right font-mono tabular-nums">{totals.usdc.toFixed(4)}</td>
-                <td className="py-2.5 px-3" colSpan={3}></td>
-              </tr>
-            </tfoot>
           </table>
         </div>
       )}

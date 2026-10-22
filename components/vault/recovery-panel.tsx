@@ -1,4 +1,4 @@
-// components/vault/recovery-panel.tsx — BIP-39 mnemonic recovery orchestrator with single Web Worker, pause/cancel, and auto-clear
+// components/vault/recovery-panel.tsx — BIP-39 mnemonic recovery orchestrator (missing words, wrong word, adjacent swap, and 12–16 word pool)
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -7,6 +7,8 @@ import { RecoveryGrid } from '@/components/vault/recovery-grid'
 import { RecoveryOptionsBar } from '@/components/vault/recovery-options-bar'
 import { RecoveryNoMatchCard, RecoveryResultCard } from '@/components/vault/recovery-result-card'
 import { RecoveryStatusBar } from '@/components/vault/recovery-status-bar'
+import { RecoveryWordPoolInput } from '@/components/vault/recovery-word-pool-input'
+import { tokenizePoolInput } from '@/lib/custom-pool'
 import { DERIVATION_PATH_PRESETS, type DerivationPresetId } from '@/lib/derive'
 import {
   computeRecoveryMetrics,
@@ -31,6 +33,7 @@ export const RecoveryPanel = (): React.ReactElement => {
   const [indexTo, setIndexTo] = useState<number>(0)
   const [passphrase, setPassphrase] = useState<string>('')
   const [words, setWords] = useState<string[]>(() => Array.from({ length: 12 }, () => ''))
+  const [poolText, setPoolText] = useState<string>('')
   const [hints, setHints] = useState<Record<number, RecoveryCellHint>>({})
 
   const [isSearching, setIsSearching] = useState<boolean>(false)
@@ -52,6 +55,7 @@ export const RecoveryPanel = (): React.ReactElement => {
   const handleResetAll = useCallback((): void => {
     terminateWorker()
     setWords(Array.from({ length: wordCount }, () => ''))
+    setPoolText('')
     setHints({})
     setPassphrase('')
     setTargetAddress('')
@@ -79,11 +83,23 @@ export const RecoveryPanel = (): React.ReactElement => {
   useEffect(() => () => terminateWorker(), [terminateWorker])
 
   const activePreset = DERIVATION_PATH_PRESETS.find((p) => p.id === presetId) ?? DERIVATION_PATH_PRESETS[0]
+  const poolWords = useMemo(() => tokenizePoolInput(poolText), [poolText])
 
   const metrics = useMemo(
-    () => computeRecoveryMetrics({ words, wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, liveRatePerSec: progressData?.ratePerSec }),
-    [words, wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, progressData?.ratePerSec]
+    () => computeRecoveryMetrics({ words, poolWords, wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, liveRatePerSec: progressData?.ratePerSec }),
+    [words, poolWords, wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, progressData?.ratePerSec]
   )
+
+  const handleChangeMode = (nextMode: RecoverySearchMode): void => {
+    setMode(nextMode)
+    if (nextMode === 'word-pool') {
+      setIndexFrom(0)
+      setIndexTo(5)
+    }
+    setErrorMessage(null)
+    setFoundResult(null)
+    setNoMatchStats(null)
+  }
 
   const handleChangeWordCount = (count: 12 | 24): void => {
     setWordCount(count)
@@ -108,10 +124,16 @@ export const RecoveryPanel = (): React.ReactElement => {
     if (metrics.invalidCells.length > 0) {
       return setErrorMessage(`Fix ${metrics.invalidCells.length} word(s) not in the BIP-39 wordlist before starting.`)
     }
-    if (mode === 'missing' && metrics.exceedsMissingCap) {
+    if (mode === 'word-pool') {
+      if (!metrics.isPoolCountValid) {
+        return setErrorMessage(`Word pool mode requires 12 to 16 known words (currently ${metrics.poolWordCount}).`)
+      }
+      if (metrics.exceedsCombinationsCap) {
+        return setErrorMessage('Refused: Combination count exceeds 10^11. Please narrow the word pool.')
+      }
+    } else if (mode === 'missing' && metrics.exceedsMissingCap) {
       return setErrorMessage(`Found ${metrics.missingCount} missing words. Maximum 2 missing words supported.`)
-    }
-    if (mode !== 'missing' && metrics.missingCount > 0) {
+    } else if (mode !== 'missing' && metrics.missingCount > 0) {
       return setErrorMessage('Fill all word positions when using Wrong Word or Adjacent Swap mode.')
     }
 
@@ -135,8 +157,8 @@ export const RecoveryPanel = (): React.ReactElement => {
     }
 
     const cmd: RecoveryStartCommand = {
-      type: 'start', mode, knownWords: words.slice(0, wordCount), targetAddress: cleanAddr,
-      pathTemplate: activePreset.template, indexFrom, indexTo, passphrase, wrongWordPosition, hints,
+      type: 'start', mode, knownWords: words.slice(0, wordCount), wordPool: poolWords, targetWordCount: wordCount,
+      targetAddress: cleanAddr, pathTemplate: activePreset.template, indexFrom, indexTo, passphrase, wrongWordPosition, hints,
     }
     worker.postMessage(cmd)
   }
@@ -148,6 +170,7 @@ export const RecoveryPanel = (): React.ReactElement => {
   }
 
   const percent = progressData && progressData.total > 0 ? Math.min(100, (progressData.tested / progressData.total) * 100) : 0
+  const isStartDisabled = metrics.exceedsMissingCap || metrics.exceedsCombinationsCap || (mode === 'word-pool' && !metrics.isPoolCountValid)
 
   return (
     <div className="space-y-6">
@@ -155,7 +178,7 @@ export const RecoveryPanel = (): React.ReactElement => {
         <RecoveryOptionsBar
           wordCount={wordCount} onChangeWordCount={handleChangeWordCount}
           targetAddress={targetAddress} onChangeTargetAddress={setTargetAddress}
-          mode={mode} onChangeMode={setMode}
+          mode={mode} onChangeMode={handleChangeMode}
           wrongWordPosition={wrongWordPosition} onChangeWrongWordPosition={setWrongWordPosition}
           presetId={presetId} onChangePresetId={setPresetId}
           indexFrom={indexFrom} indexTo={indexTo} onChangeIndexRange={(from, to) => { setIndexFrom(from); setIndexTo(to) }}
@@ -165,12 +188,16 @@ export const RecoveryPanel = (): React.ReactElement => {
 
         <RecoveryStatusBar metrics={metrics} mode={mode} wrongWordPosition={wrongWordPosition} />
 
-        <RecoveryGrid
-          wordCount={wordCount} words={words} hints={hints} mode={mode} wrongWordPosition={wrongWordPosition}
-          onChangeWord={(idx, val) => setWords((prev) => { const n = [...prev]; n[idx] = val; return n })}
-          onChangeHint={(idx, h) => setHints((prev) => ({ ...prev, [idx]: h }))}
-          onPasteFullPhrase={handlePasteFullPhrase} onResetAll={handleResetAll} disabled={isSearching}
-        />
+        {mode === 'word-pool' ? (
+          <RecoveryWordPoolInput poolText={poolText} onChangePoolText={setPoolText} onResetAll={handleResetAll} disabled={isSearching} />
+        ) : (
+          <RecoveryGrid
+            wordCount={wordCount} words={words} hints={hints} mode={mode} wrongWordPosition={wrongWordPosition}
+            onChangeWord={(idx, val) => setWords((prev) => { const n = [...prev]; n[idx] = val; return n })}
+            onChangeHint={(idx, h) => setHints((prev) => ({ ...prev, [idx]: h }))}
+            onPasteFullPhrase={handlePasteFullPhrase} onResetAll={handleResetAll} disabled={isSearching}
+          />
+        )}
 
         {errorMessage && (
           <div className="flex items-center gap-2 p-3 text-xs text-rose-400 bg-rose-950/20 border border-rose-800/60 rounded-md">
@@ -187,7 +214,7 @@ export const RecoveryPanel = (): React.ReactElement => {
 
           <div className="flex items-center gap-2">
             {!isSearching ? (
-              <button type="button" disabled={metrics.exceedsMissingCap} onClick={handleStartSearch} className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md transition-colors cursor-pointer">
+              <button type="button" disabled={isStartDisabled} onClick={handleStartSearch} className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md transition-colors cursor-pointer">
                 <Search className="w-3.5 h-3.5" />
                 <span>Start Recovery Search</span>
               </button>

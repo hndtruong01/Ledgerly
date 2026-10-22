@@ -23,6 +23,7 @@ interface BatchGeneratorControlsProps {
   labelPrefix: string
   setLabelPrefix: (p: string) => void
   status: BatchGeneratorStatus
+  canStart?: boolean
   onStart: () => void
   onStop: () => void
 }
@@ -30,13 +31,12 @@ interface BatchGeneratorControlsProps {
 export const BatchGeneratorControls = ({
   wordCount, setWordCount, runMode, setRunMode, targetQuantity, setTargetQuantity,
   targetDuration, setTargetDuration, throttle, setThrottle, autoSave, setAutoSave,
-  labelPrefix, setLabelPrefix, status, onStart, onStop,
+  labelPrefix, setLabelPrefix, status, canStart = true, onStart, onStop,
 }: BatchGeneratorControlsProps): React.ReactElement => {
   const isRunning = status === 'Running'
 
   return (
     <div className="space-y-4">
-      {/* Row 1: Word Count, Run Mode, Quantity or Seconds */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
         <div>
           <label className="block text-xs font-medium text-slate-300 mb-1.5">Word Count</label>
@@ -72,12 +72,12 @@ export const BatchGeneratorControls = ({
 
         <div>
           <label className="block text-xs font-medium text-slate-300 mb-1.5">
-            {runMode === 'quantity' ? 'Quantity (1–500 Wallets)' : 'Seconds (1–60s)'}
+            {runMode === 'quantity' ? 'Quantity (1–1000 Wallets)' : 'Seconds (1–60s)'}
           </label>
           {runMode === 'quantity' ? (
             <input
-              type="number" min={1} max={500} disabled={isRunning} value={targetQuantity}
-              onChange={(e) => setTargetQuantity(Math.max(1, Math.min(500, Number(e.target.value) || 1)))}
+              type="number" min={1} max={1000} disabled={isRunning} value={targetQuantity}
+              onChange={(e) => setTargetQuantity(Math.max(1, Math.min(1000, Number(e.target.value) || 1)))}
               className="w-full h-9 px-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50"
             />
           ) : (
@@ -90,7 +90,6 @@ export const BatchGeneratorControls = ({
         </div>
       </div>
 
-      {/* Row 2: Label Prefix Input (full width, not truncated), Auto-save Toggle (OFF by default), Throttle, Primary Start/Stop Button */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
         <div className="sm:col-span-2 lg:col-span-4">
           <label className="block text-xs font-medium text-slate-300 mb-1.5">Label Prefix</label>
@@ -134,8 +133,8 @@ export const BatchGeneratorControls = ({
         <div className="sm:col-span-2 lg:col-span-2">
           <span className="block text-xs font-medium text-transparent select-none mb-1.5" aria-hidden="true">Action</span>
           <button
-            type="button" onClick={isRunning ? onStop : onStart}
-            className={`w-full h-9 inline-flex items-center justify-center gap-1.5 px-4 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+            type="button" disabled={!isRunning && !canStart} onClick={isRunning ? onStop : onStart}
+            className={`w-full h-9 inline-flex items-center justify-center gap-1.5 px-4 text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
               isRunning ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-sky-400 hover:bg-sky-300 text-slate-950'
             }`}
           >
