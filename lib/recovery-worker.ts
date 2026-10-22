@@ -11,15 +11,17 @@ import {
   type RecoveryWorkerEvent,
 } from '@/lib/recovery-helpers'
 
-export type {
-  RecoveryCommand,
-  RecoveryFoundResult,
-  RecoveryProgressResult,
-  RecoveryStartCommand,
-  RecoveryWorkerEvent,
+export type { RecoveryCommand, RecoveryFoundResult, RecoveryProgressResult, RecoveryStartCommand, RecoveryWorkerEvent }
+
+const CHUNK_SIZE = 1024
+const PRESETS: Record<string, string> = {
+  metamask: "m/44'/60'/0'/0/{i}",
+  'ledger-live': "m/44'/60'/{i}'/0/0",
+  legacy: "m/44'/60'/0'/{i}",
 }
 
-const CHUNK_SIZE = 2048
+const resolveTemplate = (templateOrPreset?: string): string =>
+  (templateOrPreset && PRESETS[templateOrPreset]) || templateOrPreset || DEFAULT_PATH_TEMPLATE
 
 let isRunning = false
 let isPaused = false
@@ -62,18 +64,7 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
   }
 
   stopLoop()
-  const {
-    mode,
-    knownWords,
-    targetAddress,
-    pathTemplate = DEFAULT_PATH_TEMPLATE,
-    indexFrom = 0,
-    indexTo = 0,
-    passphrase = '',
-    wrongWordPosition = 0,
-    hints = {},
-  } = cmd
-
+  const { mode, knownWords, targetAddress, pathTemplate, indexFrom = 0, indexTo = 0, passphrase = '', wrongWordPosition = 0, hints = {} } = cmd
   const cleanTarget = targetAddress.trim().toLowerCase()
   if (!cleanTarget || !cleanTarget.startsWith('0x') || cleanTarget.length !== 42) {
     self.postMessage({ type: 'error', message: 'Target address must be a valid 42-character 0x EVM address.' })
@@ -82,7 +73,6 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
 
   const baseWords = knownWords.map((w) => (w ?? '').trim().toLowerCase())
   const missingIndices = baseWords.map((w, idx) => (!w || w === '?' ? idx : -1)).filter((i) => i !== -1)
-
   if (mode === 'missing' && missingIndices.length > 2) {
     self.postMessage({ type: 'error', message: 'Recovery supports at most 2 missing words.' })
     return
@@ -92,25 +82,20 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
     return
   }
 
+  const effectiveTemplate = resolveTemplate(pathTemplate)
+  const clampedFrom = Math.max(0, Math.min(20, Math.floor(indexFrom)))
+  const clampedTo = Math.max(clampedFrom, Math.min(20, Math.floor(indexTo)))
+  const cleanPassphrase = passphrase.normalize('NFKD')
   const pos = Math.max(0, Math.min(baseWords.length - 1, wrongWordPosition))
-  const list0 =
-    mode === 'missing' && missingIndices.length >= 1
-      ? filterWordlistByHint(hints[missingIndices[0]])
-      : mode === 'wrong-word'
-        ? filterWordlistByHint(hints[pos])
-        : []
+
+  const list0 = mode === 'missing' && missingIndices.length >= 1
+    ? filterWordlistByHint(hints[missingIndices[0]])
+    : mode === 'wrong-word' ? filterWordlistByHint(hints[pos]) : []
   const list1 = mode === 'missing' && missingIndices.length === 2 ? filterWordlistByHint(hints[missingIndices[1]]) : []
 
-  const totalCandidates =
-    mode === 'missing'
-      ? missingIndices.length === 0
-        ? 1
-        : missingIndices.length === 1
-          ? list0.length
-          : list0.length * list1.length
-      : mode === 'wrong-word'
-        ? list0.length
-        : baseWords.length
+  const totalCandidates = mode === 'missing'
+    ? (missingIndices.length === 0 ? 1 : missingIndices.length === 1 ? list0.length : list0.length * list1.length)
+    : mode === 'wrong-word' ? list0.length : baseWords.length
 
   isRunning = true
   isPaused = false
@@ -123,7 +108,9 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
     const elapsedMs = Math.max(1, Math.round(getElapsedMs()))
     const ratePerSec = Math.round((cursor / elapsedMs) * 1000)
     const etaSec = ratePerSec > 0 ? Math.max(0, totalCandidates - cursor) / ratePerSec : 0
-    self.postMessage({ type: 'progress', tested: cursor, total: totalCandidates, validChecksums, elapsedMs, ratePerSec, etaSec, paused: isPaused })
+    self.postMessage({
+      type: 'progress', tested: cursor, total: totalCandidates, validChecksums, elapsedMs, ratePerSec, etaSec, paused: isPaused,
+    })
   }
 
   const stepChunk = (): void => {
@@ -163,11 +150,18 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
       cursor += 1
       const candidate = workWords.join(' ')
 
-      // Checksum prefilter before derivation
+      // BIP-39 checksum prefilter before seed derivation
       if (validateMnemonic(candidate, wordlist)) {
         validChecksums += 1
         try {
-          const matched = matchTargetAcrossIndexRange({ mnemonic: candidate, targetAddressLower: cleanTarget, pathTemplate, indexFrom, indexTo, passphrase })
+          const matched = matchTargetAcrossIndexRange({
+            mnemonic: candidate,
+            targetAddressLower: cleanTarget,
+            pathTemplate: effectiveTemplate,
+            indexFrom: clampedFrom,
+            indexTo: clampedTo,
+            passphrase: cleanPassphrase,
+          })
           if (matched) {
             self.postMessage({
               type: 'found',
