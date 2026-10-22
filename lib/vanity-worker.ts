@@ -1,8 +1,7 @@
 // lib/vanity-worker.ts — Dedicated Web Worker for continuous secp256k1 vanity search and 10/sec candidate sampling (no private keys in samples)
 import {
   createVanityStepper,
-  type VanityMatchMode,
-  type VanityRepeatingConfig,
+  type ActiveWorkerPattern,
   type VanityWorkerCommand,
   type VanityWorkerEvent,
 } from '@/lib/vanity'
@@ -12,9 +11,7 @@ const PROGRESS_INTERVAL_MS = 200
 const SAMPLE_INTERVAL_MS = 100 // At most 10 candidate samples per second
 
 let isRunning = false
-let activeMode: VanityMatchMode = 'prefix'
-let activePatterns: Array<{ id: string; label: string; cleanPrefix: string; cleanSuffix: string }> = []
-let activeRepeating: VanityRepeatingConfig = { enabled: false, length: 5 }
+let activePatterns: ActiveWorkerPattern[] = []
 let totalAttempts = 0
 let startTimeMs = 0
 let lastProgressReportMs = 0
@@ -31,9 +28,7 @@ const runBatch = (): void => {
 
   try {
     const { matches, bestSample, attemptsDone } = stepper.stepBatch(
-      activeMode,
       activePatterns,
-      activeRepeating,
       BATCH_SIZE
     )
     const baseAttempts = totalAttempts
@@ -58,6 +53,7 @@ const runBatch = (): void => {
         address: m.address,
         privateKey: m.privateKey,
         matchedPattern: m.matchedPattern,
+        highlightRanges: m.highlightRanges,
         attempts: baseAttempts + m.stepIndex,
         elapsedMs,
       })
@@ -95,6 +91,7 @@ globalThis.onmessage = (e: MessageEvent<VanityWorkerCommand>): void => {
       clearTimeout(loopTimer)
       loopTimer = null
     }
+    stepper = null
     const elapsedMs = startTimeMs ? Math.round(performance.now() - startTimeMs) : 0
     emit({ type: 'stopped', attempts: totalAttempts, elapsedMs })
     return
@@ -105,9 +102,7 @@ globalThis.onmessage = (e: MessageEvent<VanityWorkerCommand>): void => {
       clearTimeout(loopTimer)
       loopTimer = null
     }
-    activeMode = cmd.mode
     activePatterns = cmd.patterns
-    activeRepeating = cmd.repeating
     totalAttempts = 0
     startTimeMs = performance.now()
     lastProgressReportMs = startTimeMs

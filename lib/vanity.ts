@@ -1,37 +1,25 @@
-// lib/vanity.ts — Multi-worker secp256k1 point-addition vanity generator with continuous matches, stop modes, and activity sampling
+// lib/vanity.ts — Multi-worker secp256k1 point-addition vanity generator with EIP-55, stop limits, and randomness audit support
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { keccak_256 } from '@noble/hashes/sha3'
+import { getAddress } from 'viem'
 import { privateKeyToAddress } from 'viem/accounts'
+import { matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
 import {
-  compileVanityConfig,
-  formatDurationEta,
-  matchAddressAgainstRules,
-  MAX_VANITY_HEX_LENGTH,
-  MAX_VANITY_PATTERNS,
-  scoreCandidatePrefix,
-  WARN_VANITY_HEX_LENGTH,
-  type CompiledVanityPattern,
-  type VanityMatchMode,
-  type VanityPatternInput,
-  type VanityRepeatingConfig,
-  type VanitySearchConfigValidation,
-  type VanityStopMode,
+  compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
+  MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS,
+  WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
+  type CompiledVanityPattern, type VanityMatchMode, type VanityPatternInput,
+  type VanityPatternMatchResult, type VanityPatternMode, type VanitySearchConfigValidation,
+  type VanityStopMode, type VanityStopReason,
 } from '@/lib/vanity-rules'
 
 export {
-  compileVanityConfig,
-  formatDurationEta,
-  matchAddressAgainstRules,
-  MAX_VANITY_HEX_LENGTH,
-  MAX_VANITY_PATTERNS,
-  scoreCandidatePrefix,
-  WARN_VANITY_HEX_LENGTH,
-  type CompiledVanityPattern,
-  type VanityMatchMode,
-  type VanityPatternInput,
-  type VanityRepeatingConfig,
-  type VanitySearchConfigValidation,
-  type VanityStopMode,
+  compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
+  matchAddressAgainstRules, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH,
+  MAX_VANITY_PATTERNS, scoreCandidatePrefix, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
+  type CompiledVanityPattern, type VanityMatchMode, type VanityPatternInput,
+  type VanityPatternMatchResult, type VanityPatternMode, type VanitySearchConfigValidation,
+  type VanityStopMode, type VanityStopReason,
 }
 
 export const MIN_VANITY_WORKERS = 1
@@ -53,29 +41,29 @@ export interface VanityCandidateSample {
   isNearMiss: boolean
 }
 
+export type ActiveWorkerPattern = Pick<
+  CompiledVanityPattern,
+  'id' | 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'
+>
+
 export type VanityWorkerCommand =
-  | {
-      type: 'start'
-      mode: VanityMatchMode
-      patterns: Array<{ id: string; label: string; cleanPrefix: string; cleanSuffix: string }>
-      repeating: VanityRepeatingConfig
-    }
+  | { type: 'start'; patterns: ActiveWorkerPattern[] }
   | { type: 'stop' }
 
 export type VanityWorkerEvent =
   | { type: 'progress'; attempts: number; attemptsPerSecond: number; elapsedMs: number }
   | { type: 'sample'; sample: VanityCandidateSample; workerAttemptsPerSec: number }
-  | { type: 'found'; address: string; privateKey: `0x${string}`; matchedPattern: string; attempts: number; elapsedMs: number }
+  | {
+      type: 'found'
+      address: string
+      privateKey: `0x${string}`
+      matchedPattern: string
+      highlightRanges: Array<[number, number]>
+      attempts: number
+      elapsedMs: number
+    }
   | { type: 'stopped'; attempts: number; elapsedMs: number }
   | { type: 'error'; message: string }
-
-export interface VanityPoolCallbacks {
-  onProgress: (attempts: number, attemptsPerSecond: number, elapsedMs: number) => void
-  onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number) => void
-  onFound: (address: string, privateKey: `0x${string}`, matchedPattern: string, attempts: number, elapsedMs: number) => void
-  onStopped: (attempts: number, elapsedMs: number) => void
-  onError: (message: string) => void
-}
 
 export const clampWorkerCount = (count?: number): number => {
   const fallback = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency - 1 : 1
@@ -116,7 +104,7 @@ export const verifyAndFormatMatch = (privateKey: `0x${string}`, expectedAddressL
   return recomputed
 }
 
-export const createVanityStepper = () => {
+export const createVanityStepper = (onCandidatePublicAddress?: (address: string) => void) => {
   let baseScalar = ZERO
   let currentPoint = GENERATOR_POINT
   let stepsSinceReseed = VANITY_RESEED_INTERVAL
@@ -127,17 +115,18 @@ export const createVanityStepper = () => {
   }
 
   return {
+    getBaseKeyDigestHex: (): string => Array.from(keccak_256(scalarToBytes32(baseScalar)), (b) => HEX_TABLE[b]).join(''),
     stepBatch: (
-      mode: VanityMatchMode,
-      patterns: Array<{ label: string; cleanPrefix: string; cleanSuffix: string }>,
-      repeating: VanityRepeatingConfig,
+      patterns: ActiveWorkerPattern[],
       count: number
-    ): {
-      matches: Array<{ address: string; privateKey: `0x${string}`; matchedPattern: string; stepIndex: number }>
-      bestSample: VanityCandidateSample | null
-      attemptsDone: number
-    } => {
-      const matches: Array<{ address: string; privateKey: `0x${string}`; matchedPattern: string; stepIndex: number }> = []
+    ) => {
+      const matches: Array<{
+        address: string
+        privateKey: `0x${string}`
+        matchedPattern: string
+        highlightRanges: Array<[number, number]>
+        stepIndex: number
+      }> = []
       let bestSample: VanityCandidateSample | null = null
 
       for (let i = 0; i < count; i += 1) {
@@ -150,118 +139,24 @@ export const createVanityStepper = () => {
         let body = ''
         for (let k = 12; k < 32; k += 1) body += HEX_TABLE[digest[k]]
 
+        if (onCandidatePublicAddress) onCandidatePublicAddress(getAddress(`0x${body}`))
+
         if (!bestSample || i % 128 === 0) {
-          const score = scoreCandidatePrefix(body, patterns, repeating)
+          const score = scoreCandidatePrefix(body, patterns)
           if (!bestSample || score.matchedPrefixLen > bestSample.matchedPrefixLen) {
             bestSample = { address: `0x${body}`, ...score }
           }
         }
 
-        const matchedPattern = matchAddressAgainstRules(body, mode, patterns, repeating)
-        if (matchedPattern) {
+        const hit = matchAddressAgainstRules(body, patterns, () => getAddress(`0x${body}`).slice(2))
+        if (hit) {
           const matchedScalar = (baseScalar + BigInt(offset)) % CURVE_N
           const privateKey = `0x${matchedScalar.toString(16).padStart(64, '0')}` as `0x${string}`
           const verifiedAddress = verifyAndFormatMatch(privateKey, `0x${body}`)
-          matches.push({ address: verifiedAddress, privateKey, matchedPattern, stepIndex: i + 1 })
+          matches.push({ address: verifiedAddress, privateKey, matchedPattern: hit.label, highlightRanges: hit.highlightRanges, stepIndex: i + 1 })
         }
       }
       return { matches, bestSample, attemptsDone: count }
-    },
-  }
-}
-
-export const createVanityWorkerPool = (
-  params: {
-    mode: VanityMatchMode
-    patterns: Array<{ id: string; label: string; cleanPrefix: string; cleanSuffix: string }>
-    repeating: VanityRepeatingConfig
-    workerCount?: number
-    stopMode?: VanityStopMode
-    targetMatches?: number
-    targetSeconds?: number
-    spawnWorker: () => Worker
-  } & VanityPoolCallbacks
-): { stop: () => void; workerCount: number } => {
-  const count = clampWorkerCount(params.workerCount)
-  const stopMode = params.stopMode ?? 'matches'
-  const maxMatches = Math.max(1, Math.min(50, params.targetMatches ?? 5))
-  const maxDurationMs = Math.max(1, Math.min(600, params.targetSeconds ?? 30)) * 1000
-  const workers: Worker[] = []
-  const attemptsByWorker = new Array<number>(count).fill(0)
-  const seenAddresses = new Set<string>()
-  const startTimeMs = performance.now()
-  let active = true
-  let durationTimer: ReturnType<typeof setTimeout> | null = null
-
-  const getTotal = (): number => attemptsByWorker.reduce((sum, n) => sum + n, 0)
-  const terminateAll = (): void => {
-    active = false
-    if (durationTimer) { clearTimeout(durationTimer); durationTimer = null }
-    while (workers.length > 0) workers.pop()?.terminate()
-  }
-
-  if (stopMode === 'duration') {
-    durationTimer = setTimeout(() => {
-      if (!active) return
-      const total = getTotal()
-      const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
-      terminateAll()
-      params.onStopped(total, elapsedMs)
-    }, maxDurationMs)
-  }
-
-  for (let idx = 0; idx < count; idx += 1) {
-    const worker = params.spawnWorker()
-    workers.push(worker)
-    worker.onmessage = (e: MessageEvent<VanityWorkerEvent>): void => {
-      if (!active) return
-      const ev = e.data
-      if (ev.type === 'progress') {
-        attemptsByWorker[idx] = ev.attempts
-        const total = getTotal()
-        const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
-        params.onProgress(total, Math.round((total / elapsedMs) * 1000), elapsedMs)
-      } else if (ev.type === 'sample') {
-        params.onSample?.(ev.sample, ev.workerAttemptsPerSec)
-      } else if (ev.type === 'found') {
-        attemptsByWorker[idx] = ev.attempts
-        const total = getTotal()
-        const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
-        try {
-          const verified = verifyAndFormatMatch(ev.privateKey, ev.address)
-          const lower = verified.toLowerCase()
-          if (seenAddresses.has(lower)) return
-          seenAddresses.add(lower)
-          params.onFound(verified, ev.privateKey, ev.matchedPattern, total, elapsedMs)
-          if (stopMode === 'matches' && seenAddresses.size >= maxMatches) {
-            terminateAll()
-            params.onStopped(total, elapsedMs)
-          }
-        } catch (err: unknown) {
-          terminateAll()
-          params.onError(err instanceof Error ? err.message : 'Verification failed')
-        }
-      } else if (ev.type === 'error') {
-        terminateAll()
-        params.onError(ev.message)
-      }
-    }
-    worker.onerror = (err: ErrorEvent): void => {
-      if (!active) return
-      terminateAll()
-      params.onError(err.message || 'Vanity worker execution error')
-    }
-    worker.postMessage({ type: 'start', mode: params.mode, patterns: params.patterns, repeating: params.repeating } satisfies VanityWorkerCommand)
-  }
-
-  return {
-    workerCount: count,
-    stop: (): void => {
-      if (!active) return
-      const total = getTotal()
-      const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
-      terminateAll()
-      params.onStopped(total, elapsedMs)
     },
   }
 }

@@ -1,39 +1,58 @@
-// lib/vanity-rules.ts — Vanity match modes, multi-pattern compiler, repeating chars, prefix scoring, and highlight helpers
+// lib/vanity-rules.ts — Per-pattern vanity modes, EIP-55 odds, highlight ranges, and probability helpers
 export const WARN_VANITY_HEX_LENGTH = 8
+export const WARN_EXPECTED_SECONDS = 36_000 // 10 hours
+export const CONFIRM_EXPECTED_SECONDS = 86_400 // 24 hours
+export const MAX_ALLOWED_EXPECTED_SECONDS = 2_592_000 // 30 days
 export const MAX_VANITY_HEX_LENGTH = 12
 export const MAX_VANITY_PATTERNS = 10
 
-export type VanityMatchMode = 'prefix' | 'suffix' | 'either' | 'both'
+export type VanityPatternMode =
+  | 'prefix'
+  | 'suffix'
+  | 'both'
+  | 'contains'
+  | 'repeat-start'
+  | 'repeat-anywhere'
+  | 'mirror'
+  | 'same-ends'
+
+export type VanityMatchMode = VanityPatternMode | 'either'
 export type VanityStopMode = 'matches' | 'duration' | 'manual'
+export type VanityStopReason = 'matched' | 'time limit' | 'attempts limit' | 'user'
 
 export interface VanityPatternInput {
-  id?: string
+  id: string
+  mode?: VanityPatternMode
   prefix: string
   suffix: string
-}
-
-export interface VanityRepeatingConfig {
-  enabled: boolean
-  length: number
+  length?: number
+  freeChars?: boolean
+  caseSensitive?: boolean
 }
 
 export interface CompiledVanityPattern {
   id: string
+  mode: VanityPatternMode
   label: string
   cleanPrefix: string
   cleanSuffix: string
-  combinedHexChars: number
+  length: number
+  freeChars: boolean
+  caseSensitive: boolean
+  alphaCount: number
+  effectiveHexChars: number
   probability: number
   oddsOneIn: number
 }
 
+export interface VanityPatternMatchResult {
+  label: string
+  highlightRanges: Array<[number, number]>
+}
+
 export interface VanitySearchConfigValidation {
   valid: boolean
-  mode: VanityMatchMode
   compiledPatterns: CompiledVanityPattern[]
-  repeating: VanityRepeatingConfig
-  repeatingProbability: number
-  repeatingOddsOneIn: number
   combinedProbability: number
   combinedExpectedAttempts: number
   maxHexChars: number
@@ -41,10 +60,12 @@ export interface VanitySearchConfigValidation {
   error: string | null
 }
 
-const stripHex = (val: string): string => {
-  const t = val.trim().toLowerCase()
-  return t.startsWith('0x') ? t.slice(2) : t
+const stripHexKeepCase = (val: string): string => {
+  const t = val.trim()
+  return t.startsWith('0x') || t.startsWith('0X') ? t.slice(2) : t
 }
+
+const countAlpha = (s: string): number => (s.match(/[a-fA-F]/g) || []).length
 
 export const formatDurationEta = (seconds: number): string => {
   if (!Number.isFinite(seconds) || seconds <= 0) return '< 0.1s'
@@ -52,155 +73,123 @@ export const formatDurationEta = (seconds: number): string => {
   if (seconds < 60) return `~${Math.ceil(seconds)}s`
   if (seconds < 3600) return `~${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
   if (seconds < 86400) return `~${(seconds / 3600).toFixed(1)} hrs`
-  if (seconds < 86400 * 365 * 100) return `~${Math.round(seconds / 86400).toLocaleString()} days`
+  if (seconds < 86400 * 365 * 100) return `~${(seconds / 86400).toFixed(1)} days`
   return '> 100 yrs'
 }
 
-export const compileVanityConfig = (params: {
-  mode: VanityMatchMode
-  patterns: VanityPatternInput[]
-  repeating?: VanityRepeatingConfig
-}): VanitySearchConfigValidation => {
-  const { mode, patterns, repeating = { enabled: false, length: 5 } } = params
-  const safeRepLen = Math.max(2, Math.min(MAX_VANITY_HEX_LENGTH, Math.floor(repeating.length || 5)))
-  const normRep: VanityRepeatingConfig = { enabled: Boolean(repeating.enabled), length: safeRepLen }
+export const formatProbabilityReadout = (attempts: number, expectedAttempts: number): { text: string; barPct: number } => {
+  if (attempts <= 0 || expectedAttempts <= 0) return { text: '0.000%', barPct: 0 }
+  const prob = 1 - Math.exp(-attempts / expectedAttempts)
+  const pct = prob * 100
+  const barPct = Math.min(100, Math.max(0, pct))
+  if (pct <= 0) return { text: '0.000%', barPct: 0 }
+  if (pct < 0.001) return { text: `${pct.toExponential(3)}%`, barPct }
+  return { text: `${Math.min(99.999, pct).toFixed(3)}%`, barPct }
+}
 
+export const compileVanityConfig = (params: {
+  patterns: VanityPatternInput[]
+  defaultMode?: VanityPatternMode
+}): VanitySearchConfigValidation => {
+  const { patterns, defaultMode = 'prefix' } = params
   if (patterns.length > MAX_VANITY_PATTERNS) {
     return {
-      valid: false, mode, compiledPatterns: [], repeating: normRep, repeatingProbability: 0, repeatingOddsOneIn: 0,
-      combinedProbability: 0, combinedExpectedAttempts: 1, maxHexChars: 0, exceedsWarningThreshold: false,
-      error: `Maximum of ${MAX_VANITY_PATTERNS} patterns allowed at once.`,
+      valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
+      maxHexChars: 0, exceedsWarningThreshold: false, error: `Maximum of ${MAX_VANITY_PATTERNS} patterns allowed.`,
     }
   }
-
   const compiled: CompiledVanityPattern[] = []
-  let maxHexChars = normRep.enabled ? (mode === 'both' ? safeRepLen * 2 : safeRepLen) : 0
+  let maxHexChars = 0
 
   for (let i = 0; i < patterns.length; i += 1) {
-    const rawP = stripHex(patterns[i].prefix)
-    const rawS = stripHex(patterns[i].suffix)
-    if (!rawP && !rawS) continue
-    if (!/^[0-9a-f]*$/.test(rawP) || !/^[0-9a-f]*$/.test(rawS)) {
+    const pat = patterns[i]
+    const mode: VanityPatternMode = pat.mode ?? defaultMode
+    const caseSensitive = Boolean(pat.caseSensitive)
+    const freeChars = Boolean(pat.freeChars)
+    const rawP = stripHexKeepCase(pat.prefix)
+    const rawS = stripHexKeepCase(pat.suffix)
+    if (!/^[0-9a-fA-F]*$/.test(rawP) || !/^[0-9a-fA-F]*$/.test(rawS)) {
       return {
-        valid: false, mode, compiledPatterns: [], repeating: normRep, repeatingProbability: 0, repeatingOddsOneIn: 0,
-        combinedProbability: 0, combinedExpectedAttempts: 1, maxHexChars, exceedsWarningThreshold: false,
-        error: `Pattern #${i + 1} may only contain hexadecimal characters (0-9, a-f).`,
+        valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
+        maxHexChars, exceedsWarningThreshold: false, error: `Pattern #${i + 1} may only contain hex characters (0-9, a-f).`,
       }
     }
+    const p = caseSensitive ? rawP : rawP.toLowerCase()
+    const s = caseSensitive ? rawS : rawS.toLowerCase()
+    const repLen = Math.max(4, Math.min(8, Math.floor(pat.length || 4)))
+    const endLen = Math.max(1, Math.min(8, Math.floor(pat.length || 4)))
 
-    const p = mode === 'suffix' ? '' : rawP || (mode === 'prefix' ? rawS : '')
-    const s = mode === 'prefix' ? '' : rawS || (mode === 'suffix' ? rawP : '')
-    if (!p && !s) continue
-
-    let prob = 0
-    let combinedChars = 0
-    let label = ''
+    let prob = 0, effHex = 0, alpha = 0, label = '', cleanP = p, cleanS = s, len = repLen
     if (mode === 'prefix') {
-      combinedChars = p.length; prob = Math.pow(16, -p.length); label = `Prefix 0x${p}`
+      if (!p) continue
+      alpha = caseSensitive ? countAlpha(p) : 0
+      effHex = p.length + alpha * 0.25
+      prob = Math.pow(16, -p.length) * Math.pow(2, -alpha)
+      label = `Prefix 0x${p}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
     } else if (mode === 'suffix') {
-      combinedChars = s.length; prob = Math.pow(16, -s.length); label = `Suffix …${s}`
-    } else if (mode === 'either') {
-      if (p && s && p !== s) {
-        combinedChars = Math.max(p.length, s.length)
-        prob = Math.pow(16, -p.length) + Math.pow(16, -s.length) - Math.pow(16, -(p.length + s.length))
-        label = `Either 0x${p} | …${s}`
+      const tok = s || p
+      if (!tok) continue
+      cleanS = tok; cleanP = ''
+      alpha = caseSensitive ? countAlpha(tok) : 0
+      effHex = tok.length + alpha * 0.25
+      prob = Math.pow(16, -tok.length) * Math.pow(2, -alpha)
+      label = `Suffix …${tok}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
+    } else if (mode === 'both') {
+      if (!p || !s) continue
+      alpha = caseSensitive ? countAlpha(p) + countAlpha(s) : 0
+      effHex = p.length + s.length + alpha * 0.25
+      prob = Math.pow(16, -(p.length + s.length)) * Math.pow(2, -alpha)
+      label = `Both 0x${p}…${s}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
+    } else if (mode === 'contains') {
+      const tok = p || s
+      if (!tok) continue
+      cleanP = tok; cleanS = ''
+      alpha = caseSensitive ? countAlpha(tok) : 0
+      effHex = tok.length + alpha * 0.25
+      const windows = Math.max(1, 40 - tok.length + 1)
+      prob = Math.min(1, windows * Math.pow(16, -tok.length) * Math.pow(2, -alpha))
+      label = `Contains "${tok}"${caseSensitive && alpha ? ' (EIP-55)' : ''}`
+    } else if (mode === 'repeat-start' || mode === 'repeat-anywhere') {
+      const fixedCh = !freeChars && p.length > 0 ? p[0] : ''
+      cleanP = fixedCh
+      alpha = caseSensitive && fixedCh && /[a-fA-F]/.test(fixedCh) ? repLen : 0
+      const baseHex = fixedCh ? repLen : repLen - 1
+      effHex = baseHex + alpha * 0.25
+      const windows = mode === 'repeat-anywhere' ? 40 - repLen + 1 : 1
+      prob = Math.min(1, windows * Math.pow(16, -baseHex) * Math.pow(2, -alpha))
+      label = `Repeat ${repLen}× ${fixedCh ? `'${fixedCh}'` : 'any'} (${mode === 'repeat-start' ? 'start' : 'anywhere'})`
+    } else if (mode === 'mirror' || mode === 'same-ends') {
+      len = endLen
+      if (freeChars) {
+        effHex = endLen
+        prob = Math.pow(16, -endLen)
+        label = `${mode === 'mirror' ? 'Mirror' : 'Same ends'} (free ${endLen} chars)`
       } else {
-        const tok = p || s
-        combinedChars = tok.length
-        prob = 2 * Math.pow(16, -tok.length) - Math.pow(16, -2 * tok.length)
-        label = `Either 0x${tok} / …${tok}`
+        if (!p) continue
+        cleanS = mode === 'mirror' ? p.split('').reverse().join('') : p
+        alpha = caseSensitive ? countAlpha(p) * 2 : 0
+        effHex = p.length * 2 + alpha * 0.25
+        prob = Math.pow(16, -(p.length * 2)) * Math.pow(2, -alpha)
+        label = `${mode === 'mirror' ? 'Mirror' : 'Same ends'} 0x${p}…${cleanS}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
       }
-    } else {
-      combinedChars = p.length + s.length
-      prob = Math.pow(16, -combinedChars)
-      label = p && s ? `Both 0x${p}…${s}` : p ? `Prefix 0x${p}` : `Suffix …${s}`
     }
-
-    if (combinedChars > maxHexChars) maxHexChars = combinedChars
+    if (effHex > maxHexChars) maxHexChars = effHex
     compiled.push({
-      id: patterns[i].id || `pat-${i}`, label, cleanPrefix: p, cleanSuffix: s,
-      combinedHexChars: combinedChars, probability: prob, oddsOneIn: Math.max(1, Math.round(1 / prob)),
+      id: pat.id || `pat-${i}`, mode, label, cleanPrefix: cleanP, cleanSuffix: cleanS, length: len,
+      freeChars, caseSensitive, alphaCount: alpha, effectiveHexChars: effHex,
+      probability: prob, oddsOneIn: Math.max(1, Math.round(1 / prob)),
     })
   }
-
-  let repProb = 0
-  if (normRep.enabled) {
-    const singleSide = Math.pow(16, -(safeRepLen - 1))
-    repProb = mode === 'either' ? 2 * singleSide - singleSide * singleSide : mode === 'both' ? singleSide * singleSide : singleSide
-  }
-
-  if (compiled.length === 0 && !normRep.enabled) {
+  if (compiled.length === 0) {
     return {
-      valid: false, mode, compiledPatterns: [], repeating: normRep, repeatingProbability: 0, repeatingOddsOneIn: 0,
-      combinedProbability: 0, combinedExpectedAttempts: 1, maxHexChars: 0, exceedsWarningThreshold: false,
-      error: 'Add at least 1 hex pattern or enable repeating characters.',
+      valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
+      maxHexChars: 0, exceedsWarningThreshold: false, error: 'Configure at least 1 valid pattern.',
     }
   }
-
-  const sumProb = Math.min(1, compiled.reduce((acc, c) => acc + c.probability, 0) + repProb)
+  const sumProb = Math.min(1, compiled.reduce((acc, c) => acc + c.probability, 0))
   return {
-    valid: true, mode, compiledPatterns: compiled, repeating: normRep,
-    repeatingProbability: repProb, repeatingOddsOneIn: repProb > 0 ? Math.max(1, Math.round(1 / repProb)) : 0,
-    combinedProbability: sumProb, combinedExpectedAttempts: Math.max(1, Math.round(1 / sumProb)),
+    valid: true, compiledPatterns: compiled, combinedProbability: sumProb,
+    combinedExpectedAttempts: Math.max(1, Math.round(1 / sumProb)),
     maxHexChars, exceedsWarningThreshold: maxHexChars > WARN_VANITY_HEX_LENGTH, error: null,
   }
-}
-
-const isRun = (body: string, start: number, len: number): boolean => {
-  const ch = body[start]
-  for (let i = 1; i < len; i += 1) if (body[start + i] !== ch) return false
-  return true
-}
-
-export const matchAddressAgainstRules = (
-  addrBody: string, mode: VanityMatchMode,
-  patterns: Array<{ label: string; cleanPrefix: string; cleanSuffix: string }>,
-  repeating: VanityRepeatingConfig
-): string | null => {
-  for (let i = 0; i < patterns.length; i += 1) {
-    const { label, cleanPrefix: p, cleanSuffix: s } = patterns[i]
-    if (mode === 'prefix' && p && addrBody.startsWith(p)) return label
-    if (mode === 'suffix' && s && addrBody.endsWith(s)) return label
-    if (mode === 'either') {
-      const tok = p || s
-      if (p && s ? addrBody.startsWith(p) || addrBody.endsWith(s) : Boolean(tok && (addrBody.startsWith(tok) || addrBody.endsWith(tok)))) return label
-    }
-    if (mode === 'both' && (!p || addrBody.startsWith(p)) && (!s || addrBody.endsWith(s))) return label
-  }
-  if (repeating.enabled) {
-    const len = repeating.length
-    const pMatch = isRun(addrBody, 0, len)
-    const sMatch = isRun(addrBody, 40 - len, len)
-    if (mode === 'prefix' && pMatch) return `Repeating ${len}× '${addrBody[0]}' (prefix)`
-    if (mode === 'suffix' && sMatch) return `Repeating ${len}× '${addrBody[39]}' (suffix)`
-    if (mode === 'either' && (pMatch || sMatch)) return `Repeating ${len}× '${pMatch ? addrBody[0] : addrBody[39]}'`
-    if (mode === 'both' && pMatch && sMatch) return `Repeating ${len}× '${addrBody[0]}'…'${addrBody[39]}'`
-  }
-  return null
-}
-
-export const scoreCandidatePrefix = (
-  addrBody: string,
-  patterns: Array<{ cleanPrefix: string; cleanSuffix: string }>,
-  repeating: VanityRepeatingConfig
-): { matchedPrefixLen: number; targetLen: number; isNearMiss: boolean } => {
-  let bestLen = 0
-  let bestTarget = 4
-  for (let i = 0; i < patterns.length; i += 1) {
-    const pat = patterns[i].cleanPrefix || patterns[i].cleanSuffix
-    if (!pat) continue
-    let m = 0
-    while (m < pat.length && addrBody[m] === pat[m]) m += 1
-    if (m > bestLen || (m === bestLen && pat.length < bestTarget)) {
-      bestLen = m
-      bestTarget = pat.length
-    }
-  }
-  if (repeating.enabled) {
-    let run = 1
-    while (run < repeating.length && addrBody[run] === addrBody[0]) run += 1
-    if (run > bestLen) { bestLen = run; bestTarget = repeating.length }
-  }
-  const isNearMiss = bestTarget >= 2 && bestLen >= bestTarget - 1
-  return { matchedPrefixLen: bestLen, targetLen: bestTarget, isNearMiss }
 }
