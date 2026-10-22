@@ -1,4 +1,4 @@
-// components/vault/wallet-balance-types.ts — Unified wallet & balance row types, batch tag extractor, and queued fetcher
+// components/vault/wallet-balance-types.ts — Unified wallet & balance row types, batch tag extractor, and address-only queued fetcher
 
 import {
   checkEndpointsCooldown,
@@ -44,6 +44,15 @@ export interface UnifiedWalletRow {
 }
 
 export type BalanceSortField = 'default' | 'eth_desc' | 'eth_asc' | 'usdt_desc' | 'usdc_desc'
+
+export const hasPositiveBalance = (b?: RowBalanceState): boolean => {
+  if (!b) return false
+  return (
+    (parseFloat(b.eth || '0') || 0) > 0 ||
+    (parseFloat(b.usdt || '0') || 0) > 0 ||
+    (parseFloat(b.usdc || '0') || 0) > 0
+  )
+}
 
 export const extractBatchTag = (label: string, isTrackedOnly: boolean): string => {
   const trimmed = label.trim()
@@ -92,56 +101,57 @@ const buildFallbackState = (prev?: RowBalanceState, cached?: { entry: { eth: str
   usdt: prev?.usdt ?? cached?.entry.usdt ?? null,
   usdc: prev?.usdc ?? cached?.entry.usdc ?? null,
   updatedAt: prev?.updatedAt ?? cached?.entry.updatedAt ?? null,
-  isStale: Boolean(prev?.eth || cached?.entry.eth),
+  isStale: Boolean(prev?.eth !== null && prev?.eth !== undefined ? true : cached?.entry.eth),
   endpointUsed: prev?.endpointUsed ?? cached?.entry.endpointUsed ?? null,
   blockNumber: prev?.blockNumber ?? cached?.entry.blockNumber ?? null,
 })
 
-export const fetchSingleRowBalanceQueued = async (params: {
-  row: UnifiedWalletRow
+export const fetchAddressBalanceQueued = async (params: {
+  address: string
+  chain: string
   customChains: ChainConfig[]
   tokens: Erc20TokenConfig[]
   rpcUrls: ChainRpcMap
   prevBalance?: RowBalanceState
   bypassCache?: boolean
 }): Promise<RowBalanceState> => {
-  const { row, customChains, tokens, rpcUrls, prevBalance } = params
-  const cached = getCachedWalletBalance(row.chain, row.address)
+  const { address, chain, customChains, tokens, rpcUrls, prevBalance } = params
+  const cached = getCachedWalletBalance(chain, address)
   if (cached?.isFresh && !params.bypassCache) {
     return {
       eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc,
       status: 'OK', isRefreshing: false,
-      errorTooltip: cached.entry.endpointUsed ? `Cached · ${cached.entry.endpointUsed}` : 'Cached (60s TTL)',
+      errorTooltip: cached.entry.endpointUsed ? `Cached (60s TTL) · ${cached.entry.endpointUsed}` : 'Cached (60s TTL)',
       updatedAt: cached.entry.updatedAt, isStale: false,
       endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber,
     }
   }
 
-  const candidateUrls = getChainRpcUrls(row.chain, rpcUrls)
+  const candidateUrls = getChainRpcUrls(chain, rpcUrls)
   const cdStatus = checkEndpointsCooldown(candidateUrls)
   if (cdStatus.allCoolingDown) {
     return {
       ...buildFallbackState(prevBalance, cached ?? undefined),
       status: 'Rate limited', isRefreshing: false, retryTime: cdStatus.retryTimeFormatted,
-      errorTooltip: `Rate limited: All ${row.chain} endpoints in cooldown. Next retry at ${cdStatus.retryTimeFormatted} (${cdStatus.secondsLeft}s).`,
+      errorTooltip: `Rate limited: All ${chain} endpoints in cooldown. Next retry at ${cdStatus.retryTimeFormatted} (${cdStatus.secondsLeft}s).`,
     }
   }
 
   return enqueueBalanceRequest(async (): Promise<RowBalanceState> => {
-    const chainMeta = resolveChainConfig(row.chain, customChains)
-    const chainTokens = tokens.filter((t) => t.chain.toLowerCase() === row.chain.toLowerCase())
+    const chainMeta = resolveChainConfig(chain, customChains)
+    const chainTokens = tokens.filter((t) => t.chain.toLowerCase() === chain.toLowerCase())
     const usdtToken = chainTokens.find((t) => t.symbol.toUpperCase() === 'USDT')
     const usdcToken = chainTokens.find((t) => t.symbol.toUpperCase() === 'USDC')
 
     try {
       const [nativeRes, usdtVal, usdcVal] = await Promise.all([
-        fetchNativeBalance({ address: row.address, chain: row.chain, userRpcMap: rpcUrls, symbol: chainMeta.symbol }),
-        usdtToken ? fetchErc20Balance({ walletAddress: row.address, token: usdtToken, userRpcMap: rpcUrls }) : Promise.resolve('0.0000'),
-        usdcToken ? fetchErc20Balance({ walletAddress: row.address, token: usdcToken, userRpcMap: rpcUrls }) : Promise.resolve('0.0000'),
+        fetchNativeBalance({ address, chain, userRpcMap: rpcUrls, symbol: chainMeta.symbol }),
+        usdtToken ? fetchErc20Balance({ walletAddress: address, token: usdtToken, userRpcMap: rpcUrls }) : Promise.resolve('0.0000'),
+        usdcToken ? fetchErc20Balance({ walletAddress: address, token: usdcToken, userRpcMap: rpcUrls }) : Promise.resolve('0.0000'),
       ])
 
       const nowIso = nativeRes.fetchedAt
-      setCachedWalletBalance(row.chain, row.address, {
+      setCachedWalletBalance(chain, address, {
         eth: nativeRes.formatted, usdt: usdtVal, usdc: usdcVal, updatedAt: nowIso, fetchedAtMs: Date.now(),
         endpointUsed: nativeRes.endpointUsed ?? nativeRes.rpcUrl, blockNumber: nativeRes.blockNumber ?? null, latencyMs: nativeRes.latencyMs ?? null,
       })
@@ -163,3 +173,22 @@ export const fetchSingleRowBalanceQueued = async (params: {
     }
   })
 }
+
+export const fetchSingleRowBalanceQueued = async (params: {
+  row: UnifiedWalletRow
+  customChains: ChainConfig[]
+  tokens: Erc20TokenConfig[]
+  rpcUrls: ChainRpcMap
+  prevBalance?: RowBalanceState
+  bypassCache?: boolean
+}): Promise<RowBalanceState> =>
+  fetchAddressBalanceQueued({
+    address: params.row.address,
+    chain: params.row.chain,
+    customChains: params.customChains,
+    tokens: params.tokens,
+    rpcUrls: params.rpcUrls,
+    prevBalance: params.prevBalance,
+    bypassCache: params.bypassCache,
+  })
+

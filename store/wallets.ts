@@ -145,7 +145,7 @@ export const useWalletStore = create<WalletStoreState>()(
             label: w.label,
             chain: w.chain,
             address: w.address,
-            tracked: true,
+            tracked: false,
           })),
           ...trackedAddresses.map((t) => ({
             id: t.id,
@@ -282,7 +282,7 @@ export const useWalletStore = create<WalletStoreState>()(
           label: newWallet.label,
           chain: newWallet.chain,
           address: newWallet.address,
-          tracked: true,
+          tracked: false,
         })
         set((state) => ({
           wallets: [newWallet, ...state.wallets],
@@ -297,7 +297,7 @@ export const useWalletStore = create<WalletStoreState>()(
             label: newWallet.label,
             chain: newWallet.chain,
             address: newWallet.address,
-            tracked: true,
+            tracked: false,
           })
           set({ syncStatus: 'online', syncError: null })
         } catch (err: unknown) {

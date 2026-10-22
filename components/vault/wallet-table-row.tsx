@@ -1,15 +1,16 @@
-// components/vault/wallet-table-row.tsx — Single row in the unified Wallets & Balances table
+// components/vault/wallet-table-row.tsx — Single row in the unified Wallets & Balances table with Funded & Stale badges and Track toggle
 'use client'
 
 import { useState } from 'react'
 import { Bookmark, BookmarkCheck, Check, Copy, Edit3, RefreshCw, Trash2 } from 'lucide-react'
 import { EphemeralSecretReveal } from '@/components/vault/secret-reveal-modal'
-import type { RowBalanceState, ShortBalanceStatus, UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
+import { hasPositiveBalance, type RowBalanceState, type ShortBalanceStatus, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 
 interface WalletTableRowProps {
   row: UnifiedWalletRow
   balance?: RowBalanceState
   selected: boolean
+  isWatchlistFull?: boolean
   onToggleSelect: (rowKey: string) => void
   onSaveLabel: (walletId: string, newLabel: string) => Promise<void>
   onResolveSecret: (walletId: string) => string | null
@@ -25,18 +26,26 @@ const getStatusBadgeClasses = (status: ShortBalanceStatus): string => {
   return 'text-slate-400 bg-slate-900 border-slate-800'
 }
 
-const formatCheckedTime = (iso: string | null | undefined, isStale?: boolean): string => {
+const formatCheckedTime = (iso: string | null | undefined): string => {
   if (!iso) return '—'
   try {
-    const time = new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    return isStale ? `stale · ${time}` : time
+    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   } catch {
     return '—'
   }
 }
 
 export const WalletTableRow = ({
-  row, balance, selected, onToggleSelect, onSaveLabel, onResolveSecret, onToggleTrack, onRefreshRow, onDeleteRow,
+  row,
+  balance,
+  selected,
+  isWatchlistFull = false,
+  onToggleSelect,
+  onSaveLabel,
+  onResolveSecret,
+  onToggleTrack,
+  onRefreshRow,
+  onDeleteRow,
 }: WalletTableRowProps): React.ReactElement => {
   const [copied, setCopied] = useState<boolean>(false)
   const [isEditing, setIsEditing] = useState<boolean>(false)
@@ -45,6 +54,7 @@ export const WalletTableRow = ({
   const status: ShortBalanceStatus = balance?.status ?? 'Not checked'
   const isChecking = Boolean(balance?.isRefreshing)
   const isStale = Boolean(balance?.isStale)
+  const isFunded = hasPositiveBalance(balance)
 
   const handleCopy = async (): Promise<void> => {
     try {
@@ -62,7 +72,15 @@ export const WalletTableRow = ({
   }
 
   return (
-    <tr className={`hover:bg-slate-900/70 transition-colors ${selected ? 'bg-sky-950/15' : ''}`}>
+    <tr
+      className={`transition-colors ${
+        isFunded
+          ? 'bg-emerald-950/25 hover:bg-emerald-950/35'
+          : selected
+            ? 'bg-sky-950/15 hover:bg-slate-900/70'
+            : 'hover:bg-slate-900/70'
+      }`}
+    >
       <td className="py-2.5 px-3 w-9">
         <input type="checkbox" checked={selected} onChange={() => onToggleSelect(row.rowKey)} className="rounded border-slate-700 bg-slate-950 text-sky-400 focus:ring-0 cursor-pointer" />
       </td>
@@ -76,6 +94,11 @@ export const WalletTableRow = ({
         ) : (
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-semibold text-slate-100">{row.label}</span>
+            {isFunded && (
+              <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                Funded
+              </span>
+            )}
             {row.walletId && (
               <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="text-slate-500 hover:text-slate-300 cursor-pointer" title="Edit label">
                 <Edit3 className="w-3 h-3" />
@@ -87,26 +110,31 @@ export const WalletTableRow = ({
 
       <td className="py-2.5 px-3 whitespace-nowrap text-xs text-slate-400 font-mono">{row.batchTag}</td>
       <td className="py-2.5 px-3 font-mono text-xs text-sky-400 tabular-nums whitespace-nowrap">{row.address}</td>
-      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isStale ? 'text-slate-400' : 'text-slate-100'}`}>{balance?.eth ?? '—'}</td>
-      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isStale ? 'text-slate-400' : 'text-slate-200'}`}>{balance?.usdt ?? '—'}</td>
-      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isStale ? 'text-slate-400' : 'text-slate-200'}`}>{balance?.usdc ?? '—'}</td>
+      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isFunded ? 'text-emerald-300 font-semibold' : isStale ? 'text-slate-400' : 'text-slate-100'}`}>{balance?.eth ?? '—'}</td>
+      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isFunded ? 'text-emerald-300 font-semibold' : isStale ? 'text-slate-400' : 'text-slate-200'}`}>{balance?.usdt ?? '—'}</td>
+      <td className={`py-2.5 px-3 text-right font-mono text-xs tabular-nums whitespace-nowrap ${isFunded ? 'text-emerald-300 font-semibold' : isStale ? 'text-slate-400' : 'text-slate-200'}`}>{balance?.usdc ?? '—'}</td>
 
       <td className="py-2.5 px-3 whitespace-nowrap">
-        <span
-          title={balance?.errorTooltip ?? status}
-          className={`inline-block px-2 py-0.5 text-[11px] font-mono border rounded cursor-help ${getStatusBadgeClasses(status)}`}
-        >
-          {status}
-        </span>
-        {status === 'Rate limited' && balance?.retryTime && (
-          <span className="block text-[10px] text-amber-400/90 font-mono mt-0.5 tabular-nums" title={balance?.errorTooltip ?? `Retry after ${balance.retryTime}`}>
-            retry {balance.retryTime}
+        <div className="inline-flex items-center gap-1">
+          <span
+            title={balance?.errorTooltip ?? status}
+            className={`inline-block px-2 py-0.5 text-[11px] font-mono border rounded cursor-help ${getStatusBadgeClasses(status)}`}
+          >
+            {status}
           </span>
-        )}
+          {isStale && (
+            <span
+              title={balance?.errorTooltip ? `Stale cached value · ${balance.errorTooltip}` : 'Stale cached value (>60s old)'}
+              className="inline-block px-1.5 py-0.5 text-[10px] font-mono rounded border border-amber-800/60 bg-amber-950/30 text-amber-300 cursor-help"
+            >
+              Stale
+            </span>
+          )}
+        </div>
       </td>
 
       <td className="py-2.5 px-3 font-mono text-[11px] text-slate-400 tabular-nums whitespace-nowrap">
-        {formatCheckedTime(balance?.updatedAt, isStale)}
+        {formatCheckedTime(balance?.updatedAt)}
       </td>
 
       <td className="py-2.5 px-3 text-right whitespace-nowrap">
@@ -123,9 +151,11 @@ export const WalletTableRow = ({
           )}
 
           <button
-            type="button" onClick={() => onToggleTrack(row)}
-            title={row.isTracked ? 'Untrack address' : 'Track address'}
-            className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border cursor-pointer ${
+            type="button"
+            disabled={!row.isTracked && isWatchlistFull}
+            onClick={() => onToggleTrack(row)}
+            title={!row.isTracked && isWatchlistFull ? 'Watchlist limit reached (max 50 tracked wallets)' : row.isTracked ? 'Untrack wallet from Watchlist' : 'Track wallet in Watchlist'}
+            className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border cursor-pointer disabled:opacity-40 ${
               row.isTracked ? 'bg-emerald-950/50 border-emerald-800/70 text-emerald-300' : 'bg-slate-950 border-slate-800 text-slate-300 hover:bg-slate-800'
             }`}
           >

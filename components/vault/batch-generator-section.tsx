@@ -2,17 +2,9 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  BatchGeneratorControls,
-  type BatchGeneratorStatus,
-} from '@/components/vault/batch-generator-controls'
+import { BatchGeneratorControls, type BatchGeneratorStatus } from '@/components/vault/batch-generator-controls'
 import { BatchGeneratorResults } from '@/components/vault/batch-generator-results'
-import type {
-  BatchGeneratorCommand,
-  BatchGeneratorEvent,
-  BatchThrottle,
-  GeneratedWalletResult,
-} from '@/lib/batch-generator-worker'
+import type { BatchGeneratorCommand, BatchGeneratorEvent, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { useWalletStore } from '@/store/wallets'
 import type { MnemonicWordCount } from '@/types/wallet'
 
@@ -49,42 +41,28 @@ export const BatchGeneratorSection = (): React.ReactElement => {
 
   useEffect(() => {
     return () => {
-      if (workerRef.current) {
-        workerRef.current.terminate()
-        workerRef.current = null
-      }
+      workerRef.current?.terminate()
+      workerRef.current = null
     }
   }, [])
 
   const progressPercent = useMemo((): number => {
     if (status === 'Done') return 100
     if (status === 'Idle') return 0
-    if (runMode === 'quantity') {
-      const denom = Math.max(1, targetQuantity)
-      return Math.min(100, Math.round((liveCount / denom) * 100))
-    }
-    const denomMs = Math.max(1000, targetDuration * 1000)
-    return Math.min(100, Math.round((elapsedMs / denomMs) * 100))
+    if (runMode === 'quantity') return Math.min(100, Math.round((liveCount / Math.max(1, targetQuantity)) * 100))
+    return Math.min(100, Math.round((elapsedMs / Math.max(1000, targetDuration * 1000)) * 100))
   }, [status, runMode, liveCount, targetQuantity, elapsedMs, targetDuration])
 
   const handleStart = (): void => {
     if (status === 'Running') return
-    // Reset counters on Start
     setResults([])
     setLiveCount(0)
     setSavedCount(0)
     setElapsedMs(0)
     setStatus('Running')
 
-    if (workerRef.current) {
-      workerRef.current.terminate()
-      workerRef.current = null
-    }
-
-    const worker = new Worker(
-      new URL('@/lib/batch-generator-worker.ts', import.meta.url),
-      { type: 'module' }
-    )
+    workerRef.current?.terminate()
+    const worker = new Worker(new URL('@/lib/batch-generator-worker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
 
     worker.onmessage = (e: MessageEvent<BatchGeneratorEvent>): void => {
@@ -100,13 +78,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
             void (async () => {
               for (const item of ev.items) {
                 try {
-                  await add({
-                    label: `${prefix}${item.index}`,
-                    chain: 'ethereum',
-                    address: item.address,
-                    derivationPath: "m/44'/60'/0'/0/0",
-                    seedPhrase: item.phrase,
-                  })
+                  await add({ label: `${prefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: "m/44'/60'/0'/0/0", seedPhrase: item.phrase })
                   setSavedCount((c) => c + 1)
                 } catch {}
               }
@@ -127,9 +99,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
     }
 
     const cmd: BatchGeneratorCommand = {
-      type: 'start',
-      wordCount,
-      runMode,
+      type: 'start', wordCount, runMode,
       targetQuantity: Math.min(500, Math.max(1, targetQuantity)),
       targetDurationSeconds: Math.min(60, Math.max(1, targetDuration)),
       throttle,
@@ -138,10 +108,8 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   }
 
   const handleStop = (): void => {
-    if (workerRef.current) {
-      workerRef.current.terminate()
-      workerRef.current = null
-    }
+    workerRef.current?.terminate()
+    workerRef.current = null
     setStatus('Stopped')
   }
 
@@ -188,16 +156,17 @@ export const BatchGeneratorSection = (): React.ReactElement => {
           <span>{progressPercent}%</span>
         </div>
         <div className="w-full h-2 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
-          <div
-            className={`h-full transition-all duration-150 ${
-              status === 'Done' ? 'bg-emerald-400' : status === 'Stopped' ? 'bg-amber-400' : 'bg-sky-400'
-            }`}
-            style={{ width: `${progressPercent}%` }}
-          />
+          <div className={`h-full transition-all duration-150 ${status === 'Done' ? 'bg-emerald-400' : status === 'Stopped' ? 'bg-amber-400' : 'bg-sky-400'}`} style={{ width: `${progressPercent}%` }} />
         </div>
       </div>
 
-      <BatchGeneratorResults items={results} onClear={() => { setResults([]); setLiveCount(0); setSavedCount(0); setElapsedMs(0); setStatus('Idle') }} />
+      <BatchGeneratorResults
+        items={results}
+        isGeneratorRunning={status === 'Running'}
+        labelPrefix={labelPrefix}
+        onClear={() => { setResults([]); setLiveCount(0); setSavedCount(0); setElapsedMs(0); setStatus('Idle') }}
+      />
     </section>
   )
 }
+

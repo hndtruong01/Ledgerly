@@ -1,17 +1,15 @@
-// app/wordlist/page.tsx — Offline BIP-39 2048-word reference and mnemonic phrase checksum verifier page
+// app/wordlist/page.tsx — Wordlist & Phrase Tools page with Generate, Inspect, and Directory tabs
 import { WordlistPanel } from '@/components/vault/wordlist-panel'
 
 const WordlistPage = (): React.ReactElement => {
   return (
-    <main className="max-w-6xl mx-auto px-6 py-8 space-y-8">
-      <div className="space-y-1 border-b border-slate-800 pb-6">
+    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 min-w-[320px]">
+      <div className="space-y-1.5 border-b border-slate-800 pb-5">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100">
-          BIP-39 Wordlist & Offline Phrase Inspector
+          Wordlist &amp; Phrase Tools
         </h1>
-        <p className="text-sm text-slate-400 max-w-2xl">
-          Search all 2,048 English BIP-39 words with index and prefix
-          autocomplete, or verify mnemonic word membership and checksum validity
-          entirely offline without storage or network activity.
+        <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
+          Batch-generate BIP-39 wallets, inspect mnemonic phrases and final-word checksums, or browse all 2,048 canonical words offline.
         </p>
       </div>
 

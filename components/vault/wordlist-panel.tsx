@@ -1,7 +1,8 @@
-// components/vault/wordlist-panel.tsx — Offline BIP-39 batch generator, phrase inspector, final-word checksum helper, and wordlist directory
+// components/vault/wordlist-panel.tsx — Three-tab offline BIP-39 workbench (Generate, Inspect, Directory) with in-memory tab persistence
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { BookOpen, Layers, SearchCheck } from 'lucide-react'
 import {
   type Bip39LanguageId,
   inspectPhraseDetailed,
@@ -11,11 +12,50 @@ import { PhraseInspectorSection } from '@/components/vault/phrase-inspector-sect
 import { FinalWordHelper } from '@/components/vault/final-word-helper'
 import { WordlistDirectorySection } from '@/components/vault/wordlist-directory-section'
 
+export type WordlistTabId = 'generate' | 'inspect' | 'directory'
+
 const PHRASE_IDLE_CLEAR_MS = 60_000
 
+const inMemoryTabState: { current: WordlistTabId } = { current: 'generate' }
+
+const TABS: ReadonlyArray<{
+  id: WordlistTabId
+  label: string
+  shortHint: string
+  Icon: typeof Layers
+}> = [
+  {
+    id: 'generate',
+    label: 'Generate',
+    shortHint: 'Batch offline phrase & address generator',
+    Icon: Layers,
+  },
+  {
+    id: 'inspect',
+    label: 'Inspect',
+    shortHint: 'Checksum & final-word calculator',
+    Icon: SearchCheck,
+  },
+  {
+    id: 'directory',
+    label: 'Directory',
+    shortHint: '2,048-word multi-language reference',
+    Icon: BookOpen,
+  },
+]
+
 export const WordlistPanel = (): React.ReactElement => {
+  const [activeTab, setActiveTab] = useState<WordlistTabId>(() => inMemoryTabState.current)
   const [selectedLanguage, setSelectedLanguage] = useState<Bip39LanguageId>('english')
   const [phraseInput, setPhraseInput] = useState<string>('')
+
+  useEffect(() => {
+    inMemoryTabState.current = activeTab
+  }, [activeTab])
+
+  const handleSelectTab = (tab: WordlistTabId): void => {
+    setActiveTab(tab)
+  }
 
   useEffect(() => {
     if (!phraseInput.trim()) return
@@ -37,26 +77,92 @@ export const WordlistPanel = (): React.ReactElement => {
   }, [phraseInput, selectedLanguage])
 
   return (
-    <div className="space-y-8">
-      <BatchGeneratorSection />
+    <div className="space-y-6 min-w-0">
+      <div className="sticky top-0 z-20 -mx-1 px-1 py-2 bg-slate-950/90 backdrop-blur border-b border-slate-800">
+        <div
+          role="tablist"
+          aria-label="Wordlist and Phrase Tools Tabs"
+          className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:gap-2 bg-slate-900/90 p-1 rounded-lg border border-slate-800 w-full sm:w-fit"
+        >
+          {TABS.map(({ id, label, Icon }) => {
+            const isSelected = activeTab === id
+            return (
+              <button
+                key={id}
+                role="tab"
+                type="button"
+                id={`tab-${id}`}
+                aria-selected={isSelected}
+                aria-controls={`panel-${id}`}
+                onClick={() => handleSelectTab(id)}
+                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 rounded-md text-xs sm:text-sm font-medium cursor-pointer transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${
+                  isSelected
+                    ? 'bg-sky-400 text-slate-950 font-semibold shadow-sm'
+                    : 'text-slate-300 hover:text-slate-100 hover:bg-slate-800/70'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{label}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
-      <PhraseInspectorSection
-        phraseInput={phraseInput}
-        onChangePhrase={setPhraseInput}
-        selectedLanguage={selectedLanguage}
-        onDetectedLanguage={setSelectedLanguage}
-      />
+      {activeTab === 'generate' && (
+        <div
+          id="panel-generate"
+          role="tabpanel"
+          aria-labelledby="tab-generate"
+          className="space-y-6 focus-visible:outline-none"
+        >
+          <BatchGeneratorSection />
+        </div>
+      )}
 
-      <FinalWordHelper
-        selectedLanguage={selectedLanguage}
-        onInspectCompletedPhrase={setPhraseInput}
-      />
+      {activeTab === 'inspect' && (
+        <div
+          id="panel-inspect"
+          role="tabpanel"
+          aria-labelledby="tab-inspect"
+          className="space-y-6 focus-visible:outline-none"
+        >
+          {!phraseInput.trim() && (
+            <div className="rounded-lg border border-dashed border-slate-800 bg-slate-950/40 px-4 py-3 text-xs text-slate-400">
+              <span className="font-medium text-slate-300">No phrase entered yet:</span>{' '}
+              Paste a 12–24 word mnemonic below to inspect 11-bit indices and checksum bits, or compute valid final checksum words.
+            </div>
+          )}
 
-      <WordlistDirectorySection
-        selectedLanguage={selectedLanguage}
-        onSelectLanguage={setSelectedLanguage}
-        highlightedIndices={highlightedIndices}
-      />
+          <PhraseInspectorSection
+            phraseInput={phraseInput}
+            onChangePhrase={setPhraseInput}
+            selectedLanguage={selectedLanguage}
+            onDetectedLanguage={setSelectedLanguage}
+          />
+
+          <FinalWordHelper
+            selectedLanguage={selectedLanguage}
+            onInspectCompletedPhrase={setPhraseInput}
+          />
+        </div>
+      )}
+
+      {activeTab === 'directory' && (
+        <div
+          id="panel-directory"
+          role="tabpanel"
+          aria-labelledby="tab-directory"
+          className="space-y-6 focus-visible:outline-none"
+        >
+          <WordlistDirectorySection
+            selectedLanguage={selectedLanguage}
+            onSelectLanguage={setSelectedLanguage}
+            highlightedIndices={highlightedIndices}
+          />
+        </div>
+      )}
     </div>
   )
 }
+
