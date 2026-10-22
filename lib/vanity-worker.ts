@@ -1,8 +1,8 @@
-// lib/vanity-worker.ts — Dedicated Web Worker for high-speed secp256k1 point-addition vanity address search
+// lib/vanity-worker.ts — Dedicated Web Worker for multi-pattern & repeating-char secp256k1 vanity address search
 import {
   createVanityStepper,
-  validateVanityPattern,
-  type VanityStepper,
+  type VanityMatchMode,
+  type VanityRepeatingConfig,
   type VanityWorkerCommand,
   type VanityWorkerEvent,
 } from '@/lib/vanity'
@@ -11,13 +11,14 @@ const BATCH_SIZE = 1024
 const PROGRESS_INTERVAL_MS = 200
 
 let isRunning = false
-let activePrefix = ''
-let activeSuffix = ''
+let activeMode: VanityMatchMode = 'prefix'
+let activePatterns: Array<{ id: string; label: string; cleanPrefix: string; cleanSuffix: string }> = []
+let activeRepeating: VanityRepeatingConfig = { enabled: false, length: 5 }
 let totalAttempts = 0
 let startTimeMs = 0
 let lastProgressReportMs = 0
 let loopTimer: ReturnType<typeof setTimeout> | null = null
-let stepper: VanityStepper | null = null
+let stepper: ReturnType<typeof createVanityStepper> | null = null
 
 const emit = (event: VanityWorkerEvent): void => {
   globalThis.postMessage(event)
@@ -28,8 +29,9 @@ const runBatch = (): void => {
 
   try {
     const { matched, attemptsDone } = stepper.stepBatch(
-      activePrefix,
-      activeSuffix,
+      activeMode,
+      activePatterns,
+      activeRepeating,
       BATCH_SIZE
     )
     totalAttempts += attemptsDone
@@ -41,6 +43,7 @@ const runBatch = (): void => {
         type: 'found',
         address: matched.address,
         privateKey: matched.privateKey,
+        matchedPattern: matched.matchedPattern,
         attempts: totalAttempts,
         elapsedMs,
       })
@@ -86,19 +89,13 @@ globalThis.onmessage = (e: MessageEvent<VanityWorkerCommand>): void => {
   }
 
   if (cmd.type === 'start') {
-    const check = validateVanityPattern({ prefix: cmd.prefix, suffix: cmd.suffix })
-    if (!check.valid) {
-      emit({ type: 'error', message: check.error ?? 'Invalid vanity hex pattern' })
-      return
-    }
-
     if (loopTimer) {
       clearTimeout(loopTimer)
       loopTimer = null
     }
-
-    activePrefix = check.cleanPrefix
-    activeSuffix = check.cleanSuffix
+    activeMode = cmd.mode
+    activePatterns = cmd.patterns
+    activeRepeating = cmd.repeating
     totalAttempts = 0
     startTimeMs = performance.now()
     lastProgressReportMs = startTimeMs

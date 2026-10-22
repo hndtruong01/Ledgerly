@@ -2,8 +2,34 @@
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { keccak_256 } from '@noble/hashes/sha3'
 import { privateKeyToAddress } from 'viem/accounts'
+import {
+  compileVanityConfig,
+  formatDurationEta,
+  matchAddressAgainstRules,
+  MAX_VANITY_HEX_LENGTH,
+  MAX_VANITY_PATTERNS,
+  WARN_VANITY_HEX_LENGTH,
+  type CompiledVanityPattern,
+  type VanityMatchMode,
+  type VanityPatternInput,
+  type VanityRepeatingConfig,
+  type VanitySearchConfigValidation,
+} from '@/lib/vanity-rules'
 
-export const MAX_VANITY_HEX_LENGTH = 8
+export {
+  compileVanityConfig,
+  formatDurationEta,
+  matchAddressAgainstRules,
+  MAX_VANITY_HEX_LENGTH,
+  MAX_VANITY_PATTERNS,
+  WARN_VANITY_HEX_LENGTH,
+  type CompiledVanityPattern,
+  type VanityMatchMode,
+  type VanityPatternInput,
+  type VanityRepeatingConfig,
+  type VanitySearchConfigValidation,
+}
+
 export const MIN_VANITY_WORKERS = 1
 export const MAX_VANITY_WORKERS = 8
 export const VANITY_RESEED_INTERVAL = 1_000_000
@@ -16,27 +42,24 @@ const CURVE_N = secp256k1.CURVE.n
 const GENERATOR_POINT = secp256k1.ProjectivePoint.BASE
 const HEX_TABLE: string[] = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
 
-export interface VanityPatternInput { prefix: string; suffix: string }
-export interface VanityValidationResult {
-  valid: boolean; cleanPrefix: string; cleanSuffix: string; totalLength: number; error: string | null
-}
-export type VanityWorkerCommand = { type: 'start'; prefix: string; suffix: string } | { type: 'stop' }
+export type VanityWorkerCommand =
+  | {
+      type: 'start'
+      mode: VanityMatchMode
+      patterns: Array<{ id: string; label: string; cleanPrefix: string; cleanSuffix: string }>
+      repeating: VanityRepeatingConfig
+    }
+  | { type: 'stop' }
+
 export type VanityWorkerEvent =
   | { type: 'progress'; attempts: number; attemptsPerSecond: number; elapsedMs: number }
-  | { type: 'found'; address: string; privateKey: `0x${string}`; attempts: number; elapsedMs: number }
+  | { type: 'found'; address: string; privateKey: `0x${string}`; matchedPattern: string; attempts: number; elapsedMs: number }
   | { type: 'stopped'; attempts: number; elapsedMs: number }
   | { type: 'error'; message: string }
 
-export interface VanityStepper {
-  stepBatch: (cleanPrefix: string, cleanSuffix: string, count: number) => {
-    matched: { address: string; privateKey: `0x${string}` } | null
-    attemptsDone: number
-  }
-}
-
 export interface VanityPoolCallbacks {
   onProgress: (attempts: number, attemptsPerSecond: number, elapsedMs: number) => void
-  onFound: (address: string, privateKey: `0x${string}`, attempts: number, elapsedMs: number) => void
+  onFound: (address: string, privateKey: `0x${string}`, matchedPattern: string, attempts: number, elapsedMs: number) => void
   onStopped: (attempts: number, elapsedMs: number) => void
   onError: (message: string) => void
 }
@@ -49,64 +72,27 @@ export const clampWorkerCount = (count?: number): number => {
 
 export const getDefaultWorkerCount = (): number => clampWorkerCount()
 
-const stripHexPrefix = (val: string): string => {
-  const trimmed = val.trim()
-  return trimmed.toLowerCase().startsWith('0x') ? trimmed.slice(2) : trimmed
-}
-
-export const validateVanityPattern = (input: VanityPatternInput): VanityValidationResult => {
-  const cleanPrefix = stripHexPrefix(input.prefix).toLowerCase()
-  const cleanSuffix = stripHexPrefix(input.suffix).toLowerCase()
-  const totalLength = cleanPrefix.length + cleanSuffix.length
-  if (totalLength === 0) {
-    return { valid: false, cleanPrefix, cleanSuffix, totalLength: 0, error: 'Provide at least 1 hex character in prefix or suffix.' }
-  }
-  if (!/^[0-9a-f]*$/.test(cleanPrefix) || !/^[0-9a-f]*$/.test(cleanSuffix)) {
-    return { valid: false, cleanPrefix, cleanSuffix, totalLength, error: 'Pattern may only contain hexadecimal characters (0-9, a-f).' }
-  }
-  if (totalLength > MAX_VANITY_HEX_LENGTH) {
-    return {
-      valid: false, cleanPrefix, cleanSuffix, totalLength,
-      error: `Combined prefix + suffix length (${totalLength}) exceeds maximum of ${MAX_VANITY_HEX_LENGTH} hex characters.`,
-    }
-  }
-  return { valid: true, cleanPrefix, cleanSuffix, totalLength, error: null }
-}
-
-const bytesToScalar = (bytes: Uint8Array): bigint => {
+const bytesToScalar = (b: Uint8Array): bigint => {
   let n = ZERO
-  for (let i = 0; i < bytes.length; i += 1) n = (n << EIGHT) | BigInt(bytes[i])
+  for (let i = 0; i < b.length; i += 1) n = (n << EIGHT) | BigInt(b[i])
   return n
 }
 
 const scalarToBytes32 = (scalar: bigint): Uint8Array => {
   const out = new Uint8Array(32)
-  let temp = scalar
-  for (let i = 31; i >= 0; i -= 1) { out[i] = Number(temp & BYTE_MASK); temp >>= EIGHT }
+  let t = scalar
+  for (let i = 31; i >= 0; i -= 1) { out[i] = Number(t & BYTE_MASK); t >>= EIGHT }
   return out
 }
-
-const scalarToHex32 = (scalar: bigint): `0x${string}` => `0x${scalar.toString(16).padStart(64, '0')}` as `0x${string}`
 
 const generateBaseScalar256 = (): bigint => {
   const buf = new Uint8Array(32)
   const limit = CURVE_N - BigInt(VANITY_RESEED_INTERVAL)
   while (true) {
     globalThis.crypto.getRandomValues(buf)
-    const candidate = bytesToScalar(buf)
-    if (candidate >= ONE && candidate < limit) return candidate
+    const c = bytesToScalar(buf)
+    if (c >= ONE && c < limit) return c
   }
-}
-
-const addressBytesToHexBody = (digest: Uint8Array): string => {
-  let out = ''
-  for (let i = 12; i < 32; i += 1) out += HEX_TABLE[digest[i]]
-  return out
-}
-
-export const matchesVanityPattern = (address: string, cleanPrefix: string, cleanSuffix: string): boolean => {
-  const body = stripHexPrefix(address).toLowerCase()
-  return (!cleanPrefix || body.startsWith(cleanPrefix)) && (!cleanSuffix || body.endsWith(cleanSuffix))
 }
 
 export const verifyAndFormatMatch = (privateKey: `0x${string}`, expectedAddressLower: string): string => {
@@ -117,11 +103,10 @@ export const verifyAndFormatMatch = (privateKey: `0x${string}`, expectedAddressL
   return recomputed
 }
 
-export const createVanityStepper = (): VanityStepper => {
+export const createVanityStepper = () => {
   let baseScalar = ZERO
   let currentPoint = GENERATOR_POINT
   let stepsSinceReseed = VANITY_RESEED_INTERVAL
-
   const reseed = (): void => {
     baseScalar = generateBaseScalar256()
     currentPoint = secp256k1.ProjectivePoint.fromPrivateKey(scalarToBytes32(baseScalar))
@@ -129,20 +114,28 @@ export const createVanityStepper = (): VanityStepper => {
   }
 
   return {
-    stepBatch: (cleanPrefix: string, cleanSuffix: string, count: number) => {
+    stepBatch: (
+      mode: VanityMatchMode,
+      patterns: Array<{ label: string; cleanPrefix: string; cleanSuffix: string }>,
+      repeating: VanityRepeatingConfig,
+      count: number
+    ): { matched: { address: string; privateKey: `0x${string}`; matchedPattern: string } | null; attemptsDone: number } => {
       for (let i = 0; i < count; i += 1) {
         if (stepsSinceReseed >= VANITY_RESEED_INTERVAL) reseed()
         else if (stepsSinceReseed > 0) currentPoint = currentPoint.add(GENERATOR_POINT)
         const offset = stepsSinceReseed
         stepsSinceReseed += 1
 
-        const uncompressed64 = currentPoint.toRawBytes(false).subarray(1)
-        const body = addressBytesToHexBody(keccak_256(uncompressed64))
-        if ((!cleanPrefix || body.startsWith(cleanPrefix)) && (!cleanSuffix || body.endsWith(cleanSuffix))) {
+        const digest = keccak_256(currentPoint.toRawBytes(false).subarray(1))
+        let body = ''
+        for (let k = 12; k < 32; k += 1) body += HEX_TABLE[digest[k]]
+
+        const matchedPattern = matchAddressAgainstRules(body, mode, patterns, repeating)
+        if (matchedPattern) {
           const matchedScalar = (baseScalar + BigInt(offset)) % CURVE_N
-          const privateKey = scalarToHex32(matchedScalar)
+          const privateKey = `0x${matchedScalar.toString(16).padStart(64, '0')}` as `0x${string}`
           const verifiedAddress = verifyAndFormatMatch(privateKey, `0x${body}`)
-          return { matched: { address: verifiedAddress, privateKey }, attemptsDone: i + 1 }
+          return { matched: { address: verifiedAddress, privateKey, matchedPattern }, attemptsDone: i + 1 }
         }
       }
       return { matched: null, attemptsDone: count }
@@ -151,7 +144,13 @@ export const createVanityStepper = (): VanityStepper => {
 }
 
 export const createVanityWorkerPool = (
-  params: { prefix: string; suffix: string; workerCount?: number; spawnWorker: () => Worker } & VanityPoolCallbacks
+  params: {
+    mode: VanityMatchMode
+    patterns: Array<{ id: string; label: string; cleanPrefix: string; cleanSuffix: string }>
+    repeating: VanityRepeatingConfig
+    workerCount?: number
+    spawnWorker: () => Worker
+  } & VanityPoolCallbacks
 ): { stop: () => void; workerCount: number } => {
   const count = clampWorkerCount(params.workerCount)
   const workers: Worker[] = []
@@ -160,7 +159,7 @@ export const createVanityWorkerPool = (
   let active = true
 
   const terminateAll = (): void => { active = false; while (workers.length > 0) workers.pop()?.terminate() }
-  const getTotalAttempts = (): number => attemptsByWorker.reduce((sum, n) => sum + n, 0)
+  const getTotal = (): number => attemptsByWorker.reduce((sum, n) => sum + n, 0)
 
   for (let idx = 0; idx < count; idx += 1) {
     const worker = params.spawnWorker()
@@ -170,17 +169,17 @@ export const createVanityWorkerPool = (
       const ev = e.data
       if (ev.type === 'progress') {
         attemptsByWorker[idx] = ev.attempts
-        const total = getTotalAttempts()
+        const total = getTotal()
         const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
         params.onProgress(total, Math.round((total / elapsedMs) * 1000), elapsedMs)
       } else if (ev.type === 'found') {
         attemptsByWorker[idx] = ev.attempts
-        const total = getTotalAttempts()
+        const total = getTotal()
         const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
         try {
           const verified = verifyAndFormatMatch(ev.privateKey, ev.address)
           terminateAll()
-          params.onFound(verified, ev.privateKey, total, elapsedMs)
+          params.onFound(verified, ev.privateKey, ev.matchedPattern, total, elapsedMs)
         } catch (err: unknown) {
           terminateAll()
           params.onError(err instanceof Error ? err.message : 'Verification failed')
@@ -195,14 +194,14 @@ export const createVanityWorkerPool = (
       terminateAll()
       params.onError(err.message || 'Vanity worker execution error')
     }
-    worker.postMessage({ type: 'start', prefix: params.prefix, suffix: params.suffix } satisfies VanityWorkerCommand)
+    worker.postMessage({ type: 'start', mode: params.mode, patterns: params.patterns, repeating: params.repeating } satisfies VanityWorkerCommand)
   }
 
   return {
     workerCount: count,
     stop: (): void => {
       if (!active) return
-      const total = getTotalAttempts()
+      const total = getTotal()
       const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
       terminateAll()
       params.onStopped(total, elapsedMs)
