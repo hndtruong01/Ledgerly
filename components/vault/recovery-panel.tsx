@@ -55,6 +55,7 @@ export const RecoveryPanel = (): React.ReactElement => {
     setHints({})
     setPassphrase('')
     setTargetAddress('')
+    setWrongWordPosition(0)
     setProgressData(null)
     setFoundResult(null)
     setErrorMessage(null)
@@ -208,8 +209,8 @@ export const RecoveryPanel = (): React.ReactElement => {
         {isSearching && progressData && (
           <div className="space-y-2 pt-2 border-t border-slate-800">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums text-slate-300">
-              <span>{isPaused ? '[PAUSED] ' : ''}Tested: {progressData.tested.toLocaleString()} / {progressData.total.toLocaleString()} ({percent.toFixed(1)}%) · Valid checksums: {progressData.validChecksums.toLocaleString()}</span>
-              <span>{progressData.ratePerSec.toLocaleString()} c/s · Elapsed: {(progressData.elapsedMs / 1000).toFixed(1)}s · ETA: {formatDurationEstimate(progressData.etaSec)}</span>
+              <span>{isPaused ? '[PAUSED] ' : ''}Tested: {progressData.tested.toLocaleString()} / {progressData.total.toLocaleString()} ({percent.toFixed(1)}%) · Valid: {progressData.validChecksums.toLocaleString()}</span>
+              <span>{progressData.ratePerSec.toLocaleString()} c/s · {(progressData.elapsedMs / 1000).toFixed(1)}s · ETA: {formatDurationEstimate(progressData.etaSec)}</span>
             </div>
             <div className="w-full h-2 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
               <div className={`h-full transition-all duration-150 rounded-full ${isPaused ? 'bg-amber-400' : 'bg-sky-400'}`} style={{ width: `${percent}%` }} />

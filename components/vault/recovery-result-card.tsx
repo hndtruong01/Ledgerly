@@ -6,9 +6,13 @@ import { AlertTriangle, Check, CheckCircle2, Copy, Eye, EyeOff, PlusCircle, Shie
 import { useWalletStore } from '@/store/wallets'
 
 interface RecoveryResultCardProps {
-  phrase: string; recoveredWords: Array<{ index: number; word: string }>
-  address: string; matchedPath: string; matchedIndex: number
-  tested: number; elapsedMs: number
+  phrase: string
+  recoveredWords: Array<{ index: number; word: string }>
+  address: string
+  matchedPath: string
+  matchedIndex: number
+  tested: number
+  elapsedMs: number
 }
 
 const REVEAL_DURATION_SEC = 15
@@ -16,7 +20,7 @@ const REVEAL_DURATION_SEC = 15
 const NO_MATCH_CAUSES = [
   { title: 'Wrong order', detail: 'Words may be transposed in positions beyond adjacent pairs.' },
   { title: 'Wrong word', detail: 'Another known word slot may contain a typo or substitution.' },
-  { title: 'Different path', detail: "Try switching between MetaMask (m/44'/60'/0'/0/{i}), Ledger Live (m/44'/60'/{i}'/0/0), and Legacy (m/44'/60'/0'/{i}) or widening the index range (0–20)." },
+  { title: 'Different path', detail: "Try switching between MetaMask (m/44'/60'/0'/0/{i}), Ledger Live (m/44'/60'/{i}'/0/0), and Legacy (m/44'/60'/0'/{i}) or widening index range (0–20)." },
   { title: 'Passphrase', detail: 'A BIP-39 passphrase (25th word) may have been used during wallet creation.' },
   { title: 'Other chain', detail: 'The address may originate from a non-EVM curve or smart account.' },
 ] as const
