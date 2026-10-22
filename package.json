@@ -12,6 +12,8 @@
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@hookform/resolvers": "^5.2.1",
+    "@noble/curves": "1.9.1",
+    "@noble/hashes": "1.8.0",
     "@scure/bip39": "^2.4.0",
     "autoprefixer": "^10.4.21",
     "class-variance-authority": "^0.7.1",
