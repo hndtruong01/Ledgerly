@@ -1,0 +1,127 @@
+// components/vault/vanity-history-tab.tsx — Vanity run history tab (max 50, no keys/addresses) with totals, filters, Re-run, and Save as preset
+'use client'
+
+import { useMemo, useState } from 'react'
+import { BookmarkPlus, History, RotateCcw, Trash2 } from 'lucide-react'
+import { MAX_HISTORY_ENTRIES, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
+import type { VanityStopReason } from '@/lib/vanity-rules'
+
+interface VanityHistoryTabProps {
+  history: VanityRunHistoryEntry[]
+  onRerunEntry: (entry: VanityRunHistoryEntry) => void
+  onSaveEntryAsPreset: (entry: VanityRunHistoryEntry) => void
+  onDeleteEntry: (id: string) => void
+  onClearHistory: () => void
+}
+
+export const VanityHistoryTab = ({
+  history, onRerunEntry, onSaveEntryAsPreset, onDeleteEntry, onClearHistory,
+}: VanityHistoryTabProps): React.ReactElement => {
+  const [reasonFilter, setReasonFilter] = useState<'all' | VanityStopReason>('all')
+  const [searchQuery, setSearchQuery] = useState<string>('')
+  const [savedNoticeId, setSavedNoticeId] = useState<string | null>(null)
+
+  const totals = useMemo(() => {
+    const runs = history.length
+    const totalAttempts = history.reduce((sum, h) => sum + h.attempts, 0)
+    const avgSpeed = runs > 0 ? Math.round(history.reduce((sum, h) => sum + h.speed, 0) / runs) : 0
+    return { runs, totalAttempts, avgSpeed }
+  }, [history])
+
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return history.filter((item) => {
+      if (reasonFilter !== 'all' && item.stopReason !== reasonFilter) return false
+      if (q && !item.patternSummary.toLowerCase().includes(q) && !item.mode.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [history, reasonFilter, searchQuery])
+
+  return (
+    <section className="p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+        <div className="flex items-center gap-2">
+          <History className="w-4 h-4 text-sky-400 shrink-0" />
+          <div>
+            <h2 className="text-base font-semibold text-slate-100">Vanity Run History ({history.length}/{MAX_HISTORY_ENTRIES})</h2>
+            <p className="text-xs text-slate-400">Local-only run metrics (time, patterns, mode, workers, attempts, duration, speed, stop reason, matches). Never stores addresses or keys.</p>
+          </div>
+        </div>
+        <button type="button" disabled={history.length === 0} onClick={onClearHistory} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-300 bg-slate-950 border border-slate-800 hover:bg-rose-950/40 disabled:opacity-40 rounded cursor-pointer">
+          <Trash2 className="w-3.5 h-3.5" /><span>Clear all</span>
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-md border border-slate-800 bg-slate-950/70 font-mono text-xs">
+        <div><span className="text-slate-400 block">Total Runs</span><strong className="text-base text-slate-100">{totals.runs.toLocaleString()}</strong></div>
+        <div><span className="text-slate-400 block">Total Attempts</span><strong className="text-base text-sky-300">{totals.totalAttempts.toLocaleString()}</strong></div>
+        <div><span className="text-slate-400 block">Average Speed</span><strong className="text-base text-emerald-300">{totals.avgSpeed.toLocaleString()} /s</strong></div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(['all', 'matched', 'time limit', 'attempts limit', 'user'] as const).map((r) => (
+            <button key={r} type="button" onClick={() => setReasonFilter(r)} className={`px-2.5 py-1 text-xs font-mono rounded border cursor-pointer ${reasonFilter === r ? 'bg-sky-400 text-slate-950 border-sky-400 font-semibold' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-900'}`}>
+              {r === 'all' ? 'All reasons' : r}
+            </button>
+          ))}
+        </div>
+        <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Filter by pattern or mode…" className="w-60 px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="p-8 text-center text-xs text-slate-400 border border-dashed border-slate-800 rounded-md">
+          No vanity runs recorded matching the current filter.
+        </div>
+      ) : (
+        <div className="overflow-x-auto border border-slate-800 rounded-md">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-800 bg-slate-950 text-slate-400 font-medium">
+                <th className="py-2.5 px-3">Time</th>
+                <th className="py-2.5 px-3">Patterns & Mode</th>
+                <th className="py-2.5 px-3">Workers</th>
+                <th className="py-2.5 px-3">Attempts</th>
+                <th className="py-2.5 px-3">Duration</th>
+                <th className="py-2.5 px-3">Speed</th>
+                <th className="py-2.5 px-3">Stop Reason</th>
+                <th className="py-2.5 px-3">Matches</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80 font-mono">
+              {filtered.map((entry) => (
+                <tr key={entry.id} className="hover:bg-slate-900/70">
+                  <td className="py-2.5 px-3 whitespace-nowrap text-slate-300">{new Date(entry.timestamp).toLocaleString()}</td>
+                  <td className="py-2.5 px-3">
+                    <div className="text-slate-100 font-semibold">{entry.patternSummary}</div>
+                    <div className="text-[10px] text-slate-400">Mode: {entry.mode} · Stop: {entry.stopMode}</div>
+                  </td>
+                  <td className="py-2.5 px-3 text-slate-300">{entry.workerCount}</td>
+                  <td className="py-2.5 px-3 text-slate-200 tabular-nums">{entry.attempts.toLocaleString()}</td>
+                  <td className="py-2.5 px-3 text-slate-300 tabular-nums">{(entry.durationMs / 1000).toFixed(2)}s</td>
+                  <td className="py-2.5 px-3 text-sky-300 tabular-nums">{entry.speed.toLocaleString()} /s</td>
+                  <td className="py-2.5 px-3"><span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-amber-300 text-[11px]">{entry.stopReason}</span></td>
+                  <td className="py-2.5 px-3 text-emerald-300 font-semibold">{entry.matchCount}</td>
+                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center justify-end gap-1.5 font-sans">
+                      <button type="button" onClick={() => onRerunEntry(entry)} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer">
+                        <RotateCcw className="w-3 h-3" /><span>Re-run</span>
+                      </button>
+                      <button type="button" onClick={() => { onSaveEntryAsPreset(entry); setSavedNoticeId(entry.id); setTimeout(() => setSavedNoticeId(null), 1800) }} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-sky-300 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer">
+                        <BookmarkPlus className="w-3 h-3" /><span>{savedNoticeId === entry.id ? 'Saved!' : 'Save as preset'}</span>
+                      </button>
+                      <button type="button" onClick={() => onDeleteEntry(entry.id)} className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer" title="Delete run">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}

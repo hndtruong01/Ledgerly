@@ -31,6 +31,7 @@ export interface AppSettingsDocument {
   customChains: ChainConfig[]
   rpcUrls: ChainRpcMap
   tokens: Erc20TokenConfig[]
+  vanityPresets?: unknown[]
   updatedAt: string
 }
 
