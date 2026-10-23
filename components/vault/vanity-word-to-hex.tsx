@@ -4,13 +4,13 @@
 import { useMemo, useState } from 'react'
 import { AlertTriangle, Ban, Plus, Wand2 } from 'lucide-react'
 import { formatDurationEta, MAX_VANITY_PATTERNS } from '@/lib/vanity'
-import { analyzeWordToHex, type QuickChipMode } from '@/lib/vanity-presets'
+import { analyzeWordToHex, type HexPlacementMode } from '@/lib/vanity-presets'
 
 interface VanityWordToHexProps {
   effectiveSpeed: number
   patternCount: number
   disabled: boolean
-  onAddHexCandidate: (hex: string, mode: QuickChipMode) => void
+  onAddHexCandidate: (hex: string, mode: HexPlacementMode) => void
 }
 
 export const VanityWordToHex = ({
@@ -20,12 +20,12 @@ export const VanityWordToHex = ({
   onAddHexCandidate,
 }: VanityWordToHexProps): React.ReactElement => {
   const [word, setWord] = useState<string>('')
-  const [selectedModes, setSelectedModes] = useState<Record<string, QuickChipMode>>({})
+  const [selectedModes, setSelectedModes] = useState<Record<string, HexPlacementMode>>({})
 
   const analysis = useMemo(() => analyzeWordToHex(word), [word])
   const atPatternCap = patternCount >= MAX_VANITY_PATTERNS
 
-  const getCandidateMode = (hex: string): QuickChipMode => selectedModes[hex] ?? 'prefix'
+  const getCandidateMode = (hex: string): HexPlacementMode => selectedModes[hex] ?? 'prefix'
 
   return (
     <div className="p-4 rounded-lg border border-slate-800 bg-slate-950/60 space-y-3">

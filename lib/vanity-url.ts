@@ -1,10 +1,10 @@
 // lib/vanity-url.ts — Query parameter parser and URL builder for Vanity form (patterns & settings only, never keys/addresses)
 import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityStopMode } from '@/lib/vanity-rules'
-import type { QuickChipMode, SavedVanityPreset } from '@/lib/vanity-presets'
+import type { HexPlacementMode, SavedVanityPreset } from '@/lib/vanity-presets'
 
 export const WARN_URL_LENGTH = 1500
 const KNOWN_PARAMS = new Set(['p', 'case', 'w', 'stop', 'n', 't', 'max', 'preset'])
-const ALLOWED_URL_MODES = new Set<QuickChipMode>(['prefix', 'suffix', 'contains'])
+const ALLOWED_URL_MODES = new Set<HexPlacementMode>(['prefix', 'suffix', 'contains'])
 
 export interface VanityShareableState {
   patterns: VanityPatternInput[]
@@ -85,7 +85,7 @@ export const parseVanitySearchParams = (
       tokens.forEach((tok, idx) => {
         const colonIdx = tok.indexOf(':')
         if (colonIdx <= 0) { ignored.push(`p[${idx + 1}]="${tok}" (missing mode:hex)`); return }
-        const modeRaw = tok.slice(0, colonIdx).trim().toLowerCase() as QuickChipMode
+        const modeRaw = tok.slice(0, colonIdx).trim().toLowerCase() as HexPlacementMode
         const hexRaw = cleanHex(tok.slice(colonIdx + 1))
         if (!ALLOWED_URL_MODES.has(modeRaw)) { ignored.push(`p[${idx + 1}]="${tok}" (unsupported mode)`); return }
         if (!hexRaw || !/^[0-9a-fA-F]+$/.test(hexRaw)) { ignored.push(`p[${idx + 1}]="${tok}" (non-hex)`); return }

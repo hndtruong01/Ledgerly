@@ -1,4 +1,4 @@
-// lib/vanity-presets.ts — Built-in quick pattern groups, Word-to-Hex leet helper, My Presets (max 30), and Run History (max 50)
+// lib/vanity-presets.ts — Word-to-Hex leet helper, My Presets (max 30), and Run History (max 50)
 import type { VanityPatternInput, VanityPatternMode, VanityStopMode, VanityStopReason } from '@/lib/vanity-rules'
 
 export const MAX_SAVED_PRESETS = 30
@@ -6,45 +6,9 @@ export const MAX_HISTORY_ENTRIES = 50
 export const PRESETS_STORAGE_KEY = 'ledgerly.vanity.presets.v1'
 export const HISTORY_STORAGE_KEY = 'ledgerly.vanity.history.v1'
 
-export type QuickChipMode = 'prefix' | 'suffix' | 'contains'
+export type HexPlacementMode = 'prefix' | 'suffix' | 'contains'
 
-export interface QuickPatternChip {
-  id: string
-  hex: string
-  label: string
-  defaultMode: QuickChipMode
-}
-
-export interface QuickPatternGroup {
-  id: string
-  title: string
-  chips: QuickPatternChip[]
-}
-
-export const BUILTIN_QUICK_PATTERN_GROUPS: QuickPatternGroup[] = [
-  {
-    id: 'purpose-suffixes', title: 'Purpose suffixes',
-    chips: [
-      { id: 'ps-dead', hex: 'dead', label: 'dead (test wallet)', defaultMode: 'suffix' },
-      { id: 'ps-cafe', hex: 'cafe', label: 'cafe (daily spending)', defaultMode: 'suffix' },
-      { id: 'ps-decade', hex: 'decade', label: 'decade (long-term)', defaultMode: 'suffix' },
-    ],
-  },
-  {
-    id: 'vn-lucky', title: 'Vietnam lucky numbers',
-    chips: ['6868', '8888', '3939', '7979', '1368', '6789', '6688', '9999'].map((hex) => ({
-      id: `vn-${hex}`, hex, label: hex, defaultMode: 'suffix' as const,
-    })),
-  },
-  {
-    id: 'hex-words', title: 'Real hex words',
-    chips: ['dead', 'beef', 'cafe', 'face', 'fade', 'feed', 'deed', 'bead', 'facade', 'c0ffee', 'f00d'].map((hex) => ({
-      id: `hw-${hex}`, hex, label: hex, defaultMode: 'prefix' as const,
-    })),
-  },
-]
-
-export const computeQuickChipOdds = (hex: string, mode: QuickChipMode): number => {
+export const computePlacementOdds = (hex: string, mode: HexPlacementMode): number => {
   const k = hex.length
   if (k <= 0) return 1
   if (mode === 'contains') return Math.max(1, Math.round(1 / Math.min(1, Math.max(1, 40 - k + 1) * Math.pow(16, -k))))
@@ -99,7 +63,7 @@ export const analyzeWordToHex = (input: string): WordToHexAnalysis => {
   const altVowel = mapped.replace(/e/g, '3').replace(/a/g, '4').replace(/b/g, '8')
   if (altVowel !== mapped) variants.push({ hex: altVowel, note: 'Numeric leet variant' })
   if (mapped.length <= 7) variants.push({ hex: `0${mapped}`, note: 'Leading zero variant' })
-  if (mapped.length <= 6) variants.push({ hex: `${mapped}88`, note: 'Lucky 88 suffix variant' })
+  if (mapped.length <= 6) variants.push({ hex: `${mapped}88`, note: 'Double 88 suffix variant' })
 
   const seen = new Set<string>()
   const candidates: WordHexCandidate[] = []
@@ -107,33 +71,57 @@ export const analyzeWordToHex = (input: string): WordToHexAnalysis => {
     if (v.hex.length > 8 || seen.has(v.hex)) continue
     seen.add(v.hex)
     candidates.push({
-      hex: v.hex, note: v.note,
-      prefixOdds: computeQuickChipOdds(v.hex, 'prefix'),
-      suffixOdds: computeQuickChipOdds(v.hex, 'suffix'),
-      containsOdds: computeQuickChipOdds(v.hex, 'contains'),
+      hex: v.hex,
+      note: v.note,
+      prefixOdds: computePlacementOdds(v.hex, 'prefix'),
+      suffixOdds: computePlacementOdds(v.hex, 'suffix'),
+      containsOdds: computePlacementOdds(v.hex, 'contains'),
     })
   }
   return { raw: input, clean, valid: true, tooShort: false, blockedAbove8: false, warnAbove6: len > 6, unmappedLetters: [], candidates }
 }
 
 export interface SavedVanityPreset {
-  id: string; name: string; patterns: VanityPatternInput[]; workerCount: number; stopMode: VanityStopMode
-  targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; updatedAt: string
+  id: string
+  name: string
+  patterns: VanityPatternInput[]
+  workerCount: number
+  stopMode: VanityStopMode
+  targetMatches: number
+  targetSeconds: number
+  maxRunMinutes: number
+  maxAttemptsCap: number
+  updatedAt: string
 }
 
 export interface VanityRunHistoryEntry {
-  id: string; timestamp: string; patterns: VanityPatternInput[]; patternSummary: string; mode: string
-  workerCount: number; stopMode: VanityStopMode; targetMatches: number; targetSeconds: number
-  maxRunMinutes: number; maxAttemptsCap: number; attempts: number; durationMs: number; speed: number
-  stopReason: VanityStopReason; matchCount: number
+  id: string
+  timestamp: string
+  patterns: VanityPatternInput[]
+  patternSummary: string
+  mode: string
+  workerCount: number
+  stopMode: VanityStopMode
+  targetMatches: number
+  targetSeconds: number
+  maxRunMinutes: number
+  maxAttemptsCap: number
+  attempts: number
+  durationMs: number
+  speed: number
+  stopReason: VanityStopReason
+  matchCount: number
 }
 
 export const sanitizePatternListForStorage = (patterns: VanityPatternInput[]): VanityPatternInput[] =>
   patterns.slice(0, 10).map((p, idx) => ({
-    id: p.id || `pat-${idx}`, mode: (p.mode ?? 'prefix') as VanityPatternMode,
+    id: p.id || `pat-${idx}`,
+    mode: (p.mode ?? 'prefix') as VanityPatternMode,
     prefix: (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
     suffix: (p.suffix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
-    length: p.length, freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
+    length: p.length,
+    freeChars: Boolean(p.freeChars),
+    caseSensitive: Boolean(p.caseSensitive),
   }))
 
 export const loadVanityPresets = (): SavedVanityPreset[] => {

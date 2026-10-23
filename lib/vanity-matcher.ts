@@ -123,13 +123,23 @@ export const scoreCandidatePrefix = (
     if ((mode === 'mirror' || mode === 'same-ends') && pat.freeChars) {
       const tLen = pat.length || 4
       let m = 0
-      while (
-        m < tLen &&
-        addrBodyLower[m] === (mode === 'mirror' ? addrBodyLower[39 - m] : addrBodyLower[40 - tLen + m])
-      ) {
-        m += 1
-      }
+      while (m < tLen && addrBodyLower[m] === (mode === 'mirror' ? addrBodyLower[39 - m] : addrBodyLower[40 - tLen + m])) m += 1
       if (m > bestLen) { bestLen = m; bestTarget = tLen; bestRange = [0, m] }
+      continue
+    }
+    if (mode === 'both' || ((mode === 'mirror' || mode === 'same-ends') && !pat.freeChars)) {
+      const p = pat.cleanPrefix.toLowerCase()
+      const s = (pat.cleanSuffix || (mode === 'mirror' ? p.split('').reverse().join('') : p)).toLowerCase()
+      const tLen = p.length + s.length
+      if (tLen === 0) continue
+      let mp = 0
+      while (mp < p.length && addrBodyLower[mp] === p[mp]) mp += 1
+      let ms = 0
+      while (ms < s.length && addrBodyLower[39 - ms] === s[s.length - 1 - ms]) ms += 1
+      const m = mp + ms
+      if (m > bestLen || (m === bestLen && tLen < bestTarget)) {
+        bestLen = m; bestTarget = tLen; bestRange = mp >= ms ? [0, mp] : [40 - ms, 40]
+      }
       continue
     }
     const tok = (pat.cleanPrefix || pat.cleanSuffix).toLowerCase()
@@ -139,14 +149,19 @@ export const scoreCandidatePrefix = (
     if (mode === 'suffix') {
       while (m < tok.length && addrBodyLower[39 - m] === tok[tok.length - 1 - m]) m += 1
       range = [40 - m, 40]
+    } else if (mode === 'contains') {
+      const maxStart = 40 - tok.length
+      for (let st = 0; st <= maxStart; st += 1) {
+        let cur = 0
+        while (cur < tok.length && addrBodyLower[st + cur] === tok[cur]) cur += 1
+        if (cur > m) { m = cur; range = [st, st + cur] }
+      }
     } else {
       while (m < tok.length && addrBodyLower[m] === tok[m]) m += 1
       range = [0, m]
     }
     if (m > bestLen || (m === bestLen && tok.length < bestTarget)) {
-      bestLen = m
-      bestTarget = tok.length
-      bestRange = range
+      bestLen = m; bestTarget = tok.length; bestRange = range
     }
   }
   const isNearMiss = bestTarget >= 2 && bestLen >= bestTarget - 1

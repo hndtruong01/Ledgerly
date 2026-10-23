@@ -60,7 +60,7 @@ export const VanityHistoryTab = ({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {(['all', 'matched', 'time limit', 'attempts limit', 'user'] as const).map((r) => (
+          {(['all', 'Target matches reached', 'Time limit reached', 'Attempts limit reached', 'User stop'] as const).map((r) => (
             <button key={r} type="button" onClick={() => setReasonFilter(r)} className={`px-2.5 py-1 text-xs font-mono rounded border cursor-pointer ${reasonFilter === r ? 'bg-sky-400 text-slate-950 border-sky-400 font-semibold' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-900'}`}>
               {r === 'all' ? 'All reasons' : r}
             </button>

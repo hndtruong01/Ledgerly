@@ -145,11 +145,13 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
       }> = []
       let batchSample: VanityCandidateSample | null = null
 
+      let stepsTaken = 0
       for (let i = 0; i < count; i += 1) {
         if (stepsSinceReseed >= VANITY_RESEED_INTERVAL) reseed()
         else if (stepsSinceReseed > 0) currentPoint = currentPoint.add(GENERATOR_POINT)
         const offset = stepsSinceReseed
         stepsSinceReseed += 1
+        stepsTaken += 1
 
         const digest = keccak_256(currentPoint.toRawBytes(false).subarray(1))
         let body = ''
@@ -172,7 +174,8 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
           const matchedScalar = (baseScalar + BigInt(offset)) % CURVE_N
           const privateKey = `0x${matchedScalar.toString(16).padStart(64, '0')}` as `0x${string}`
           const verifiedAddress = verifyAndFormatMatch(privateKey, `0x${body}`)
-          matches.push({ address: verifiedAddress, privateKey, matchedPattern: hit.label, highlightRanges: hit.highlightRanges, stepIndex: i + 1 })
+          matches.push({ address: verifiedAddress, privateKey, matchedPattern: hit.label, highlightRanges: hit.highlightRanges, stepIndex: stepsTaken })
+          break
         }
       }
       return {
@@ -180,7 +183,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
         bestSample: batchSample,
         bestMatchOverall: cumulativeBestMatch,
         nearMissCount: cumulativeNearMisses,
-        attemptsDone: count,
+        attemptsDone: stepsTaken,
       }
     },
   }

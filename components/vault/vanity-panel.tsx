@@ -1,4 +1,4 @@
-// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with URL prefill/sync, Quick Patterns, Word-to-Hex, Presets, History, and Safeguards
+// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with URL prefill/sync, Word-to-Hex, My Presets, History, and Safeguards
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -6,14 +6,14 @@ import { AlertCircle, History, Play, RotateCcw, Sparkles, Square } from 'lucide-
 import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vault/vanity-activity-log'
 import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
 import { VanityLinkBar } from '@/components/vault/vanity-link-bar'
+import { VanityMyPresets } from '@/components/vault/vanity-my-presets'
 import { VanityPatternList } from '@/components/vault/vanity-pattern-list'
-import { VanityQuickPatterns } from '@/components/vault/vanity-quick-patterns'
 import { VanityResultsList, type VanityMatchEntry } from '@/components/vault/vanity-results-list'
 import { VanitySafeguardsBar } from '@/components/vault/vanity-safeguards-bar'
 import { VanityWordToHex } from '@/components/vault/vanity-word-to-hex'
-import { compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityStopMode, type VanityStopReason } from '@/lib/vanity'
+import { compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, verifyAndFormatMatch, type VanityPatternInput, type VanityStopMode, type VanityStopReason } from '@/lib/vanity'
 import { createVanityWorkerPool, runVanityBenchmark } from '@/lib/vanity-pool'
-import { loadVanityHistory, loadVanityPresets, saveVanityHistory, saveVanityPresets, syncPresetsToAppSettings, type QuickChipMode, type SavedVanityPreset, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
+import { loadVanityHistory, loadVanityPresets, saveVanityHistory, saveVanityPresets, syncPresetsToAppSettings, type HexPlacementMode, type SavedVanityPreset, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { VanityUrlParseResult } from '@/lib/vanity-url'
 
 type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
@@ -57,10 +57,14 @@ export const VanityPanel = (): React.ReactElement => {
   const isLogPausedRef = useRef<boolean>(false)
   const lastRafFlushMsRef = useRef<number>(0)
   const rafIdRef = useRef<number | null>(null)
-  const runMatchesCountRef = useRef<number>(0)
+  const seenMatchesRef = useRef<Set<string>>(new Set())
 
   useEffect(() => { isLogPausedRef.current = isLogPaused }, [isLogPaused])
   const spawnWorker = useCallback(() => new Worker(new URL('@/lib/vanity-worker.ts', import.meta.url), { type: 'module' }), [])
+
+  const applyPatternsChange = useCallback((updater: VanityPatternInput[] | ((prev: VanityPatternInput[]) => VanityPatternInput[])): void => {
+    setConfirmedOver24h(false); seenMatchesRef.current.clear(); setResults([]); setPatterns(updater)
+  }, [])
 
   const handleRunBenchmark = useCallback((): void => {
     benchRef.current?.cancel(); setIsBenchmarking(true)
@@ -80,14 +84,13 @@ export const VanityPanel = (): React.ReactElement => {
   useEffect(() => () => handleStopAll(), [handleStopAll])
 
   const handleApplyParsedUrl = useCallback((parsed: VanityUrlParseResult): void => {
-    setConfirmedOver24h(false)
-    if (parsed.patterns?.length) setPatterns(parsed.patterns)
+    if (parsed.patterns?.length) applyPatternsChange(parsed.patterns)
     if (parsed.workerCount !== undefined) setWorkerCount(parsed.workerCount)
     if (parsed.stopMode !== undefined) setStopMode(parsed.stopMode)
     if (parsed.targetMatches !== undefined) setTargetMatches(parsed.targetMatches)
     if (parsed.maxRunMinutes !== undefined) setMaxRunMinutes(parsed.maxRunMinutes)
     if (parsed.maxAttemptsCap !== undefined) setMaxAttemptsCap(parsed.maxAttemptsCap)
-  }, [])
+  }, [applyPatternsChange])
 
   const validation = useMemo(() => compileVanityConfig({ patterns }), [patterns])
   const expectedAttempts = validation.combinedExpectedAttempts
@@ -101,10 +104,9 @@ export const VanityPanel = (): React.ReactElement => {
   const expectedMatches = attempts / Math.max(1, expectedAttempts)
   const shareState = useMemo(() => ({ patterns, workerCount, stopMode, targetMatches, maxRunMinutes, maxAttemptsCap }), [patterns, workerCount, stopMode, targetMatches, maxRunMinutes, maxAttemptsCap])
 
-  const handleAddPatternChip = (hex: string, mode: QuickChipMode): void => {
-    setConfirmedOver24h(false)
+  const handleAddHexCandidate = (hex: string, mode: HexPlacementMode): void => {
     const entry: VanityPatternInput = { id: `pat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '' }
-    setPatterns((prev) => {
+    applyPatternsChange((prev) => {
       const emptyIdx = prev.findIndex((p) => !p.prefix && !p.suffix && !p.freeChars)
       return emptyIdx !== -1 ? prev.map((item, i) => (i === emptyIdx ? entry : item)) : prev.length >= MAX_VANITY_PATTERNS ? prev : [...prev, entry]
     })
@@ -114,7 +116,7 @@ export const VanityPanel = (): React.ReactElement => {
     if (!validation.valid) { setErrorMessage(validation.error); return }
     if (exceeds30d) { setErrorMessage('Pattern too hard for the browser, shorten it'); return }
     if (exceeds24h && !confirmedOver24h) { setErrorMessage('Confirm the >24h expected time checkbox before starting.'); return }
-    handleStopAll(); runMatchesCountRef.current = 0; ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0
+    handleStopAll(); seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0
     setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setResults([]); setLogLines([]); setBestMatch(null); setNearMissCount(0); setStatus('running')
     const snapshotPatterns = [...patterns]
     const snapshotSummary = validation.compiledPatterns.map((c) => c.label).join(' | ')
@@ -144,14 +146,17 @@ export const VanityPanel = (): React.ReactElement => {
         }
       },
       onFound: (address, privateKey, matchedPattern, highlightRanges, total, elapsed) => {
-        runMatchesCountRef.current += 1; setAttempts(total); setElapsedMs(elapsed)
-        setResults((prev) => prev.some((r) => r.address.toLowerCase() === address.toLowerCase()) ? prev : [{ id: `match-${Date.now()}-${prev.length}`, address, privateKey, matchedPattern, highlightRanges, attempts: total, elapsedMs: elapsed }, ...prev])
+        const verified = verifyAndFormatMatch(privateKey, address)
+        const keyLower = verified.toLowerCase()
+        if (seenMatchesRef.current.has(keyLower)) return
+        seenMatchesRef.current.add(keyLower); setAttempts(total); setElapsedMs(elapsed)
+        setResults((prev) => prev.some((r) => r.address.toLowerCase() === keyLower) ? prev : [{ id: `match-${Date.now()}-${prev.length}`, address: verified, privateKey, matchedPattern, highlightRanges, attempts: total, elapsedMs: elapsed }, ...prev])
       },
       onStopped: (total, elapsed, reason, stats) => {
         setAttempts(total); setElapsedMs(elapsed); setStopReason(reason); setStatus('stopped')
         if (stats) { setNearMissCount(stats.totalNearMisses); if (stats.bestMatch) setBestMatch({ len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address }) }
         const speed = stats?.totalSpeed || (elapsed > 0 ? Math.round((total / elapsed) * 1000) : effectiveSpeed)
-        setHistory((prev) => saveVanityHistory([{ id: `run-${Date.now()}`, timestamp: new Date().toISOString(), patterns: snapshotPatterns, patternSummary: snapshotSummary, mode: snapshotModes, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: total, durationMs: elapsed, speed, stopReason: reason, matchCount: runMatchesCountRef.current }, ...prev]))
+        setHistory((prev) => saveVanityHistory([{ id: `run-${Date.now()}`, timestamp: new Date().toISOString(), patterns: snapshotPatterns, patternSummary: snapshotSummary, mode: snapshotModes, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: total, durationMs: elapsed, speed, stopReason: reason, matchCount: seenMatchesRef.current.size }, ...prev]))
       },
       onError: (msg) => { setErrorMessage(msg); setStatus('error') },
     })
@@ -168,19 +173,19 @@ export const VanityPanel = (): React.ReactElement => {
         <div className="text-xs font-mono tabular-nums text-slate-300">Status: <strong className={status === 'running' ? 'text-sky-400' : status === 'stopped' ? 'text-amber-400' : 'text-slate-400'}>{status.toUpperCase()}{status === 'stopped' && stopReason ? ` (${stopReason})` : ''}</strong></div>
       </div>
       {activeTab === 'history' ? (
-        <VanityHistoryTab history={history} onRerunEntry={(e) => { setPatterns(e.patterns); setWorkerCount(e.workerCount); setStopMode(e.stopMode); setTargetMatches(e.targetMatches); setTargetSeconds(e.targetSeconds); setMaxRunMinutes(e.maxRunMinutes); setMaxAttemptsCap(e.maxAttemptsCap); setActiveTab('generator') }} onSaveEntryAsPreset={(e) => setPresets((prev) => saveVanityPresets([{ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32) || 'History Preset', patterns: e.patterns, workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: new Date().toISOString() }, ...prev]))} onDeleteEntry={(id) => setHistory((prev) => saveVanityHistory(prev.filter((h) => h.id !== id)))} onClearHistory={() => setHistory(saveVanityHistory([]))} />
+        <VanityHistoryTab history={history} onRerunEntry={(e) => { applyPatternsChange(e.patterns); setWorkerCount(e.workerCount); setStopMode(e.stopMode); setTargetMatches(e.targetMatches); setTargetSeconds(e.targetSeconds); setMaxRunMinutes(e.maxRunMinutes); setMaxAttemptsCap(e.maxAttemptsCap); setActiveTab('generator') }} onSaveEntryAsPreset={(e) => setPresets((prev) => saveVanityPresets([{ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32) || 'History Preset', patterns: e.patterns, workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: new Date().toISOString() }, ...prev]))} onDeleteEntry={(id) => setHistory((prev) => saveVanityHistory(prev.filter((h) => h.id !== id)))} onClearHistory={() => setHistory(saveVanityHistory([]))} />
       ) : (
         <>
-          <VanityQuickPatterns effectiveSpeed={effectiveSpeed} patternCount={patterns.length} disabled={status === 'running'} onAddQuickPattern={handleAddPatternChip} presets={presets} onSavePreset={(name) => setPresets((prev) => saveVanityPresets([{ id: `pr-${Date.now()}`, name, patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, updatedAt: new Date().toISOString() }, ...prev]))} onApplyPreset={(pr) => { setPatterns(pr.patterns); setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setTargetSeconds(pr.targetSeconds); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap) }} onRenamePreset={(id, name) => setPresets((prev) => saveVanityPresets(prev.map((p) => (p.id === id ? { ...p, name, updatedAt: new Date().toISOString() } : p))))} onDeletePreset={(id) => setPresets((prev) => saveVanityPresets(prev.filter((p) => p.id !== id)))} onSyncPresets={async () => { const ok = await syncPresetsToAppSettings(presets); setSyncStatus(ok ? 'Synced to app_settings' : 'Local saved'); setTimeout(() => setSyncStatus(null), 2500) }} syncStatus={syncStatus} />
-          <VanityWordToHex effectiveSpeed={effectiveSpeed} patternCount={patterns.length} disabled={status === 'running'} onAddHexCandidate={handleAddPatternChip} />
+          <VanityMyPresets disabled={status === 'running'} presets={presets} onSavePreset={(name) => setPresets((prev) => saveVanityPresets([{ id: `pr-${Date.now()}`, name, patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, updatedAt: new Date().toISOString() }, ...prev]))} onApplyPreset={(pr) => { applyPatternsChange(pr.patterns); setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setTargetSeconds(pr.targetSeconds); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap) }} onRenamePreset={(id, name) => setPresets((prev) => saveVanityPresets(prev.map((p) => (p.id === id ? { ...p, name, updatedAt: new Date().toISOString() } : p))))} onDeletePreset={(id) => setPresets((prev) => saveVanityPresets(prev.filter((p) => p.id !== id)))} onSyncPresets={async () => { const ok = await syncPresetsToAppSettings(presets); setSyncStatus(ok ? 'Synced to app_settings' : 'Local saved'); setTimeout(() => setSyncStatus(null), 2500) }} syncStatus={syncStatus} />
+          <VanityWordToHex effectiveSpeed={effectiveSpeed} patternCount={patterns.length} disabled={status === 'running'} onAddHexCandidate={handleAddHexCandidate} />
           <section className="p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">
-            <VanityPatternList patterns={patterns} onChangePattern={(idx, next) => { setConfirmedOver24h(false); setPatterns((p) => p.map((item, i) => (i === idx ? next : item))) }} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) setPatterns((p) => [...p, { id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => { if (patterns.length > 1) setPatterns((p) => p.filter((_, i) => i !== idx)) }} workerCount={workerCount} onChangeWorkerCount={(c) => { setIsBenchmarking(true); setWorkerCount(c) }} validation={validation} effectiveSpeed={effectiveSpeed} disabled={status === 'running'} />
+            <VanityPatternList patterns={patterns} onChangePattern={(idx, next) => applyPatternsChange((p) => p.map((item, i) => (i === idx ? next : item)))} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) applyPatternsChange((p) => [...p, { id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => { if (patterns.length > 1) applyPatternsChange((p) => p.filter((_, i) => i !== idx)) }} workerCount={workerCount} onChangeWorkerCount={(c) => { setIsBenchmarking(true); setWorkerCount(c) }} validation={validation} effectiveSpeed={effectiveSpeed} disabled={status === 'running'} />
             <VanitySafeguardsBar stopMode={stopMode} onChangeStopMode={setStopMode} targetMatches={targetMatches} onChangeTargetMatches={setTargetMatches} targetSeconds={targetSeconds} onChangeTargetSeconds={setTargetSeconds} maxRunMinutes={maxRunMinutes} onChangeMaxRunMinutes={setMaxRunMinutes} maxAttemptsCap={maxAttemptsCap} onChangeMaxAttemptsCap={setMaxAttemptsCap} meanSeconds={meanSeconds} medianSeconds={medianSeconds} confirmedOver24h={confirmedOver24h} onChangeConfirmedOver24h={setConfirmedOver24h} measuredSpeed={effectiveSpeed} isBenchmarking={isBenchmarking} onRunBenchmark={handleRunBenchmark} isRunning={status === 'running'} elapsedMs={elapsedMs} attempts={attempts} />
             {(errorMessage || !validation.valid) && <div className="flex items-center gap-2 p-3 text-xs text-rose-400 bg-rose-950/20 border border-rose-800/60 rounded-md"><AlertCircle className="w-4 h-4 shrink-0" /><span>{errorMessage ?? validation.error}</span></div>}
             <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800">
               <button type="button" disabled={!validation.valid || status === 'running' || isBenchmarking || startBlockedBySafeguard} onClick={handleStart} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 rounded-lg hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>{exceeds30d ? 'Pattern too hard for the browser, shorten it' : 'Start'}</span></button>
               <button type="button" disabled={status !== 'running'} onClick={handleStopAll} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-700 rounded-lg hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Square className="w-3.5 h-3.5 text-amber-400" /><span>Stop</span></button>
-              <button type="button" onClick={() => { handleStopAll(); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setResults([]); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0); setStatus('idle') }} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border border-slate-800 rounded-lg hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /><span>Reset</span></button>
+              <button type="button" onClick={() => { handleStopAll(); seenMatchesRef.current.clear(); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setResults([]); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0); setStatus('idle') }} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border border-slate-800 rounded-lg hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /><span>Reset</span></button>
             </div>
           </section>
           <section className="p-5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-3">
@@ -196,7 +201,7 @@ export const VanityPanel = (): React.ReactElement => {
             </div>
           </section>
           <VanityActivityLog lines={logLines} bestMatch={bestMatch} workerAttemptsPerSec={workerSpeed} nearMissCount={nearMissCount} isLogPaused={isLogPaused} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0) }} />
-          <VanityResultsList results={results} isGeneratorRunning={status === 'running'} onClearResults={() => setResults([])} />
+          <VanityResultsList results={results} isGeneratorRunning={status === 'running'} onClearResults={() => { seenMatchesRef.current.clear(); setResults([]) }} />
         </>
       )}
     </div>

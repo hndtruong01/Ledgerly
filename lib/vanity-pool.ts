@@ -103,7 +103,7 @@ export const createVanityWorkerPool = (
     params.onStopped(snap.totalAttempts, snap.elapsedMs, reason, snap)
   }
 
-  durationTimer = setTimeout(() => finishWithReason('time limit'), effectiveLimitMs)
+  durationTimer = setTimeout(() => finishWithReason('Time limit reached'), effectiveLimitMs)
 
   for (let idx = 0; idx < count; idx += 1) {
     const worker = params.spawnWorker()
@@ -118,7 +118,7 @@ export const createVanityWorkerPool = (
         updateBestMatch(ev.bestMatch)
         const snap = getStatsSnapshot()
         params.onProgress(snap.totalAttempts, snap.totalSpeed, snap.elapsedMs, snap)
-        if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('attempts limit')
+        if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('Attempts limit reached')
       } else if (ev.type === 'sample') {
         speedByWorker[idx] = ev.workerAttemptsPerSec
         nearMissByWorker[idx] = ev.nearMissCount
@@ -141,8 +141,8 @@ export const createVanityWorkerPool = (
           if (seenAddresses.has(lower)) return
           seenAddresses.add(lower)
           params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, snap.totalAttempts, snap.elapsedMs)
-          if (stopMode === 'matches' && seenAddresses.size >= maxMatches) { finishWithReason('matched'); return }
-          if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('attempts limit')
+          if (stopMode === 'matches' && seenAddresses.size >= maxMatches) { finishWithReason('Target matches reached'); return }
+          if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('Attempts limit reached')
         } catch (err: unknown) {
           terminateAll()
           params.onError(err instanceof Error ? err.message : 'Verification failed')
@@ -160,7 +160,7 @@ export const createVanityWorkerPool = (
     worker.postMessage({ type: 'start', patterns: params.patterns } satisfies VanityWorkerCommand)
   }
 
-  return { workerCount: count, stop: (): void => finishWithReason('user'), getStatsSnapshot }
+  return { workerCount: count, stop: (): void => finishWithReason('User stop'), getStatsSnapshot }
 }
 
 export const runVanityBenchmark = (params: {
