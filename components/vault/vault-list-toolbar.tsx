@@ -1,7 +1,7 @@
-// components/vault/vault-list-toolbar.tsx — Search, batch filter, balance status filter (All, Funded, Zero, Not checked, Errors), sort, and Check selected (max 20)
+// components/vault/vault-list-toolbar.tsx — Search, batch filter, balance status filter, sort, Add address button, and Check selected (max 20)
 'use client'
 
-import { ChevronLeft, ChevronRight, Clock, RefreshCw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, Plus, RefreshCw } from 'lucide-react'
 import type { BalanceFilterStatus, BalanceSortField } from '@/components/vault/wallet-balance-types'
 
 interface VaultListToolbarProps {
@@ -21,6 +21,7 @@ interface VaultListToolbarProps {
   sortBy: BalanceSortField
   onSortChange: (s: BalanceSortField) => void
   onCheckSelected: () => void
+  onOpenAddAddress: () => void
 }
 
 const formatCooldown = (sec: number): string => {
@@ -46,6 +47,7 @@ export const VaultListToolbar = ({
   sortBy,
   onSortChange,
   onCheckSelected,
+  onOpenAddAddress,
 }: VaultListToolbarProps): React.ReactElement => {
   return (
     <div className="p-4 sm:p-5 border-b border-slate-800 space-y-4">
@@ -65,6 +67,14 @@ export const VaultListToolbar = ({
               <span>Group cooldown: {formatCooldown(cooldownSec)}</span>
             </span>
           )}
+          <button
+            type="button"
+            onClick={onOpenAddAddress}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-sky-200 bg-sky-950/70 hover:bg-sky-900/70 border border-sky-500/40 rounded-md cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5 text-sky-400" />
+            <span>Add address</span>
+          </button>
           <button
             type="button"
             disabled={selectedCount === 0 || isRefreshingBatch || cooldownSec > 0}

@@ -44,14 +44,8 @@ export interface UnifiedWalletRow {
   createdAt: string
 }
 
-export const hasPositiveBalance = (b?: RowBalanceState): boolean => {
-  if (!b) return false
-  return (
-    (parseFloat(b.eth || '0') || 0) > 0 ||
-    (parseFloat(b.usdt || '0') || 0) > 0 ||
-    (parseFloat(b.usdc || '0') || 0) > 0
-  )
-}
+export const hasPositiveBalance = (b?: RowBalanceState): boolean =>
+  Boolean(b && ((parseFloat(b.eth || '0') || 0) > 0 || (parseFloat(b.usdt || '0') || 0) > 0 || (parseFloat(b.usdc || '0') || 0) > 0))
 
 export const classifyWalletBalance = (b?: RowBalanceState): {
   dotColorClass: string
@@ -75,46 +69,34 @@ export const classifyWalletBalance = (b?: RowBalanceState): {
   const usdcNum = parseFloat(b.usdc || '0') || 0
   const funded = ethNum > 0 || usdtNum > 0 || usdcNum > 0
   const isError = b.status === 'Rate limited' || b.status === 'Offline'
-
-  const mainAmountText = funded
-    ? ethNum > 0
-      ? `${b.eth} ETH`
-      : usdtNum > 0
-        ? `${b.usdt} USDT`
-        : `${b.usdc} USDC`
-    : null
+  const mainAmountText = funded ? (ethNum > 0 ? `${b.eth} ETH` : usdtNum > 0 ? `${b.usdt} USDT` : `${b.usdc} USDC`) : null
 
   const checkedTime = b.updatedAt ? new Date(b.updatedAt).toLocaleTimeString() : 'Never'
   const amountsLine = `ETH: ${b.eth ?? '—'} | USDT: ${b.usdt ?? '—'} | USDC: ${b.usdc ?? '—'}`
-  const endpointLine = `Endpoint: ${b.endpointUsed ?? 'N/A'}`
   const errLine = isError && b.errorTooltip ? ` | Error: ${b.errorTooltip}` : ''
-  const tooltip = `${amountsLine} | ${endpointLine}${errLine} | Last checked: ${checkedTime}`
+  const tooltip = `${amountsLine} | Endpoint: ${b.endpointUsed ?? 'N/A'}${errLine} | Last checked: ${checkedTime}`
 
-  if (isError) {
-    return { dotColorClass: 'bg-rose-500', filterCategory: 'errors', mainAmountText, statusLabel: b.status, tooltip }
-  }
-  if (b.isStale) {
-    return {
-      dotColorClass: 'bg-amber-400',
-      filterCategory: funded ? 'funded' : 'zero',
-      mainAmountText,
-      statusLabel: funded ? mainAmountText! : 'Stale (0)',
-      tooltip,
-    }
-  }
-  if (funded) {
-    return { dotColorClass: 'bg-emerald-400', filterCategory: 'funded', mainAmountText, statusLabel: mainAmountText!, tooltip }
-  }
+  if (isError) return { dotColorClass: 'bg-rose-500', filterCategory: 'errors', mainAmountText, statusLabel: b.status, tooltip }
+  if (b.isStale) return { dotColorClass: 'bg-amber-400', filterCategory: funded ? 'funded' : 'zero', mainAmountText, statusLabel: funded ? mainAmountText! : 'Stale (0)', tooltip }
+  if (funded) return { dotColorClass: 'bg-emerald-400', filterCategory: 'funded', mainAmountText, statusLabel: mainAmountText!, tooltip }
   return { dotColorClass: 'bg-white', filterCategory: 'zero', mainAmountText: null, statusLabel: '0.0000', tooltip }
 }
 
-export const extractBatchTag = (label: string, isTrackedOnly: boolean): string => {
+export const extractBatchTag = (label: string, isTrackedOnly: boolean, derivationPath?: string): string => {
+  if (derivationPath?.startsWith('watch:')) {
+    const tagPart = derivationPath.slice(6).trim()
+    if (tagPart) return tagPart
+  }
+  if (derivationPath === 'watch-only') return 'Watch'
   const trimmed = label.trim()
+  const bracketMatch = trimmed.match(/^\[([^\]]+)\]\s*/)
+  if (bracketMatch?.[1]) return bracketMatch[1].trim()
   const m = trimmed.match(/^([A-Za-z0-9]+)[-_#\s]\d+/)
   if (m?.[1]) return m[1]
   if (trimmed.toLowerCase().startsWith('recovered')) return 'Recovered'
   if (trimmed.toLowerCase().startsWith('batch')) return 'Batch'
   if (trimmed.toLowerCase().startsWith('vanity')) return 'Vanity'
+  if (trimmed.toLowerCase().startsWith('watch')) return 'Watch'
   return isTrackedOnly || trimmed.includes('#') ? 'Derived' : 'Manual'
 }
 
@@ -123,19 +105,21 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
   for (const w of wallets) {
     const key = `${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`
     const match = trackedAddresses.find((t) => t.chain.toLowerCase() === w.chain.toLowerCase() && t.address.trim().toLowerCase() === w.address.trim().toLowerCase())
+    const path = w.derivationPath || match?.derivationPath || "m/44'/60'/0'/0/0"
     map.set(key, {
       rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label,
-      batchTag: extractBatchTag(w.label, false), address: w.address, chain: w.chain,
-      derivationPath: w.derivationPath, hasSecret: w.hasSecret, isTracked: Boolean(match?.tracked), createdAt: w.createdAt,
+      batchTag: extractBatchTag(w.label, false, path), address: w.address, chain: w.chain,
+      derivationPath: path, hasSecret: w.hasSecret, isTracked: Boolean(match?.tracked), createdAt: w.createdAt,
     })
   }
   for (const t of trackedAddresses) {
     const key = `${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}`
     if (!map.has(key)) {
+      const path = t.derivationPath ?? 'watch:Watch'
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label,
-        batchTag: extractBatchTag(t.label, true), address: t.address, chain: t.chain,
-        derivationPath: t.derivationPath ?? "m/44'/60'/0'/0/0", hasSecret: false, isTracked: t.tracked, createdAt: t.createdAt,
+        batchTag: extractBatchTag(t.label, true, path), address: t.address, chain: t.chain,
+        derivationPath: path, hasSecret: false, isTracked: t.tracked, createdAt: t.createdAt,
       })
     }
   }
@@ -168,11 +152,7 @@ export const fetchAddressBalanceQueued = async (params: {
   const candidateUrls = getChainRpcUrls(chain, rpcUrls)
   const cdStatus = checkEndpointsCooldown(candidateUrls)
   if (cdStatus.allCoolingDown) {
-    return {
-      ...buildFallbackState(prevBalance, cached ?? undefined),
-      status: 'Rate limited', isRefreshing: false, retryTime: cdStatus.retryTimeFormatted,
-      errorTooltip: `Rate limited: All ${chain} endpoints in cooldown. Retry at ${cdStatus.retryTimeFormatted}.`,
-    }
+    return { ...buildFallbackState(prevBalance, cached ?? undefined), status: 'Rate limited', isRefreshing: false, retryTime: cdStatus.retryTimeFormatted, errorTooltip: `Rate limited: All ${chain} endpoints in cooldown. Retry at ${cdStatus.retryTimeFormatted}.` }
   }
 
   return enqueueBalanceRequest(async (): Promise<RowBalanceState> => {
@@ -191,20 +171,12 @@ export const fetchAddressBalanceQueued = async (params: {
         eth: nativeRes.formatted, usdt: usdtVal, usdc: usdcVal, updatedAt: nowIso, fetchedAtMs: Date.now(),
         endpointUsed: nativeRes.endpointUsed ?? nativeRes.rpcUrl, blockNumber: nativeRes.blockNumber ?? null, latencyMs: nativeRes.latencyMs ?? null,
       })
-      return {
-        eth: nativeRes.formatted, usdt: usdtVal, usdc: usdcVal, status: 'OK', isRefreshing: false,
-        errorTooltip: null, updatedAt: nowIso, isStale: false,
-        endpointUsed: nativeRes.endpointUsed ?? nativeRes.rpcUrl, blockNumber: nativeRes.blockNumber ?? null,
-      }
+      return { eth: nativeRes.formatted, usdt: usdtVal, usdc: usdcVal, status: 'OK', isRefreshing: false, errorTooltip: null, updatedAt: nowIso, isStale: false, endpointUsed: nativeRes.endpointUsed ?? nativeRes.rpcUrl, blockNumber: nativeRes.blockNumber ?? null }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'RPC connection failed'
       const is429 = isRateLimitError(msg)
       const afterCheck = checkEndpointsCooldown(candidateUrls)
-      return {
-        ...buildFallbackState(prevBalance, cached ?? undefined),
-        status: is429 ? 'Rate limited' : 'Offline', isRefreshing: false,
-        retryTime: is429 ? afterCheck.retryTimeFormatted : null, errorTooltip: msg.slice(0, 90),
-      }
+      return { ...buildFallbackState(prevBalance, cached ?? undefined), status: is429 ? 'Rate limited' : 'Offline', isRefreshing: false, retryTime: is429 ? afterCheck.retryTimeFormatted : null, errorTooltip: msg.slice(0, 90) }
     }
   })
 }

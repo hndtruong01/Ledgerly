@@ -1,4 +1,4 @@
-// components/vault/wallet-table-row.tsx — Compact Wallets table row (375px safe) with single Balance status dot column, Check button, and row menu
+// components/vault/wallet-table-row.tsx — Compact Wallets table row (375px safe) with Watch badge, single Balance dot column, Check button, and row menu
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
@@ -20,16 +20,8 @@ interface WalletTableRowProps {
 }
 
 export const WalletTableRow = ({
-  row,
-  balance,
-  selected,
-  isWatchlistFull = false,
-  onToggleSelect,
-  onSaveLabel,
-  onResolveSecret,
-  onToggleTrack,
-  onCheckRow,
-  onDeleteRow,
+  row, balance, selected, isWatchlistFull = false,
+  onToggleSelect, onSaveLabel, onResolveSecret, onToggleTrack, onCheckRow, onDeleteRow,
 }: WalletTableRowProps): React.ReactElement => {
   const [menuOpen, setMenuOpen] = useState<boolean>(false)
   const [showRevealModal, setShowRevealModal] = useState<boolean>(false)
@@ -41,6 +33,8 @@ export const WalletTableRow = ({
   const isChecking = Boolean(balance?.isRefreshing)
   const isFunded = hasPositiveBalance(balance)
   const balInfo = classifyWalletBalance(balance)
+  const isWatchOnly = !row.hasSecret
+  const editableId = row.walletId ?? row.trackedId
 
   useEffect(() => {
     if (!menuOpen) return
@@ -56,64 +50,43 @@ export const WalletTableRow = ({
       await navigator.clipboard.writeText(row.address)
       setCopied(true)
       setTimeout(() => { setCopied(false); setMenuOpen(false) }, 900)
-    } catch {
-      setCopied(false)
-    }
+    } catch { setCopied(false) }
   }
 
   const handleCommitLabel = async (): Promise<void> => {
-    if (row.walletId && labelDraft.trim()) await onSaveLabel(row.walletId, labelDraft.trim())
+    if (editableId && labelDraft.trim()) await onSaveLabel(editableId, labelDraft.trim())
     setIsEditing(false)
   }
 
   return (
-    <tr
-      className={`transition-colors ${
-        isFunded
-          ? 'bg-emerald-950/25 hover:bg-emerald-950/35'
-          : selected
-            ? 'bg-sky-950/15 hover:bg-slate-900/70'
-            : 'hover:bg-slate-900/70'
-      }`}
-    >
+    <tr className={`transition-colors ${isFunded ? 'bg-emerald-950/25 hover:bg-emerald-950/35' : selected ? 'bg-sky-950/15 hover:bg-slate-900/70' : 'hover:bg-slate-900/70'}`}>
       <td className="py-2.5 px-2 sm:px-3 w-8">
-        <input
-          type="checkbox"
-          checked={selected}
-          onChange={() => onToggleSelect(row.rowKey)}
-          aria-label={`Select ${row.label}`}
-          className="rounded border-slate-700 bg-slate-950 text-sky-400 focus:ring-0 cursor-pointer"
-        />
+        <input type="checkbox" checked={selected} onChange={() => onToggleSelect(row.rowKey)} aria-label={`Select ${row.label}`} className="rounded border-slate-700 bg-slate-950 text-sky-400 focus:ring-0 cursor-pointer" />
       </td>
 
       <td className="py-2.5 px-2 sm:px-3">
-        {isEditing && row.walletId ? (
+        {isEditing && editableId ? (
           <div className="flex items-center gap-1">
             <input type="text" value={labelDraft} onChange={(e) => setLabelDraft(e.target.value)} className="w-24 px-1.5 py-0.5 text-xs bg-slate-950 border border-sky-500 rounded text-slate-100" />
             <button type="button" onClick={() => void handleCommitLabel()} className="px-1.5 py-0.5 text-[11px] bg-sky-400 text-slate-950 font-semibold rounded cursor-pointer">Save</button>
           </div>
         ) : (
           <div className="flex flex-col sm:flex-row sm:items-center gap-1">
-            <div className="flex items-center gap-1">
-              <span className="text-xs font-semibold text-slate-100 truncate max-w-[110px] sm:max-w-[180px]" title={row.label}>{row.label}</span>
-              {row.isTracked && <span title="Tracked in Watchlist"><BookmarkCheck className="w-3 h-3 text-emerald-400 shrink-0" /></span>}
-              {isFunded && (
-                <span className="px-1 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">
-                  Funded
-                </span>
+            <div className="flex items-center gap-1 flex-wrap">
+              <span className="text-xs font-semibold text-slate-100 truncate max-w-[110px] sm:max-w-[170px]" title={row.label}>{row.label}</span>
+              {isWatchOnly && (
+                <span title="Watch-only external address (no seed or private key)" className="px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 shrink-0">Watch</span>
               )}
-              {row.walletId && (
-                <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="text-slate-500 hover:text-slate-300 cursor-pointer shrink-0" title="Edit label">
-                  <Edit3 className="w-3 h-3" />
-                </button>
+              {row.isTracked && <span title="Tracked in Watchlist"><BookmarkCheck className="w-3 h-3 text-emerald-400 shrink-0" /></span>}
+              {isFunded && <span className="px-1 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
+              {editableId && (
+                <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="text-slate-500 hover:text-slate-300 cursor-pointer shrink-0" title="Edit label"><Edit3 className="w-3 h-3" /></button>
               )}
             </div>
-            <span className="text-[10px] font-mono text-slate-500 sm:hidden">
-              {row.address.slice(0, 6)}…{row.address.slice(-4)} · {row.batchTag}
-            </span>
+            <span className="text-[10px] font-mono text-slate-500 sm:hidden">{row.address.slice(0, 6)}…{row.address.slice(-4)} · {row.batchTag}</span>
           </div>
         )}
-        {showRevealModal && row.walletId && row.hasSecret && (
+        {!isWatchOnly && showRevealModal && row.walletId && row.hasSecret && (
           <div className="mt-1.5">
             <EphemeralSecretReveal onResolveSecret={() => onResolveSecret(row.walletId!)} buttonLabel="Reveal Seed (15s)" />
           </div>
@@ -127,85 +100,48 @@ export const WalletTableRow = ({
         <span className="lg:hidden">{row.address.slice(0, 8)}…{row.address.slice(-6)}</span>
       </td>
 
-      {/* Single Balance Column with Status Dot & Tooltip */}
       <td className="py-2.5 px-2 sm:px-3 whitespace-nowrap">
-        <div
-          title={balInfo.tooltip}
-          className="inline-flex items-center gap-2 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/80 cursor-help"
-        >
+        <div title={balInfo.tooltip} className="inline-flex items-center gap-2 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/80 cursor-help">
           <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
           {balInfo.mainAmountText ? (
-            <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums">
-              {balInfo.mainAmountText}
-            </span>
+            <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums">{balInfo.mainAmountText}</span>
           ) : (
-            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-              {balInfo.statusLabel}
-            </span>
+            <span className="font-mono text-[11px] text-slate-400 tabular-nums">{balInfo.statusLabel}</span>
           )}
         </div>
       </td>
 
-      {/* Actions: Manual Check button + Row Menu (...) */}
       <td className="py-2.5 px-2 sm:px-3 text-right whitespace-nowrap">
         <div className="inline-flex items-center justify-end gap-1.5 relative" ref={menuRef}>
-          <button
-            type="button"
-            disabled={isChecking}
-            onClick={() => onCheckRow(row)}
-            title="Manually check ETH, USDT, and USDC for this address"
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
-          >
+          <button type="button" disabled={isChecking} onClick={() => onCheckRow(row)} title="Manually check ETH, USDT, and USDC for this address" className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
             <RefreshCw className={`w-3 h-3 text-sky-400 ${isChecking ? 'animate-spin' : ''}`} />
             <span>Check</span>
           </button>
 
-          <button
-            type="button"
-            aria-label="Row actions menu"
-            onClick={() => setMenuOpen((p) => !p)}
-            className="p-1 text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer"
-          >
+          <button type="button" aria-label="Row actions menu" onClick={() => setMenuOpen((p) => !p)} className="p-1 text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer">
             <MoreHorizontal className="w-3.5 h-3.5" />
           </button>
 
           {menuOpen && (
             <div className="absolute right-0 top-8 z-30 w-40 rounded-md border border-slate-700 bg-slate-950 py-1 shadow-xl text-left text-xs">
-              <button
-                type="button"
-                onClick={() => void handleCopy()}
-                className="w-full px-3 py-1.5 flex items-center gap-2 text-slate-200 hover:bg-slate-900 cursor-pointer"
-              >
+              <button type="button" onClick={() => void handleCopy()} className="w-full px-3 py-1.5 flex items-center gap-2 text-slate-200 hover:bg-slate-900 cursor-pointer">
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
                 <span>{copied ? 'Copied address' : 'Copy address'}</span>
               </button>
 
-              {row.walletId && row.hasSecret && (
-                <button
-                  type="button"
-                  onClick={() => { setShowRevealModal((p) => !p); setMenuOpen(false) }}
-                  className="w-full px-3 py-1.5 flex items-center gap-2 text-amber-300 hover:bg-slate-900 cursor-pointer"
-                >
+              {!isWatchOnly && row.walletId && row.hasSecret && (
+                <button type="button" onClick={() => { setShowRevealModal((p) => !p); setMenuOpen(false) }} className="w-full px-3 py-1.5 flex items-center gap-2 text-amber-300 hover:bg-slate-900 cursor-pointer">
                   <Eye className="w-3.5 h-3.5" />
                   <span>{showRevealModal ? 'Hide Reveal Bar' : 'Reveal Secret'}</span>
                 </button>
               )}
 
-              <button
-                type="button"
-                disabled={!row.isTracked && isWatchlistFull}
-                onClick={() => { onToggleTrack(row); setMenuOpen(false) }}
-                className="w-full px-3 py-1.5 flex items-center gap-2 text-slate-200 hover:bg-slate-900 disabled:opacity-40 cursor-pointer"
-              >
+              <button type="button" disabled={!row.isTracked && isWatchlistFull} onClick={() => { onToggleTrack(row); setMenuOpen(false) }} className="w-full px-3 py-1.5 flex items-center gap-2 text-slate-200 hover:bg-slate-900 disabled:opacity-40 cursor-pointer">
                 {row.isTracked ? <BookmarkCheck className="w-3.5 h-3.5 text-emerald-400" /> : <Bookmark className="w-3.5 h-3.5 text-slate-400" />}
                 <span>{row.isTracked ? 'Untrack wallet' : 'Track wallet'}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => { setMenuOpen(false); onDeleteRow(row) }}
-                className="w-full px-3 py-1.5 flex items-center gap-2 text-rose-300 hover:bg-rose-950/40 cursor-pointer border-t border-slate-800/80"
-              >
+              <button type="button" onClick={() => { setMenuOpen(false); onDeleteRow(row) }} className="w-full px-3 py-1.5 flex items-center gap-2 text-rose-300 hover:bg-rose-950/40 cursor-pointer border-t border-slate-800/80">
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Delete row</span>
               </button>

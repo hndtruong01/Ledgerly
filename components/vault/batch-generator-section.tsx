@@ -1,7 +1,8 @@
-// components/vault/batch-generator-section.tsx — Web Worker offline batch generator with Full BIP-39 or Custom word pool rejection sampling
+// components/vault/batch-generator-section.tsx — Web Worker offline batch generator with Full BIP-39 / Custom pool and 50-line live activity log
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { BatchActivityLog, type BatchActivityLogLine } from '@/components/vault/batch-activity-log'
 import { BatchGeneratorControls, type BatchGeneratorStatus } from '@/components/vault/batch-generator-controls'
 import { BatchGeneratorResults } from '@/components/vault/batch-generator-results'
 import { CustomPoolPanel } from '@/components/vault/custom-pool-panel'
@@ -9,6 +10,9 @@ import type { BatchGeneratorCommand, BatchGeneratorEvent, BatchThrottle, Generat
 import { analyzeCustomWordPool, computeCustomPoolEntropyBits, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { useWalletStore } from '@/store/wallets'
 import type { MnemonicWordCount } from '@/types/wallet'
+
+const MAX_LOG_LINES = 50
+const LOG_RENDER_INTERVAL_MS = 200 // Re-renders at most 5 times per second via requestAnimationFrame
 
 const STATUS_PILL_STYLES: Record<BatchGeneratorStatus, string> = {
   Idle: 'bg-slate-800/80 text-slate-300 border-slate-700',
@@ -25,11 +29,8 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   const [throttle, setThrottle] = useState<BatchThrottle>('Medium')
   const [autoSave, setAutoSave] = useState<boolean>(false)
   const [labelPrefix, setLabelPrefix] = useState<string>('Batch-Wallet-')
-
   const [sourceMode, setSourceMode] = useState<WordPoolSourceMode>('full-bip39')
-  const [poolText, setPoolText] = useState<string>(
-    'abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid'
-  )
+  const [poolText, setPoolText] = useState<string>('abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid')
   const [allowRepeats, setAllowRepeats] = useState<boolean>(true)
 
   const [status, setStatus] = useState<BatchGeneratorStatus>('Idle')
@@ -38,34 +39,46 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   const [attemptsPerValid, setAttemptsPerValid] = useState<number>(0)
   const [savedCount, setSavedCount] = useState<number>(0)
   const [elapsedMs, setElapsedMs] = useState<number>(0)
+  const [speedPerSec, setSpeedPerSec] = useState<number>(0)
   const [results, setResults] = useState<GeneratedWalletResult[]>([])
+  const [logLines, setLogLines] = useState<BatchActivityLogLine[]>([])
+  const [isLogPaused, setIsLogPaused] = useState<boolean>(false)
 
   const workerRef = useRef<Worker | null>(null)
   const autoSaveRef = useRef<boolean>(autoSave)
   const prefixRef = useRef<string>(labelPrefix)
+  const isLogPausedRef = useRef<boolean>(isLogPaused)
+  const ringBufferRef = useRef<BatchActivityLogLine[]>([])
+  const logSeqRef = useRef<number>(0)
+  const rafIdRef = useRef<number | null>(null)
+  const lastLogFlushMsRef = useRef<number>(0)
 
   useEffect(() => {
-    autoSaveRef.current = autoSave
-    prefixRef.current = labelPrefix
-  }, [autoSave, labelPrefix])
+    autoSaveRef.current = autoSave; prefixRef.current = labelPrefix; isLogPausedRef.current = isLogPaused
+  }, [autoSave, labelPrefix, isLogPaused])
 
-  useEffect(() => {
-    return () => {
-      workerRef.current?.terminate()
-      workerRef.current = null
-    }
+  useEffect(() => () => {
+    if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current)
+    workerRef.current?.terminate(); workerRef.current = null
   }, [])
 
-  const poolAnalysis = useMemo(() => analyzeCustomWordPool(poolText), [poolText])
-  const effectiveEntropyBits = useMemo(() => {
-    if (sourceMode === 'full-bip39') return wordCount === 24 ? 256 : 128
-    return computeCustomPoolEntropyBits(poolAnalysis.distinctValidWords.length, wordCount, allowRepeats)
-  }, [sourceMode, wordCount, poolAnalysis.distinctValidWords.length, allowRepeats])
+  const scheduleLogFlush = (): void => {
+    if (rafIdRef.current !== null) return
+    rafIdRef.current = requestAnimationFrame((ts) => {
+      rafIdRef.current = null
+      if (ts - lastLogFlushMsRef.current >= LOG_RENDER_INTERVAL_MS) {
+        lastLogFlushMsRef.current = ts
+        setLogLines([...ringBufferRef.current])
+      } else {
+        scheduleLogFlush()
+      }
+    })
+  }
 
+  const poolAnalysis = useMemo(() => analyzeCustomWordPool(poolText), [poolText])
+  const effectiveEntropyBits = useMemo(() => (sourceMode === 'full-bip39' ? (wordCount === 24 ? 256 : 128) : computeCustomPoolEntropyBits(poolAnalysis.distinctValidWords.length, wordCount, allowRepeats)), [sourceMode, wordCount, poolAnalysis.distinctValidWords.length, allowRepeats])
   const minDistinctRequired = allowRepeats ? 12 : Math.max(12, wordCount)
-  const canStart =
-    sourceMode === 'full-bip39' ||
-    (poolAnalysis.distinctValidWords.length >= minDistinctRequired && poolAnalysis.unknownWords.length === 0)
+  const canStart = sourceMode === 'full-bip39' || (poolAnalysis.distinctValidWords.length >= minDistinctRequired && poolAnalysis.unknownWords.length === 0)
 
   const progressPercent = useMemo((): number => {
     if (status === 'Done') return 100
@@ -76,13 +89,8 @@ export const BatchGeneratorSection = (): React.ReactElement => {
 
   const handleStart = (): void => {
     if (status === 'Running' || !canStart) return
-    setResults([])
-    setLiveCount(0)
-    setTotalAttempts(0)
-    setAttemptsPerValid(0)
-    setSavedCount(0)
-    setElapsedMs(0)
-    setStatus('Running')
+    setResults([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0)
+    ringBufferRef.current = []; setLogLines([]); setStatus('Running')
 
     workerRef.current?.terminate()
     const worker = new Worker(new URL('@/lib/batch-generator-worker.ts', import.meta.url), { type: 'module' })
@@ -90,11 +98,17 @@ export const BatchGeneratorSection = (): React.ReactElement => {
 
     worker.onmessage = (e: MessageEvent<BatchGeneratorEvent>): void => {
       const ev = e.data
-      if (ev.type === 'progress') {
-        setLiveCount(ev.count)
-        setTotalAttempts(ev.totalAttempts)
-        setAttemptsPerValid(ev.attemptsPerValid)
-        setElapsedMs(ev.elapsedMs)
+      if (ev.type === 'sample') {
+        setTotalAttempts(ev.generated); setLiveCount(ev.valid); setSpeedPerSec(ev.speedPerSec); setElapsedMs(ev.elapsedMs)
+        if (!isLogPausedRef.current) {
+          logSeqRef.current += 1
+          const nextLine: BatchActivityLogLine = { id: logSeqRef.current, timeText: new Date(ev.timeIso).toLocaleTimeString([], { hour12: false }), index: ev.index, derivedAddress: ev.derivedAddress, checksumStatus: ev.checksumStatus }
+          ringBufferRef.current = [nextLine, ...ringBufferRef.current].slice(0, MAX_LOG_LINES)
+          scheduleLogFlush()
+        }
+      } else if (ev.type === 'progress') {
+        setLiveCount(ev.count); setTotalAttempts(ev.totalAttempts); setAttemptsPerValid(ev.attemptsPerValid); setElapsedMs(ev.elapsedMs)
+        setSpeedPerSec(ev.elapsedMs > 0 ? Math.round((ev.totalAttempts / ev.elapsedMs) * 1000) : 0)
         if (ev.items.length > 0) {
           setResults((prev) => [...prev, ...ev.items])
           if (autoSaveRef.current) {
@@ -102,47 +116,22 @@ export const BatchGeneratorSection = (): React.ReactElement => {
             const prefix = prefixRef.current.trim() || 'Batch-Wallet-'
             void (async () => {
               for (const item of ev.items) {
-                try {
-                  await add({ label: `${prefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: "m/44'/60'/0'/0/0", seedPhrase: item.phrase })
-                  setSavedCount((c) => c + 1)
-                } catch {}
+                try { await add({ label: `${prefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: "m/44'/60'/0'/0/0", seedPhrase: item.phrase }); setSavedCount((c) => c + 1) } catch {}
               }
             })()
           }
         }
       } else if (ev.type === 'completed') {
-        setLiveCount(ev.count)
-        setTotalAttempts(ev.totalAttempts)
-        setAttemptsPerValid(ev.attemptsPerValid)
-        setElapsedMs(ev.elapsedMs)
-        setStatus('Done')
-        workerRef.current?.terminate()
-        workerRef.current = null
+        setLiveCount(ev.count); setTotalAttempts(ev.totalAttempts); setAttemptsPerValid(ev.attemptsPerValid); setElapsedMs(ev.elapsedMs)
+        setSpeedPerSec(ev.elapsedMs > 0 ? Math.round((ev.totalAttempts / ev.elapsedMs) * 1000) : 0)
+        setLogLines([...ringBufferRef.current]); setStatus('Done'); workerRef.current?.terminate(); workerRef.current = null
       } else if (ev.type === 'error') {
-        setStatus('Stopped')
-        workerRef.current?.terminate()
-        workerRef.current = null
+        setStatus('Stopped'); workerRef.current?.terminate(); workerRef.current = null
       }
     }
 
-    const cmd: BatchGeneratorCommand = {
-      type: 'start',
-      wordCount,
-      runMode,
-      targetQuantity: Math.min(1000, Math.max(1, targetQuantity)),
-      targetDurationSeconds: Math.min(60, Math.max(1, targetDuration)),
-      throttle,
-      sourceMode,
-      customPool: poolAnalysis.distinctValidWords,
-      allowRepeats,
-    }
+    const cmd: BatchGeneratorCommand = { type: 'start', wordCount, runMode, targetQuantity: Math.min(1000, Math.max(1, targetQuantity)), targetDurationSeconds: Math.min(60, Math.max(1, targetDuration)), throttle, sourceMode, customPool: poolAnalysis.distinctValidWords, allowRepeats }
     worker.postMessage(cmd)
-  }
-
-  const handleStop = (): void => {
-    workerRef.current?.terminate()
-    workerRef.current = null
-    setStatus('Stopped')
   }
 
   return (
@@ -150,17 +139,13 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-100">BIP-39 Batch Wallet Generator</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Generates checksum-verified mnemonics from the full 2048-word list or a custom word pool via rejection sampling (capped at 1,000 results).
-          </p>
+          <p className="text-xs text-slate-400 mt-0.5">Generates checksum-verified mnemonics from full BIP-39 or a custom word pool (capped at 1,000 results).</p>
         </div>
-
         <div className="flex flex-wrap items-center gap-3">
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border ${STATUS_PILL_STYLES[status]}`}>
             <span className={`w-2 h-2 rounded-full ${status === 'Running' ? 'bg-sky-400 animate-pulse' : status === 'Done' ? 'bg-emerald-400' : status === 'Stopped' ? 'bg-amber-400' : 'bg-slate-400'}`} />
             <span>{status}</span>
           </span>
-
           <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums bg-slate-950 border border-slate-800 rounded-md px-3 py-1.5">
             <span>Generated: <strong className="text-sky-400">{liveCount}</strong></span>
             <span className="text-slate-700">|</span>
@@ -173,25 +158,8 @@ export const BatchGeneratorSection = (): React.ReactElement => {
         </div>
       </div>
 
-      <CustomPoolPanel
-        sourceMode={sourceMode} onChangeSourceMode={setSourceMode}
-        poolText={poolText} onChangePoolText={setPoolText}
-        allowRepeats={allowRepeats} onChangeAllowRepeats={setAllowRepeats}
-        wordCount={wordCount} analysis={poolAnalysis}
-        effectiveEntropyBits={effectiveEntropyBits} attemptsPerValid={attemptsPerValid}
-        disabled={status === 'Running'}
-      />
-
-      <BatchGeneratorControls
-        wordCount={wordCount} setWordCount={setWordCount}
-        runMode={runMode} setRunMode={setRunMode}
-        targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity}
-        targetDuration={targetDuration} setTargetDuration={setTargetDuration}
-        throttle={throttle} setThrottle={setThrottle}
-        autoSave={autoSave} setAutoSave={setAutoSave}
-        labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix}
-        status={status} canStart={canStart} onStart={handleStart} onStop={handleStop}
-      />
+      <CustomPoolPanel sourceMode={sourceMode} onChangeSourceMode={setSourceMode} poolText={poolText} onChangePoolText={setPoolText} allowRepeats={allowRepeats} onChangeAllowRepeats={setAllowRepeats} wordCount={wordCount} analysis={poolAnalysis} effectiveEntropyBits={effectiveEntropyBits} attemptsPerValid={attemptsPerValid} disabled={status === 'Running'} />
+      <BatchGeneratorControls wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} autoSave={autoSave} setAutoSave={setAutoSave} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={handleStart} onStop={() => { workerRef.current?.terminate(); workerRef.current = null; setStatus('Stopped') }} />
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-400">
@@ -203,10 +171,8 @@ export const BatchGeneratorSection = (): React.ReactElement => {
         </div>
       </div>
 
-      <BatchGeneratorResults
-        items={results} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix}
-        onClear={() => { setResults([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setStatus('Idle') }}
-      />
+      <BatchActivityLog lines={logLines} generatedCount={totalAttempts} validCount={liveCount} speedPerSec={speedPerSec} elapsedMs={elapsedMs} isLogPaused={isLogPaused} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; setLogLines([]) }} />
+      <BatchGeneratorResults items={results} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} onClear={() => { setResults([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); ringBufferRef.current = []; setLogLines([]); setStatus('Idle') }} />
     </section>
   )
 }
