@@ -1,4 +1,4 @@
-// components/vault/vanity-activity-log.tsx — 50-line ring-buffer live activity log with 5fps rAF render throttle, prefix highlight, near-miss badge, and summary strip (never holds private keys)
+// components/vault/vanity-activity-log.tsx — 50-line ring-buffer live activity log with 5fps rAF render throttle, exact highlight range, near-miss badge, and summary strip (never holds private keys)
 'use client'
 
 import { useState } from 'react'
@@ -11,6 +11,7 @@ export interface VanityActivityLogLine {
   matchedPrefixLen: number
   targetLen: number
   isNearMiss: boolean
+  highlightRange?: [number, number]
 }
 
 export interface VanityActivityLogProps {
@@ -111,28 +112,32 @@ export const VanityActivityLog = ({
           <div className="max-h-56 overflow-y-auto divide-y divide-slate-900 font-mono text-xs">
             {lines.map((line, idx) => {
               const body = line.address.startsWith('0x') ? line.address.slice(2) : line.address
-              const hiLen = Math.min(body.length, Math.max(0, line.matchedPrefixLen))
-              const matchedPart = body.slice(0, hiLen)
-              const restPart = body.slice(hiLen)
+              const [rawStart, rawEnd] = line.highlightRange ?? [0, line.matchedPrefixLen]
+              const start = Math.max(0, Math.min(body.length, rawStart))
+              const end = Math.max(start, Math.min(body.length, rawEnd))
+              const beforePart = body.slice(0, start)
+              const matchedPart = body.slice(start, end)
+              const afterPart = body.slice(end)
               const isNewest = idx === 0
 
               return (
                 <div
                   key={line.id}
                   className={`h-7 px-3 flex items-center justify-between gap-2 whitespace-nowrap overflow-hidden ${
-                    isNewest ? 'bg-sky-950/20 motion-safe:transition-opacity motion-safe:duration-150' : ''
+                    isNewest ? 'bg-sky-950/20 motion-safe:transition-opacity motion-safe:duration-150 motion-reduce:transition-none' : ''
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="text-[11px] text-slate-500 tabular-nums shrink-0">{line.timeText}</span>
                     <span className="truncate text-slate-300">
                       <span className="text-slate-500">0x</span>
+                      <span>{beforePart}</span>
                       {matchedPart && (
                         <span className="text-emerald-300 font-bold bg-emerald-950/80 border-b border-emerald-400 px-0.5 rounded-xs">
                           {matchedPart}
                         </span>
                       )}
-                      <span>{restPart}</span>
+                      <span>{afterPart}</span>
                     </span>
                   </div>
 

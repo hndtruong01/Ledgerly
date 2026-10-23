@@ -1,10 +1,14 @@
-// components/vault/vanity-results-list.tsx — Vanity results table with highlight ranges, 15s auto-hide Reveal, and sticky Save bar
+// components/vault/vanity-results-list.tsx — Discovered Matches table with Balance status dot, Check selected (max 20, 60/hr cap), funded pinning, and Add to watchlist
 'use client'
 
-import { useEffect, useState } from 'react'
-import { Check, CheckCircle2, Copy, Eye, EyeOff, PlusCircle, ShieldCheck, Trash2 } from 'lucide-react'
-import { SUPPORTED_CHAINS } from '@/lib/rpc'
-import { useWalletStore } from '@/store/wallets'
+import { useCallback, useMemo, useState } from 'react'
+import { BookmarkPlus, CheckCircle2, PlusCircle, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
+import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
+import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
+import { consumeHourlyChecks, getCachedWalletBalance, getHourlyChecksRemaining, SUPPORTED_CHAINS } from '@/lib/rpc'
+import { patchRemoteAddress } from '@/lib/sync'
+import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
 
 export interface VanityMatchEntry {
   id: string
@@ -18,174 +22,155 @@ export interface VanityMatchEntry {
 
 interface VanityResultsListProps {
   results: VanityMatchEntry[]
+  isGeneratorRunning?: boolean
   onClearResults: () => void
 }
 
-const REVEAL_SECONDS = 15
+const MAX_CHECK_PER_CLICK = 20
 
-const renderHighlightedAddress = (item: VanityMatchEntry): React.ReactElement => {
-  const body = item.address.slice(2)
-  const ranges = [...(item.highlightRanges || [])].sort((a, b) => a[0] - b[0])
-  const segments: Array<{ text: string; highlighted: boolean }> = []
-  let cursor = 0
-  for (const [start, end] of ranges) {
-    const s = Math.max(cursor, Math.min(40, start))
-    const e = Math.max(s, Math.min(40, end))
-    if (s > cursor) segments.push({ text: body.slice(cursor, s), highlighted: false })
-    if (e > s) segments.push({ text: body.slice(s, e), highlighted: true })
-    cursor = e
-  }
-  if (cursor < 40) segments.push({ text: body.slice(cursor), highlighted: false })
-
-  return (
-    <span className="font-mono text-xs text-slate-200">
-      <span className="text-slate-500">0x</span>
-      {segments.map((seg, idx) =>
-        seg.highlighted ? (
-          <span key={idx} className="text-emerald-300 font-bold bg-emerald-950/80 px-0.5 rounded border border-emerald-600/50">{seg.text}</span>
-        ) : (
-          <span key={idx}>{seg.text}</span>
-        )
-      )}
-    </span>
-  )
-}
-
-const VanityResultTableRow = ({
-  item, selected, onToggleSelect,
-}: {
-  item: VanityMatchEntry
-  selected: boolean
-  onToggleSelect: (id: string) => void
-}): React.ReactElement => {
-  const [isRevealed, setIsRevealed] = useState<boolean>(false)
-  const [secondsLeft, setSecondsLeft] = useState<number>(0)
-  const [copied, setCopied] = useState<'addr' | 'key' | null>(null)
-
-  useEffect(() => {
-    if (!isRevealed) return
-    const timer = setInterval(() => {
-      setSecondsLeft((prev) => { if (prev <= 1) { setIsRevealed(false); return 0 } return prev - 1 })
-    }, 1000)
-    const onVis = (): void => { if (document.visibilityState === 'hidden') { setIsRevealed(false); setSecondsLeft(0) } }
-    document.addEventListener('visibilitychange', onVis)
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVis) }
-  }, [isRevealed])
-
-  const handleCopy = async (text: string, kind: 'addr' | 'key'): Promise<void> => {
-    await navigator.clipboard.writeText(text)
-    setCopied(kind)
-    setTimeout(() => setCopied(null), 1600)
-  }
-
-  return (
-    <tr className={`hover:bg-slate-900/70 transition-colors ${selected ? 'bg-sky-950/20' : ''}`}>
-      <td className="py-2.5 px-3 w-9">
-        <input type="checkbox" checked={selected} onChange={() => onToggleSelect(item.id)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
-      </td>
-      <td className="py-2.5 px-3 whitespace-nowrap">
-        <div className="flex flex-col gap-0.5">
-          {renderHighlightedAddress(item)}
-          <span className="text-[10px] font-mono text-emerald-400">{item.matchedPattern}</span>
-        </div>
-      </td>
-      <td className="py-2.5 px-3 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">{item.attempts.toLocaleString()}</td>
-      <td className="py-2.5 px-3 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap">{(item.elapsedMs / 1000).toFixed(2)}s</td>
-      <td className="py-2.5 px-3 font-mono text-xs text-amber-300 whitespace-nowrap">
-        {isRevealed ? <span className="break-all">{item.privateKey}</span> : <span className="text-slate-500 select-none">0x••••••••••••••••••••••••</span>}
-      </td>
-      <td className="py-2.5 px-3 text-right whitespace-nowrap">
-        <div className="inline-flex items-center justify-end gap-1.5">
-          <button type="button" onClick={() => void handleCopy(item.address, 'addr')} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer">
-            {copied === 'addr' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-            <span>{copied === 'addr' ? 'Copied' : 'Copy'}</span>
-          </button>
-          <button
-            type="button" onClick={() => { if (isRevealed) { setIsRevealed(false); setSecondsLeft(0) } else { setIsRevealed(true); setSecondsLeft(REVEAL_SECONDS) } }}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-300 bg-emerald-950/50 border border-emerald-700/60 rounded hover:bg-emerald-900/50 cursor-pointer"
-          >
-            {isRevealed ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-            <span>{isRevealed ? `Hide (${secondsLeft}s)` : 'Reveal (15s)'}</span>
-          </button>
-          {isRevealed && (
-            <button type="button" onClick={() => void handleCopy(item.privateKey, 'key')} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-amber-300 bg-amber-950/40 border border-amber-700/60 rounded hover:bg-amber-900/50 cursor-pointer">
-              {copied === 'key' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-              <span>Key</span>
-            </button>
-          )}
-        </div>
-      </td>
-    </tr>
-  )
-}
-
-export const VanityResultsList = ({ results, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
+export const VanityResultsList = ({ results, isGeneratorRunning = false, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
   const addWallet = useWalletStore((s) => s.addWallet)
+  const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
+  const trackedAddresses = useWalletStore(selectTrackedAddresses)
+  const customChains = useWalletStore(selectCustomChains)
+  const tokens = useWalletStore(selectTokens)
+  const rpcUrls = useWalletStore(selectRpcUrls)
+
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
   const [chain, setChain] = useState<string>('ethereum')
+  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
+  const [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false)
+  const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining())
   const [statusNote, setStatusNote] = useState<string | null>(null)
 
-  if (results.length === 0) return null
-  const allSelected = results.length > 0 && results.every((r) => selectedIds.has(r.id))
+  const rowKeyFor = useCallback((addr: string): string => `${chain.toLowerCase()}:${addr.toLowerCase()}`, [chain])
 
-  const handleSaveSelected = async (): Promise<void> => {
-    const picked = results.filter((r) => selectedIds.has(r.id))
+  const resolvedBalances = useMemo(() => {
+    const next: Record<string, RowBalanceState> = { ...balances }
+    for (const r of results) {
+      const rk = rowKeyFor(r.address)
+      if (!next[rk]) {
+        const cached = getCachedWalletBalance(chain, r.address)
+        if (cached) {
+          next[rk] = {
+            eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc,
+            status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)',
+            updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh,
+            endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber,
+          }
+        }
+      }
+    }
+    return next
+  }, [results, balances, chain, rowKeyFor])
+
+  const sortedResults = useMemo(() => [...results].sort((a, b) => {
+    const fa = hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0
+    const fb = hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0
+    return fb - fa
+  }), [results, resolvedBalances, rowKeyFor])
+
+  const executeCheckAddress = useCallback(async (item: VanityMatchEntry, bypassCache: boolean): Promise<void> => {
+    const rk = rowKeyFor(item.address)
+    setBalances((prev) => ({
+      ...prev,
+      [rk]: {
+        eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null,
+        status: prev[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking via hardened RPC queue...',
+        updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null,
+      },
+    }))
+    // Strictly public address only — never privateKey
+    const nextState = await fetchAddressBalanceQueued({ address: item.address, chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache })
+    setBalances((prev) => ({ ...prev, [rk]: nextState }))
+  }, [chain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor])
+
+  const handleCheckRow = async (item: VanityMatchEntry): Promise<void> => {
+    if (isGeneratorRunning) return
+    const allowed = consumeHourlyChecks(1)
+    setRemainingChecks(getHourlyChecksRemaining())
+    if (allowed <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
+    await executeCheckAddress(item, false)
+  }
+
+  const handleCheckSelected = async (): Promise<void> => {
+    if (isGeneratorRunning || isCheckingBatch) return
+    const picked = sortedResults.filter((r) => selectedIds.has(r.id)).slice(0, MAX_CHECK_PER_CLICK)
+    if (picked.length === 0) return
+    const allowed = consumeHourlyChecks(picked.length)
+    setRemainingChecks(getHourlyChecksRemaining())
+    if (allowed <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
+    setIsCheckingBatch(true)
+    try { await Promise.all(picked.slice(0, allowed).map((item) => executeCheckAddress(item, false))) } finally { setIsCheckingBatch(false) }
+  }
+
+  const handleSaveSelected = async (addToWatchlist: boolean): Promise<void> => {
+    const picked = sortedResults.filter((r) => selectedIds.has(r.id))
     if (picked.length === 0) return
     const cleanPrefix = labelPrefix.trim() || 'Vanity-'
+    let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - trackedAddresses.filter((t) => t.tracked).length)
+    let trackedAdded = 0
     for (let i = 0; i < picked.length; i += 1) {
       const item = picked[i]
-      await addWallet({ label: `${cleanPrefix}${item.address.slice(2, 6)}-${i + 1}`, chain, address: item.address, derivationPath: 'vanity/secp256k1', privateKey: item.privateKey })
+      const created = await addWallet({ label: `${cleanPrefix}${item.address.slice(2, 6)}-${i + 1}`, chain, address: item.address, derivationPath: 'vanity/secp256k1', privateKey: item.privateKey })
+      if (addToWatchlist && slotsLeft > 0) {
+        slotsLeft -= 1; trackedAdded += 1
+        toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id })
+        void patchRemoteAddress({ id: created.id, tracked: true }).catch(() => {})
+      }
     }
-    setStatusNote(`Saved ${picked.length} vanity wallet(s) to Vault (untracked by default)`)
-    setTimeout(() => setStatusNote(null), 3000)
+    setStatusNote(addToWatchlist ? `Saved ${picked.length} to Vault & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s) to Vault`)
+    setTimeout(() => setStatusNote(null), 3200)
   }
+
+  if (results.length === 0) return null
+  const top20 = sortedResults.slice(0, MAX_CHECK_PER_CLICK)
+  const allTopSelected = top20.length > 0 && top20.every((r) => selectedIds.has(r.id))
 
   return (
     <section className="border border-slate-800 bg-slate-900/60 rounded-lg overflow-hidden">
       <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-950/95 border-b border-slate-800">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <h3 className="text-sm font-semibold text-slate-100">Discovered Matches ({results.length})</h3>
+          <span className="px-2 py-0.5 text-[11px] font-mono rounded bg-slate-900 border border-slate-800 text-slate-300 tabular-nums">
+            Hourly checks left: <strong className={remainingChecks > 0 ? 'text-sky-300' : 'text-rose-400'}>{remainingChecks}/60</strong>
+          </span>
           {statusNote && <span className="text-xs text-emerald-300 font-mono">{statusNote}</span>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <input type="text" value={labelPrefix} onChange={(e) => setLabelPrefix(e.target.value)} placeholder="Vanity-" className="w-28 px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
-          <select value={chain} onChange={(e) => setChain(e.target.value)} className="px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
+          <input type="text" value={labelPrefix} onChange={(e) => setLabelPrefix(e.target.value)} placeholder="Vanity-" className="w-24 px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+          <select value={chain} onChange={(e) => setChain(e.target.value)} className="px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
             {SUPPORTED_CHAINS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded cursor-pointer">
-            <PlusCircle className="w-3.5 h-3.5" /><span>Save selected to Vault ({selectedIds.size})</span>
+          <button type="button" disabled={isGeneratorRunning || isCheckingBatch || selectedIds.size === 0 || remainingChecks <= 0} onClick={() => void handleCheckSelected()} title={isGeneratorRunning ? 'Disabled while generator is running' : 'Check balances for ticked rows (max 20 per click, 60/hr cap)'} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
+            <RefreshCw className={`w-3.5 h-3.5 ${isCheckingBatch ? 'animate-spin' : ''}`} />
+            <span>Check selected ({Math.min(selectedIds.size, MAX_CHECK_PER_CLICK)}/{MAX_CHECK_PER_CLICK})</span>
           </button>
-          <button type="button" onClick={() => { setSelectedIds(new Set()); onClearResults() }} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-slate-900 border border-slate-800 hover:bg-rose-950/40 rounded cursor-pointer">
-            <Trash2 className="w-3.5 h-3.5" /><span>Clear</span>
-          </button>
+          <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(false)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded cursor-pointer"><PlusCircle className="w-3.5 h-3.5" /><span>Save to Vault ({selectedIds.size})</span></button>
+          <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(true)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 rounded cursor-pointer"><BookmarkPlus className="w-3.5 h-3.5 text-sky-400" /><span>Add to watchlist</span></button>
+          <button type="button" onClick={() => { setSelectedIds(new Set()); onClearResults() }} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-slate-900 border border-slate-800 hover:bg-rose-950/40 rounded cursor-pointer"><Trash2 className="w-3.5 h-3.5" /><span>Clear</span></button>
         </div>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-800 bg-slate-950/70 text-xs font-medium text-slate-400">
-              <th className="py-2.5 px-3 w-9">
-                <input type="checkbox" checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(results.map((r) => r.id)))} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
-              </th>
-              <th className="py-2.5 px-3">Matched Address & Rule</th>
-              <th className="py-2.5 px-3">Attempts</th>
-              <th className="py-2.5 px-3">Time</th>
-              <th className="py-2.5 px-3">Private Key (In-Memory Only)</th>
-              <th className="py-2.5 px-3 text-right">Copy / Reveal</th>
+              <th className="py-2.5 px-3 w-9"><input type="checkbox" checked={allTopSelected} onChange={() => setSelectedIds(allTopSelected ? new Set() : new Set(top20.map((r) => r.id)))} title="Select up to 20 rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
+              <th className="py-2.5 px-3">Matched Address &amp; Rule</th><th className="py-2.5 px-3">Attempts</th><th className="py-2.5 px-3">Time</th><th className="py-2.5 px-3">Balance</th><th className="py-2.5 px-3">Private Key (In-Memory Only)</th><th className="py-2.5 px-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/80">
-            {results.map((item) => (
-              <VanityResultTableRow key={item.id} item={item} selected={selectedIds.has(item.id)} onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })} />
+            {sortedResults.map((item) => (
+              <VanityResultTableRow key={item.id} item={item} selected={selectedIds.has(item.id)} balance={resolvedBalances[rowKeyFor(item.address)]} isGeneratorRunning={isGeneratorRunning} remainingChecks={remainingChecks} onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })} onCheckRow={(m) => void handleCheckRow(m)} />
             ))}
           </tbody>
         </table>
       </div>
       <div className="px-4 py-2.5 bg-slate-950/80 border-t border-slate-800 flex items-center gap-2 text-xs text-sky-300/90">
         <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
-        <span>Private keys remain in volatile memory only and are never logged or persisted unless explicitly saved to Vault.</span>
+        <span>Balance checks query public addresses only via the hardened RPC queue. Private keys never leave memory unless saved to Vault.</span>
       </div>
     </section>
   )

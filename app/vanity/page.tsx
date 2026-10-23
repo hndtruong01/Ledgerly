@@ -1,4 +1,5 @@
-// app/vanity/page.tsx — Vanity EVM address generator page utilizing lib/vanity.ts and Web Worker execution
+// app/vanity/page.tsx — Vanity EVM address generator page with Suspense boundary for query parameter prefill
+import { Suspense } from 'react'
 import { VanityPanel } from '@/components/vault/vanity-panel'
 
 const VanityPage = (): React.ReactElement => {
@@ -16,7 +17,15 @@ const VanityPage = (): React.ReactElement => {
         </p>
       </div>
 
-      <VanityPanel />
+      <Suspense
+        fallback={
+          <div className="p-6 rounded-lg border border-slate-800 bg-slate-900/50 text-xs font-mono text-slate-400">
+            Loading Vanity Generator…
+          </div>
+        }
+      >
+        <VanityPanel />
+      </Suspense>
     </main>
   )
 }

@@ -1,4 +1,4 @@
-// lib/vanity.ts — Multi-worker secp256k1 point-addition vanity generator with EIP-55, stop limits, and randomness audit support
+// lib/vanity.ts — Multi-worker secp256k1 point-addition vanity generator with worker-tracked bestMatch and nearMissCount over every attempt
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { keccak_256 } from '@noble/hashes/sha3'
 import { getAddress } from 'viem'
@@ -39,6 +39,7 @@ export interface VanityCandidateSample {
   matchedPrefixLen: number
   targetLen: number
   isNearMiss: boolean
+  highlightRange?: [number, number]
 }
 
 export type ActiveWorkerPattern = Pick<
@@ -51,8 +52,21 @@ export type VanityWorkerCommand =
   | { type: 'stop' }
 
 export type VanityWorkerEvent =
-  | { type: 'progress'; attempts: number; attemptsPerSecond: number; elapsedMs: number }
-  | { type: 'sample'; sample: VanityCandidateSample; workerAttemptsPerSec: number }
+  | {
+      type: 'progress'
+      attempts: number
+      attemptsPerSecond: number
+      elapsedMs: number
+      nearMissCount: number
+      bestMatch: VanityCandidateSample | null
+    }
+  | {
+      type: 'sample'
+      sample: VanityCandidateSample
+      workerAttemptsPerSec: number
+      nearMissCount: number
+      bestMatch: VanityCandidateSample | null
+    }
   | {
       type: 'found'
       address: string
@@ -61,8 +75,10 @@ export type VanityWorkerEvent =
       highlightRanges: Array<[number, number]>
       attempts: number
       elapsedMs: number
+      nearMissCount: number
+      bestMatch: VanityCandidateSample | null
     }
-  | { type: 'stopped'; attempts: number; elapsedMs: number }
+  | { type: 'stopped'; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null }
   | { type: 'error'; message: string }
 
 export const clampWorkerCount = (count?: number): number => {
@@ -108,6 +124,9 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
   let baseScalar = ZERO
   let currentPoint = GENERATOR_POINT
   let stepsSinceReseed = VANITY_RESEED_INTERVAL
+  let cumulativeNearMisses = 0
+  let cumulativeBestMatch: VanityCandidateSample | null = null
+
   const reseed = (): void => {
     baseScalar = generateBaseScalar256()
     currentPoint = secp256k1.ProjectivePoint.fromPrivateKey(scalarToBytes32(baseScalar))
@@ -116,10 +135,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
 
   return {
     getBaseKeyDigestHex: (): string => Array.from(keccak_256(scalarToBytes32(baseScalar)), (b) => HEX_TABLE[b]).join(''),
-    stepBatch: (
-      patterns: ActiveWorkerPattern[],
-      count: number
-    ) => {
+    stepBatch: (patterns: ActiveWorkerPattern[], count: number) => {
       const matches: Array<{
         address: string
         privateKey: `0x${string}`
@@ -127,7 +143,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
         highlightRanges: Array<[number, number]>
         stepIndex: number
       }> = []
-      let bestSample: VanityCandidateSample | null = null
+      let batchSample: VanityCandidateSample | null = null
 
       for (let i = 0; i < count; i += 1) {
         if (stepsSinceReseed >= VANITY_RESEED_INTERVAL) reseed()
@@ -141,11 +157,14 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
 
         if (onCandidatePublicAddress) onCandidatePublicAddress(getAddress(`0x${body}`))
 
-        if (!bestSample || i % 128 === 0) {
-          const score = scoreCandidatePrefix(body, patterns)
-          if (!bestSample || score.matchedPrefixLen > bestSample.matchedPrefixLen) {
-            bestSample = { address: `0x${body}`, ...score }
-          }
+        // Score EVERY single candidate inside the worker for accurate near-miss count and global best match
+        const score = scoreCandidatePrefix(body, patterns)
+        if (score.isNearMiss) cumulativeNearMisses += 1
+        if (!cumulativeBestMatch || score.matchedPrefixLen > cumulativeBestMatch.matchedPrefixLen) {
+          cumulativeBestMatch = { address: `0x${body}`, ...score }
+        }
+        if (!batchSample || score.matchedPrefixLen > batchSample.matchedPrefixLen) {
+          batchSample = { address: `0x${body}`, ...score }
         }
 
         const hit = matchAddressAgainstRules(body, patterns, () => getAddress(`0x${body}`).slice(2))
@@ -156,7 +175,13 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
           matches.push({ address: verifiedAddress, privateKey, matchedPattern: hit.label, highlightRanges: hit.highlightRanges, stepIndex: i + 1 })
         }
       }
-      return { matches, bestSample, attemptsDone: count }
+      return {
+        matches,
+        bestSample: batchSample,
+        bestMatchOverall: cumulativeBestMatch,
+        nearMissCount: cumulativeNearMisses,
+        attemptsDone: count,
+      }
     },
   }
 }

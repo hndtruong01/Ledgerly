@@ -1,4 +1,4 @@
-// lib/vanity-matcher.ts — Pattern matching, EIP-55 verification, highlight range extraction, and prefix scoring
+// lib/vanity-matcher.ts — Pattern matching, EIP-55 verification, highlight range extraction, and candidate scoring
 import type { CompiledVanityPattern, VanityPatternMatchResult } from '@/lib/vanity-rules'
 
 const isRun = (body: string, start: number, len: number, fixedCh: string): boolean => {
@@ -105,9 +105,10 @@ export const matchAddressAgainstRules = (
 export const scoreCandidatePrefix = (
   addrBodyLower: string,
   patterns: Array<Pick<CompiledVanityPattern, 'mode' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars'>>
-): { matchedPrefixLen: number; targetLen: number; isNearMiss: boolean } => {
+): { matchedPrefixLen: number; targetLen: number; isNearMiss: boolean; highlightRange: [number, number] } => {
   let bestLen = 0
   let bestTarget = 4
+  let bestRange: [number, number] = [0, 0]
 
   for (let i = 0; i < patterns.length; i += 1) {
     const pat = patterns[i]
@@ -116,7 +117,7 @@ export const scoreCandidatePrefix = (
       const tLen = pat.length || 4
       let run = 1
       while (run < tLen && addrBodyLower[run] === addrBodyLower[0]) run += 1
-      if (run > bestLen) { bestLen = run; bestTarget = tLen }
+      if (run > bestLen) { bestLen = run; bestTarget = tLen; bestRange = [0, run] }
       continue
     }
     if ((mode === 'mirror' || mode === 'same-ends') && pat.freeChars) {
@@ -128,22 +129,26 @@ export const scoreCandidatePrefix = (
       ) {
         m += 1
       }
-      if (m > bestLen) { bestLen = m; bestTarget = tLen }
+      if (m > bestLen) { bestLen = m; bestTarget = tLen; bestRange = [0, m] }
       continue
     }
     const tok = (pat.cleanPrefix || pat.cleanSuffix).toLowerCase()
     if (!tok) continue
     let m = 0
+    let range: [number, number] = [0, 0]
     if (mode === 'suffix') {
       while (m < tok.length && addrBodyLower[39 - m] === tok[tok.length - 1 - m]) m += 1
+      range = [40 - m, 40]
     } else {
       while (m < tok.length && addrBodyLower[m] === tok[m]) m += 1
+      range = [0, m]
     }
     if (m > bestLen || (m === bestLen && tok.length < bestTarget)) {
       bestLen = m
       bestTarget = tok.length
+      bestRange = range
     }
   }
   const isNearMiss = bestTarget >= 2 && bestLen >= bestTarget - 1
-  return { matchedPrefixLen: bestLen, targetLen: bestTarget, isNearMiss }
+  return { matchedPrefixLen: bestLen, targetLen: bestTarget, isNearMiss, highlightRange: bestRange }
 }

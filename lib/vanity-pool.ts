@@ -1,4 +1,4 @@
-// lib/vanity-pool.ts — Multi-worker pool manager with time/attempt stop limits, stop reasons, and 3-second benchmark
+// lib/vanity-pool.ts — Multi-worker pool manager with exact per-worker sums (attempts, speed, near-misses, bestMatch) and 10/s pool sample cap
 import {
   clampWorkerCount,
   verifyAndFormatMatch,
@@ -10,9 +10,21 @@ import {
   type VanityWorkerEvent,
 } from '@/lib/vanity'
 
+const POOL_SAMPLE_INTERVAL_MS = 100 // Strictly at most 10 samples per second across the entire pool
+
+export interface VanityPoolStatsSnapshot {
+  totalAttempts: number
+  totalSpeed: number
+  perWorkerAttempts: number[]
+  perWorkerSpeeds: number[]
+  totalNearMisses: number
+  bestMatch: VanityCandidateSample | null
+  elapsedMs: number
+}
+
 export interface VanityPoolCallbacks {
-  onProgress: (attempts: number, attemptsPerSecond: number, elapsedMs: number) => void
-  onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number) => void
+  onProgress: (attempts: number, attemptsPerSecond: number, elapsedMs: number, stats?: VanityPoolStatsSnapshot) => void
+  onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number, stats: VanityPoolStatsSnapshot) => void
   onFound: (
     address: string,
     privateKey: `0x${string}`,
@@ -21,7 +33,7 @@ export interface VanityPoolCallbacks {
     attempts: number,
     elapsedMs: number
   ) => void
-  onStopped: (attempts: number, elapsedMs: number, reason: VanityStopReason) => void
+  onStopped: (attempts: number, elapsedMs: number, reason: VanityStopReason, stats?: VanityPoolStatsSnapshot) => void
   onError: (message: string) => void
 }
 
@@ -36,7 +48,7 @@ export const createVanityWorkerPool = (
     maxAttempts?: number
     spawnWorker: () => Worker
   } & VanityPoolCallbacks
-): { stop: () => void; workerCount: number } => {
+): { stop: () => void; workerCount: number; getStatsSnapshot: () => VanityPoolStatsSnapshot } => {
   const count = clampWorkerCount(params.workerCount)
   const stopMode = params.stopMode ?? 'matches'
   const maxMatches = Math.max(1, Math.min(50, params.targetMatches ?? 5))
@@ -47,32 +59,51 @@ export const createVanityWorkerPool = (
 
   const workers: Worker[] = []
   const attemptsByWorker = new Array<number>(count).fill(0)
+  const speedByWorker = new Array<number>(count).fill(0)
+  const nearMissByWorker = new Array<number>(count).fill(0)
+  let globalBestMatch: VanityCandidateSample | null = null
+  let lastPoolSampleMs = 0
+
   const seenAddresses = new Set<string>()
   const startTimeMs = performance.now()
   let active = true
   let durationTimer: ReturnType<typeof setTimeout> | null = null
 
-  const getTotal = (): number => attemptsByWorker.reduce((sum, n) => sum + n, 0)
+  const getTotalAttempts = (): number => attemptsByWorker.reduce((sum, n) => sum + n, 0)
+  const getTotalSpeed = (): number => speedByWorker.reduce((sum, n) => sum + n, 0)
+  const getTotalNearMisses = (): number => nearMissByWorker.reduce((sum, n) => sum + n, 0)
+
+  const updateBestMatch = (candidate: VanityCandidateSample | null | undefined): void => {
+    if (!candidate) return
+    if (!globalBestMatch || candidate.matchedPrefixLen > globalBestMatch.matchedPrefixLen) {
+      globalBestMatch = { ...candidate }
+    }
+  }
+
+  const getStatsSnapshot = (): VanityPoolStatsSnapshot => ({
+    totalAttempts: getTotalAttempts(),
+    totalSpeed: getTotalSpeed(),
+    perWorkerAttempts: [...attemptsByWorker],
+    perWorkerSpeeds: [...speedByWorker],
+    totalNearMisses: getTotalNearMisses(),
+    bestMatch: globalBestMatch ? { ...globalBestMatch } : null,
+    elapsedMs: Math.max(1, Math.round(performance.now() - startTimeMs)),
+  })
+
   const terminateAll = (): void => {
     active = false
-    if (durationTimer) {
-      clearTimeout(durationTimer)
-      durationTimer = null
-    }
+    if (durationTimer) { clearTimeout(durationTimer); durationTimer = null }
     while (workers.length > 0) workers.pop()?.terminate()
   }
 
   const finishWithReason = (reason: VanityStopReason): void => {
     if (!active) return
-    const total = getTotal()
-    const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
+    const snap = getStatsSnapshot()
     terminateAll()
-    params.onStopped(total, elapsedMs, reason)
+    params.onStopped(snap.totalAttempts, snap.elapsedMs, reason, snap)
   }
 
-  durationTimer = setTimeout(() => {
-    finishWithReason('time limit')
-  }, effectiveLimitMs)
+  durationTimer = setTimeout(() => finishWithReason('time limit'), effectiveLimitMs)
 
   for (let idx = 0; idx < count; idx += 1) {
     const worker = params.spawnWorker()
@@ -82,31 +113,36 @@ export const createVanityWorkerPool = (
       const ev = e.data
       if (ev.type === 'progress') {
         attemptsByWorker[idx] = ev.attempts
-        const total = getTotal()
-        const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
-        params.onProgress(total, Math.round((total / elapsedMs) * 1000), elapsedMs)
-        if (maxAttemptsCap > 0 && total >= maxAttemptsCap) {
-          finishWithReason('attempts limit')
-        }
+        speedByWorker[idx] = ev.attemptsPerSecond
+        nearMissByWorker[idx] = ev.nearMissCount
+        updateBestMatch(ev.bestMatch)
+        const snap = getStatsSnapshot()
+        params.onProgress(snap.totalAttempts, snap.totalSpeed, snap.elapsedMs, snap)
+        if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('attempts limit')
       } else if (ev.type === 'sample') {
-        params.onSample?.(ev.sample, ev.workerAttemptsPerSec)
+        speedByWorker[idx] = ev.workerAttemptsPerSec
+        nearMissByWorker[idx] = ev.nearMissCount
+        updateBestMatch(ev.bestMatch)
+        const now = performance.now()
+        if (now - lastPoolSampleMs >= POOL_SAMPLE_INTERVAL_MS) {
+          lastPoolSampleMs = now
+          const snap = getStatsSnapshot()
+          const avgWorkerSpeed = Math.round(snap.totalSpeed / Math.max(1, count))
+          params.onSample?.(ev.sample, avgWorkerSpeed, snap)
+        }
       } else if (ev.type === 'found') {
         attemptsByWorker[idx] = ev.attempts
-        const total = getTotal()
-        const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
+        nearMissByWorker[idx] = ev.nearMissCount
+        updateBestMatch(ev.bestMatch)
+        const snap = getStatsSnapshot()
         try {
           const verified = verifyAndFormatMatch(ev.privateKey, ev.address)
           const lower = verified.toLowerCase()
           if (seenAddresses.has(lower)) return
           seenAddresses.add(lower)
-          params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, total, elapsedMs)
-          if (stopMode === 'matches' && seenAddresses.size >= maxMatches) {
-            finishWithReason('matched')
-            return
-          }
-          if (maxAttemptsCap > 0 && total >= maxAttemptsCap) {
-            finishWithReason('attempts limit')
-          }
+          params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, snap.totalAttempts, snap.elapsedMs)
+          if (stopMode === 'matches' && seenAddresses.size >= maxMatches) { finishWithReason('matched'); return }
+          if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('attempts limit')
         } catch (err: unknown) {
           terminateAll()
           params.onError(err instanceof Error ? err.message : 'Verification failed')
@@ -124,10 +160,7 @@ export const createVanityWorkerPool = (
     worker.postMessage({ type: 'start', patterns: params.patterns } satisfies VanityWorkerCommand)
   }
 
-  return {
-    workerCount: count,
-    stop: (): void => finishWithReason('user'),
-  }
+  return { workerCount: count, stop: (): void => finishWithReason('user'), getStatsSnapshot }
 }
 
 export const runVanityBenchmark = (params: {
@@ -140,35 +173,12 @@ export const runVanityBenchmark = (params: {
   const durationSec = Math.max(1, Math.round((params.durationMs ?? 3000) / 1000))
   let latestRate = 0
   const pool = createVanityWorkerPool({
-    patterns: [
-      {
-        id: 'bench',
-        mode: 'prefix',
-        label: 'Benchmark',
-        cleanPrefix: 'ffffffffffff',
-        cleanSuffix: '',
-        length: 12,
-        freeChars: false,
-        caseSensitive: false,
-      },
-    ],
-    workerCount: params.workerCount,
-    stopMode: 'duration',
-    targetSeconds: durationSec,
-    maxRunSeconds: durationSec,
-    spawnWorker: params.spawnWorker,
-    onProgress: (_total, rate, elapsed) => {
-      if (rate > 0) latestRate = rate
-      params.onUpdate?.(rate, elapsed)
-    },
+    patterns: [{ id: 'bench', mode: 'prefix', label: 'Benchmark', cleanPrefix: 'ffffffffffff', cleanSuffix: '', length: 12, freeChars: false, caseSensitive: false }],
+    workerCount: params.workerCount, stopMode: 'duration', targetSeconds: durationSec, maxRunSeconds: durationSec, spawnWorker: params.spawnWorker,
+    onProgress: (_total, rate, elapsed) => { if (rate > 0) latestRate = rate; params.onUpdate?.(rate, elapsed) },
     onFound: () => {},
-    onStopped: (total, elapsedMs) => {
-      const computed = elapsedMs > 0 ? Math.round((total / elapsedMs) * 1000) : latestRate
-      params.onComplete(Math.max(1000, computed || latestRate))
-    },
-    onError: () => {
-      params.onComplete(Math.max(1000, latestRate))
-    },
+    onStopped: (_total, _elapsedMs, _reason, snap) => params.onComplete(Math.max(1000, snap?.totalSpeed || latestRate)),
+    onError: () => params.onComplete(Math.max(1000, latestRate)),
   })
   return { cancel: () => pool.stop() }
 }

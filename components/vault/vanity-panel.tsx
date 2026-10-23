@@ -1,35 +1,27 @@
-// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with Quick Patterns, Word-to-Hex, Presets, History tab, and Safeguards
+// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with URL prefill/sync, Quick Patterns, Word-to-Hex, Presets, History, and Safeguards
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, History, Play, RotateCcw, Sparkles, Square } from 'lucide-react'
 import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vault/vanity-activity-log'
 import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
+import { VanityLinkBar } from '@/components/vault/vanity-link-bar'
 import { VanityPatternList } from '@/components/vault/vanity-pattern-list'
 import { VanityQuickPatterns } from '@/components/vault/vanity-quick-patterns'
 import { VanityResultsList, type VanityMatchEntry } from '@/components/vault/vanity-results-list'
 import { VanitySafeguardsBar } from '@/components/vault/vanity-safeguards-bar'
 import { VanityWordToHex } from '@/components/vault/vanity-word-to-hex'
-import {
-  compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
-  getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS,
-  type VanityPatternInput, type VanityStopMode, type VanityStopReason,
-} from '@/lib/vanity'
+import { compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityStopMode, type VanityStopReason } from '@/lib/vanity'
 import { createVanityWorkerPool, runVanityBenchmark } from '@/lib/vanity-pool'
-import {
-  loadVanityHistory, loadVanityPresets, saveVanityHistory, saveVanityPresets,
-  syncPresetsToAppSettings, type QuickChipMode, type SavedVanityPreset, type VanityRunHistoryEntry,
-} from '@/lib/vanity-presets'
+import { loadVanityHistory, loadVanityPresets, saveVanityHistory, saveVanityPresets, syncPresetsToAppSettings, type QuickChipMode, type SavedVanityPreset, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
+import type { VanityUrlParseResult } from '@/lib/vanity-url'
 
 type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
 const DEFAULT_BASELINE_SPEED_PER_WORKER = 45000
 
 export const VanityPanel = (): React.ReactElement => {
   const [activeTab, setActiveTab] = useState<'generator' | 'history'>('generator')
-  const [patterns, setPatterns] = useState<VanityPatternInput[]>([
-    { id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' },
-    { id: 'pat-1', mode: 'suffix', prefix: '', suffix: 'beef' },
-  ])
+  const [patterns, setPatterns] = useState<VanityPatternInput[]>([{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }, { id: 'pat-1', mode: 'suffix', prefix: '', suffix: 'beef' }])
   const [workerCount, setWorkerCount] = useState<number>(() => getDefaultWorkerCount())
   const [stopMode, setStopMode] = useState<VanityStopMode>('matches')
   const [targetMatches, setTargetMatches] = useState<number>(5)
@@ -70,31 +62,32 @@ export const VanityPanel = (): React.ReactElement => {
   useEffect(() => { isLogPausedRef.current = isLogPaused }, [isLogPaused])
   const spawnWorker = useCallback(() => new Worker(new URL('@/lib/vanity-worker.ts', import.meta.url), { type: 'module' }), [])
 
+  const handleRunBenchmark = useCallback((): void => {
+    benchRef.current?.cancel(); setIsBenchmarking(true)
+    benchRef.current = runVanityBenchmark({ workerCount, durationMs: 3000, spawnWorker, onUpdate: (r) => { if (r > 0) setMeasuredSpeed(r) }, onComplete: (s) => { setMeasuredSpeed(s); setIsBenchmarking(false); benchRef.current = null } })
+  }, [workerCount, spawnWorker])
+
   useEffect(() => {
     benchRef.current?.cancel()
-    benchRef.current = runVanityBenchmark({
-      workerCount, durationMs: 3000, spawnWorker,
-      onUpdate: (rate) => { if (rate > 0) setMeasuredSpeed(rate) },
-      onComplete: (speed) => { setMeasuredSpeed(speed); setIsBenchmarking(false); benchRef.current = null },
-    })
+    benchRef.current = runVanityBenchmark({ workerCount, durationMs: 3000, spawnWorker, onUpdate: (r) => { if (r > 0) setMeasuredSpeed(r) }, onComplete: (s) => { setMeasuredSpeed(s); setIsBenchmarking(false); benchRef.current = null } })
     return () => { benchRef.current?.cancel(); benchRef.current = null }
   }, [workerCount, spawnWorker])
 
-  const handleRunBenchmark = useCallback((): void => {
-    benchRef.current?.cancel(); setIsBenchmarking(true)
-    benchRef.current = runVanityBenchmark({
-      workerCount, durationMs: 3000, spawnWorker,
-      onUpdate: (rate) => { if (rate > 0) setMeasuredSpeed(rate) },
-      onComplete: (speed) => { setMeasuredSpeed(speed); setIsBenchmarking(false); benchRef.current = null },
-    })
-  }, [workerCount, spawnWorker])
-
   const handleStopAll = useCallback((): void => {
-    benchRef.current?.cancel(); benchRef.current = null; setIsBenchmarking(false)
-    poolRef.current?.stop(); poolRef.current = null
+    benchRef.current?.cancel(); benchRef.current = null; setIsBenchmarking(false); poolRef.current?.stop(); poolRef.current = null
     if (rafIdRef.current !== null) { cancelAnimationFrame(rafIdRef.current); rafIdRef.current = null }
   }, [])
   useEffect(() => () => handleStopAll(), [handleStopAll])
+
+  const handleApplyParsedUrl = useCallback((parsed: VanityUrlParseResult): void => {
+    setConfirmedOver24h(false)
+    if (parsed.patterns?.length) setPatterns(parsed.patterns)
+    if (parsed.workerCount !== undefined) setWorkerCount(parsed.workerCount)
+    if (parsed.stopMode !== undefined) setStopMode(parsed.stopMode)
+    if (parsed.targetMatches !== undefined) setTargetMatches(parsed.targetMatches)
+    if (parsed.maxRunMinutes !== undefined) setMaxRunMinutes(parsed.maxRunMinutes)
+    if (parsed.maxAttemptsCap !== undefined) setMaxAttemptsCap(parsed.maxAttemptsCap)
+  }, [])
 
   const validation = useMemo(() => compileVanityConfig({ patterns }), [patterns])
   const expectedAttempts = validation.combinedExpectedAttempts
@@ -105,14 +98,15 @@ export const VanityPanel = (): React.ReactElement => {
   const exceeds30d = meanSeconds > MAX_ALLOWED_EXPECTED_SECONDS
   const startBlockedBySafeguard = exceeds30d || (exceeds24h && !confirmedOver24h)
   const probReadout = useMemo(() => formatProbabilityReadout(attempts, expectedAttempts), [attempts, expectedAttempts])
+  const expectedMatches = attempts / Math.max(1, expectedAttempts)
+  const shareState = useMemo(() => ({ patterns, workerCount, stopMode, targetMatches, maxRunMinutes, maxAttemptsCap }), [patterns, workerCount, stopMode, targetMatches, maxRunMinutes, maxAttemptsCap])
 
   const handleAddPatternChip = (hex: string, mode: QuickChipMode): void => {
     setConfirmedOver24h(false)
     const entry: VanityPatternInput = { id: `pat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '' }
     setPatterns((prev) => {
       const emptyIdx = prev.findIndex((p) => !p.prefix && !p.suffix && !p.freeChars)
-      if (emptyIdx !== -1) return prev.map((item, i) => (i === emptyIdx ? entry : item))
-      return prev.length >= MAX_VANITY_PATTERNS ? prev : [...prev, entry]
+      return emptyIdx !== -1 ? prev.map((item, i) => (i === emptyIdx ? entry : item)) : prev.length >= MAX_VANITY_PATTERNS ? prev : [...prev, entry]
     })
   }
 
@@ -120,32 +114,32 @@ export const VanityPanel = (): React.ReactElement => {
     if (!validation.valid) { setErrorMessage(validation.error); return }
     if (exceeds30d) { setErrorMessage('Pattern too hard for the browser, shorten it'); return }
     if (exceeds24h && !confirmedOver24h) { setErrorMessage('Confirm the >24h expected time checkbox before starting.'); return }
-    handleStopAll(); runMatchesCountRef.current = 0
-    setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setStatus('running')
+    handleStopAll(); runMatchesCountRef.current = 0; ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0
+    setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setResults([]); setLogLines([]); setBestMatch(null); setNearMissCount(0); setStatus('running')
     const snapshotPatterns = [...patterns]
     const snapshotSummary = validation.compiledPatterns.map((c) => c.label).join(' | ')
     const snapshotModes = Array.from(new Set(validation.compiledPatterns.map((c) => c.mode))).join(', ')
 
     poolRef.current = createVanityWorkerPool({
-      patterns: validation.compiledPatterns, workerCount, stopMode, targetMatches, targetSeconds,
-      maxRunSeconds: maxRunMinutes * 60, maxAttempts: maxAttemptsCap, spawnWorker,
-      onProgress: (total, rate, elapsed) => { setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed); if (rate > 0) setMeasuredSpeed(rate) },
-      onSample: (sample, wSpeed) => {
-        workerSpeedRef.current = wSpeed
-        if (sample.isNearMiss) nearMissRef.current += 1
-        if (!bestMatchRef.current || sample.matchedPrefixLen > bestMatchRef.current.len) bestMatchRef.current = { len: sample.matchedPrefixLen, targetLen: sample.targetLen, address: sample.address }
+      patterns: validation.compiledPatterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunSeconds: maxRunMinutes * 60, maxAttempts: maxAttemptsCap, spawnWorker,
+      onProgress: (total, rate, elapsed, stats) => {
+        setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed); if (rate > 0) setMeasuredSpeed(rate)
+        if (stats) {
+          nearMissRef.current = stats.totalNearMisses; setNearMissCount(stats.totalNearMisses)
+          if (stats.bestMatch) { bestMatchRef.current = { len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address }; setBestMatch({ ...bestMatchRef.current }) }
+        }
+      },
+      onSample: (sample, wSpeed, stats) => {
+        workerSpeedRef.current = wSpeed; nearMissRef.current = stats.totalNearMisses
+        if (stats.bestMatch) bestMatchRef.current = { len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address }
         if (!isLogPausedRef.current) {
-          sampleIdRef.current += 1
-          const now = new Date()
+          sampleIdRef.current += 1; const now = new Date()
           ringBufferRef.current = [{ id: sampleIdRef.current, timeText: `${now.toTimeString().slice(0, 8)}.${now.getMilliseconds().toString().padStart(3, '0')}`, ...sample }, ...ringBufferRef.current.slice(0, 49)]
         }
         if (rafIdRef.current === null) {
           rafIdRef.current = window.requestAnimationFrame((now) => {
-            rafIdRef.current = null
-            if (now - lastRafFlushMsRef.current < 200) return
-            lastRafFlushMsRef.current = now
-            setLogLines([...ringBufferRef.current]); setBestMatch(bestMatchRef.current ? { ...bestMatchRef.current } : null)
-            setWorkerSpeed(workerSpeedRef.current); setNearMissCount(nearMissRef.current)
+            rafIdRef.current = null; if (now - lastRafFlushMsRef.current < 200) return; lastRafFlushMsRef.current = now
+            setLogLines([...ringBufferRef.current]); setBestMatch(bestMatchRef.current ? { ...bestMatchRef.current } : null); setWorkerSpeed(workerSpeedRef.current); setNearMissCount(nearMissRef.current)
           })
         }
       },
@@ -153,9 +147,10 @@ export const VanityPanel = (): React.ReactElement => {
         runMatchesCountRef.current += 1; setAttempts(total); setElapsedMs(elapsed)
         setResults((prev) => prev.some((r) => r.address.toLowerCase() === address.toLowerCase()) ? prev : [{ id: `match-${Date.now()}-${prev.length}`, address, privateKey, matchedPattern, highlightRanges, attempts: total, elapsedMs: elapsed }, ...prev])
       },
-      onStopped: (total, elapsed, reason) => {
+      onStopped: (total, elapsed, reason, stats) => {
         setAttempts(total); setElapsedMs(elapsed); setStopReason(reason); setStatus('stopped')
-        const speed = elapsed > 0 ? Math.round((total / elapsed) * 1000) : effectiveSpeed
+        if (stats) { setNearMissCount(stats.totalNearMisses); if (stats.bestMatch) setBestMatch({ len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address }) }
+        const speed = stats?.totalSpeed || (elapsed > 0 ? Math.round((total / elapsed) * 1000) : effectiveSpeed)
         setHistory((prev) => saveVanityHistory([{ id: `run-${Date.now()}`, timestamp: new Date().toISOString(), patterns: snapshotPatterns, patternSummary: snapshotSummary, mode: snapshotModes, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: total, durationMs: elapsed, speed, stopReason: reason, matchCount: runMatchesCountRef.current }, ...prev]))
       },
       onError: (msg) => { setErrorMessage(msg); setStatus('error') },
@@ -164,6 +159,7 @@ export const VanityPanel = (): React.ReactElement => {
 
   return (
     <div className="space-y-5">
+      <VanityLinkBar shareState={shareState} savedPresets={presets} onApplyParsedUrl={handleApplyParsedUrl} />
       <div className="flex items-center justify-between border-b border-slate-800 pb-3">
         <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1 gap-1">
           <button type="button" onClick={() => setActiveTab('generator')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${activeTab === 'generator' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-slate-100'}`}><Sparkles className="w-3.5 h-3.5" /><span>Vanity Generator</span></button>
@@ -188,10 +184,11 @@ export const VanityPanel = (): React.ReactElement => {
             </div>
           </section>
           <section className="p-5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono"><span>Cumulative Probability: {probReadout.text} (1 in {expectedAttempts.toLocaleString()})</span><span>Mean: {formatDurationEta(meanSeconds)} · Median: {formatDurationEta(medianSeconds)}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono"><span>Cumulative Probability: {probReadout.text} (1 in {expectedAttempts.toLocaleString()}) · Expected Matches: {expectedMatches.toFixed(3)}</span><span>Mean: {formatDurationEta(meanSeconds)} · Median: {formatDurationEta(medianSeconds)}</span></div>
             <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800"><div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${probReadout.barPct}%` }} /></div>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1 font-mono tabular-nums text-xs">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 pt-1 font-mono tabular-nums text-xs">
               <div><span className="text-slate-400 block">Matches Found</span><strong className="text-sm text-emerald-400">{results.length}</strong></div>
+              <div><span className="text-slate-400 block">Expected Matches</span><strong className="text-sm text-violet-300">{expectedMatches.toFixed(3)}</strong></div>
               <div><span className="text-slate-400 block">Attempts</span><strong className="text-sm text-slate-100">{attempts.toLocaleString()}</strong></div>
               <div><span className="text-slate-400 block">Speed</span><strong className="text-sm text-sky-300">{attemptsPerSecond > 0 ? `${attemptsPerSecond.toLocaleString()} /s` : `~${effectiveSpeed.toLocaleString()} /s`}</strong></div>
               <div><span className="text-slate-400 block">Stop Reason</span><strong className="text-sm text-slate-100">{stopReason ?? '—'}</strong></div>
@@ -199,7 +196,7 @@ export const VanityPanel = (): React.ReactElement => {
             </div>
           </section>
           <VanityActivityLog lines={logLines} bestMatch={bestMatch} workerAttemptsPerSec={workerSpeed} nearMissCount={nearMissCount} isLogPaused={isLogPaused} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0) }} />
-          <VanityResultsList results={results} onClearResults={() => setResults([])} />
+          <VanityResultsList results={results} isGeneratorRunning={status === 'running'} onClearResults={() => setResults([])} />
         </>
       )}
     </div>

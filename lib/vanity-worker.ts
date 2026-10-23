@@ -27,7 +27,7 @@ const runBatch = (): void => {
   if (!isRunning || !stepper) return
 
   try {
-    const { matches, bestSample, attemptsDone } = stepper.stepBatch(
+    const { matches, bestSample, bestMatchOverall, nearMissCount, attemptsDone } = stepper.stepBatch(
       activePatterns,
       BATCH_SIZE
     )
@@ -44,6 +44,8 @@ const runBatch = (): void => {
         type: 'sample',
         sample: bestSample,
         workerAttemptsPerSec: attemptsPerSecond,
+        nearMissCount,
+        bestMatch: bestMatchOverall,
       })
     }
 
@@ -56,6 +58,8 @@ const runBatch = (): void => {
         highlightRanges: m.highlightRanges,
         attempts: baseAttempts + m.stepIndex,
         elapsedMs,
+        nearMissCount,
+        bestMatch: bestMatchOverall,
       })
     }
 
@@ -66,6 +70,8 @@ const runBatch = (): void => {
         attempts: totalAttempts,
         attemptsPerSecond,
         elapsedMs,
+        nearMissCount,
+        bestMatch: bestMatchOverall,
       })
     }
   } catch (err: unknown) {
@@ -93,7 +99,7 @@ globalThis.onmessage = (e: MessageEvent<VanityWorkerCommand>): void => {
     }
     stepper = null
     const elapsedMs = startTimeMs ? Math.round(performance.now() - startTimeMs) : 0
-    emit({ type: 'stopped', attempts: totalAttempts, elapsedMs })
+    emit({ type: 'stopped', attempts: totalAttempts, elapsedMs, nearMissCount: 0, bestMatch: null })
     return
   }
 
