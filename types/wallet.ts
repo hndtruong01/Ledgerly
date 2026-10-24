@@ -1,7 +1,11 @@
-// types/wallet.ts — Domain types for wallets, batches registry, derivation, chains, ERC-20 tokens, backups, and MongoDB sync
+// types/wallet.ts — Domain types for wallets, chainFamily ('evm' | 'bitcoin'), Bitcoin address types, batches registry, ERC-20 tokens, backups, and MongoDB sync
 
+import type { BitcoinAddressType } from '@/lib/btc'
+
+export type { BitcoinAddressType }
+export type ChainFamily = 'evm' | 'bitcoin'
 export type BuiltinChainId = 'ethereum' | 'bnb' | 'polygon' | 'arbitrum' | 'base'
-export type SupportedChain = BuiltinChainId | (string & {})
+export type SupportedChain = BuiltinChainId | 'bitcoin' | (string & {})
 export type MnemonicWordCount = 12 | 24
 export type ChainRpcMap = Record<string, string>
 export type SyncStatus = 'online' | 'offline' | 'syncing'
@@ -23,6 +27,8 @@ export interface PersistedBalanceSnapshot {
   blockNumber: number | null
   checkedAt: string
   lastErrorAt?: string
+  confirmedSats?: number
+  unconfirmedSats?: number
 }
 
 export interface ChainConfig {
@@ -46,12 +52,15 @@ export interface WalletBatchRecord {
   createdAt: string
   count: number
   secretType: WalletType
+  chainFamily: ChainFamily
+  addressType?: BitcoinAddressType
   backupStatus: 'not_backed_up' | 'exported'
   exportedAt: string | null
 }
 
 export interface Wallet {
   id: string; label: string; batchId?: string; batchTag?: string; chain: string
+  chainFamily: ChainFamily; addressType?: BitcoinAddressType
   address: string; derivationPath: string; type: WalletType; createdAt: string
   hasSecret: boolean; exportedAt?: string | null; verifiedRestore?: boolean
   balance?: PersistedBalanceSnapshot | null
@@ -62,8 +71,8 @@ export interface PersistedWalletRecord extends Wallet {
 }
 
 export interface TrackedAddress {
-  id: string; label: string; chain: string; address: string
-  derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
+  id: string; label: string; chain: string; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
+  address: string; derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
   tracked: boolean; createdAt: string; balance?: PersistedBalanceSnapshot | null
 }
 
@@ -83,13 +92,14 @@ export interface TokenBalanceEntry {
 }
 
 export interface WalletSecretPayload {
-  id: string; type: WalletType; secret: string; seedPhrase?: string; privateKey?: string
+  id: string; type: WalletType; secret: string; seedPhrase?: string; privateKey?: string; wif?: string
 }
 
 export interface CreateWalletInput {
   id?: string; label: string; labelPrefix?: string; batchId?: string; index?: number
-  batchTag?: string; chain: string; address: string; derivationPath?: string
-  type?: WalletType; secret?: string; seedPhrase?: string; privateKey?: string
+  batchTag?: string; chain: string; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
+  address: string; derivationPath?: string; type?: WalletType
+  secret?: string; seedPhrase?: string; privateKey?: string; wif?: string
   isAutoSave?: boolean; autoSaveEnabled?: boolean; balance?: PersistedBalanceSnapshot | null
 }
 
@@ -150,8 +160,8 @@ export interface WalletStoreState {
   uploadLocalAddressesOnce: () => Promise<void>
   addWallet: (input: CreateWalletInput) => Promise<Wallet>
   addWatchAddress: (input: {
-    label: string; chain: string; address: string; batchTag?: string
-    track?: boolean; balance?: PersistedBalanceSnapshot | null
+    label: string; chain: string; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
+    address: string; batchTag?: string; track?: boolean; balance?: PersistedBalanceSnapshot | null
   }) => Promise<TrackedAddress>
   updateWalletLabel: (id: string, label: string) => Promise<void>
   updateAddressBalance: (params: {

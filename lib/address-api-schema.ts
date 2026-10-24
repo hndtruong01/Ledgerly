@@ -1,6 +1,7 @@
 // lib/address-api-schema.ts — Validation schemas, secret guard, and balance snapshot merger for /api/addresses
 
 import { z } from 'zod'
+import { isValidBitcoinAddress } from '@/lib/btc'
 import type { WalletAddressDocument } from '@/lib/db/mongo'
 import type { PersistedBalanceSnapshot, PersistedBalanceStatus, RemoteAddressDto } from '@/types/wallet'
 
@@ -9,6 +10,7 @@ const FORBIDDEN_SECRET_KEYS = [
   'mnemonic',
   'seedPhrase',
   'privateKey',
+  'wif',
   'seed',
   'encryptedSecret',
   'encryptedSecrets',
@@ -16,6 +18,11 @@ const FORBIDDEN_SECRET_KEYS = [
 ]
 
 const evmAddressRegex = /^0x[a-fA-F0-9]{40}$/
+
+const isValidPublicChainAddress = (val: string): boolean => {
+  const clean = val.trim()
+  return evmAddressRegex.test(clean) || isValidBitcoinAddress(clean)
+}
 
 const tokenAmountSchema = z.union([
   z
@@ -46,6 +53,8 @@ export const balanceSnapshotSchema = z
     blockNumber: z.number().int().nonnegative().nullable(),
     checkedAt: z.string().min(1).max(64),
     lastErrorAt: z.string().min(1).max(64).optional(),
+    confirmedSats: z.number().int().optional(),
+    unconfirmedSats: z.number().int().optional(),
   })
   .strict()
 
@@ -54,7 +63,7 @@ export const createAddressSchema = z
     id: z.string().min(1).optional(),
     label: z.string().min(1).max(120),
     chain: z.string().min(1).max(60),
-    address: z.string().regex(evmAddressRegex, 'Invalid EVM address format'),
+    address: z.string().refine(isValidPublicChainAddress, 'Invalid EVM or Bitcoin address format'),
     tracked: z.boolean().default(true),
     balance: balanceSnapshotSchema.nullable().optional(),
   })
@@ -64,7 +73,7 @@ export const updateAddressSchema = z
   .object({
     id: z.string().min(1).optional(),
     chain: z.string().min(1).max(60).optional(),
-    address: z.string().regex(evmAddressRegex, 'Invalid EVM address format').optional(),
+    address: z.string().refine(isValidPublicChainAddress, 'Invalid EVM or Bitcoin address format').optional(),
     label: z.string().min(1).max(120).optional(),
     tracked: z.boolean().optional(),
     balance: balanceSnapshotSchema.optional(),
@@ -101,6 +110,8 @@ export const mergePersistedBalanceSnapshot = (
       blockNumber: existing.blockNumber ?? incoming.blockNumber,
       checkedAt: existing.checkedAt || incoming.checkedAt,
       lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString(),
+      ...(existing.confirmedSats !== undefined ? { confirmedSats: existing.confirmedSats } : {}),
+      ...(existing.unconfirmedSats !== undefined ? { unconfirmedSats: existing.unconfirmedSats } : {}),
     }
   }
   return {
@@ -111,6 +122,8 @@ export const mergePersistedBalanceSnapshot = (
     endpoint: incoming.endpoint,
     blockNumber: incoming.blockNumber,
     checkedAt: incoming.checkedAt,
+    ...(incoming.confirmedSats !== undefined ? { confirmedSats: incoming.confirmedSats } : {}),
+    ...(incoming.unconfirmedSats !== undefined ? { unconfirmedSats: incoming.unconfirmedSats } : {}),
     ...(isFailed
       ? { lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString() }
       : incoming.lastErrorAt

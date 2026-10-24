@@ -1,4 +1,4 @@
-// components/vault/batch-generator-section.tsx — Web Worker offline batch generator (Quantity, Duration, Until I stop) with 1000 rolling buffer & 300 MB heap guard
+// components/vault/batch-generator-section.tsx — Web Worker offline batch generator (EVM & Bitcoin, single-format batches, 1000 rolling buffer & 300 MB heap guard)
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -11,16 +11,18 @@ import { CustomPoolPanel } from '@/components/vault/custom-pool-panel'
 import { retainRollingBufferWithPinned } from '@/lib/batch-export'
 import type { BatchGeneratorCommand, BatchGeneratorEvent, BatchRunMode, BatchSecretType, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
+import { BITCOIN_DEFAULT_PATHS, type BitcoinAddressType } from '@/lib/btc'
 import { analyzeCustomWordPool, computeCustomPoolEntropyBits, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { RAW_PRIVATE_KEY_ENTROPY_BITS } from '@/lib/secp256k1-key'
 import { useWalletStore } from '@/store/wallets'
-import type { MnemonicWordCount } from '@/types/wallet'
+import type { ChainFamily, MnemonicWordCount } from '@/types/wallet'
 
 const MAX_LOG_LINES = 50, LOG_RENDER_INTERVAL_MS = 200, SHOW_SEEDS_TIMEOUT_SEC = 60, ROLLING_BUFFER_CAP = 1000, HEAP_LIMIT_BYTES = 300 * 1024 * 1024
 export const WORDLIST_RUNS_STORAGE_KEY = 'ledgerly.wordlist.runs.v1'
 
 export interface WordlistBatchRunSummary {
   id: string; timestamp: string; runMode: BatchRunMode; secretType: BatchSecretType
+  chainFamily?: ChainFamily; addressType?: BitcoinAddressType
   generated: number; valid: number; elapsedMs: number; labelPrefix: string
 }
 
@@ -44,6 +46,8 @@ const STATUS_PILL_STYLES: Record<BatchGeneratorStatus, string> = {
 }
 
 export const BatchGeneratorSection = (): React.ReactElement => {
+  const [chainFamily, setChainFamilyState] = useState<ChainFamily>('evm')
+  const [addressType, setAddressTypeState] = useState<BitcoinAddressType>('p2wpkh')
   const [secretType, setSecretType] = useState<BatchSecretType>('seed'), [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
   const [runMode, setRunMode] = useState<BatchRunMode>('quantity'), [targetQuantity, setTargetQuantity] = useState<number>(50), [targetDuration, setTargetDuration] = useState<number>(10)
   const [throttle, setThrottle] = useState<BatchThrottle>('Medium'), [autoSave, setAutoSave] = useState<boolean>(false), [labelPrefix, setLabelPrefix] = useState<string>('Batch-Wallet-')
@@ -59,9 +63,27 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   const [showSeeds, setShowSeeds] = useState<boolean>(false), [showSeedsRemainingSec, setShowSeedsRemainingSec] = useState<number>(SHOW_SEEDS_TIMEOUT_SEC)
 
   const workerRef = useRef<Worker | null>(null), autoSaveRef = useRef<boolean>(autoSave), prefixRef = useRef<string>(labelPrefix), batchIdRef = useRef<string>(activeBatchId)
+  const chainFamilyRef = useRef<ChainFamily>(chainFamily), addressTypeRef = useRef<BitcoinAddressType>(addressType)
   const isLogPausedRef = useRef<boolean>(isLogPaused), showSeedsRef = useRef<boolean>(showSeeds), stopOnMatchRef = useRef<boolean>(stopOnMatch), soundAlertRef = useRef<boolean>(soundAlert)
   const targetSetRef = useRef<Set<string>>(new Set()), pinnedIndicesRef = useRef<ReadonlySet<number>>(new Set()), ringBufferRef = useRef<BatchActivityLogLine[]>([])
   const logSeqRef = useRef<number>(0), rafIdRef = useRef<number | null>(null), lastLogFlushMsRef = useRef<number>(0)
+
+  const resetBatchForFormatChange = useCallback((nextFamily: ChainFamily, nextAddrType: BitcoinAddressType): void => {
+    const freshBatchId = createBatchId()
+    batchIdRef.current = freshBatchId; setActiveBatchId(freshBatchId)
+    chainFamilyRef.current = nextFamily; addressTypeRef.current = nextAddrType
+    pinnedIndicesRef.current = new Set(); setResults([]); setDroppedCount(0); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setSavedCount(0)
+  }, [])
+
+  const handleSetChainFamily = useCallback((cf: ChainFamily): void => {
+    if (cf === chainFamily) return
+    setChainFamilyState(cf); resetBatchForFormatChange(cf, addressType)
+  }, [chainFamily, addressType, resetBatchForFormatChange])
+
+  const handleSetAddressType = useCallback((at: BitcoinAddressType): void => {
+    if (at === addressType) return
+    setAddressTypeState(at); resetBatchForFormatChange(chainFamily, at)
+  }, [addressType, chainFamily, resetBatchForFormatChange])
 
   const disableShowSeedsAndScrub = useCallback((): void => {
     showSeedsRef.current = false; setShowSeeds(false); setShowSeedsRemainingSec(SHOW_SEEDS_TIMEOUT_SEC)
@@ -79,9 +101,10 @@ export const BatchGeneratorSection = (): React.ReactElement => {
 
   useEffect(() => {
     autoSaveRef.current = autoSave; prefixRef.current = labelPrefix; batchIdRef.current = activeBatchId; isLogPausedRef.current = isLogPaused
+    chainFamilyRef.current = chainFamily; addressTypeRef.current = addressType
     showSeedsRef.current = showSeeds; stopOnMatchRef.current = stopOnMatch; soundAlertRef.current = soundAlert
     targetSetRef.current = new Set(selectedTargets.map((a) => a.toLowerCase()))
-  }, [autoSave, labelPrefix, activeBatchId, isLogPaused, showSeeds, stopOnMatch, soundAlert, selectedTargets])
+  }, [autoSave, labelPrefix, activeBatchId, chainFamily, addressType, isLogPaused, showSeeds, stopOnMatch, soundAlert, selectedTargets])
 
   useEffect(() => {
     if (!showSeeds) return
@@ -97,7 +120,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
     const onVis = (): void => { if (document.visibilityState === 'hidden') disableShowSeedsAndScrub() }
     const onUnload = (): void => { disableShowSeedsAndScrub(); terminateWorkerNow() }
     document.addEventListener('visibilitychange', onVis); window.addEventListener('pagehide', onUnload); window.addEventListener('beforeunload', onUnload)
-    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', onUnload); window.removeEventListener('beforeunload', onUnload); ringBufferRef.current = []; terminateWorkerNow() }
+    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', onUnload); window.addEventListener('beforeunload', onUnload); ringBufferRef.current = []; terminateWorkerNow() }
   }, [disableShowSeedsAndScrub, terminateWorkerNow])
 
   const handleToggleShowSeeds = (): void => {
@@ -176,11 +199,20 @@ export const BatchGeneratorSection = (): React.ReactElement => {
           }
           if (autoSaveRef.current) {
             const add = useWalletStore.getState().addWallet, prefix = prefixRef.current.trim().replace(/[-_\s]+$/, '') || 'Batch-Wallet', runBatchId = batchIdRef.current
+            const fam = chainFamilyRef.current, addrT = addressTypeRef.current
             void (async () => {
               for (const item of taggedItems) {
                 try {
                   const canonicalLabel = formatCanonicalWalletLabel(prefix, runBatchId, item.index)
-                  await add({ label: canonicalLabel, labelPrefix: prefix, batchId: runBatchId, index: item.index, batchTag: prefix, chain: 'ethereum', address: item.address, derivationPath: item.secretType === 'private-key' ? 'key/secp256k1' : "m/44'/60'/0'/0/0", type: item.secretType === 'private-key' ? 'key' : 'seed', ...(item.secretType === 'private-key' ? { privateKey: item.phrase } : { seedPhrase: item.phrase }), isAutoSave: true, autoSaveEnabled: autoSaveRef.current })
+                  const isKey = item.secretType === 'private-key'
+                  const defaultPath = fam === 'bitcoin' ? (isKey ? `wif/${addrT}` : BITCOIN_DEFAULT_PATHS[addrT].replace('{index}', '0')) : (isKey ? 'key/secp256k1' : "m/44'/60'/0'/0/0")
+                  await add({
+                    label: canonicalLabel, labelPrefix: prefix, batchId: runBatchId, index: item.index, batchTag: prefix,
+                    chain: fam === 'bitcoin' ? 'bitcoin' : 'ethereum', chainFamily: fam, ...(fam === 'bitcoin' ? { addressType: addrT } : {}),
+                    address: item.address, derivationPath: item.derivationPath ?? defaultPath, type: isKey ? 'key' : 'seed',
+                    ...(isKey ? (fam === 'bitcoin' ? { wif: item.phrase } : { privateKey: item.phrase }) : { seedPhrase: item.phrase }),
+                    isAutoSave: true, autoSaveEnabled: autoSaveRef.current,
+                  })
                   setSavedCount((c) => c + 1)
                 } catch {}
               }
@@ -190,28 +222,29 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       } else if (ev.type === 'completed') {
         setLiveCount(ev.count); setTotalAttempts(ev.totalAttempts); setAttemptsPerValid(ev.attemptsPerValid); setElapsedMs(ev.elapsedMs)
         setSpeedPerSec(ev.elapsedMs > 0 ? Math.round((ev.totalAttempts / ev.elapsedMs) * 1000) : 0)
-        recordWordlistRunSummary({ id: batchIdRef.current, timestamp: new Date().toISOString(), runMode, secretType, generated: ev.totalAttempts, valid: ev.count, elapsedMs: ev.elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' })
+        recordWordlistRunSummary({ id: batchIdRef.current, timestamp: new Date().toISOString(), runMode, secretType, chainFamily: chainFamilyRef.current, ...(chainFamilyRef.current === 'bitcoin' ? { addressType: addressTypeRef.current } : {}), generated: ev.totalAttempts, valid: ev.count, elapsedMs: ev.elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' })
         disableShowSeedsAndScrub(); setLogLines([...ringBufferRef.current]); setStatus(ev.reason === 'stopped' ? 'Stopped' : 'Done'); terminateWorkerNow()
       } else if (ev.type === 'error') {
         disableShowSeedsAndScrub(); setStatus('Stopped'); terminateWorkerNow()
       }
     }
 
-    worker.postMessage({ type: 'start', secretType, wordCount, runMode, targetQuantity: Math.min(1000, Math.max(1, targetQuantity)), targetDurationSeconds: Math.min(60, Math.max(1, targetDuration)), throttle, sourceMode, customPool: poolAnalysis.distinctValidWords, allowRepeats, targetAddresses: selectedTargets, includeSeedsInSample: showSeedsRef.current } satisfies BatchGeneratorCommand)
+    worker.postMessage({ type: 'start', chainFamily, addressType, secretType, wordCount, runMode, targetQuantity: Math.min(1000, Math.max(1, targetQuantity)), targetDurationSeconds: Math.min(60, Math.max(1, targetDuration)), throttle, sourceMode, customPool: poolAnalysis.distinctValidWords, allowRepeats, targetAddresses: selectedTargets, includeSeedsInSample: showSeedsRef.current } satisfies BatchGeneratorCommand)
   }
 
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">BIP-39 &amp; Raw Key Batch Wallet Generator</h2>
-          <p className="text-xs text-slate-400 mt-0.5">Generates checksum-verified BIP-39 mnemonics or 256-bit CSPRNG secp256k1 private keys offline (newest 1,000 rolling buffer).</p>
+          <h2 className="text-lg font-semibold text-slate-100">BIP-39 &amp; Private Key Batch Wallet Generator (EVM &amp; Bitcoin)</h2>
+          <p className="text-xs text-slate-400 mt-0.5">Generates checksum-verified BIP-39 mnemonics or 256-bit CSPRNG secp256k1 / WIF keys offline (single format per batch, newest 1,000 rolling buffer).</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border ${STATUS_PILL_STYLES[status]}`}>
             <span className={`w-2 h-2 rounded-full ${status === 'Running' ? 'bg-sky-400 animate-pulse' : status === 'Done' ? 'bg-emerald-400' : status === 'Stopped' ? 'bg-amber-400' : 'bg-slate-400'}`} /><span>{status}</span>
           </span>
           <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums bg-slate-950 border border-slate-800 rounded-md px-3 py-1.5">
+            <span>Format: <strong className="text-amber-300">{chainFamily === 'bitcoin' ? `BTC (${addressType})` : 'EVM (0x)'}</strong></span><span className="text-slate-700">|</span>
             <span>Entropy: <strong className="text-emerald-400">{effectiveEntropyBits.toFixed(0)} bits</strong></span><span className="text-slate-700">|</span>
             <span>Generated: <strong className="text-sky-400">{liveCount.toLocaleString()}</strong></span><span className="text-slate-700">|</span>
             <span>Attempts/valid: <strong className="text-violet-400">{attemptsPerValid > 0 ? attemptsPerValid.toFixed(1) : '—'}</strong> ({totalAttempts.toLocaleString()})</span><span className="text-slate-700">|</span>
@@ -236,7 +269,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
 
       <BatchTargetMatcher selectedAddresses={selectedTargets} onChangeSelectedAddresses={setSelectedTargets} stopOnMatch={stopOnMatch} onChangeStopOnMatch={setStopOnMatch} soundAlert={soundAlert} onChangeSoundAlert={setSoundAlert} matchedItems={matchedItems} onDismissMatches={() => setMatchedItems([])} disabled={status === 'Running'} />
       {secretType === 'seed' && <CustomPoolPanel sourceMode={sourceMode} onChangeSourceMode={setSourceMode} poolText={poolText} onChangePoolText={setPoolText} allowRepeats={allowRepeats} onChangeAllowRepeats={setAllowRepeats} wordCount={wordCount} analysis={poolAnalysis} effectiveEntropyBits={effectiveEntropyBits} attemptsPerValid={attemptsPerValid} disabled={status === 'Running'} />}
-      <BatchGeneratorControls secretType={secretType} setSecretType={setSecretType} effectiveEntropyBits={effectiveEntropyBits} wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} autoSave={autoSave} setAutoSave={setAutoSave} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={handleStart} onStop={() => { terminateWorkerNow(); disableShowSeedsAndScrub(); recordWordlistRunSummary({ id: batchIdRef.current, timestamp: new Date().toISOString(), runMode, secretType, generated: totalAttempts, valid: liveCount, elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' }); setStatus('Stopped') }} />
+      <BatchGeneratorControls chainFamily={chainFamily} setChainFamily={handleSetChainFamily} addressType={addressType} setAddressType={handleSetAddressType} secretType={secretType} setSecretType={setSecretType} effectiveEntropyBits={effectiveEntropyBits} wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} autoSave={autoSave} setAutoSave={setAutoSave} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={handleStart} onStop={() => { terminateWorkerNow(); disableShowSeedsAndScrub(); recordWordlistRunSummary({ id: batchIdRef.current, timestamp: new Date().toISOString(), runMode, secretType, chainFamily, ...(chainFamily === 'bitcoin' ? { addressType } : {}), generated: totalAttempts, valid: liveCount, elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' }); setStatus('Stopped') }} />
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-400"><span>Batch Progress ({status})</span><span>{runMode === 'until-stopped' && status === 'Running' ? 'Continuous (Until I stop)' : `${progressPercent}%`}</span></div>
@@ -244,7 +277,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       </div>
 
       <BatchActivityLog lines={logLines} generatedCount={totalAttempts} validCount={liveCount} speedPerSec={speedPerSec} elapsedMs={elapsedMs} isLogPaused={isLogPaused} showSeeds={showSeeds} showSeedsRemainingSec={showSeedsRemainingSec} onToggleShowSeeds={handleToggleShowSeeds} onTogglePauseLog={() => setIsLogPaused((prev) => { const next = !prev; if (next) disableShowSeedsAndScrub(); return next })} onClearLog={() => { disableShowSeedsAndScrub(); ringBufferRef.current = []; setLogLines([]) }} />
-      <BatchGeneratorResults items={results} totalGeneratedCount={liveCount} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} batchId={activeBatchId} onPinnedIndicesChange={(pinned) => { pinnedIndicesRef.current = pinned }} onDeleteItem={(idx) => setResults((prev) => prev.filter((r) => r.index !== idx))} onClear={() => { disableShowSeedsAndScrub(); pinnedIndicesRef.current = new Set(); setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); ringBufferRef.current = []; setLogLines([]); setStatus('Idle') }} />
+      <BatchGeneratorResults items={results} chainFamily={chainFamily} addressType={addressType} totalGeneratedCount={liveCount} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} batchId={activeBatchId} onPinnedIndicesChange={(pinned) => { pinnedIndicesRef.current = pinned }} onDeleteItem={(idx) => setResults((prev) => prev.filter((r) => r.index !== idx))} onClear={() => { disableShowSeedsAndScrub(); pinnedIndicesRef.current = new Set(); setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); ringBufferRef.current = []; setLogLines([]); setStatus('Idle') }} />
     </section>
   )
 }

@@ -5,13 +5,14 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, Check, CheckCircle2, Copy, Download, EyeOff, PlusCircle, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import { HOURLY_CHECK_CAP } from '@/lib/rpc'
-import type { ChainConfig } from '@/types/wallet'
+import type { BitcoinAddressType, ChainConfig, ChainFamily } from '@/types/wallet'
 
 export const MAX_GENERATE_CHECK_PER_CLICK = 20
 export type BatchExportAction = 'csv' | 'txt' | 'copy'
 
 export interface BatchGeneratorToolbarProps {
   toolbarRef?: React.RefObject<HTMLDivElement | null>
+  chainFamily?: ChainFamily; addressType?: BitcoinAddressType
   totalCount: number; totalGeneratedCount: number; filteredCount: number; selectedCount: number
   unsavedSelectedCount: number; savedRowCount: number; showBalance: boolean; searchQuery: string
   selectedChain: string; chains: ChainConfig[]; includeTokens: boolean; hasActiveReveal: boolean
@@ -28,7 +29,8 @@ export interface BatchGeneratorToolbarProps {
 const BTN_FOCUS = 'transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70'
 
 export const BatchGeneratorToolbar = ({
-  toolbarRef, totalCount, totalGeneratedCount, filteredCount, selectedCount, unsavedSelectedCount, savedRowCount,
+  toolbarRef, chainFamily = 'evm', addressType = 'p2wpkh',
+  totalCount, totalGeneratedCount, filteredCount, selectedCount, unsavedSelectedCount, savedRowCount,
   showBalance, searchQuery, selectedChain, chains, includeTokens, hasActiveReveal, copiedId, isUnlocked,
   isGeneratorRunning, isCheckingBalances, hourlyRemaining, pendingExportAction,
   onToggleShowBalance, onChangeSearchQuery, onSelectFirstN, onSelectVisible, onInvertSelection,
@@ -39,6 +41,7 @@ export const BatchGeneratorToolbar = ({
   const totalGenerated = Math.max(totalCount, totalGeneratedCount)
   const checkBatchCount = Math.min(selectedCount, MAX_GENERATE_CHECK_PER_CLICK, hourlyRemaining)
   const checkDisabled = selectedCount === 0 || isGeneratorRunning || isCheckingBalances || hourlyRemaining <= 0
+  const isBitcoin = chainFamily === 'bitcoin'
 
   const checkTooltip = selectedCount === 0 ? 'Tick rows to check' : isGeneratorRunning ? 'Stop generator before checking balances' : hourlyRemaining <= 0 ? 'Hourly cap of 60 balance checks reached' : `Check balances for ${checkBatchCount} ticked row(s) (max 20 per click, 1 quota per address)`
 
@@ -58,6 +61,9 @@ export const BatchGeneratorToolbar = ({
           <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-sky-300 tabular-nums">
             {selectedCount} ticked (pinned)
           </span>
+          <span className={`px-2 py-0.5 rounded border font-mono text-[11px] font-semibold ${isBitcoin ? 'bg-amber-950/60 border-amber-500/40 text-amber-300' : 'bg-sky-950/60 border-sky-500/40 text-sky-300'}`}>
+            {isBitcoin ? `Bitcoin · ${addressType}` : 'EVM · secp256k1'}
+          </span>
           {savedRowCount > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-950/50 text-[11px] font-medium text-emerald-300">
               <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
@@ -68,7 +74,7 @@ export const BatchGeneratorToolbar = ({
         </div>
         <span className="inline-flex items-center gap-1 text-[11px] text-amber-300/90 font-medium">
           <AlertTriangle className="w-3 h-3 text-amber-400 shrink-0" />
-          <span>Plaintext secret warning: CSV, TXT &amp; Copy All export unencrypted seeds/keys</span>
+          <span>Plaintext secret warning: CSV, TXT &amp; Copy All export unencrypted seeds/WIF/keys</span>
         </span>
       </div>
 
@@ -111,16 +117,24 @@ export const BatchGeneratorToolbar = ({
             <span>Show balance</span>
           </label>
 
-          <select aria-label="Select chain for balance checks and saving" value={selectedChain} onChange={(e) => onSelectChain(e.target.value)} className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 cursor-pointer">
-            {chains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
-          </select>
+          {isBitcoin ? (
+            <span className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-amber-300">
+              Bitcoin (BTC · Esplora)
+            </span>
+          ) : (
+            <select aria-label="Select chain for balance checks and saving" value={selectedChain} onChange={(e) => onSelectChain(e.target.value)} className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 cursor-pointer">
+              {chains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
+            </select>
+          )}
 
           {showBalance && (
             <>
-              <label title="Default is native only (1 JSON-RPC batch POST). Tick to also query ERC-20 tokens via 1 Multicall3 aggregate3 eth_call." className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
-                <input type="checkbox" checked={includeTokens} onChange={(e) => onToggleIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
-                <span>Include tokens</span>
-              </label>
+              {!isBitcoin && (
+                <label title="Default is native only (1 JSON-RPC batch POST). Tick to also query ERC-20 tokens via 1 Multicall3 aggregate3 eth_call." className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
+                  <input type="checkbox" checked={includeTokens} onChange={(e) => onToggleIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+                  <span>Include tokens</span>
+                </label>
+              )}
               <span className="text-[11px] font-mono tabular-nums text-slate-400">
                 Quota: <strong className={hourlyRemaining > 0 ? 'text-sky-400' : 'text-rose-400'}>{hourlyRemaining}</strong>/{HOURLY_CHECK_CAP}/hr
               </span>
@@ -171,7 +185,7 @@ export const BatchGeneratorToolbar = ({
           <span className="inline-flex items-center gap-1.5 font-medium">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
             <span>
-              No rows are ticked. Confirm exporting all <strong>{filteredCount}</strong> visible wallets ({pendingExportAction.toUpperCase()}) with <strong>unencrypted plaintext secrets (seeds/private keys)</strong>?
+              No rows are ticked. Confirm exporting all <strong>{filteredCount}</strong> visible wallets ({pendingExportAction.toUpperCase()}) with <strong>unencrypted plaintext secrets (seeds/WIF/private keys)</strong>?
             </span>
           </span>
           <div className="flex items-center gap-2">
@@ -187,5 +201,3 @@ export const BatchGeneratorToolbar = ({
     </div>
   )
 }
-
-

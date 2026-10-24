@@ -1,11 +1,11 @@
-// components/vault/wallet-balance-types.ts — Unified wallet & balance row types, persisted snapshot converter, and deduplicated queued fetcher
+// components/vault/wallet-balance-types.ts — Unified wallet & balance row types (EVM & Bitcoin Esplora), persisted snapshot converter, and deduplicated queued fetcher
 import {
-  checkEndpointsCooldown, consumeAddressCheckQuota, dedupeAddressCheck, enqueueBalanceRequest,
-  fetchMulticall3TokenBalances, fetchNativeBalance, getCachedWalletBalance, getChainRpcUrls,
-  isRateLimitError, resolveChainConfig, setCachedWalletBalance,
+  BITCOIN_ESPLORA_ENDPOINTS, checkEndpointsCooldown, consumeAddressCheckQuota, dedupeAddressCheck,
+  enqueueBalanceRequest, fetchBitcoinEsploraBalance, fetchMulticall3TokenBalances, fetchNativeBalance,
+  getCachedWalletBalance, getChainRpcUrls, isBitcoinChain, isRateLimitError, resolveChainConfig, setCachedWalletBalance,
 } from '@/lib/rpc'
-import { pickNewerBalanceSnapshot } from '@/lib/wallet-store-helpers'
-import type { ChainConfig, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, SecretStorageState, TrackedAddress, Wallet } from '@/types/wallet'
+import { inferBitcoinAddressType, inferChainFamily, pickNewerBalanceSnapshot } from '@/lib/wallet-store-helpers'
+import type { BitcoinAddressType, ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, SecretStorageState, TrackedAddress, Wallet } from '@/types/wallet'
 
 export type ShortBalanceStatus = 'Not checked' | 'OK' | 'Rate limited' | 'Offline'
 export type BalanceFilterStatus = 'all' | 'funded' | 'zero' | 'not-checked' | 'errors'
@@ -21,7 +21,8 @@ export interface RowBalanceState {
 
 export interface UnifiedWalletRow {
   rowKey: string; walletId: string | null; trackedId: string | null; label: string; batchId: string | null; batchTag: string
-  address: string; chain: string; derivationPath: string; walletType: 'seed' | 'key' | 'watch'
+  address: string; chain: string; chainFamily: ChainFamily; addressType?: BitcoinAddressType
+  derivationPath: string; walletType: 'seed' | 'key' | 'watch'
   secretState: SecretStorageState; hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean
   createdAt: string; exportedAt: string | null; verifiedRestore: boolean; persistedBalance?: PersistedBalanceSnapshot | null
 }
@@ -41,31 +42,44 @@ export const persistedSnapshotToRowBalance = (snap: PersistedBalanceSnapshot): R
   }
 }
 
-export const classifyWalletBalance = (b?: RowBalanceState): {
+export const classifyWalletBalance = (b?: RowBalanceState, chainFamily: ChainFamily = 'evm'): {
   dotColorClass: string; filterCategory: Exclude<BalanceFilterStatus, 'all'>; mainAmountText: string | null
   statusLabel: string; checkedTimeShort: string | null; tooltip: string
 } => {
+  const isBtc = chainFamily === 'bitcoin'
+  const zeroFmt = isBtc ? '0.00000000 BTC' : '0.0000'
   if (!b || (b.status === 'Not checked' && b.eth === null)) {
-    return { dotColorClass: 'bg-slate-500', filterCategory: 'not-checked', mainAmountText: null, statusLabel: 'Not checked', checkedTimeShort: null, tooltip: 'Not checked yet · Click Check to query native balance (tick Include tokens for ERC-20s)' }
+    return {
+      dotColorClass: 'bg-slate-500', filterCategory: 'not-checked', mainAmountText: null, statusLabel: 'Not checked', checkedTimeShort: null,
+      tooltip: isBtc ? 'Not checked yet · Click Check to query Esplora BTC balance' : 'Not checked yet · Click Check to query native balance (tick Include tokens for ERC-20s)',
+    }
   }
   const ethNum = parseFloat(b.eth || '0') || 0, usdtNum = parseFloat(b.usdt || '0') || 0, usdcNum = parseFloat(b.usdc || '0') || 0
   const funded = ethNum > 0 || usdtNum > 0 || usdcNum > 0
   const isError = b.status === 'Rate limited' || b.status === 'Offline'
-  const mainAmountText = funded ? (ethNum > 0 ? `${b.eth} ETH` : usdtNum > 0 ? `${b.usdt} USDT` : `${b.usdc} USDC`) : null
+  const mainAmountText = funded
+    ? (isBtc ? `${b.eth} BTC` : ethNum > 0 ? `${b.eth} ETH` : usdtNum > 0 ? `${b.usdt} USDT` : `${b.usdc} USDC`)
+    : null
 
   let checkedTimeShort: string | null = null
   if (b.updatedAt) {
     try { checkedTimeShort = new Date(b.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) }
     catch { checkedTimeShort = b.updatedAt.slice(11, 19) }
   }
-  const amountsLine = `ETH: ${b.eth ?? '—'} | USDT: ${b.usdt ?? '—'} | USDC: ${b.usdc ?? '—'}`
+  const totalSats = b.snapshot?.eth.raw ?? String(Math.round(ethNum * 100_000_000))
+  const confSats = b.snapshot?.confirmedSats
+  const unconfSats = b.snapshot?.unconfirmedSats
+  const satsInfo = confSats !== undefined ? `${totalSats} sats (confirmed: ${confSats}, unconfirmed: ${unconfSats ?? 0})` : `${totalSats} sats`
+  const amountsLine = isBtc
+    ? `BTC: ${b.eth ?? '0.00000000'} | Satoshis: ${satsInfo}`
+    : `ETH: ${b.eth ?? '—'} | USDT: ${b.usdt ?? '—'} | USDC: ${b.usdc ?? '—'}`
   const errLine = isError && b.errorTooltip ? ` | Error: ${b.errorTooltip}` : ''
   const tooltip = `${amountsLine} | Endpoint: ${b.endpointUsed ?? 'N/A'}${errLine} | Last checked: ${checkedTimeShort ?? 'Never'}`
 
   if (isError) return { dotColorClass: 'bg-rose-500', filterCategory: 'errors', mainAmountText, statusLabel: b.status, checkedTimeShort, tooltip }
-  if (b.isStale) return { dotColorClass: 'bg-amber-400', filterCategory: funded ? 'funded' : 'zero', mainAmountText, statusLabel: funded ? mainAmountText! : '0.0000', checkedTimeShort, tooltip }
+  if (b.isStale) return { dotColorClass: 'bg-amber-400', filterCategory: funded ? 'funded' : 'zero', mainAmountText, statusLabel: funded ? mainAmountText! : zeroFmt, checkedTimeShort, tooltip }
   if (funded) return { dotColorClass: 'bg-emerald-400', filterCategory: 'funded', mainAmountText, statusLabel: mainAmountText!, checkedTimeShort, tooltip }
-  return { dotColorClass: 'bg-white', filterCategory: 'zero', mainAmountText: null, statusLabel: '0.0000', checkedTimeShort, tooltip }
+  return { dotColorClass: 'bg-white', filterCategory: 'zero', mainAmountText: null, statusLabel: zeroFmt, checkedTimeShort, tooltip }
 }
 
 export const extractBatchTag = (label: string, isTrackedOnly: boolean, derivationPath?: string): string => {
@@ -88,18 +102,22 @@ export const extractBatchTag = (label: string, isTrackedOnly: boolean, derivatio
 export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAddress[]): UnifiedWalletRow[] => {
   const map = new Map<string, UnifiedWalletRow>()
   for (const w of wallets) {
-    const key = `${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`
-    const match = trackedAddresses.find((t) => t.chain.toLowerCase() === w.chain.toLowerCase() && t.address.trim().toLowerCase() === w.address.trim().toLowerCase())
-    const path = w.derivationPath || match?.derivationPath || "m/44'/60'/0'/0/0"
+    const chainFamily = inferChainFamily(w)
+    const addressType = inferBitcoinAddressType({ ...w, chainFamily })
+    const effectiveChain = chainFamily === 'bitcoin' ? 'bitcoin' : w.chain
+    const key = `${effectiveChain.toLowerCase()}:${w.address.trim().toLowerCase()}`
+    const match = trackedAddresses.find((t) => t.chain.toLowerCase() === effectiveChain.toLowerCase() && t.address.trim().toLowerCase() === w.address.trim().toLowerCase())
+    const path = w.derivationPath || match?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : "m/44'/60'/0'/0/0")
     const isExplicitWatch = path.startsWith('watch:') || path === 'watch-only'
-    const isKeyPath = w.type === 'key' || path === 'vanity/secp256k1' || path === 'key/secp256k1'
+    const isKeyPath = w.type === 'key' || path === 'vanity/secp256k1' || path.startsWith('key/') || path.startsWith('wif/')
     const walletType: 'seed' | 'key' | 'watch' = isExplicitWatch ? 'watch' : isKeyPath ? 'key' : 'seed'
     const secretState: SecretStorageState = w.hasSecret ? 'stored' : isExplicitWatch ? 'watch-only' : 'missing'
     const parsed = w.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
     map.set(key, {
       rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label,
       batchId: w.batchId ?? parsed?.[2] ?? null,
-      batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address, chain: w.chain,
+      batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address,
+      chain: effectiveChain, chainFamily, ...(addressType ? { addressType } : {}),
       derivationPath: path, walletType, secretState, hasSecret: w.hasSecret,
       isSeedWallet: walletType === 'seed' && w.hasSecret, isTracked: Boolean(match?.tracked),
       createdAt: w.createdAt, exportedAt: w.exportedAt ?? null, verifiedRestore: Boolean(w.verifiedRestore),
@@ -107,14 +125,18 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     })
   }
   for (const t of trackedAddresses) {
-    const key = `${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}`
+    const chainFamily = inferChainFamily(t)
+    const addressType = inferBitcoinAddressType({ ...t, chainFamily })
+    const effectiveChain = chainFamily === 'bitcoin' ? 'bitcoin' : t.chain
+    const key = `${effectiveChain.toLowerCase()}:${t.address.trim().toLowerCase()}`
     if (!map.has(key)) {
       const path = t.derivationPath ?? 'watch:Watch'
       const parsed = t.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label,
         batchId: parsed?.[2] ?? null,
-        batchTag: extractBatchTag(t.label, true, path), address: t.address, chain: t.chain,
+        batchTag: extractBatchTag(t.label, true, path), address: t.address,
+        chain: effectiveChain, chainFamily, ...(addressType ? { addressType } : {}),
         derivationPath: path, walletType: 'watch', secretState: 'watch-only', hasSecret: false,
         isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt,
         exportedAt: null, verifiedRestore: false, persistedBalance: t.balance ?? null,
@@ -135,13 +157,15 @@ export const fetchAddressBalanceQueued = (params: {
   prevBalance?: RowBalanceState; bypassCache?: boolean; includeTokens?: boolean; consumeQuota?: boolean
 }): Promise<RowBalanceState> => {
   const { address, chain, customChains, tokens, rpcUrls, prevBalance, includeTokens = false, consumeQuota = true } = params
+  const isBtc = isBitcoinChain(chain)
+  const effectiveIncludeTokens = !isBtc && includeTokens
 
-  return dedupeAddressCheck(chain, address, includeTokens, async (): Promise<RowBalanceState> => {
+  return dedupeAddressCheck(chain, address, effectiveIncludeTokens, async (): Promise<RowBalanceState> => {
     const cached = getCachedWalletBalance(chain, address)
-    if (cached?.isFresh && !params.bypassCache && (!includeTokens || cached.entry.tokensIncluded)) {
+    if (cached?.isFresh && !params.bypassCache && (!effectiveIncludeTokens || cached.entry.tokensIncluded)) {
       const isFun = (parseFloat(cached.entry.eth || '0') || 0) > 0 || (parseFloat(cached.entry.usdt || '0') || 0) > 0 || (parseFloat(cached.entry.usdc || '0') || 0) > 0
       const snap: PersistedBalanceSnapshot = {
-        eth: { raw: cached.entry.ethRaw ?? cached.entry.eth ?? '0', formatted: cached.entry.eth ?? '0.0000' },
+        eth: { raw: cached.entry.ethRaw ?? cached.entry.eth ?? '0', formatted: cached.entry.eth ?? (isBtc ? '0.00000000' : '0.0000') },
         usdt: { raw: cached.entry.usdtRaw ?? cached.entry.usdt ?? '0', formatted: cached.entry.usdt ?? '0.0000' },
         usdc: { raw: cached.entry.usdcRaw ?? cached.entry.usdc ?? '0', formatted: cached.entry.usdc ?? '0.0000' },
         status: isFun ? 'ok' : 'zero', endpoint: cached.entry.endpointUsed ?? '', blockNumber: cached.entry.blockNumber ?? null, checkedAt: cached.entry.updatedAt,
@@ -154,22 +178,37 @@ export const fetchAddressBalanceQueued = (params: {
       return { ...fb, status: 'Rate limited', isRefreshing: false, errorTooltip: 'Hourly limit of 60 address checks reached' }
     }
 
-    const candidateUrls = getChainRpcUrls(chain, rpcUrls)
+    const candidateUrls = isBtc ? [...BITCOIN_ESPLORA_ENDPOINTS] : getChainRpcUrls(chain, rpcUrls)
     const cdStatus = checkEndpointsCooldown(candidateUrls)
     if (cdStatus.allCoolingDown) {
       const fb = buildFallbackState(prevBalance, cached ?? undefined)
-      const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '0', formatted: fb.eth ?? '0.0000' }, usdt: { raw: fb.usdt ?? '0', formatted: fb.usdt ?? '0.0000' }, usdc: { raw: fb.usdc ?? '0', formatted: fb.usdc ?? '0.0000' }, status: 'rate_limited', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? new Date().toISOString(), lastErrorAt: new Date().toISOString() }
-      return { ...fb, status: 'Rate limited', isRefreshing: false, retryTime: cdStatus.retryTimeFormatted, errorTooltip: `Rate limited: All ${chain} endpoints in cooldown. Retry at ${cdStatus.retryTimeFormatted}.`, snapshot: snap }
+      const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '0', formatted: fb.eth ?? (isBtc ? '0.00000000' : '0.0000') }, usdt: { raw: fb.usdt ?? '0', formatted: fb.usdt ?? '0.0000' }, usdc: { raw: fb.usdc ?? '0', formatted: fb.usdc ?? '0.0000' }, status: 'rate_limited', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? new Date().toISOString(), lastErrorAt: new Date().toISOString() }
+      return { ...fb, status: 'Rate limited', isRefreshing: false, retryTime: cdStatus.retryTimeFormatted, errorTooltip: `Rate limited: All ${isBtc ? 'Bitcoin Esplora' : chain} endpoints in cooldown. Retry at ${cdStatus.retryTimeFormatted}.`, snapshot: snap }
     }
 
     return enqueueBalanceRequest(async (): Promise<RowBalanceState> => {
-      const chainMeta = resolveChainConfig(chain, customChains)
       try {
+        if (isBtc) {
+          const btcRes = await fetchBitcoinEsploraBalance({ address })
+          const nowIso = btcRes.fetchedAt, ep = btcRes.endpointUsed ?? btcRes.rpcUrl
+          const isFun = btcRes.totalSats > 0
+          const snap: PersistedBalanceSnapshot = {
+            eth: { raw: String(btcRes.totalSats), formatted: btcRes.formatted },
+            usdt: { raw: '0', formatted: '0.0000' },
+            usdc: { raw: '0', formatted: '0.0000' },
+            status: isFun ? 'ok' : 'zero', endpoint: ep, blockNumber: null, checkedAt: nowIso,
+            confirmedSats: btcRes.confirmedSats, unconfirmedSats: btcRes.unconfirmedSats,
+          }
+          setCachedWalletBalance(chain, address, { eth: btcRes.formatted, ethRaw: String(btcRes.totalSats), usdt: null, usdtRaw: '0', usdc: null, usdcRaw: '0', updatedAt: nowIso, fetchedAtMs: Date.now(), endpointUsed: ep, blockNumber: null, latencyMs: btcRes.latencyMs ?? null, tokensIncluded: false })
+          return { eth: btcRes.formatted, usdt: null, usdc: null, status: 'OK', isRefreshing: false, errorTooltip: null, updatedAt: nowIso, isStale: false, endpointUsed: ep, blockNumber: null, snapshot: snap }
+        }
+
+        const chainMeta = resolveChainConfig(chain, customChains)
         const nativeRes = await fetchNativeBalance({ address, chain, userRpcMap: rpcUrls, symbol: chainMeta.symbol })
         let usdtRaw = cached?.entry.usdtRaw ?? '0', usdtFmt: string | null = prevBalance?.usdt ?? cached?.entry.usdt ?? null
         let usdcRaw = cached?.entry.usdcRaw ?? '0', usdcFmt: string | null = prevBalance?.usdc ?? cached?.entry.usdc ?? null
 
-        if (includeTokens) {
+        if (effectiveIncludeTokens) {
           const tokenMap = await fetchMulticall3TokenBalances({ walletAddress: address, chain, tokens, userRpcMap: rpcUrls })
           usdtRaw = tokenMap.USDT?.raw ?? '0'; usdtFmt = tokenMap.USDT?.formatted ?? '0.0000'
           usdcRaw = tokenMap.USDC?.raw ?? '0'; usdcFmt = tokenMap.USDC?.formatted ?? '0.0000'
@@ -183,11 +222,11 @@ export const fetchAddressBalanceQueued = (params: {
           usdc: { raw: usdcRaw, formatted: usdcFmt ?? '0.0000' },
           status: isFun ? 'ok' : 'zero', endpoint: ep, blockNumber: nativeRes.blockNumber ?? null, checkedAt: nowIso,
         }
-        setCachedWalletBalance(chain, address, { eth: nativeRes.formatted, ethRaw: nativeRes.rawWei, usdt: usdtFmt, usdtRaw, usdc: usdcFmt, usdcRaw, updatedAt: nowIso, fetchedAtMs: Date.now(), endpointUsed: ep, blockNumber: nativeRes.blockNumber ?? null, latencyMs: nativeRes.latencyMs ?? null, tokensIncluded: includeTokens })
+        setCachedWalletBalance(chain, address, { eth: nativeRes.formatted, ethRaw: nativeRes.rawWei, usdt: usdtFmt, usdtRaw, usdc: usdcFmt, usdcRaw, updatedAt: nowIso, fetchedAtMs: Date.now(), endpointUsed: ep, blockNumber: nativeRes.blockNumber ?? null, latencyMs: nativeRes.latencyMs ?? null, tokensIncluded: effectiveIncludeTokens })
         return { eth: nativeRes.formatted, usdt: usdtFmt, usdc: usdcFmt, status: 'OK', isRefreshing: false, errorTooltip: null, updatedAt: nowIso, isStale: false, endpointUsed: ep, blockNumber: nativeRes.blockNumber ?? null, snapshot: snap }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'RPC connection failed', is429 = isRateLimitError(msg), afterCheck = checkEndpointsCooldown(candidateUrls), fb = buildFallbackState(prevBalance, cached ?? undefined)
-        const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '0', formatted: fb.eth ?? '0.0000' }, usdt: { raw: fb.usdt ?? '0', formatted: fb.usdt ?? '0.0000' }, usdc: { raw: fb.usdc ?? '0', formatted: fb.usdc ?? '0.0000' }, status: is429 ? 'rate_limited' : 'error', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? new Date().toISOString(), lastErrorAt: new Date().toISOString() }
+        const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '0', formatted: fb.eth ?? (isBtc ? '0.00000000' : '0.0000') }, usdt: { raw: fb.usdt ?? '0', formatted: fb.usdt ?? '0.0000' }, usdc: { raw: fb.usdc ?? '0', formatted: fb.usdc ?? '0.0000' }, status: is429 ? 'rate_limited' : 'error', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? new Date().toISOString(), lastErrorAt: new Date().toISOString() }
         return { ...fb, status: is429 ? 'Rate limited' : 'Offline', isRefreshing: false, retryTime: is429 ? afterCheck.retryTimeFormatted : null, errorTooltip: msg.slice(0, 90), snapshot: snap }
       }
     })

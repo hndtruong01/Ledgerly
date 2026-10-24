@@ -1,4 +1,4 @@
-// components/vault/add-watch-address-dialog.tsx — Modal dialog to add single or bulk/CSV watch-only EVM addresses via dedicated addWatchAddress
+// components/vault/add-watch-address-dialog.tsx — Modal dialog to add single or bulk/CSV watch-only EVM or Bitcoin (all 4 formats) addresses
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -7,6 +7,15 @@ import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
 import { MAX_BULK_WATCH_LINES, parseBulkWatchAddresses, validateWatchEvmAddress } from '@/lib/watch-address-utils'
 import { selectCustomChains, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+import type { ChainConfig } from '@/types/wallet'
+
+const BITCOIN_CHAIN_OPTION: ChainConfig = {
+  id: 'bitcoin',
+  name: 'Bitcoin',
+  chainId: 0,
+  symbol: 'BTC',
+  defaultRpcUrl: 'https://mempool.space/api',
+}
 
 interface AddWatchAddressDialogProps {
   open: boolean
@@ -30,8 +39,9 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
   const [isSaving, setIsSaving] = useState<boolean>(false)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
 
-  const allChains = useMemo(() => [...SUPPORTED_CHAINS, ...customChains], [customChains])
+  const allChains = useMemo(() => [BITCOIN_CHAIN_OPTION, ...SUPPORTED_CHAINS, ...customChains], [customChains])
   const currentTrackedCount = useMemo(() => trackedAddresses.filter((t) => t.tracked).length, [trackedAddresses])
+  const isBitcoin = chain === 'bitcoin'
 
   const existingKeysLower = useMemo(() => {
     const set = new Set<string>()
@@ -64,6 +74,8 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
         address: singleValidation.normalizedAddress,
         label: singleLabel.trim() || `Watch ${singleValidation.normalizedAddress.slice(0, 6)}`,
         chain,
+        chainFamily: singleValidation.chainFamily,
+        ...(singleValidation.addressType ? { addressType: singleValidation.addressType } : {}),
         batchTag: tag,
         track: canTrack,
       })
@@ -85,6 +97,8 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
           address: row.normalizedAddress!,
           label: row.label,
           chain: row.chain,
+          chainFamily: row.chainFamily,
+          ...(row.addressType ? { addressType: row.addressType } : {}),
           batchTag: row.tag,
           track: shouldTrack,
         })
@@ -100,7 +114,7 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950/60">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-sky-400" />
-            <h3 id="add-watch-dialog-title" className="text-sm sm:text-base font-semibold text-slate-100">Add Watch-Only External Address</h3>
+            <h3 id="add-watch-dialog-title" className="text-sm sm:text-base font-semibold text-slate-100">Add Watch-Only External Address (EVM &amp; Bitcoin)</h3>
             <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-sky-950/80 text-sky-300 border border-sky-700/50">Watch · No Seed/Key</span>
           </div>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="p-1 text-slate-400 hover:text-slate-200 rounded cursor-pointer"><X className="w-4 h-4" /></button>
@@ -127,7 +141,7 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
             </div>
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">Batch Tag</label>
-              <input type="text" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="e.g. Watch, Treasury, Whale" className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
+              <input type="text" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="e.g. Watch, Treasury, Cold-BTC" className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
           </div>
 
@@ -135,10 +149,16 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
             <form onSubmit={(e) => void handleSaveSingle(e)} className="space-y-3">
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-medium text-slate-300">Public EVM Address (EIP-55 checksum-aware)</label>
+                  <label className="text-xs font-medium text-slate-300">
+                    {isBitcoin ? 'Bitcoin Address (p2wpkh bc1q…, p2tr bc1p…, p2sh 3…, p2pkh 1…)' : 'Public EVM Address (EIP-55 checksum-aware)'}
+                  </label>
                   {singleAddress.trim() && <span className={`text-[11px] font-mono ${singleValidation.status === 'valid' ? 'text-emerald-400' : singleValidation.status === 'duplicate' ? 'text-amber-400' : 'text-rose-400'}`}>{singleValidation.reason}</span>}
                 </div>
-                <input type="text" value={singleAddress} onChange={(e) => setSingleAddress(e.target.value)} placeholder="0x..." spellCheck={false} className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-500" />
+                <input
+                  type="text" value={singleAddress} onChange={(e) => setSingleAddress(e.target.value)}
+                  placeholder={isBitcoin ? 'bc1q... / bc1p... / 3... / 1...' : '0x...'} spellCheck={false}
+                  className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-500"
+                />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">Wallet Label</label>
@@ -165,7 +185,7 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
                   <input type="file" accept=".csv,.txt" onChange={handleCsvFileUpload} className="hidden" />
                 </label>
               </div>
-              <textarea rows={4} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={`Paste up to ${MAX_BULK_WATCH_LINES} lines (one 0x address per line, or CSV: address,label,tag,chain)...`} spellCheck={false} className="w-full p-2.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-500" />
+              <textarea rows={4} value={bulkText} onChange={(e) => setBulkText(e.target.value)} placeholder={`Paste up to ${MAX_BULK_WATCH_LINES} lines (0x... or bc1q.../bc1p.../3.../1..., or CSV: address,label,tag,chain)...`} spellCheck={false} className="w-full p-2.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-500" />
               <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-slate-950 border border-slate-800 text-xs font-mono">
                 <span>Valid: <strong className="text-emerald-400">{bulkSummary.validCount}</strong></span>
                 <span>Duplicates: <strong className="text-amber-400">{bulkSummary.duplicateCount}</strong></span>
@@ -176,7 +196,7 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
                 <div className="max-h-40 overflow-y-auto border border-slate-800 rounded bg-slate-950 divide-y divide-slate-900 text-xs font-mono">
                   {bulkSummary.rows.map((r) => (
                     <div key={r.lineNumber} className="px-3 py-1.5 flex items-center justify-between gap-2">
-                      <span className="truncate text-slate-300">#{r.lineNumber} · {r.label} · {r.normalizedAddress ?? r.rawAddress} ({r.tag})</span>
+                      <span className="truncate text-slate-300">#{r.lineNumber} · {r.label} · {r.normalizedAddress ?? r.rawAddress} ({r.chain}{r.addressType ? ` · ${r.addressType}` : ''})</span>
                       <span className={`px-1.5 py-0.5 text-[10px] uppercase rounded shrink-0 ${r.status === 'valid' ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/50' : r.status === 'duplicate' ? 'bg-amber-950 text-amber-300 border border-amber-700/50' : 'bg-rose-950 text-rose-300 border border-rose-700/50'}`}>{r.status}: {r.reason}</span>
                     </div>
                   ))}

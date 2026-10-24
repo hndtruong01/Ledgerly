@@ -1,5 +1,6 @@
 // lib/sync.ts — Client HTTP write-through adapter for /api/addresses and /api/settings (strictly public metadata)
 
+import { isValidBitcoinAddress } from '@/lib/btc'
 import { isPublicEvmAddress } from '@/lib/rpc'
 import type {
   ChainConfig,
@@ -42,13 +43,15 @@ const sanitizeBalanceSnapshot = (b: PersistedBalanceSnapshot): PersistedBalanceS
   endpoint: String(b.endpoint || ''),
   blockNumber: typeof b.blockNumber === 'number' ? b.blockNumber : null,
   checkedAt: String(b.checkedAt),
+  ...(typeof b.confirmedSats === 'number' ? { confirmedSats: b.confirmedSats } : {}),
+  ...(typeof b.unconfirmedSats === 'number' ? { unconfirmedSats: b.unconfirmedSats } : {}),
   ...(b.lastErrorAt ? { lastErrorAt: String(b.lastErrorAt) } : {}),
 })
 
 export const buildSafeAddressPostBody = (input: CreateRemoteAddressInput): string => {
   const cleanAddress: string = input.address.trim()
-  if (!isPublicEvmAddress(cleanAddress)) {
-    throw new Error('Cannot sync invalid public EVM address')
+  if (!isPublicEvmAddress(cleanAddress) && !isValidBitcoinAddress(cleanAddress)) {
+    throw new Error('Cannot sync invalid public address')
   }
   const safePayload: CreateRemoteAddressInput = {
     id: input.id.trim(),

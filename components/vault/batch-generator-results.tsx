@@ -1,4 +1,4 @@
-// components/vault/batch-generator-results.tsx — Paginated 25-row Wordlist results table (pinned ticked rows, optional Balance column, Secret badge, search/selection, duplicate-safe Save, ticked-only exports)
+// components/vault/batch-generator-results.tsx — Paginated 25-row Wordlist results table (EVM & Bitcoin, pinned ticked rows, Balance column, Chain/Type & Secret badges, duplicate-safe Save, ticked-only exports)
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -6,22 +6,25 @@ import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from
 import { downloadBatchCsv, downloadBatchTxt, filterBatchItemsByAddress, formatBatchClipboardText } from '@/lib/batch-export'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
+import { BITCOIN_DEFAULT_PATHS, type BitcoinAddressType } from '@/lib/btc'
 import { getAllChains, getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight, resolveChainConfig } from '@/lib/rpc'
 import { BatchResultRow } from '@/components/vault/batch-generator-row'
 import { BatchGeneratorToolbar, MAX_GENERATE_CHECK_PER_CLICK, type BatchExportAction } from '@/components/vault/batch-generator-toolbar'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
+import type { ChainFamily } from '@/types/wallet'
 
 const IDLE_AUTO_CLEAR_MS = 5 * 60 * 1000
 const PAGE_SIZE = 25
 
 export interface BatchGeneratorResultsProps {
-  items: GeneratedWalletResult[]; totalGeneratedCount?: number; isGeneratorRunning?: boolean; labelPrefix?: string; batchId?: string
+  items: GeneratedWalletResult[]; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
+  totalGeneratedCount?: number; isGeneratorRunning?: boolean; labelPrefix?: string; batchId?: string
   onPinnedIndicesChange?: (pinned: ReadonlySet<number>) => void; onDeleteItem?: (index: number) => void; onClear: () => void
 }
 
 export const BatchGeneratorResults = ({
-  items, totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', batchId, onPinnedIndicesChange, onDeleteItem, onClear,
+  items, chainFamily = 'evm', addressType = 'p2wpkh', totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', batchId, onPinnedIndicesChange, onDeleteItem, onClear,
 }: BatchGeneratorResultsProps): React.ReactElement => {
   const addWallet = useWalletStore((state) => state.addWallet), isUnlocked = useWalletStore((state) => state.isUnlocked), storedWallets = useWalletStore((state) => state.wallets)
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
@@ -37,16 +40,20 @@ export const BatchGeneratorResults = ({
   const [hourlyRemaining, setHourlyRemaining] = useState<number>(() => getHourlyChecksRemaining()), [toolbarHeight, setToolbarHeight] = useState<number>(88)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
 
+  const isBitcoin = chainFamily === 'bitcoin'
+  const effectiveChain = isBitcoin ? 'bitcoin' : selectedChain
   const chains = useMemo(() => getAllChains(customChains), [customChains])
   const chainMeta = useMemo(() => resolveChainConfig(selectedChain, customChains), [selectedChain, customChains])
+  const effectiveSymbol = isBitcoin ? 'BTC' : chainMeta.symbol
+  const effectiveChainName = isBitcoin ? 'Bitcoin' : chainMeta.name
   const visibleItems = useMemo(() => items.filter((i) => !deletedIndices.has(i.index)), [items, deletedIndices])
-  const rowKeyFor = useCallback((address: string): string => `${selectedChain.toLowerCase()}:${address.toLowerCase()}`, [selectedChain])
+  const rowKeyFor = useCallback((address: string): string => `${effectiveChain.toLowerCase()}:${address.toLowerCase()}`, [effectiveChain])
   const showToast = useCallback((text: string, isError: boolean = false): void => setToastState({ text, isError }), [])
 
   const storedAddressSet = useMemo(() => {
-    const chainNorm = selectedChain.toLowerCase()
+    const chainNorm = effectiveChain.toLowerCase()
     return new Set(storedWallets.filter((w) => w.chain.toLowerCase() === chainNorm).map((w) => w.address.toLowerCase()))
-  }, [storedWallets, selectedChain])
+  }, [storedWallets, effectiveChain])
 
   const isRowSaved = useCallback((item: GeneratedWalletResult): boolean => savedIndices.has(item.index) || storedAddressSet.has(item.address.toLowerCase()), [savedIndices, storedAddressSet])
 
@@ -85,11 +92,11 @@ export const BatchGeneratorResults = ({
   const resolvedBalances = useMemo(() => {
     const next: Record<string, RowBalanceState> = { ...balances }
     for (const item of visibleItems) {
-      const rk = rowKeyFor(item.address), cached = !next[rk] ? getCachedWalletBalance(selectedChain, item.address) : null
+      const rk = rowKeyFor(item.address), cached = !next[rk] ? getCachedWalletBalance(effectiveChain, item.address) : null
       if (cached) next[rk] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber }
     }
     return next
-  }, [visibleItems, balances, selectedChain, rowKeyFor])
+  }, [visibleItems, balances, effectiveChain, rowKeyFor])
 
   const filteredItems = useMemo(() => filterBatchItemsByAddress(visibleItems, searchQuery), [visibleItems, searchQuery])
   const sortedItems = useMemo(() => [...filteredItems].sort((a, b) => {
@@ -113,23 +120,23 @@ export const BatchGeneratorResults = ({
 
   const checkSingleAddress = useCallback(async (item: GeneratedWalletResult, bypassCache: boolean = false): Promise<void> => {
     const rk = rowKeyFor(item.address)
-    setBalances((prev) => ({ ...prev, [rk]: { eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null, status: prev[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking public address via hardened RPC queue...', updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null } }))
-    const res = await fetchAddressBalanceQueued({ address: item.address, chain: selectedChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
+    setBalances((prev) => ({ ...prev, [rk]: { eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null, status: prev[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking public address via hardened queue...', updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null } }))
+    const res = await fetchAddressBalanceQueued({ address: item.address, chain: effectiveChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens: !isBitcoin && includeTokens, consumeQuota: true })
     setBalances((prev) => ({ ...prev, [rk]: res })); setHourlyRemaining(getHourlyChecksRemaining())
-  }, [selectedChain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, includeTokens])
+  }, [effectiveChain, isBitcoin, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, includeTokens])
 
   const handleCheckRow = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
-    if (isGeneratorRunning || isAddressCheckInFlight(selectedChain, item.address)) return
+    if (isGeneratorRunning || isAddressCheckInFlight(effectiveChain, item.address)) return
     if (getHourlyChecksRemaining() <= 0) { showToast('Hourly limit of 60 balance checks reached', true); return }
     await checkSingleAddress(item, true)
-  }, [isGeneratorRunning, selectedChain, checkSingleAddress, showToast])
+  }, [isGeneratorRunning, effectiveChain, checkSingleAddress, showToast])
 
   const handleCheckSelectedBalances = async (): Promise<void> => {
     if (isGeneratorRunning || isCheckingBalances) return
     const ticked = visibleItems.filter((i) => selectedIndices.has(i.index)).slice(0, MAX_GENERATE_CHECK_PER_CLICK); if (ticked.length === 0) return
     const rem = getHourlyChecksRemaining(); if (rem <= 0) { showToast('Hourly limit of 60 balance checks reached', true); return }
     const batch = ticked.slice(0, rem); setIsCheckingBalances(true); setShowBalance(true)
-    try { await Promise.all(batch.map((item) => checkSingleAddress(item, false))); setHourlyRemaining(getHourlyChecksRemaining()); showToast(`Checked ${batch.length} address(es) on ${chainMeta.name}`) } finally { setIsCheckingBalances(false) }
+    try { await Promise.all(batch.map((item) => checkSingleAddress(item, false))); setHourlyRemaining(getHourlyChecksRemaining()); showToast(`Checked ${batch.length} address(es) on ${effectiveChainName}`) } finally { setIsCheckingBalances(false) }
   }
 
   const persistRowToVault = useCallback(async (item: GeneratedWalletResult): Promise<boolean> => {
@@ -139,16 +146,23 @@ export const BatchGeneratorResults = ({
     const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Batch-Wallet'
     const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, resolvedBatchId, item.index)
     const snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
+    const rowFamily = item.chainFamily ?? chainFamily
+    const rowAddrType = rowFamily === 'bitcoin' ? (item.addressType ?? addressType) : undefined
+    const isKey = item.secretType === 'private-key'
+    const defaultPath = rowFamily === 'bitcoin'
+      ? (isKey ? `wif/${rowAddrType ?? 'p2wpkh'}` : BITCOIN_DEFAULT_PATHS[rowAddrType ?? 'p2wpkh'].replace('{index}', '0'))
+      : (isKey ? 'key/secp256k1' : "m/44'/60'/0'/0/0")
     await addWallet({
       label: canonicalLabel, labelPrefix: cleanPrefix, batchId: resolvedBatchId, index: item.index, batchTag: cleanPrefix,
-      chain: selectedChain, address: item.address, derivationPath: item.secretType === 'private-key' ? 'key/secp256k1' : "m/44'/60'/0'/0/0",
-      type: item.secretType === 'private-key' ? 'key' : 'seed',
-      ...(item.secretType === 'private-key' ? { privateKey: rawSecret } : { seedPhrase: rawSecret }),
+      chain: rowFamily === 'bitcoin' ? 'bitcoin' : selectedChain, chainFamily: rowFamily, ...(rowAddrType ? { addressType: rowAddrType } : {}),
+      address: item.address, derivationPath: item.derivationPath ?? defaultPath,
+      type: isKey ? 'key' : 'seed',
+      ...(isKey ? (rowFamily === 'bitcoin' ? { wif: rawSecret } : { privateKey: rawSecret }) : { seedPhrase: rawSecret }),
       balance: snap,
     })
     setSavedIndices((prev) => new Set(prev).add(item.index))
     return true
-  }, [addWallet, isRowSaved, labelPrefix, resolvedBatchId, selectedChain, resolvedBalances, rowKeyFor])
+  }, [addWallet, isRowSaved, labelPrefix, resolvedBatchId, chainFamily, addressType, selectedChain, resolvedBalances, rowKeyFor])
 
   const handleSaveSingleWallet = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
     try { const ok = await persistRowToVault(item); showToast(ok ? `Saved ${formatCanonicalWalletLabel(labelPrefix, resolvedBatchId, item.index)} to Wallets` : `Wallet #${item.index} is already saved`) }
@@ -186,7 +200,7 @@ export const BatchGeneratorResults = ({
     return (
       <div className="mt-4 rounded-lg border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center">
         <Sparkles className="w-5 h-5 text-sky-400/80 mx-auto mb-2" /><p className="text-xs font-semibold text-slate-200">No batch wallets generated yet</p>
-        <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">Select your secret type and run mode above, then click <span className="text-sky-400 font-medium">Start</span> to generate offline BIP-39 phrases or raw private keys.</p>
+        <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">Select your chain family (EVM or Bitcoin), secret type, and run mode above, then click <span className="text-sky-400 font-medium">Start</span>.</p>
       </div>
     )
   }
@@ -202,7 +216,8 @@ export const BatchGeneratorResults = ({
       )}
       <div className="border border-slate-800 rounded-lg bg-slate-950">
         <BatchGeneratorToolbar
-          toolbarRef={toolbarRef} totalCount={visibleItems.length} totalGeneratedCount={totalGeneratedCount} filteredCount={sortedItems.length}
+          toolbarRef={toolbarRef} chainFamily={chainFamily} addressType={addressType}
+          totalCount={visibleItems.length} totalGeneratedCount={totalGeneratedCount} filteredCount={sortedItems.length}
           selectedCount={selectedIndices.size} unsavedSelectedCount={unsavedSelectedCount} savedRowCount={savedRowCount}
           showBalance={showBalance} searchQuery={searchQuery} selectedChain={selectedChain} chains={chains}
           includeTokens={includeTokens} hasActiveReveal={revealedIndex !== null} copiedId={copiedId} isUnlocked={isUnlocked} isGeneratorRunning={isGeneratorRunning}
@@ -220,16 +235,17 @@ export const BatchGeneratorResults = ({
             <tr>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-7 sm:w-9"><input type="checkbox" aria-label="Tick rows on this page" checked={allPageSelected} onChange={toggleSelectPage} title="Select rows on this page" className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" /></th>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1 sm:px-2 w-10 sm:w-14">#</th>
-              <th style={stickyHeaderStyle} className={`sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 ${showBalance ? 'w-[28%] sm:w-[26%]' : 'w-[48%] sm:w-[46%]'}`}>Address</th>
-              {showBalance && <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-[36%] sm:w-[32%]">Balance ({chainMeta.symbol})</th>}
-              <th style={stickyHeaderStyle} className={`sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 ${showBalance ? 'w-[18%] sm:w-[20%]' : 'w-[30%] sm:w-[32%]'}`}>Secret</th>
+              <th style={stickyHeaderStyle} className={`sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 ${showBalance ? 'w-[30%] sm:w-[28%]' : 'w-[50%] sm:w-[48%]'}`}>Address &amp; Format</th>
+              {showBalance && <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-[34%] sm:w-[30%]">Balance ({effectiveSymbol})</th>}
+              <th style={stickyHeaderStyle} className={`sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 ${showBalance ? 'w-[18%] sm:w-[20%]' : 'w-[28%] sm:w-[30%]'}`}>Secret</th>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-9 sm:w-12 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/80 bg-slate-900/40">
             {pageItems.map((item) => (
               <BatchResultRow
-                key={item.index} item={item} chainSymbol={chainMeta.symbol} balance={resolvedBalances[rowKeyFor(item.address)]} showBalance={showBalance}
+                key={item.index} item={item} chainFamily={item.chainFamily ?? chainFamily} addressType={item.addressType ?? addressType}
+                chainSymbol={effectiveSymbol} balance={resolvedBalances[rowKeyFor(item.address)]} showBalance={showBalance}
                 isSelected={selectedIndices.has(item.index)} isSaved={isRowSaved(item)} isRevealed={revealedIndex === item.index} isGeneratorRunning={isGeneratorRunning} hourlyRemaining={hourlyRemaining}
                 onToggleSelect={toggleRowSelect} onToggleReveal={(idx) => setRevealedIndex((prev) => (prev === idx ? null : idx))} onHideReveal={() => setRevealedIndex(null)}
                 onCheckRow={(rowItem) => void handleCheckRow(rowItem)}

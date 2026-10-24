@@ -1,8 +1,8 @@
-// components/vault/wallet-table-row.tsx — Wallets table row with Type badge (Seed/Key/Watch), Secret state column ("Stored on this device", "Missing" in red, "Watch-only"), amber "Not backed up" badge, and prominent Copy address action
+// components/vault/wallet-table-row.tsx — Wallets table row with Chain badge, Type badge (Seed/Key/WIF/Watch), Explorer link per chain, Secret state column, and 15s WIF/Seed reveal
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Bookmark, BookmarkCheck, Check, Copy, Edit3, Eye, EyeOff, GitBranchPlus, MoreHorizontal, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { Bookmark, BookmarkCheck, Check, Copy, Edit3, ExternalLink, Eye, EyeOff, GitBranchPlus, MoreHorizontal, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { RowSecretRevealPanel } from '@/components/vault/row-secret-reveal-panel'
 import { classifyWalletBalance, hasPositiveBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 
@@ -24,6 +24,27 @@ interface WalletTableRowProps {
   onCopyAddressNotice: (row: UnifiedWalletRow) => void
 }
 
+const getExplorerAddressUrl = (chain: string, address: string): string => {
+  const c = chain.trim().toLowerCase()
+  if (c === 'bitcoin' || c === 'btc') return `https://mempool.space/address/${address}`
+  if (c === 'bnb') return `https://bscscan.com/address/${address}`
+  if (c === 'polygon') return `https://polygonscan.com/address/${address}`
+  if (c === 'arbitrum') return `https://arbiscan.io/address/${address}`
+  if (c === 'base') return `https://basescan.org/address/${address}`
+  return `https://etherscan.io/address/${address}`
+}
+
+const getShortChainBadge = (row: UnifiedWalletRow): string => {
+  if (row.chainFamily === 'bitcoin') return `BTC${row.addressType ? ` · ${row.addressType}` : ''}`
+  const c = row.chain.trim().toLowerCase()
+  if (c === 'ethereum') return 'ETH'
+  if (c === 'bnb') return 'BNB'
+  if (c === 'polygon') return 'POL'
+  if (c === 'arbitrum') return 'ARB'
+  if (c === 'base') return 'BASE'
+  return row.chain.toUpperCase()
+}
+
 export const WalletTableRow = ({
   row, balance, selected, isRevealed, revealedSecret, isWatchlistFull = false,
   onToggleSelect, onToggleReveal, onHideReveal, onDeriveNextAddress, onSaveLabel, onToggleTrack, onCheckRow, onDeleteRow, onCopyAddressNotice,
@@ -34,11 +55,15 @@ export const WalletTableRow = ({
   const [labelDraft, setLabelDraft] = useState<string>(row.label)
   const menuRef = useRef<HTMLDivElement | null>(null)
 
+  const isBitcoin = row.chainFamily === 'bitcoin'
   const isChecking = Boolean(balance?.isRefreshing)
   const isFunded = hasPositiveBalance(balance)
-  const balInfo = classifyWalletBalance(balance)
+  const balInfo = classifyWalletBalance(balance, row.chainFamily)
   const editableId = row.walletId ?? row.trackedId
   const needsBackupBadge = row.hasSecret && !row.exportedAt
+  const explorerUrl = getExplorerAddressUrl(row.chain, row.address)
+  const chainBadgeText = getShortChainBadge(row)
+  const secretKeyLabel = row.walletType === 'key' ? (isBitcoin ? 'WIF' : 'Key') : 'Seed'
 
   useEffect(() => {
     if (!menuOpen) return
@@ -96,19 +121,26 @@ export const WalletTableRow = ({
                   <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="text-slate-500 hover:text-slate-300 cursor-pointer shrink-0" title="Edit label"><Edit3 className="w-3 h-3" /></button>
                 )}
               </div>
-              <span className="text-[10px] font-mono text-slate-500 sm:hidden truncate">{row.address.slice(0, 6)}…{row.address.slice(-4)} · {row.batchTag}</span>
+              <span className="text-[10px] font-mono text-slate-500 sm:hidden truncate">{row.address.slice(0, 6)}…{row.address.slice(-4)} · {chainBadgeText}</span>
             </div>
           )}
         </td>
 
-        <td className="py-2.5 px-2 w-20 whitespace-nowrap">
-          {row.walletType === 'key' ? (
-            <span title="Raw secp256k1 private key wallet" className="inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-violet-500/15 text-violet-300 border border-violet-500/40">Key</span>
-          ) : row.walletType === 'seed' ? (
-            <span title="BIP-39 HD seed phrase wallet" className="inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-sky-500/15 text-sky-300 border border-sky-500/40">Seed</span>
-          ) : (
-            <span title="Watch-only external address (no seed or private key)" className="inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-slate-800/90 text-slate-300 border border-slate-700">Watch</span>
-          )}
+        <td className="py-2.5 px-2 w-24 whitespace-nowrap">
+          <div className="flex flex-col gap-1 items-start">
+            <span className={`inline-block px-1.5 py-0.2 text-[9px] font-mono font-semibold uppercase rounded border ${isBitcoin ? 'bg-amber-500/15 text-amber-300 border-amber-500/40' : 'bg-slate-800/80 text-sky-300 border-slate-700'}`}>
+              {chainBadgeText}
+            </span>
+            {row.walletType === 'key' ? (
+              <span title={isBitcoin ? 'Bitcoin WIF private key wallet' : 'Raw secp256k1 private key wallet'} className="inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-violet-500/15 text-violet-300 border border-violet-500/40">
+                {isBitcoin ? 'WIF Key' : 'Key'}
+              </span>
+            ) : row.walletType === 'seed' ? (
+              <span title="BIP-39 HD seed phrase wallet" className="inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-sky-500/15 text-sky-300 border border-sky-500/40">Seed</span>
+            ) : (
+              <span title="Watch-only external address (no seed or private key)" className="inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-slate-800/90 text-slate-300 border border-slate-700">Watch</span>
+            )}
+          </div>
         </td>
 
         <td className="hidden md:table-cell py-2.5 px-3 w-24 whitespace-nowrap truncate text-xs text-slate-400 font-mono" title={row.batchId ?? row.batchTag}>
@@ -116,8 +148,19 @@ export const WalletTableRow = ({
         </td>
 
         <td className="hidden sm:table-cell py-2.5 px-3 w-40 lg:w-56 font-mono text-xs text-sky-400 tabular-nums whitespace-nowrap truncate" title={row.address}>
-          <span className="hidden lg:inline">{row.address}</span>
-          <span className="lg:hidden">{row.address.slice(0, 8)}…{row.address.slice(-6)}</span>
+          <div className="inline-flex items-center gap-1.5 max-w-full min-w-0">
+            <span className="hidden lg:inline truncate">{row.address}</span>
+            <span className="lg:hidden truncate">{row.address.slice(0, 8)}…{row.address.slice(-6)}</span>
+            <a
+              href={explorerUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={`Open ${row.address} in ${isBitcoin ? 'mempool.space' : 'block explorer'}`}
+              className="text-slate-400 hover:text-sky-300 shrink-0"
+            >
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
         </td>
 
         <td className="py-2.5 px-2 sm:px-3 w-36 whitespace-nowrap">
@@ -171,7 +214,7 @@ export const WalletTableRow = ({
               <span>{copied ? 'Copied' : 'Copy address'}</span>
             </button>
 
-            <button type="button" disabled={isChecking} onClick={() => onCheckRow(row)} title="Manually check ETH, USDT, and USDC for this address" className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
+            <button type="button" disabled={isChecking} onClick={() => onCheckRow(row)} title={isBitcoin ? 'Check Bitcoin balance via Esplora (mempool.space / blockstream.info)' : 'Manually check native balance (and ERC-20 tokens if ticked)'} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
               <RefreshCw className={`w-3 h-3 text-sky-400 ${isChecking ? 'animate-spin' : ''}`} />
               <span>Check</span>
             </button>
@@ -181,11 +224,22 @@ export const WalletTableRow = ({
             </button>
 
             {menuOpen && (
-              <div className="absolute right-0 top-8 z-30 w-44 rounded-md border border-slate-700 bg-slate-950 py-1 shadow-xl text-left text-xs">
+              <div className="absolute right-0 top-8 z-30 w-48 rounded-md border border-slate-700 bg-slate-950 py-1 shadow-xl text-left text-xs">
                 <button type="button" onClick={() => void handleCopyAddress()} className="w-full px-3 py-1.5 flex items-center gap-2 text-slate-200 hover:bg-slate-900 cursor-pointer">
                   {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
                   <span>{copied ? 'Copied address' : 'Copy address'}</span>
                 </button>
+
+                <a
+                  href={explorerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMenuOpen(false)}
+                  className="w-full px-3 py-1.5 flex items-center gap-2 text-sky-300 hover:bg-slate-900"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Open in {isBitcoin ? 'mempool.space' : 'Explorer'}</span>
+                </a>
 
                 {row.walletType === 'seed' && row.isSeedWallet && (
                   <button type="button" onClick={() => { setMenuOpen(false); void onDeriveNextAddress(row) }} className="w-full px-3 py-1.5 flex items-center gap-2 text-sky-300 hover:bg-slate-900 cursor-pointer">
@@ -197,7 +251,7 @@ export const WalletTableRow = ({
                 {row.hasSecret && row.walletId && (
                   <button type="button" onClick={() => { onToggleReveal(row); setMenuOpen(false) }} className="w-full px-3 py-1.5 flex items-center gap-2 text-amber-300 hover:bg-slate-900 cursor-pointer">
                     {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    <span>{isRevealed ? (row.walletType === 'key' ? 'Hide Key' : 'Hide Seed') : (row.walletType === 'key' ? 'Reveal Key' : 'Reveal Seed')}</span>
+                    <span>{isRevealed ? `Hide ${secretKeyLabel}` : `Reveal ${secretKeyLabel}`}</span>
                   </button>
                 )}
 
@@ -219,7 +273,7 @@ export const WalletTableRow = ({
         <RowSecretRevealPanel
           colSpan={8}
           secret={revealedSecret}
-          label={`Revealed ${row.walletType === 'key' ? 'Private Key' : 'Seed Phrase'} · ${row.label} (Secret on this device only)`}
+          label={`Revealed ${row.walletType === 'key' ? (isBitcoin ? 'Bitcoin WIF Private Key' : 'Private Key') : 'Seed Phrase'} · ${row.label} (Secret on this device only)`}
           onClose={onHideReveal}
         />
       )}

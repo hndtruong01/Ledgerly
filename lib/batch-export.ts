@@ -1,11 +1,42 @@
-// lib/batch-export.ts — Export, filtering, and pinned rolling-buffer helpers for generated batch wallets
+// lib/batch-export.ts — Export, filtering, and pinned rolling-buffer helpers for generated batch wallets (with chainFamily, addressType, and WIF/Key/Seed format labels)
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
+
+const describeExportSecretFormat = (item: GeneratedWalletResult): {
+  chainFamily: 'evm' | 'bitcoin'
+  addressType: string
+  derivationPath: string
+  secretFormatLabel: string
+  shortSecretLabel: string
+} => {
+  const chainFamily = item.chainFamily ?? 'evm'
+  const isPrivateKey = item.secretType === 'private-key'
+  if (chainFamily === 'bitcoin') {
+    const addrType = item.addressType ?? 'p2wpkh'
+    return {
+      chainFamily: 'bitcoin',
+      addressType: addrType,
+      derivationPath: item.derivationPath ?? (isPrivateKey ? `wif/${addrType}` : "m/84'/0'/0'/0/0"),
+      secretFormatLabel: isPrivateKey ? 'WIF Private Key' : 'BIP-39 Seed Phrase',
+      shortSecretLabel: isPrivateKey ? 'WIF' : 'Seed',
+    }
+  }
+  return {
+    chainFamily: 'evm',
+    addressType: 'secp256k1',
+    derivationPath: item.derivationPath ?? (isPrivateKey ? 'key/secp256k1' : "m/44'/60'/0'/0/0"),
+    secretFormatLabel: isPrivateKey ? 'Raw Hex Private Key' : 'BIP-39 Seed Phrase',
+    shortSecretLabel: isPrivateKey ? 'Key' : 'Seed',
+  }
+}
 
 export const downloadBatchCsv = (items: GeneratedWalletResult[]): void => {
   const rows = items
-    .map((i) => `${i.index},"${i.secretType === 'private-key' ? 'Raw Private Key' : 'Seed Phrase'}","${i.address}","${i.phrase}"`)
+    .map((i) => {
+      const meta = describeExportSecretFormat(i)
+      return `${i.index},"${meta.chainFamily}","${meta.addressType}","${meta.derivationPath}","${meta.secretFormatLabel}","${i.address}","${i.phrase}"`
+    })
     .join('\n')
-  const content = `Index,Type,Address,Secret\n${rows}`
+  const content = `Index,ChainFamily,AddressType,DerivationPath,SecretFormat,Address,Secret\n${rows}`
   const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -18,9 +49,8 @@ export const downloadBatchCsv = (items: GeneratedWalletResult[]): void => {
 export const downloadBatchTxt = (items: GeneratedWalletResult[]): void => {
   const lines = items
     .map((i) => {
-      const typeLabel = i.secretType === 'private-key' ? 'Raw Private Key' : 'Seed Phrase'
-      const secretLabel = i.secretType === 'private-key' ? 'Private Key' : 'Seed'
-      return `#${i.index} (${typeLabel})\nAddress: ${i.address}\n${secretLabel}: ${i.phrase}\n`
+      const meta = describeExportSecretFormat(i)
+      return `#${i.index} [${meta.chainFamily.toUpperCase()} · ${meta.addressType} · ${meta.secretFormatLabel}]\nDerivation Path: ${meta.derivationPath}\nAddress: ${i.address}\n${meta.shortSecretLabel}: ${i.phrase}\n`
     })
     .join('\n')
   const blob = new Blob([lines], { type: 'text/plain;charset=utf-8;' })
@@ -33,7 +63,12 @@ export const downloadBatchTxt = (items: GeneratedWalletResult[]): void => {
 }
 
 export const formatBatchClipboardText = (items: GeneratedWalletResult[]): string =>
-  items.map((i) => `${i.index}\t${i.secretType === 'private-key' ? 'Key' : 'Seed'}\t${i.address}\t${i.phrase}`).join('\n')
+  items
+    .map((i) => {
+      const meta = describeExportSecretFormat(i)
+      return `${i.index}\t${meta.chainFamily}\t${meta.addressType}\t${meta.derivationPath}\t${meta.shortSecretLabel}\t${i.address}\t${i.phrase}`
+    })
+    .join('\n')
 
 /**
  * Filters generated wallet rows by address text (matches prefix, suffix, or contains, case-insensitive).
@@ -82,4 +117,3 @@ export const retainRollingBufferWithPinned = (
   const retained = combined.filter((item) => keptSet.has(item.index))
   return { retained, evictedCount }
 }
-

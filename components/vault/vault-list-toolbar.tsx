@@ -1,8 +1,13 @@
-// components/vault/vault-list-toolbar.tsx — Search, Type/Secret-state/Batch/Balance filters, Include tokens toggle, Select batch, Select all matching, Delete selected, and Check selected
+// components/vault/vault-list-toolbar.tsx — Search, Chain/Type/Secret-state/Batch/Balance filters, Import WIF & Key buttons, Include tokens toggle, and bulk actions
 'use client'
 
 import { CheckSquare, ChevronLeft, ChevronRight, Clock, KeyRound, Layers, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { BalanceFilterStatus, BalanceSortField, SecretStateFilter, WalletTypeFilter } from '@/components/vault/wallet-balance-types'
+
+export interface ChainFilterOption {
+  id: string
+  label: string
+}
 
 interface VaultListToolbarProps {
   visibleCount: number
@@ -15,6 +20,9 @@ interface VaultListToolbarProps {
   onToggleIncludeTokens: (checked: boolean) => void
   searchQuery: string
   onSearchChange: (q: string) => void
+  chainFilter: string
+  chainOptions: ChainFilterOption[]
+  onChainFilterChange: (chainId: string) => void
   typeFilter: WalletTypeFilter
   onTypeFilterChange: (t: WalletTypeFilter) => void
   secretStateFilter: SecretStateFilter
@@ -33,6 +41,7 @@ interface VaultListToolbarProps {
   onCheckSelected: () => void
   onOpenAddAddress: () => void
   onOpenImportKey: () => void
+  onOpenImportWif: () => void
 }
 
 const formatCooldown = (sec: number): string => {
@@ -44,18 +53,20 @@ const formatCooldown = (sec: number): string => {
 export const VaultListToolbar = ({
   visibleCount, totalCount, selectedCount, maxRefreshBatch, isRefreshingBatch, cooldownSec,
   includeTokens, onToggleIncludeTokens, searchQuery, onSearchChange,
+  chainFilter, chainOptions, onChainFilterChange,
   typeFilter, onTypeFilterChange, secretStateFilter, onSecretStateFilterChange,
   batchFilter, batchTags, onBatchFilterChange, statusFilter, onStatusFilterChange, sortBy, onSortChange,
   onSelectAllMatching, onSelectBatch, onClearSelection, onOpenDeleteSelected,
-  onCheckSelected, onOpenAddAddress, onOpenImportKey,
+  onCheckSelected, onOpenAddAddress, onOpenImportKey, onOpenImportWif,
 }: VaultListToolbarProps): React.ReactElement => {
   const targetBatchLabel = batchFilter !== 'all' ? batchFilter : batchTags[0] ?? null
+  const isBitcoinOnlyFilter = chainFilter === 'bitcoin'
 
   return (
     <div className="p-4 sm:p-5 border-b border-slate-800 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets &amp; Multi-Asset Balances</h2>
+          <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets &amp; Multi-Asset Balances (EVM &amp; Bitcoin)</h2>
           <p className="text-xs text-slate-400">
             Showing <span className="font-mono text-sky-400 tabular-nums">{visibleCount}</span> of{' '}
             <span className="font-mono tabular-nums">{totalCount}</span> addresses · Metadata syncs to MongoDB; Secret on this device only
@@ -69,18 +80,20 @@ export const VaultListToolbar = ({
               <span>Group cooldown: {formatCooldown(cooldownSec)}</span>
             </span>
           )}
-          <label
-            title="Default is native only (1 JSON-RPC batch POST). Tick to also query all ERC-20 tokens via 1 Multicall3 aggregate3 eth_call."
-            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer select-none"
-          >
-            <input
-              type="checkbox"
-              checked={includeTokens}
-              onChange={(e) => onToggleIncludeTokens(e.target.checked)}
-              className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer"
-            />
-            <span>Include tokens</span>
-          </label>
+          {!isBitcoinOnlyFilter && (
+            <label
+              title="Default is native only (1 JSON-RPC batch POST). Tick to also query all ERC-20 tokens via 1 Multicall3 aggregate3 eth_call (EVM chains only)."
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer select-none"
+            >
+              <input
+                type="checkbox"
+                checked={includeTokens}
+                onChange={(e) => onToggleIncludeTokens(e.target.checked)}
+                className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer"
+              />
+              <span>Include tokens</span>
+            </label>
+          )}
           <button
             type="button"
             disabled={!targetBatchLabel}
@@ -90,6 +103,14 @@ export const VaultListToolbar = ({
           >
             <Layers className="w-3.5 h-3.5 text-sky-400" />
             <span>Select batch{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenImportWif}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-200 bg-amber-950/70 hover:bg-amber-900/70 border border-amber-500/40 rounded-md cursor-pointer"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+            <span>Import WIF</span>
           </button>
           <button
             type="button"
@@ -121,7 +142,7 @@ export const VaultListToolbar = ({
             type="button"
             disabled={selectedCount === 0 || isRefreshingBatch || cooldownSec > 0}
             onClick={onCheckSelected}
-            title="Check native balance (and tokens if Include tokens is ticked) for ticked rows (max 20 per click)"
+            title="Check native balance (and tokens for EVM if Include tokens is ticked) for ticked rows (max 20 per click)"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingBatch ? 'animate-spin' : ''}`} />
@@ -136,14 +157,25 @@ export const VaultListToolbar = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2">
         <input
           type="search"
           value={searchQuery}
           onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Search label, batch, or 0x..."
+          placeholder="Search label, batch, 0x or bc1..."
           className="px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
         />
+        <select
+          value={chainFilter}
+          onChange={(e) => onChainFilterChange(e.target.value)}
+          aria-label="Filter by chain"
+          className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200"
+        >
+          <option value="all">Chain: All</option>
+          {chainOptions.map((c) => (
+            <option key={c.id} value={c.id}>Chain: {c.label}</option>
+          ))}
+        </select>
         <select
           value={typeFilter}
           onChange={(e) => onTypeFilterChange(e.target.value as WalletTypeFilter)}
@@ -152,7 +184,7 @@ export const VaultListToolbar = ({
         >
           <option value="all">Type: All</option>
           <option value="seed">Type: Seed</option>
-          <option value="key">Type: Key</option>
+          <option value="key">Type: Key / WIF</option>
           <option value="watch">Type: Watch</option>
         </select>
         <select
@@ -193,8 +225,8 @@ export const VaultListToolbar = ({
           className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200"
         >
           <option value="default">Sort: Default Order</option>
-          <option value="eth_desc">Sort: ETH High → Low</option>
-          <option value="eth_asc">Sort: ETH Low → High</option>
+          <option value="eth_desc">Sort: Native High → Low</option>
+          <option value="eth_asc">Sort: Native Low → High</option>
           <option value="usdt_desc">Sort: USDT High → Low</option>
           <option value="usdc_desc">Sort: USDC High → Low</option>
         </select>

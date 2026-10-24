@@ -1,7 +1,9 @@
-// lib/backup.ts — Vault backup export, download helper, and Zod schema import carrying wallet type ('seed' | 'key')
+// lib/backup.ts — Vault backup export, download helper, and Zod schema import carrying wallet type ('seed' | 'key'), chainFamily, and addressType
 
 import { z } from 'zod'
-import type { BackupPreviewSummary, VaultBackupPayload, Wallet, WalletType } from '@/types/wallet'
+import { detectBitcoinAddressType, isValidBitcoinAddress } from '@/lib/btc'
+import { isPublicEvmAddress } from '@/lib/rpc'
+import type { BackupPreviewSummary, BitcoinAddressType, ChainFamily, VaultBackupPayload, Wallet, WalletType } from '@/types/wallet'
 
 export const LAST_BACKUP_STORAGE_KEY = 'ledgerly.last_backup_at'
 
@@ -18,6 +20,9 @@ export const recordBackupExportedNow = (iso?: string): string => {
   return ts
 }
 
+const isValidBackupAddress = (addr: string): boolean =>
+  isPublicEvmAddress(addr) || isValidBitcoinAddress(addr)
+
 const encryptedRecordSchema = z.object({
   version: z.literal(1),
   algorithm: z.literal('AES-GCM'),
@@ -28,13 +33,17 @@ const encryptedRecordSchema = z.object({
   ciphertext: z.string().min(8),
 })
 
+const addressTypeSchema = z.enum(['p2wpkh', 'p2tr', 'p2sh-p2wpkh', 'p2pkh'])
+
 const walletSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   batchId: z.string().optional(),
   batchTag: z.string().optional(),
   chain: z.string().min(1),
-  address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  chainFamily: z.enum(['evm', 'bitcoin']).optional(),
+  addressType: addressTypeSchema.optional(),
+  address: z.string().refine(isValidBackupAddress, 'Invalid EVM or Bitcoin address'),
   derivationPath: z.string().min(1),
   type: z.enum(['seed', 'key']).optional(),
   createdAt: z.string().min(1),
@@ -47,7 +56,9 @@ const trackedAddressSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   chain: z.string().min(1),
-  address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
+  chainFamily: z.enum(['evm', 'bitcoin']).optional(),
+  addressType: addressTypeSchema.optional(),
+  address: z.string().refine(isValidBackupAddress, 'Invalid EVM or Bitcoin address'),
   derivationPath: z.string().optional(),
   derivationIndex: z.number().int().nonnegative().optional(),
   sourceWalletId: z.string().optional(),
@@ -89,8 +100,14 @@ export const vaultBackupSchema = z.object({
 
 const resolveBackupWalletType = (w: { type?: WalletType; derivationPath: string }): WalletType => {
   if (w.type === 'key' || w.type === 'seed') return w.type
-  if (w.derivationPath === 'vanity/secp256k1' || w.derivationPath === 'key/secp256k1') return 'key'
+  if (w.derivationPath === 'vanity/secp256k1' || w.derivationPath.startsWith('key/')) return 'key'
   return 'seed'
+}
+
+const resolveBackupChainFamily = (w: { chainFamily?: ChainFamily; chain: string; address: string }): ChainFamily => {
+  if (w.chainFamily === 'bitcoin' || w.chainFamily === 'evm') return w.chainFamily
+  if (w.chain.toLowerCase() === 'bitcoin' || isValidBitcoinAddress(w.address)) return 'bitcoin'
+  return 'evm'
 }
 
 export const buildBackupJson = (
@@ -102,9 +119,13 @@ export const buildBackupJson = (
     exportedAt,
     wallets: input.wallets.map((w) => {
       const wType = resolveBackupWalletType(w)
+      const chainFamily = resolveBackupChainFamily(w)
+      const addressType: BitcoinAddressType | undefined =
+        chainFamily === 'bitcoin' ? w.addressType ?? detectBitcoinAddressType(w.address) ?? 'p2wpkh' : undefined
       return {
         id: w.id, label: w.label, ...(w.batchId ? { batchId: w.batchId } : {}), ...(w.batchTag ? { batchTag: w.batchTag } : {}),
-        chain: w.chain, address: w.address, derivationPath: w.derivationPath,
+        chain: w.chain, chainFamily, ...(addressType ? { addressType } : {}),
+        address: w.address, derivationPath: w.derivationPath,
         type: wType, createdAt: w.createdAt, hasSecret: Boolean(input.encryptedVault.encryptedSecrets[w.id]),
         exportedAt, ...(w.verifiedRestore ? { verifiedRestore: true } : {}),
       }
@@ -152,7 +173,16 @@ export const parseAndValidateBackup = (
     const firstIssue = result.error.issues[0]
     throw new Error(`Invalid backup schema at ${firstIssue?.path.join('.') || 'root'}: ${firstIssue?.message ?? 'Validation error'}`)
   }
-  const normalizedWallets: Wallet[] = result.data.wallets.map((w) => ({ ...w, type: resolveBackupWalletType(w) }))
+  const normalizedWallets: Wallet[] = result.data.wallets.map((w) => {
+    const chainFamily = resolveBackupChainFamily(w)
+    const addressType = chainFamily === 'bitcoin' ? w.addressType ?? detectBitcoinAddressType(w.address) ?? 'p2wpkh' : undefined
+    return {
+      ...w,
+      chainFamily,
+      ...(addressType ? { addressType } : {}),
+      type: resolveBackupWalletType(w),
+    }
+  })
   const payload: VaultBackupPayload = { ...result.data, wallets: normalizedWallets }
   const seedWalletCount = normalizedWallets.filter((w) => w.type === 'seed').length
   const keyWalletCount = normalizedWallets.filter((w) => w.type === 'key').length

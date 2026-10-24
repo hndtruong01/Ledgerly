@@ -1,13 +1,18 @@
-// components/vault/batch-generator-controls.tsx — Responsive grid controls for batch seed phrase or raw private key generation (Quantity, Duration, Until I stop)
+// components/vault/batch-generator-controls.tsx — Responsive grid controls for batch generation with Chain Family (EVM | Bitcoin) and Bitcoin address type selector
 'use client'
 
 import { Infinity as InfinityIcon, KeyRound, Play, ShieldCheck, Square } from 'lucide-react'
 import type { BatchRunMode, BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
-import type { MnemonicWordCount } from '@/types/wallet'
+import { BITCOIN_ADDRESS_TYPE_LABELS, BITCOIN_DEFAULT_PATHS, type BitcoinAddressType } from '@/lib/btc'
+import type { ChainFamily, MnemonicWordCount } from '@/types/wallet'
 
 export type BatchGeneratorStatus = 'Idle' | 'Running' | 'Done' | 'Stopped'
 
 interface BatchGeneratorControlsProps {
+  chainFamily: ChainFamily
+  setChainFamily: (cf: ChainFamily) => void
+  addressType: BitcoinAddressType
+  setAddressType: (at: BitcoinAddressType) => void
   secretType: BatchSecretType
   setSecretType: (st: BatchSecretType) => void
   effectiveEntropyBits: number
@@ -37,7 +42,15 @@ const RUN_MODES: ReadonlyArray<{ id: BatchRunMode; label: string }> = [
   { id: 'until-stopped', label: 'Until I stop' },
 ]
 
+const BTC_ADDRESS_TYPES: ReadonlyArray<BitcoinAddressType> = [
+  'p2wpkh',
+  'p2tr',
+  'p2sh-p2wpkh',
+  'p2pkh',
+]
+
 export const BatchGeneratorControls = ({
+  chainFamily, setChainFamily, addressType, setAddressType,
   secretType, setSecretType, effectiveEntropyBits, wordCount, setWordCount,
   runMode, setRunMode, targetQuantity, setTargetQuantity,
   targetDuration, setTargetDuration, throttle, setThrottle,
@@ -45,16 +58,74 @@ export const BatchGeneratorControls = ({
   status, canStart = true, onStart, onStop,
 }: BatchGeneratorControlsProps): React.ReactElement => {
   const isRunning = status === 'Running'
+  const activeDerivationPreview =
+    chainFamily === 'bitcoin'
+      ? secretType === 'private-key'
+        ? `WIF (${addressType})`
+        : BITCOIN_DEFAULT_PATHS[addressType].replace('{index}', '0')
+      : secretType === 'private-key'
+        ? 'key/secp256k1'
+        : "m/44'/60'/0'/0/0"
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
         <div>
+          <label className="block text-xs font-medium text-slate-300 mb-1.5">Chain Family</label>
+          <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+            {([
+              { id: 'evm', label: 'EVM (0x…)' },
+              { id: 'bitcoin', label: 'Bitcoin (BTC)' },
+            ] as const).map((item) => (
+              <button
+                key={item.id} type="button" disabled={isRunning} onClick={() => setChainFamily(item.id)}
+                className={`text-xs font-medium rounded transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                  chainFamily === item.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          {chainFamily === 'bitcoin' ? (
+            <>
+              <label htmlFor="btc-address-type-select" className="block text-xs font-medium text-slate-300 mb-1.5">
+                Bitcoin Address Type ({activeDerivationPreview})
+              </label>
+              <select
+                id="btc-address-type-select"
+                disabled={isRunning}
+                value={addressType}
+                onChange={(e) => setAddressType(e.target.value as BitcoinAddressType)}
+                className="w-full h-9 px-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50 cursor-pointer"
+              >
+                {BTC_ADDRESS_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {BITCOIN_ADDRESS_TYPE_LABELS[t]} · {t}
+                  </option>
+                ))}
+              </select>
+            </>
+          ) : (
+            <>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">EVM Address Format &amp; Path</label>
+              <div className="h-9 px-3 flex items-center justify-between rounded-md border border-slate-800 bg-slate-950 text-xs font-mono text-slate-300">
+                <span>EIP-55 Checksummed (0x…)</span>
+                <span className="text-sky-400">{activeDerivationPreview}</span>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div>
           <label className="block text-xs font-medium text-slate-300 mb-1.5">Secret Type</label>
           <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {([
               { id: 'seed', label: 'Seed phrase' },
-              { id: 'private-key', label: 'Raw private key' },
+              { id: 'private-key', label: chainFamily === 'bitcoin' ? 'WIF key' : 'Raw private key' },
             ] as const).map((item) => (
               <button
                 key={item.id} type="button" disabled={isRunning} onClick={() => setSecretType(item.id)}
@@ -89,19 +160,21 @@ export const BatchGeneratorControls = ({
             </>
           ) : (
             <>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">Key Entropy &amp; Curve</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">Key Entropy &amp; Encoding</label>
               <div className="h-9 px-3 flex items-center justify-between rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-300">
                 <span className="inline-flex items-center gap-1.5 font-semibold">
                   <KeyRound className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>Effective entropy: 256 bits</span>
+                  <span>{chainFamily === 'bitcoin' ? '256-bit WIF (Base58Check)' : 'Effective entropy: 256 bits'}</span>
                 </span>
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               </div>
             </>
           )}
         </div>
+      </div>
 
-        <div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
+        <div className="lg:col-span-3">
           <label className="block text-xs font-medium text-slate-300 mb-1.5">Run Mode</label>
           <div className="grid grid-cols-3 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {RUN_MODES.map((m) => (
@@ -117,9 +190,9 @@ export const BatchGeneratorControls = ({
           </div>
         </div>
 
-        <div>
+        <div className="lg:col-span-2">
           <label className="block text-xs font-medium text-slate-300 mb-1.5">
-            {runMode === 'quantity' ? 'Quantity (1–1000 Wallets)' : runMode === 'duration' ? 'Seconds (1–60s)' : 'Rolling Window & Heap Guard'}
+            {runMode === 'quantity' ? 'Quantity (1–1000)' : runMode === 'duration' ? 'Seconds (1–60s)' : 'Rolling Window'}
           </label>
           {runMode === 'quantity' ? (
             <input
@@ -137,15 +210,13 @@ export const BatchGeneratorControls = ({
             <div className="h-9 px-3 flex items-center justify-between rounded-md border border-sky-500/40 bg-sky-950/20 text-xs font-mono text-sky-300">
               <span className="inline-flex items-center gap-1.5 truncate">
                 <InfinityIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span className="truncate">Newest 1,000 · &lt;300 MB heap</span>
+                <span className="truncate">Newest 1,000</span>
               </span>
             </div>
           )}
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
-        <div className="sm:col-span-2 lg:col-span-4">
+        <div className="lg:col-span-2">
           <label className="block text-xs font-medium text-slate-300 mb-1.5">Label Prefix</label>
           <input
             type="text" disabled={isRunning} value={labelPrefix}
@@ -154,21 +225,21 @@ export const BatchGeneratorControls = ({
           />
         </div>
 
-        <div className="lg:col-span-3">
-          <label className="block text-xs font-medium text-slate-300 mb-1.5">Auto-Save to Wallets</label>
+        <div className="lg:col-span-2">
+          <label className="block text-xs font-medium text-slate-300 mb-1.5">Auto-Save</label>
           <button
             type="button" role="switch" aria-checked={autoSave} disabled={isRunning} onClick={() => setAutoSave(!autoSave)}
-            className="w-full h-9 px-3 flex items-center justify-between bg-slate-950 border border-slate-800 rounded-md text-xs text-slate-200 hover:border-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full h-9 px-2.5 flex items-center justify-between bg-slate-950 border border-slate-800 rounded-md text-xs text-slate-200 hover:border-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <span className="font-medium">{autoSave ? 'Enabled (ON)' : 'Disabled (OFF)'}</span>
-            <span className={`w-8 h-4 flex items-center rounded-full p-0.5 transition-colors ${autoSave ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'}`}>
+            <span className="font-medium truncate">{autoSave ? 'ON' : 'OFF'}</span>
+            <span className={`w-8 h-4 flex items-center rounded-full p-0.5 transition-colors shrink-0 ${autoSave ? 'bg-emerald-500 justify-end' : 'bg-slate-700 justify-start'}`}>
               <span className="w-3 h-3 rounded-full bg-white" />
             </span>
           </button>
         </div>
 
-        <div className="lg:col-span-3">
-          <label className="block text-xs font-medium text-slate-300 mb-1.5">Throttle Setting</label>
+        <div className="lg:col-span-2">
+          <label className="block text-xs font-medium text-slate-300 mb-1.5">Throttle</label>
           <div className="grid grid-cols-3 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {(['Low', 'Medium', 'High'] as const).map((t) => (
               <button
@@ -183,11 +254,11 @@ export const BatchGeneratorControls = ({
           </div>
         </div>
 
-        <div className="sm:col-span-2 lg:col-span-2">
-          <span className="block text-xs font-medium text-transparent select-none mb-1.5" aria-hidden="true">Action</span>
+        <div className="sm:col-span-2 lg:col-span-1">
+          <span className="block text-xs font-medium text-transparent select-none mb-1.5" aria-hidden="true">Go</span>
           <button
             type="button" disabled={!isRunning && !canStart} onClick={isRunning ? onStop : onStart}
-            className={`w-full h-9 inline-flex items-center justify-center gap-1.5 px-4 text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
+            className={`w-full h-9 inline-flex items-center justify-center gap-1.5 px-3 text-xs font-semibold rounded-md transition-colors cursor-pointer disabled:opacity-40 ${
               isRunning ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-sky-400 hover:bg-sky-300 text-slate-950'
             }`}
           >

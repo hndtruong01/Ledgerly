@@ -15,6 +15,7 @@ import type { ChainConnectivityResult, ChainRpcMap, Erc20TokenConfig, FetchBalan
 export * from '@/lib/rpc-constants'
 export * from '@/lib/rpc-queue'
 export * from '@/lib/token-metadata'
+export * from '@/lib/btc-esplora'
 
 export const isPublicEvmAddress = (val: string): boolean =>
   !val.trim().includes(' ') && /^0x[a-fA-F0-9]{40}$/.test(val.trim())

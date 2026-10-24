@@ -7,10 +7,11 @@ import { AlertTriangle, BookmarkCheck, Cloud, CloudOff, Coins, Database, Downloa
 import { AddWatchAddressDialog } from '@/components/vault/add-watch-address-dialog'
 import { WORDLIST_RUNS_STORAGE_KEY, type WordlistBatchRunSummary } from '@/components/vault/batch-generator-section'
 import { HomeDashboardBottomGrid, type RpcEndpointHealthItem, type WordlistBatchGroupItem } from '@/components/vault/home-dashboard-cards'
+import { HomeMarketCard } from '@/components/vault/home-market-card'
 import { buildUnifiedRows } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { buildBackupJson, getLastBackupDateIso } from '@/lib/backup'
-import { getAllCachedBalancesSnapshot, getAllChains, getChainRpcUrls, getDefaultRpcUrls, isEndpointCoolingDown } from '@/lib/rpc'
+import { getAllCachedBalancesSnapshot, getAllChains, getChainRpcUrls, getDefaultRpcUrls, isEndpointCoolingDown, resolveChainConfig } from '@/lib/rpc'
 import { loadVanityHistory, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { LAST_SYNC_STORAGE_KEY, selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -48,6 +49,16 @@ export const HomeDashboard = (): React.ReactElement => {
   }, [])
 
   const unifiedRows = useMemo(() => buildUnifiedRows(wallets, trackedAddresses), [wallets, trackedAddresses])
+
+  const myNativeSymbols = useMemo(() => {
+    const syms = new Set<string>(['ETH'])
+    for (const c of getAllChains(customChains)) syms.add(c.symbol.toUpperCase())
+    for (const r of unifiedRows) {
+      if (r.chain.toLowerCase() === 'bitcoin') syms.add('BTC')
+      else syms.add(resolveChainConfig(r.chain, customChains).symbol.toUpperCase())
+    }
+    return Array.from(syms)
+  }, [customChains, unifiedRows])
 
   const countsByType = useMemo(() => {
     let seed = 0, key = 0, watch = 0
@@ -145,7 +156,7 @@ export const HomeDashboard = (): React.ReactElement => {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100">Ledgerly Vault Overview</h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">Computed strictly from stored local snapshots · Zero automatic network calls or balance checks on load · Secrets isolated</p>
+          <p className="text-xs sm:text-sm text-slate-400 mt-1">Computed strictly from stored local snapshots · Zero automatic balance checks on load · Secrets isolated</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -200,6 +211,8 @@ export const HomeDashboard = (): React.ReactElement => {
           <div className="text-[11px] font-mono text-slate-400 truncate">Last sync: {lastSyncIso ? new Date(lastSyncIso).toLocaleTimeString() : 'Local cache only'}</div>
         </div>
       </div>
+
+      <HomeMarketCard myNativeSymbols={myNativeSymbols} />
 
       <HomeDashboardBottomGrid wordlistBatches={wordlistBatches} wordlistRuns={wordlistRuns} vanityRuns={vanityRuns} rpcHealth={rpcHealth} securityChecklist={{ loginOn: hasLoginSession, vaultOn: vaultVerifier !== null, backupExists: Boolean(lastBackupIso), rpcListCustomised: isRpcCustomised }} />
     </main>

@@ -1,9 +1,10 @@
-// lib/batch-generator-worker.ts — Dedicated Web Worker for offline BIP-39 seed or 256-bit raw private key batch generation
+// lib/batch-generator-worker.ts — Dedicated Web Worker for offline EVM or Bitcoin (BIP-44/49/84/86 & WIF) batch generation
 import { generate, validate } from '@/lib/bip39'
+import { addressFromPrivateKeyBytes, type BitcoinAddressType, BITCOIN_DEFAULT_PATHS, deriveBitcoinFromMnemonic, hexToBytes } from '@/lib/btc'
 import { samplePhraseFromCustomPool, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { derive } from '@/lib/derive'
 import { type BatchSecretType, drawRandomSecp256k1PrivateKey } from '@/lib/secp256k1-key'
-import type { MnemonicWordCount } from '@/types/wallet'
+import type { ChainFamily, MnemonicWordCount } from '@/types/wallet'
 
 export type { BatchSecretType }
 export type BatchThrottle = 'Low' | 'Medium' | 'High'
@@ -14,6 +15,9 @@ export interface GeneratedWalletResult {
   address: string
   phrase: string
   secretType?: BatchSecretType
+  chainFamily?: ChainFamily
+  addressType?: BitcoinAddressType
+  derivationPath?: string
   attempts?: number
   matchedTarget?: boolean
 }
@@ -34,6 +38,8 @@ export interface BatchSampleEvent {
 export type BatchGeneratorCommand =
   | {
       type: 'start'
+      chainFamily?: ChainFamily
+      addressType?: BitcoinAddressType
       secretType?: BatchSecretType
       wordCount: MnemonicWordCount
       runMode: BatchRunMode
@@ -74,6 +80,8 @@ let startTimeMs = 0
 let lastSampleMs = 0
 let pendingItems: GeneratedWalletResult[] = []
 
+let activeChainFamily: ChainFamily = 'evm'
+let activeAddressType: BitcoinAddressType = 'p2wpkh'
 let activeSecretType: BatchSecretType = 'seed'
 let activeWordCount: MnemonicWordCount = 12
 let activeRunMode: BatchRunMode = 'quantity'
@@ -146,27 +154,53 @@ const runBatchStep = (): void => {
       if (activeSecretType === 'private-key') {
         const drawn = drawRandomSecp256k1PrivateKey()
         stepAttempts += drawn.attempts; totalAttempts += drawn.attempts
-        const isMatch = activeTargetSet.has(drawn.address.toLowerCase())
+        let outAddress = drawn.address
+        let outSecret = drawn.privateKey
+        let derivationPath = 'key/secp256k1'
+        if (activeChainFamily === 'bitcoin') {
+          const btcKey = addressFromPrivateKeyBytes(hexToBytes(drawn.privateKey), activeAddressType)
+          outAddress = btcKey.address
+          outSecret = btcKey.wif
+          derivationPath = `wif/${activeAddressType}`
+        }
+        const isMatch = activeTargetSet.has(outAddress.toLowerCase())
         if (isMatch) foundTargetInStep = true
         currentCount += 1; validInChunk += 1
         pendingItems.push({
-          index: currentCount, address: drawn.address, phrase: drawn.privateKey,
-          secretType: 'private-key', attempts: drawn.attempts, ...(isMatch ? { matchedTarget: true } : {}),
+          index: currentCount, address: outAddress, phrase: outSecret,
+          secretType: 'private-key', chainFamily: activeChainFamily,
+          ...(activeChainFamily === 'bitcoin' ? { addressType: activeAddressType } : {}),
+          derivationPath, attempts: drawn.attempts, ...(isMatch ? { matchedTarget: true } : {}),
         })
-        maybeEmitSample(performance.now(), currentCount, drawn.address, 'valid', drawn.privateKey)
+        maybeEmitSample(performance.now(), currentCount, outAddress, 'valid', outSecret)
       } else {
         stepAttempts += 1; totalAttempts += 1; sinceLastValidAttempts += 1
         const phrase = activeSourceMode === 'custom-pool' ? samplePhraseFromCustomPool(activeCustomPool, activeWordCount, activeAllowRepeats) : generate(activeWordCount)
         const nowSample = performance.now()
         if (!validate(phrase)) { maybeEmitSample(nowSample, totalAttempts, '—', 'invalid', phrase); continue }
 
-        const address = derive(phrase, "m/44'/60'/0'/0/0")
+        let address = ''
+        let derivationPath = "m/44'/60'/0'/0/0"
+        if (activeChainFamily === 'bitcoin') {
+          const btcDerived = deriveBitcoinFromMnemonic(phrase, {
+            addressType: activeAddressType,
+            pathTemplate: BITCOIN_DEFAULT_PATHS[activeAddressType],
+            index: 0,
+          })
+          address = btcDerived.address
+          derivationPath = btcDerived.derivationPath
+        } else {
+          address = derive(phrase, "m/44'/60'/0'/0/0")
+        }
+
         const isMatch = activeTargetSet.has(address.toLowerCase())
         if (isMatch) foundTargetInStep = true
         currentCount += 1; validInChunk += 1
         pendingItems.push({
           index: currentCount, address, phrase, secretType: 'seed',
-          attempts: sinceLastValidAttempts, ...(isMatch ? { matchedTarget: true } : {}),
+          chainFamily: activeChainFamily,
+          ...(activeChainFamily === 'bitcoin' ? { addressType: activeAddressType } : {}),
+          derivationPath, attempts: sinceLastValidAttempts, ...(isMatch ? { matchedTarget: true } : {}),
         })
         sinceLastValidAttempts = 0
         maybeEmitSample(nowSample, currentCount, address, 'valid', phrase)
@@ -195,6 +229,8 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
   }
   if (cmd.type === 'start') {
     if (loopTimer) { clearTimeout(loopTimer); loopTimer = null }
+    activeChainFamily = cmd.chainFamily ?? 'evm'
+    activeAddressType = cmd.addressType ?? 'p2wpkh'
     activeSecretType = cmd.secretType ?? 'seed'
     activeWordCount = cmd.wordCount; activeRunMode = cmd.runMode
     activeTargetQuantity = Math.min(MAX_QUANTITY_CAP, Math.max(1, cmd.targetQuantity))

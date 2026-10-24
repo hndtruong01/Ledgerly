@@ -19,7 +19,7 @@ export interface RpcNetworkLogEntry {
   seq: number
   timestamp: string
   url: string
-  httpMethod: 'POST'
+  httpMethod: 'POST' | 'GET'
   rpcMethods: string[]
   batchSize: number
   status: number

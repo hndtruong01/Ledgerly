@@ -46,6 +46,8 @@ export const BatchesCleanupBar = ({
           liveCount: 1,
           fundedCount: isFunded ? 1 : 0,
           secretType: r.walletType === 'key' ? 'key' : 'seed',
+          chainFamily: r.chainFamily,
+          ...(r.addressType ? { addressType: r.addressType } : {}),
           backupStatus: r.exportedAt ? 'exported' : 'not_backed_up',
           exportedAt: r.exportedAt ?? null,
         })

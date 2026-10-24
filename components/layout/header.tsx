@@ -1,10 +1,11 @@
-// components/layout/header.tsx — Top navigation bar with Home, Wallets, Wordlist, Recover, Vanity, Settings, and manual Sync
+// components/layout/header.tsx — Top navigation bar with Home, Wallets, Activity, Wordlist, Recover, Vanity, Settings, ETH price chip, and manual Sync
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { CloudOff, RefreshCw } from 'lucide-react'
+import { CloudOff, RefreshCw, TrendingUp } from 'lucide-react'
+import { fetchMarketDataClient, formatUsdPrice, subscribeMarketSnapshot } from '@/lib/market-client'
 import { useWalletStore } from '@/store/wallets'
 
 export const Header = (): React.ReactElement => {
@@ -13,13 +14,24 @@ export const Header = (): React.ReactElement => {
   const syncError = useWalletStore((state) => state.syncError)
   const syncWithMongo = useWalletStore((state) => state.syncWithMongo)
   const lastSyncedPathRef = useRef<string | null>(null)
+  const [ethTicker, setEthTicker] = useState<{ price: number; change24h: number } | null>(null)
 
   useEffect(() => {
-    // Do not make automatic network calls on Home ('/') load, and guard against Strict Mode double calls
     if (pathname === '/' || lastSyncedPathRef.current === pathname) return
     lastSyncedPathRef.current = pathname
     void syncWithMongo()
   }, [pathname, syncWithMongo])
+
+  useEffect(() => {
+    const unsub = subscribeMarketSnapshot((snap) => {
+      const eth = snap?.coins.find((c) => c.symbol === 'ETH')
+      if (eth) setEthTicker({ price: eth.price, change24h: eth.change24h })
+    })
+    if (pathname !== '/') {
+      void fetchMarketDataClient(false).catch(() => {})
+    }
+    return unsub
+  }, [pathname])
 
   const navItems: Array<{ label: string; href: string; active: boolean }> = [
     { label: 'Home', href: '/', active: pathname === '/' },
@@ -32,7 +44,7 @@ export const Header = (): React.ReactElement => {
   ]
 
   return (
-    <header className="flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 py-3.5 border-b border-slate-800 bg-slate-950/90 backdrop-blur-sm sticky top-0 z-30">
+    <header className="flex items-center justify-between gap-4 sm:gap-6 px-4 sm:px-6 py-3.5 border-b border-slate-800 bg-slate-950/90 backdrop-blur-sm sticky top-0 z-30">
       <Link
         href="/"
         className="text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
@@ -57,6 +69,21 @@ export const Header = (): React.ReactElement => {
       </nav>
 
       <div className="flex items-center gap-2.5 shrink-0">
+        {ethTicker && (
+          <Link
+            href="/"
+            title="Live ETH/USDT market price"
+            className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums hover:border-slate-700"
+          >
+            <TrendingUp className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span className="text-slate-300 font-semibold">ETH</span>
+            <span className="text-slate-100 font-bold">{formatUsdPrice(ethTicker.price)}</span>
+            <span className={ethTicker.change24h >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+              {ethTicker.change24h >= 0 ? '+' : ''}{ethTicker.change24h.toFixed(2)}%
+            </span>
+          </Link>
+        )}
+
         {syncStatus === 'offline' && (
           <span
             className="hidden sm:inline-flex items-center gap-1.5 text-xs text-amber-400 whitespace-nowrap shrink-0"

@@ -1,7 +1,7 @@
-// lib/batch-registry.ts — Canonical "<prefix>-<batchId>-<index>" label formatter, Batches registry helpers, and Watch-only batch cleanup utilities
+// lib/batch-registry.ts — Canonical "<prefix>-<batchId>-<index>" label formatter, Batches registry helpers (carrying chainFamily & addressType), and Watch-only batch cleanup
 
 import { hasPositiveBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
-import type { WalletBatchRecord, WalletType } from '@/types/wallet'
+import type { BitcoinAddressType, ChainFamily, WalletBatchRecord, WalletType } from '@/types/wallet'
 
 const sanitizeToken = (raw: string, fallback: string): string => {
   const cleaned = raw.trim().replace(/[-_\s]+$/g, '').replace(/\s+/g, '-')
@@ -77,17 +77,25 @@ export const upsertBatchRecord = (
     batchId: string
     batchName: string
     secretType: WalletType
+    chainFamily?: ChainFamily
+    addressType?: BitcoinAddressType
     createdAt: string
     countDelta?: number
   }
 ): WalletBatchRecord[] => {
-  const { batchId, batchName, secretType, createdAt, countDelta = 1 } = params
+  const { batchId, batchName, secretType, chainFamily = 'evm', addressType, createdAt, countDelta = 1 } = params
   const idx = batches.findIndex((b) => b.id === batchId)
   if (idx >= 0) {
     const existing = batches[idx]
+    const existingFamily = existing.chainFamily ?? 'evm'
+    if (existingFamily !== chainFamily || (chainFamily === 'bitcoin' && existing.addressType && addressType && existing.addressType !== addressType)) {
+      throw new Error(`Refusing to mix address formats in batch ${batchId} (${existingFamily}${existing.addressType ? `:${existing.addressType}` : ''} vs ${chainFamily}${addressType ? `:${addressType}` : ''})`)
+    }
     const updated: WalletBatchRecord = {
       ...existing,
       name: batchName || existing.name,
+      chainFamily,
+      ...(addressType ? { addressType } : {}),
       count: Math.max(0, existing.count + countDelta),
       backupStatus: 'not_backed_up',
       exportedAt: null,
@@ -102,6 +110,8 @@ export const upsertBatchRecord = (
     createdAt,
     count: Math.max(1, countDelta),
     secretType,
+    chainFamily,
+    ...(addressType ? { addressType } : {}),
     backupStatus: 'not_backed_up',
     exportedAt: null,
   }
@@ -148,12 +158,14 @@ export const groupWatchOnlyBatchCleanupCandidates = (
 export const downloadCleanupAddressesCsv = (rows: UnifiedWalletRow[]): void => {
   if (typeof window === 'undefined' || rows.length === 0) return
   const escapeCell = (val: string): string => `"${val.replace(/"/g, '""')}"`
-  const header = 'label,batch,chain,address,type,secret_state,created_at'
+  const header = 'label,batch,chain,chain_family,address_type,address,type,secret_state,created_at'
   const lines = rows.map((r) =>
     [
       escapeCell(r.label),
       escapeCell(r.batchId ?? r.batchTag),
       escapeCell(r.chain),
+      escapeCell(r.chainFamily),
+      escapeCell(r.addressType ?? 'evm'),
       escapeCell(r.address),
       escapeCell(r.walletType),
       escapeCell(r.secretState),

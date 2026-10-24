@@ -1,5 +1,7 @@
-// lib/watch-address-utils.ts — Checksum-aware EVM address validation, per-chain duplicate detection, and bulk/CSV parser (max 200 lines)
+// lib/watch-address-utils.ts — Checksum-aware EVM & Bitcoin (p2wpkh, p2tr, p2sh-p2wpkh, p2pkh) watch address validation and bulk/CSV parser
 import { getAddress } from 'viem'
+import { BITCOIN_ADDRESS_TYPE_LABELS, type BitcoinAddressType, detectBitcoinAddressType } from '@/lib/btc'
+import type { ChainFamily } from '@/types/wallet'
 
 export const MAX_BULK_WATCH_LINES = 200
 
@@ -8,7 +10,9 @@ export type WatchAddressValidationStatus = 'valid' | 'duplicate' | 'invalid'
 export interface WatchAddressValidationResult {
   status: WatchAddressValidationStatus
   normalizedAddress: string | null
-  checksumDetail: 'verified-eip55' | 'normalized-eip55' | 'invalid'
+  chainFamily: ChainFamily
+  addressType?: BitcoinAddressType
+  checksumDetail: 'verified-eip55' | 'normalized-eip55' | 'verified-bitcoin' | 'invalid'
   reason: string
 }
 
@@ -19,6 +23,8 @@ export interface BulkWatchPreviewRow {
   label: string
   tag: string
   chain: string
+  chainFamily: ChainFamily
+  addressType?: BitcoinAddressType
   status: WatchAddressValidationStatus
   reason: string
 }
@@ -33,6 +39,46 @@ export interface BulkWatchParseSummary {
 
 const HEX_40_REGEX = /^0x[a-fA-F0-9]{40}$/
 
+export const validateWatchBitcoinAddress = (
+  rawAddress: string,
+  existingKeysLower: ReadonlySet<string>
+): WatchAddressValidationResult => {
+  const trimmed = rawAddress.trim()
+  if (!trimmed) {
+    return { status: 'invalid', normalizedAddress: null, chainFamily: 'bitcoin', checksumDetail: 'invalid', reason: 'Empty Bitcoin address' }
+  }
+  const btcType = detectBitcoinAddressType(trimmed)
+  if (!btcType) {
+    return {
+      status: 'invalid',
+      normalizedAddress: null,
+      chainFamily: 'bitcoin',
+      checksumDetail: 'invalid',
+      reason: 'Invalid Bitcoin address or checksum (expected bc1q, bc1p, 3..., or 1...)',
+    }
+  }
+  const normalized = trimmed.toLowerCase().startsWith('bc1') ? trimmed.toLowerCase() : trimmed
+  const lookupKey = `bitcoin:${normalized.toLowerCase()}`
+  if (existingKeysLower.has(lookupKey)) {
+    return {
+      status: 'duplicate',
+      normalizedAddress: normalized,
+      chainFamily: 'bitcoin',
+      addressType: btcType,
+      checksumDetail: 'verified-bitcoin',
+      reason: `Duplicate Bitcoin address (${btcType})`,
+    }
+  }
+  return {
+    status: 'valid',
+    normalizedAddress: normalized,
+    chainFamily: 'bitcoin',
+    addressType: btcType,
+    checksumDetail: 'verified-bitcoin',
+    reason: `Valid ${BITCOIN_ADDRESS_TYPE_LABELS[btcType]} (${btcType})`,
+  }
+}
+
 export const validateWatchEvmAddress = (
   rawAddress: string,
   chain: string,
@@ -40,33 +86,36 @@ export const validateWatchEvmAddress = (
 ): WatchAddressValidationResult => {
   const trimmed = rawAddress.trim()
   if (!trimmed) {
-    return { status: 'invalid', normalizedAddress: null, checksumDetail: 'invalid', reason: 'Empty address' }
+    return { status: 'invalid', normalizedAddress: null, chainFamily: 'evm', checksumDetail: 'invalid', reason: 'Empty address' }
+  }
+  if (chain.trim().toLowerCase() === 'bitcoin' || chain.trim().toLowerCase() === 'btc') {
+    return validateWatchBitcoinAddress(trimmed, existingKeysLower)
   }
   if (!HEX_40_REGEX.test(trimmed)) {
     return {
       status: 'invalid',
       normalizedAddress: null,
+      chainFamily: 'evm',
       checksumDetail: 'invalid',
       reason: 'Must be 0x followed by 40 hex characters',
     }
   }
 
   const body = trimmed.slice(2)
-  const hasLower = /[a-f]/.test(body)
-  const hasUpper = /[A-F]/.test(body)
-  const isMixedCase = hasLower && hasUpper
+  const isMixedCase = /[a-f]/.test(body) && /[A-F]/.test(body)
 
   let canonicalEip55: string
   try {
     canonicalEip55 = getAddress(trimmed.toLowerCase())
   } catch {
-    return { status: 'invalid', normalizedAddress: null, checksumDetail: 'invalid', reason: 'Failed EVM address parsing' }
+    return { status: 'invalid', normalizedAddress: null, chainFamily: 'evm', checksumDetail: 'invalid', reason: 'Failed EVM address parsing' }
   }
 
   if (isMixedCase && trimmed !== canonicalEip55) {
     return {
       status: 'invalid',
       normalizedAddress: null,
+      chainFamily: 'evm',
       checksumDetail: 'invalid',
       reason: 'EIP-55 mixed-case checksum mismatch',
     }
@@ -77,6 +126,7 @@ export const validateWatchEvmAddress = (
     return {
       status: 'duplicate',
       normalizedAddress: canonicalEip55,
+      chainFamily: 'evm',
       checksumDetail: isMixedCase ? 'verified-eip55' : 'normalized-eip55',
       reason: `Duplicate address on ${chain}`,
     }
@@ -85,6 +135,7 @@ export const validateWatchEvmAddress = (
   return {
     status: 'valid',
     normalizedAddress: canonicalEip55,
+    chainFamily: 'evm',
     checksumDetail: isMixedCase ? 'verified-eip55' : 'normalized-eip55',
     reason: isMixedCase ? 'Valid EIP-55 checksum' : 'Valid (normalized to EIP-55)',
   }
@@ -93,11 +144,7 @@ export const validateWatchEvmAddress = (
 const isHeaderLine = (cols: string[]): boolean => {
   const first = (cols[0] ?? '').trim().toLowerCase()
   const second = (cols[1] ?? '').trim().toLowerCase()
-  return (
-    (first === 'address' || first === 'label' || first === 'wallet') &&
-    !first.startsWith('0x') &&
-    !second.startsWith('0x')
-  )
+  return (first === 'address' || first === 'label' || first === 'wallet') && !first.startsWith('0x') && !second.startsWith('0x')
 }
 
 export const parseBulkWatchAddresses = (params: {
@@ -108,11 +155,7 @@ export const parseBulkWatchAddresses = (params: {
   existingKeysLower: ReadonlySet<string>
 }): BulkWatchParseSummary => {
   const { rawText, defaultChain, defaultLabelPrefix, defaultTag, existingKeysLower } = params
-  const nonEmptyLines = rawText
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-
+  const nonEmptyLines = rawText.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0)
   if (nonEmptyLines.length === 0) {
     return { rows: [], validCount: 0, duplicateCount: 0, invalidCount: 0, truncatedCount: 0 }
   }
@@ -128,19 +171,17 @@ export const parseBulkWatchAddresses = (params: {
   const cleanDefaultChain = defaultChain.trim().toLowerCase() || 'ethereum'
 
   const rows: BulkWatchPreviewRow[] = []
-  let validCount = 0
-  let duplicateCount = 0
-  let invalidCount = 0
+  let validCount = 0, duplicateCount = 0, invalidCount = 0
 
   cappedLines.forEach((line, idx) => {
     const cols = line.split(/[,\t;]/).map((c) => c.trim().replace(/^["']|["']$/g, ''))
-    const addrColIndex = cols.findIndex((c) => c.startsWith('0x') || c.startsWith('0X'))
+    const addrColIndex = cols.findIndex((c) => c.startsWith('0x') || c.startsWith('0X') || detectBitcoinAddressType(c) !== null)
     const rawAddress = addrColIndex >= 0 ? cols[addrColIndex] : cols[0] ?? ''
-
     const otherCols = cols.filter((_, i) => i !== (addrColIndex >= 0 ? addrColIndex : 0))
     const rowLabel = otherCols[0]?.trim() || `${cleanPrefix}${idx + 1}`
     const rowTag = otherCols[1]?.trim() || cleanDefaultTag
-    const rowChain = (otherCols[2]?.trim() || cleanDefaultChain).toLowerCase()
+    const isAutoBtc = detectBitcoinAddressType(rawAddress) !== null
+    const rowChain = isAutoBtc ? 'bitcoin' : (otherCols[2]?.trim() || cleanDefaultChain).toLowerCase()
 
     const check = validateWatchEvmAddress(rawAddress, rowChain, seenKeys)
     if (check.status === 'valid' && check.normalizedAddress) {
@@ -159,6 +200,8 @@ export const parseBulkWatchAddresses = (params: {
       label: rowLabel,
       tag: rowTag,
       chain: rowChain,
+      chainFamily: check.chainFamily,
+      ...(check.addressType ? { addressType: check.addressType } : {}),
       status: check.status,
       reason: check.reason,
     })

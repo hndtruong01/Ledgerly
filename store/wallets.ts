@@ -1,17 +1,18 @@
-// store/wallets.ts — Zustand store with single unified secret-required addWallet, Batches registry, MongoDB sync, and WebCrypto vault
+// store/wallets.ts — Zustand store with unified secret-required addWallet, chainFamily ('evm' | 'bitcoin') migration, Bitcoin WIF support, Batches registry, and WebCrypto vault
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { recordBackupExportedNow } from '@/lib/backup'
 import { ensureCanonicalWalletLabel, upsertBatchRecord } from '@/lib/batch-registry'
 import { normalizeMnemonic, validate } from '@/lib/bip39'
+import { BITCOIN_DEFAULT_PATHS, encodeWif, hexToBytes, isValidWif } from '@/lib/btc'
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
 import { getDefaultRpcUrls, mergeAllStoredRpcMapWithDefaults } from '@/lib/rpc'
 import { isValidSecp256k1Scalar } from '@/lib/secp256k1-key'
 import { LEDGERLY_STORAGE_KEY, ledgerlyLocalStorage } from '@/lib/storage'
 import { buildSafeAddressPostBody, deleteRemoteAddress, fetchRemoteAddresses, fetchRemoteSettings, patchRemoteAddress, postRemoteAddress, putRemoteSettings } from '@/lib/sync'
 import { createVaultVerifier, decryptSecret, encryptSecret, verifyMasterPassword } from '@/lib/vault'
-import { applyLocalBalanceSnapshot, createWalletEntityId, DEFAULT_PRELOADED_TOKENS, mergeRemoteDocsIntoState, syncOfflineBalanceSnapshotsToRemote } from '@/lib/wallet-store-helpers'
-import type { ChainConfig, ChainRpcMap, CreateWalletInput, EncryptedSecretRecord, Erc20TokenConfig, PersistedWalletRecord, RemoteAddressDto, SoftDeletedWalletBatch, TrackedAddress, VaultBackupPayload, Wallet, WalletBatchRecord, WalletSecretPayload, WalletStoreState, WalletType } from '@/types/wallet'
+import { applyLocalBalanceSnapshot, createWalletEntityId, DEFAULT_PRELOADED_TOKENS, inferBitcoinAddressType, inferChainFamily, mergeRemoteDocsIntoState, syncOfflineBalanceSnapshotsToRemote } from '@/lib/wallet-store-helpers'
+import type { ChainConfig, ChainFamily, ChainRpcMap, CreateWalletInput, EncryptedSecretRecord, Erc20TokenConfig, PersistedWalletRecord, RemoteAddressDto, SoftDeletedWalletBatch, TrackedAddress, VaultBackupPayload, Wallet, WalletBatchRecord, WalletSecretPayload, WalletStoreState, WalletType } from '@/types/wallet'
 
 export { DEFAULT_PRELOADED_TOKENS }
 export const WALLET_STORAGE_KEY = LEDGERLY_STORAGE_KEY
@@ -24,23 +25,44 @@ let inFlightSyncPromise: Promise<void> | null = null
 
 const recordLastSyncAt = (): void => { if (typeof window !== 'undefined') { try { window.localStorage.setItem(LAST_SYNC_STORAGE_KEY, new Date().toISOString()) } catch {} } }
 
-export const inferWalletType = (w: Partial<Wallet> & { privateKey?: string; seedPhrase?: string }): WalletType => {
+export const inferWalletType = (w: Partial<Wallet> & { privateKey?: string; wif?: string; seedPhrase?: string }): WalletType => {
   if (w.type === 'key' || w.type === 'seed') return w.type
-  if (w.privateKey && !w.seedPhrase) return 'key'
-  return w.derivationPath === 'vanity/secp256k1' || w.derivationPath === 'key/secp256k1' ? 'key' : 'seed'
+  if ((w.privateKey || w.wif) && !w.seedPhrase) return 'key'
+  const dp = w.derivationPath ?? ''
+  return dp === 'vanity/secp256k1' || dp.startsWith('key/') || dp.startsWith('wif/') ? 'key' : 'seed'
 }
 
-const buildSecretPayload = (id: string, plain: string, explicitType?: WalletType): WalletSecretPayload => {
-  const cleanHex = plain.trim().toLowerCase().replace(/^0x/, '')
-  const isKey = explicitType ? explicitType === 'key' : /^[0-9a-f]{64}$/.test(cleanHex)
-  return isKey ? { id, type: 'key', secret: `0x${cleanHex}`, privateKey: `0x${cleanHex}` } : { id, type: 'seed', secret: plain.trim(), seedPhrase: plain.trim() }
+const buildSecretPayload = (id: string, plain: string, explicitType?: WalletType, chainFamily?: ChainFamily): WalletSecretPayload => {
+  const trimmed = plain.trim()
+  if (isValidWif(trimmed)) {
+    return { id, type: 'key', secret: trimmed, privateKey: trimmed, wif: trimmed }
+  }
+  const cleanHex = trimmed.toLowerCase().replace(/^0x/, '')
+  const isHexKey = /^[0-9a-f]{64}$/.test(cleanHex)
+  const isKey = explicitType ? explicitType === 'key' : isHexKey
+  if (isKey) {
+    if (chainFamily === 'bitcoin' && isHexKey) {
+      const wifStr = encodeWif(hexToBytes(cleanHex))
+      return { id, type: 'key', secret: wifStr, privateKey: wifStr, wif: wifStr }
+    }
+    const formattedKey = isHexKey ? `0x${cleanHex}` : trimmed
+    return { id, type: 'key', secret: formattedKey, privateKey: formattedKey, ...(chainFamily === 'bitcoin' ? { wif: formattedKey } : {}) }
+  }
+  return { id, type: 'seed', secret: trimmed, seedPhrase: trimmed }
 }
 
 const toPublicWallet = (wallet: Partial<Wallet> & Pick<Wallet, 'id' | 'label' | 'chain' | 'address' | 'createdAt'>, hasEncrypted: boolean): Wallet => {
   const wType = inferWalletType(wallet)
+  const chainFamily = inferChainFamily(wallet)
+  const addressType = inferBitcoinAddressType({ ...wallet, chainFamily })
+  const defaultPath = chainFamily === 'bitcoin'
+    ? (wType === 'key' ? `wif/${addressType ?? 'p2wpkh'}` : BITCOIN_DEFAULT_PATHS[addressType ?? 'p2wpkh'].replace('{index}', '0'))
+    : (wType === 'key' ? 'key/secp256k1' : DEFAULT_DERIVATION_PATH)
   return {
     id: wallet.id, label: wallet.label, ...(wallet.batchId ? { batchId: wallet.batchId } : {}), ...(wallet.batchTag ? { batchTag: wallet.batchTag } : {}),
-    chain: wallet.chain, address: wallet.address, derivationPath: wallet.derivationPath || (wType === 'key' ? 'key/secp256k1' : DEFAULT_DERIVATION_PATH),
+    chain: chainFamily === 'bitcoin' ? 'bitcoin' : wallet.chain,
+    chainFamily, ...(addressType ? { addressType } : {}),
+    address: wallet.address, derivationPath: wallet.derivationPath || defaultPath,
     type: wType, createdAt: wallet.createdAt, hasSecret: hasEncrypted || inMemorySecretMap.has(wallet.id),
     exportedAt: wallet.exportedAt ?? null, verifiedRestore: Boolean(wallet.verifiedRestore),
     ...(wallet.balance !== undefined ? { balance: wallet.balance } : {}),
@@ -61,9 +83,9 @@ export const useWalletStore = create<WalletStoreState>()(
       unlockVault: async (password: string): Promise<boolean> => {
         const verifier = get().vaultVerifier; if (!verifier || !(await verifyMasterPassword(verifier, password))) return false
         activeMasterPassword = password
-        const walletTypeMap = new Map(get().wallets.map((w) => [w.id, w.type]))
+        const walletMap = new Map(get().wallets.map((w) => [w.id, w]))
         const decrypted = await Promise.all(Object.entries(get().encryptedSecrets).map(async ([id, rec]) => { try { return [id, await decryptSecret(rec, password)] as const } catch { return [id, null] as const } }))
-        inMemorySecretMap.clear(); for (const [id, plain] of decrypted) if (plain) inMemorySecretMap.set(id, buildSecretPayload(id, plain, walletTypeMap.get(id)))
+        inMemorySecretMap.clear(); for (const [id, plain] of decrypted) { const w = walletMap.get(id); if (plain) inMemorySecretMap.set(id, buildSecretPayload(id, plain, w?.type, w?.chainFamily)) }
         set((state) => ({ isUnlocked: true, wallets: state.wallets.map((w) => toPublicWallet(w, Boolean(state.encryptedSecrets[w.id]))) })); await get().syncWithMongo(); return true
       },
 
@@ -96,38 +118,52 @@ export const useWalletStore = create<WalletStoreState>()(
         if (input.isAutoSave && !input.autoSaveEnabled) throw new Error('Auto-save is OFF: refusing automatic wallet save.')
         if (!get().isUnlocked) set({ isUnlocked: true })
         if (!activeMasterPassword) activeMasterPassword = DEFAULT_VAULT_PASSWORD
-        const rawSecret = (input.privateKey ?? input.seedPhrase ?? input.secret ?? '').trim()
-        if (!rawSecret) throw new Error('Refusing to save wallet: Secret (seed phrase or private key) is missing. Never saving a Watch record.')
-        const cleanAddress = input.address.trim(), cleanChain = input.chain.trim().toLowerCase()
-        if (get().wallets.some((w) => w.chain.toLowerCase() === cleanChain && w.address.toLowerCase() === cleanAddress.toLowerCase())) throw new Error(`Address ${cleanAddress.slice(0, 8)}… already exists on ${input.chain}`)
+        const rawSecret = (input.wif ?? input.privateKey ?? input.seedPhrase ?? input.secret ?? '').trim()
+        if (!rawSecret) throw new Error('Refusing to save wallet: Secret (seed phrase, WIF, or private key) is missing. Never saving a Watch record.')
+        const chainFamily = inferChainFamily({ chainFamily: input.chainFamily, chain: input.chain, address: input.address })
+        const effectiveChain = chainFamily === 'bitcoin' ? 'bitcoin' : input.chain.trim().toLowerCase()
+        const cleanAddress = input.address.trim()
+        const addressType = inferBitcoinAddressType({ chainFamily, chain: effectiveChain, address: cleanAddress, addressType: input.addressType })
+        if (get().wallets.some((w) => w.chain.toLowerCase() === effectiveChain && w.address.toLowerCase() === cleanAddress.toLowerCase())) throw new Error(`Address ${cleanAddress.slice(0, 8)}… already exists on ${effectiveChain}`)
         const id = input.id?.trim() || createWalletEntityId('wlt'), wType: WalletType = inferWalletType(input)
         let canonicalSecret = rawSecret
         if (wType === 'key') {
-          if (!isValidSecp256k1Scalar(rawSecret)) throw new Error('Refusing to save: private key must be 64 hex chars in valid secp256k1 scalar range')
-          canonicalSecret = `0x${rawSecret.toLowerCase().replace(/^0x/, '')}`
+          if (chainFamily === 'bitcoin') {
+            if (isValidWif(rawSecret)) canonicalSecret = rawSecret
+            else if (isValidSecp256k1Scalar(rawSecret)) canonicalSecret = encodeWif(hexToBytes(rawSecret))
+            else throw new Error('Refusing to save: Bitcoin key must be a valid WIF or 64-hex secp256k1 scalar')
+          } else {
+            if (!isValidSecp256k1Scalar(rawSecret)) throw new Error('Refusing to save: private key must be 64 hex chars in valid secp256k1 scalar range')
+            canonicalSecret = `0x${rawSecret.toLowerCase().replace(/^0x/, '')}`
+          }
         } else {
           const cleanPhrase = normalizeMnemonic(rawSecret); if (!validate(cleanPhrase)) throw new Error('Refusing to save: mnemonic phrase failed BIP-39 validation')
           canonicalSecret = cleanPhrase
         }
         const encryptedRecord: EncryptedSecretRecord = await encryptSecret(canonicalSecret, activeMasterPassword)
-        inMemorySecretMap.set(id, buildSecretPayload(id, canonicalSecret, wType))
+        inMemorySecretMap.set(id, buildSecretPayload(id, canonicalSecret, wType, chainFamily))
         const nowIso = new Date().toISOString()
         const canonical = ensureCanonicalWalletLabel({ label: input.label, labelPrefix: input.labelPrefix, batchId: input.batchId, batchTag: input.batchTag, index: input.index, existingCount: get().wallets.length })
-        const defaultPath = wType === 'key' ? 'key/secp256k1' : DEFAULT_DERIVATION_PATH
-        const newWallet: Wallet = toPublicWallet({ id, label: canonical.label, batchId: canonical.batchId, batchTag: canonical.batchName, chain: input.chain, address: cleanAddress, derivationPath: input.derivationPath?.trim() || defaultPath, type: wType, createdAt: nowIso, hasSecret: true, exportedAt: null, verifiedRestore: false, ...(input.balance ? { balance: input.balance } : {}) }, true)
+        const defaultPath = chainFamily === 'bitcoin'
+          ? (wType === 'key' ? `wif/${addressType ?? 'p2wpkh'}` : BITCOIN_DEFAULT_PATHS[addressType ?? 'p2wpkh'].replace('{index}', '0'))
+          : (wType === 'key' ? 'key/secp256k1' : DEFAULT_DERIVATION_PATH)
+        const newWallet: Wallet = toPublicWallet({ id, label: canonical.label, batchId: canonical.batchId, batchTag: canonical.batchName, chain: effectiveChain, chainFamily, ...(addressType ? { addressType } : {}), address: cleanAddress, derivationPath: input.derivationPath?.trim() || defaultPath, type: wType, createdAt: nowIso, hasSecret: true, exportedAt: null, verifiedRestore: false, ...(input.balance ? { balance: input.balance } : {}) }, true)
         const postBody = buildSafeAddressPostBody({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null })
-        set((state) => ({ wallets: [newWallet, ...state.wallets], batches: upsertBatchRecord(state.batches, { batchId: canonical.batchId, batchName: canonical.batchName, secretType: wType, createdAt: nowIso, countDelta: 1 }), encryptedSecrets: { ...state.encryptedSecrets, [id]: encryptedRecord }, lastPostBodyLog: postBody }))
+        set((state) => ({ wallets: [newWallet, ...state.wallets], batches: upsertBatchRecord(state.batches, { batchId: canonical.batchId, batchName: canonical.batchName, secretType: wType, chainFamily, addressType, createdAt: nowIso, countDelta: 1 }), encryptedSecrets: { ...state.encryptedSecrets, [id]: encryptedRecord }, lastPostBodyLog: postBody }))
         try { await postRemoteAddress({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
         catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Write-through failed' }) }
         return newWallet
       },
 
-      addWatchAddress: async ({ label, chain, address, batchTag, track = true, balance }): Promise<TrackedAddress> => {
-        const cleanAddr = address.trim(), cleanChain = chain.trim().toLowerCase()
+      addWatchAddress: async ({ label, chain, chainFamily: rawFamily, addressType: rawAddrType, address, batchTag, track = true, balance }): Promise<TrackedAddress> => {
+        const cleanAddr = address.trim()
+        const chainFamily = inferChainFamily({ chainFamily: rawFamily, chain, address: cleanAddr })
+        const cleanChain = chainFamily === 'bitcoin' ? 'bitcoin' : chain.trim().toLowerCase()
+        const addressType = inferBitcoinAddressType({ chainFamily, chain: cleanChain, address: cleanAddr, addressType: rawAddrType })
         const existing = get().trackedAddresses.find((t) => t.chain.toLowerCase() === cleanChain && t.address.toLowerCase() === cleanAddr.toLowerCase())
         if (existing) return existing
         const watchPath = `watch:${(batchTag ?? 'Watch').trim() || 'Watch'}`
-        const nextT: TrackedAddress = { id: createWalletEntityId('trk'), label: label.trim() || `Watch ${cleanAddr.slice(0, 6)}`, chain, address: cleanAddr, derivationPath: watchPath, tracked: track, createdAt: new Date().toISOString(), ...(balance ? { balance } : {}) }
+        const nextT: TrackedAddress = { id: createWalletEntityId('trk'), label: label.trim() || `Watch ${cleanAddr.slice(0, 6)}`, chain: cleanChain, chainFamily, ...(addressType ? { addressType } : {}), address: cleanAddr, derivationPath: watchPath, tracked: track, createdAt: new Date().toISOString(), ...(balance ? { balance } : {}) }
         set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, tracked: nextT.tracked, balance: nextT.balance ?? null }) }))
         try { await postRemoteAddress({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, tracked: nextT.tracked, balance: nextT.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
         catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline watch save' }) }
@@ -198,7 +234,9 @@ export const useWalletStore = create<WalletStoreState>()(
       toggleTrackedAddress: (input): void => {
         const cleanAddr = input.address.trim().toLowerCase(), existing = get().trackedAddresses.find((t) => t.address.toLowerCase() === cleanAddr && t.chain === input.chain)
         if (existing) { set((state) => ({ trackedAddresses: state.trackedAddresses.filter((t) => t.id !== existing.id) })); void deleteRemoteAddress(existing.id).catch(() => set({ syncStatus: 'offline' })); return }
-        const nextT: TrackedAddress = { id: createWalletEntityId('trk'), label: input.label.trim(), chain: input.chain, address: input.address.trim(), derivationPath: input.derivationPath, derivationIndex: input.derivationIndex, sourceWalletId: input.sourceWalletId, tracked: true, createdAt: new Date().toISOString() }
+        const chainFamily = inferChainFamily({ chain: input.chain, address: input.address })
+        const addressType = inferBitcoinAddressType({ chainFamily, chain: input.chain, address: input.address })
+        const nextT: TrackedAddress = { id: createWalletEntityId('trk'), label: input.label.trim(), chain: input.chain, chainFamily, ...(addressType ? { addressType } : {}), address: input.address.trim(), derivationPath: input.derivationPath, derivationIndex: input.derivationIndex, sourceWalletId: input.sourceWalletId, tracked: true, createdAt: new Date().toISOString() }
         set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, tracked: true }) }))
         void postRemoteAddress({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, tracked: true }).then(() => { recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline track' }))
       },
@@ -233,8 +271,8 @@ export const useWalletStore = create<WalletStoreState>()(
         const effectivePassword = masterPassword.trim() || DEFAULT_VAULT_PASSWORD
         if (payload.encryptedVault.vaultVerifier && !(await verifyMasterPassword(payload.encryptedVault.vaultVerifier, effectivePassword))) throw new Error('Master password does not match backup vault ciphertext')
         const mergedSecrets = mode === 'replace' ? { ...payload.encryptedVault.encryptedSecrets } : { ...get().encryptedSecrets, ...payload.encryptedVault.encryptedSecrets }
-        const incomingWallets = payload.wallets.map((w) => toPublicWallet(w, Boolean(mergedSecrets[w.id]))), typeLookup = new Map(incomingWallets.map((w) => [w.id, w.type]))
-        for (const [wId, rec] of Object.entries(mergedSecrets)) { try { const plain = await decryptSecret(rec, effectivePassword); inMemorySecretMap.set(wId, buildSecretPayload(wId, plain, typeLookup.get(wId))) } catch {} }
+        const incomingWallets = payload.wallets.map((w) => toPublicWallet(w, Boolean(mergedSecrets[w.id]))), walletLookup = new Map(incomingWallets.map((w) => [w.id, w]))
+        for (const [wId, rec] of Object.entries(mergedSecrets)) { try { const plain = await decryptSecret(rec, effectivePassword); const w = walletLookup.get(wId); inMemorySecretMap.set(wId, buildSecretPayload(wId, plain, w?.type, w?.chainFamily)) } catch {} }
         activeMasterPassword = effectivePassword
         set((state) => ({ wallets: mode === 'replace' ? incomingWallets : [...incomingWallets.filter((pw) => !state.wallets.some((sw) => sw.id === pw.id)), ...state.wallets], trackedAddresses: mode === 'replace' ? payload.trackedAddresses : [...payload.trackedAddresses.filter((pt) => !state.trackedAddresses.some((st) => st.id === pt.id)), ...state.trackedAddresses], customChains: mode === 'replace' ? payload.customChains : [...state.customChains, ...payload.customChains], tokens: mode === 'replace' ? payload.tokens : [...state.tokens, ...payload.tokens], rpcUrls: mergeAllStoredRpcMapWithDefaults(mode === 'replace' ? payload.rpcUrls : { ...state.rpcUrls, ...payload.rpcUrls }), encryptedSecrets: mergedSecrets, vaultVerifier: payload.encryptedVault.vaultVerifier ?? state.vaultVerifier, isUnlocked: true }))
       },
@@ -246,14 +284,19 @@ export const useWalletStore = create<WalletStoreState>()(
     }),
     {
       name: WALLET_STORAGE_KEY, storage: createJSONStorage(() => ledgerlyLocalStorage),
-      partialize: (state) => ({ wallets: state.wallets.map((w): PersistedWalletRecord => ({ ...w, type: inferWalletType(w), hasSecret: Boolean(state.encryptedSecrets[w.id]), encryptedSecret: state.encryptedSecrets[w.id] ?? null })), trackedAddresses: state.trackedAddresses, batches: state.batches, customChains: state.customChains, tokens: state.tokens, encryptedSecrets: state.encryptedSecrets, vaultVerifier: state.vaultVerifier, hasUploadedInitialLocal: state.hasUploadedInitialLocal, lastPostBodyLog: state.lastPostBodyLog, rpcUrls: state.rpcUrls }),
+      partialize: (state) => ({ wallets: state.wallets.map((w): PersistedWalletRecord => ({ ...w, chainFamily: inferChainFamily(w), type: inferWalletType(w), hasSecret: Boolean(state.encryptedSecrets[w.id]), encryptedSecret: state.encryptedSecrets[w.id] ?? null })), trackedAddresses: state.trackedAddresses.map((t) => ({ ...t, chainFamily: inferChainFamily(t) })), batches: state.batches.map((b) => ({ ...b, chainFamily: b.chainFamily ?? 'evm' })), customChains: state.customChains, tokens: state.tokens, encryptedSecrets: state.encryptedSecrets, vaultVerifier: state.vaultVerifier, hasUploadedInitialLocal: state.hasUploadedInitialLocal, lastPostBodyLog: state.lastPostBodyLog, rpcUrls: state.rpcUrls }),
       merge: (persisted, current) => {
         const typed = persisted as Partial<WalletStoreState> | undefined, enc = { ...(typed?.encryptedSecrets ?? {}) }
         const hydratedWallets = (typed?.wallets ?? []).map((w) => toPublicWallet(w, Boolean(enc[w.id])))
+        const hydratedTracked = (typed?.trackedAddresses ?? []).map((t) => {
+          const cf = inferChainFamily(t), at = inferBitcoinAddressType({ ...t, chainFamily: cf })
+          return { ...t, chainFamily: cf, ...(at ? { addressType: at } : {}) }
+        })
+        const hydratedBatches = (typed?.batches ?? []).map((b) => ({ ...b, chainFamily: b.chainFamily ?? 'evm' }))
         if (typeof window !== 'undefined' && !typed?.vaultVerifier) {
-          void Promise.all(Object.entries(enc).map(async ([wId, rec]) => { try { const plain = await decryptSecret(rec, DEFAULT_VAULT_PASSWORD); inMemorySecretMap.set(wId, buildSecretPayload(wId, plain, hydratedWallets.find((hw) => hw.id === wId)?.type)) } catch {} }))
+          void Promise.all(Object.entries(enc).map(async ([wId, rec]) => { try { const plain = await decryptSecret(rec, DEFAULT_VAULT_PASSWORD); const hw = hydratedWallets.find((x) => x.id === wId); inMemorySecretMap.set(wId, buildSecretPayload(wId, plain, hw?.type, hw?.chainFamily)) } catch {} }))
         }
-        return { ...current, wallets: hydratedWallets, trackedAddresses: typed?.trackedAddresses ?? [], batches: typed?.batches ?? [], customChains: typed?.customChains ?? [], tokens: typed?.tokens && typed.tokens.length > 0 ? typed.tokens : [...DEFAULT_PRELOADED_TOKENS], encryptedSecrets: enc, vaultVerifier: typed?.vaultVerifier ?? null, hasUploadedInitialLocal: typed?.hasUploadedInitialLocal ?? false, lastPostBodyLog: typed?.lastPostBodyLog ?? null, isUnlocked: true, rpcUrls: mergeAllStoredRpcMapWithDefaults(typed?.rpcUrls) }
+        return { ...current, wallets: hydratedWallets, trackedAddresses: hydratedTracked, batches: hydratedBatches, customChains: typed?.customChains ?? [], tokens: typed?.tokens && typed.tokens.length > 0 ? typed.tokens : [...DEFAULT_PRELOADED_TOKENS], encryptedSecrets: enc, vaultVerifier: typed?.vaultVerifier ?? null, hasUploadedInitialLocal: typed?.hasUploadedInitialLocal ?? false, lastPostBodyLog: typed?.lastPostBodyLog ?? null, isUnlocked: true, rpcUrls: mergeAllStoredRpcMapWithDefaults(typed?.rpcUrls) }
       },
     }
   )
