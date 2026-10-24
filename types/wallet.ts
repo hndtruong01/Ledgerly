@@ -1,50 +1,47 @@
 // types/wallet.ts — Domain types for wallets, derivation, chains, ERC-20 tokens, backups, and MongoDB sync
 
 export type BuiltinChainId = 'ethereum' | 'bnb' | 'polygon' | 'arbitrum' | 'base'
-
 export type SupportedChain = BuiltinChainId | (string & {})
-
 export type MnemonicWordCount = 12 | 24
 export type ChainRpcMap = Record<string, string>
 export type SyncStatus = 'online' | 'offline' | 'syncing'
+export type PersistedBalanceStatus = 'ok' | 'zero' | 'error' | 'rate_limited'
+
+export interface PersistedTokenAmount {
+  raw: string
+  formatted: string
+}
+
+export interface PersistedBalanceSnapshot {
+  eth: PersistedTokenAmount
+  usdt: PersistedTokenAmount
+  usdc: PersistedTokenAmount
+  status: PersistedBalanceStatus
+  endpoint: string
+  blockNumber: number | null
+  checkedAt: string
+  lastErrorAt?: string
+}
 
 export interface ChainConfig {
-  id: string
-  name: string
-  chainId: number
-  symbol: string
-  defaultRpcUrl: string
-  isCustom?: boolean
+  id: string; name: string; chainId: number; symbol: string
+  defaultRpcUrl: string; isCustom?: boolean
 }
 
 export interface ChainConnectivityResult {
-  chainIdHex: string
-  chainIdNumber: number
-  blockNumber: number
-  latencyMs: number
-  ok: boolean
-  error: string | null
+  chainIdHex: string; chainIdNumber: number; blockNumber: number
+  latencyMs: number; ok: boolean; error: string | null
 }
 
 export interface EncryptedSecretRecord {
-  version: 1
-  algorithm: 'AES-GCM'
-  kdf: 'PBKDF2-SHA256'
-  iterations: number
-  salt: string
-  iv: string
-  ciphertext: string
+  version: 1; algorithm: 'AES-GCM'; kdf: 'PBKDF2-SHA256'
+  iterations: number; salt: string; iv: string; ciphertext: string
 }
 
 export interface Wallet {
-  id: string
-  label: string
-  batchTag?: string
-  chain: string
-  address: string
-  derivationPath: string
-  createdAt: string
-  hasSecret: boolean
+  id: string; label: string; batchTag?: string; chain: string
+  address: string; derivationPath: string; createdAt: string
+  hasSecret: boolean; balance?: PersistedBalanceSnapshot | null
 }
 
 export interface PersistedWalletRecord extends Wallet {
@@ -52,107 +49,58 @@ export interface PersistedWalletRecord extends Wallet {
 }
 
 export interface TrackedAddress {
-  id: string
-  label: string
-  chain: string
-  address: string
-  derivationPath?: string
-  derivationIndex?: number
-  sourceWalletId?: string
-  tracked: boolean
-  createdAt: string
+  id: string; label: string; chain: string; address: string
+  derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
+  tracked: boolean; createdAt: string; balance?: PersistedBalanceSnapshot | null
 }
 
 export interface RemoteAddressDto {
-  id: string
-  label: string
-  chain: string
-  address: string
-  tracked: boolean
-  createdAt: string
+  id: string; label: string; chain: string; address: string
+  tracked: boolean; createdAt: string; balance?: PersistedBalanceSnapshot | null
 }
 
 export interface Erc20TokenConfig {
-  id: string
-  chain: string
-  contractAddress: string
-  symbol: string
-  decimals: number
-  name?: string
+  id: string; chain: string; contractAddress: string
+  symbol: string; decimals: number; name?: string
 }
 
 export interface TokenBalanceEntry {
-  tokenId: string
-  symbol: string
-  contractAddress: string
-  formatted: string | null
-  error: string | null
+  tokenId: string; symbol: string; contractAddress: string
+  formatted: string | null; error: string | null
 }
 
 export interface WalletSecretPayload {
-  id: string
-  secret: string
-  seedPhrase?: string
-  privateKey?: string
+  id: string; secret: string; seedPhrase?: string; privateKey?: string
 }
 
 export interface CreateWalletInput {
-  id?: string
-  label: string
-  batchTag?: string
-  chain: string
-  address: string
-  derivationPath?: string
-  secret?: string
-  seedPhrase?: string
-  privateKey?: string
+  id?: string; label: string; batchTag?: string; chain: string; address: string
+  derivationPath?: string; secret?: string; seedPhrase?: string; privateKey?: string
 }
 
 export interface DerivedWalletPreview {
-  address: string
-  derivationPath: string
-  isValid: boolean
-  error: string | null
+  address: string; derivationPath: string; isValid: boolean; error: string | null
 }
 
 export type BalanceStatus = 'idle' | 'loading' | 'success' | 'error'
 
 export interface AddressChainBalanceRow {
-  rowKey: string
-  targetId: string
-  label: string
-  address: string
-  chain: string
-  nativeSymbol: string
-  nativeFormatted: string | null
-  tokenBalances: TokenBalanceEntry[]
-  status: BalanceStatus
-  error: string | null
-  updatedAt: string | null
-  endpointUsed?: string | null
-  blockNumber?: number | null
-  latencyMs?: number | null
+  rowKey: string; targetId: string; label: string; address: string
+  chain: string; nativeSymbol: string; nativeFormatted: string | null
+  tokenBalances: TokenBalanceEntry[]; status: BalanceStatus; error: string | null
+  updatedAt: string | null; endpointUsed?: string | null
+  blockNumber?: number | null; latencyMs?: number | null
 }
 
 export interface FetchBalanceResult {
-  rawWei: string
-  formatted: string
-  symbol: string
-  rpcUrl: string
-  endpointUsed?: string
-  blockNumber?: number
-  latencyMs?: number
-  fetchedAt: string
+  rawWei: string; formatted: string; symbol: string; rpcUrl: string
+  endpointUsed?: string; blockNumber?: number; latencyMs?: number; fetchedAt: string
 }
 
 export interface VaultBackupPayload {
-  schemaVersion: 1
-  exportedAt: string
-  wallets: Wallet[]
-  trackedAddresses: TrackedAddress[]
-  customChains: ChainConfig[]
-  rpcUrls: ChainRpcMap
-  tokens: Erc20TokenConfig[]
+  schemaVersion: 1; exportedAt: string; wallets: Wallet[]
+  trackedAddresses: TrackedAddress[]; customChains: ChainConfig[]
+  rpcUrls: ChainRpcMap; tokens: Erc20TokenConfig[]
   encryptedVault: {
     vaultVerifier: EncryptedSecretRecord | null
     encryptedSecrets: Record<string, EncryptedSecretRecord>
@@ -160,26 +108,16 @@ export interface VaultBackupPayload {
 }
 
 export interface BackupPreviewSummary {
-  walletCount: number
-  trackedAddressCount: number
-  customChainCount: number
-  tokenCount: number
-  encryptedSecretCount: number
+  walletCount: number; trackedAddressCount: number; customChainCount: number
+  tokenCount: number; encryptedSecretCount: number
 }
 
 export interface WalletStoreState {
-  wallets: Wallet[]
-  trackedAddresses: TrackedAddress[]
-  customChains: ChainConfig[]
-  tokens: Erc20TokenConfig[]
-  encryptedSecrets: Record<string, EncryptedSecretRecord>
-  vaultVerifier: EncryptedSecretRecord | null
-  isUnlocked: boolean
-  syncStatus: SyncStatus
-  syncError: string | null
-  hasUploadedInitialLocal: boolean
-  lastPostBodyLog: string | null
-  rpcUrls: ChainRpcMap
+  wallets: Wallet[]; trackedAddresses: TrackedAddress[]; customChains: ChainConfig[]
+  tokens: Erc20TokenConfig[]; encryptedSecrets: Record<string, EncryptedSecretRecord>
+  vaultVerifier: EncryptedSecretRecord | null; isUnlocked: boolean
+  syncStatus: SyncStatus; syncError: string | null
+  hasUploadedInitialLocal: boolean; lastPostBodyLog: string | null; rpcUrls: ChainRpcMap
   setupMasterPassword: (password: string) => Promise<void>
   unlockVault: (password: string) => Promise<boolean>
   lockVault: () => void
@@ -189,23 +127,15 @@ export interface WalletStoreState {
   updateWalletLabel: (id: string, label: string) => Promise<void>
   removeWallet: (id: string) => void
   toggleTrackedAddress: (input: {
-    address: string
-    chain: string
-    label: string
-    derivationPath?: string
-    derivationIndex?: number
-    sourceWalletId?: string
+    address: string; chain: string; label: string
+    derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
   }) => void
   removeTrackedAddress: (id: string) => void
   addCustomChain: (chain: Omit<ChainConfig, 'isCustom'>) => void
   removeCustomChain: (chainIdKey: string) => void
   addToken: (token: Omit<Erc20TokenConfig, 'id'>) => void
   removeToken: (id: string) => void
-  importBackup: (
-    payload: VaultBackupPayload,
-    mode: 'merge' | 'replace',
-    masterPassword: string
-  ) => Promise<void>
+  importBackup: (payload: VaultBackupPayload, mode: 'merge' | 'replace', masterPassword: string) => Promise<void>
   revealSecret: (id: string) => WalletSecretPayload | null
   clearSecrets: () => void
   setRpcUrl: (chain: string, url: string) => void

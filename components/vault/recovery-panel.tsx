@@ -1,4 +1,4 @@
-// components/vault/recovery-panel.tsx — BIP-39 mnemonic recovery orchestrator (missing words, wrong word, adjacent swap, and 12–16 word pool)
+// components/vault/recovery-panel.tsx — BIP-39 mnemonic recovery orchestrator with public test vector fixtures
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -11,15 +11,11 @@ import { RecoveryWordPoolInput } from '@/components/vault/recovery-word-pool-inp
 import { tokenizePoolInput } from '@/lib/custom-pool'
 import { DERIVATION_PATH_PRESETS, type DerivationPresetId } from '@/lib/derive'
 import {
-  computeRecoveryMetrics,
-  formatDurationEstimate,
-  type RecoveryCellHint,
-  type RecoveryFoundResult,
-  type RecoveryProgressResult,
-  type RecoverySearchMode,
-  type RecoveryStartCommand,
-  type RecoveryWorkerEvent,
+  computeRecoveryMetrics, formatDurationEstimate,
+  type RecoveryCellHint, type RecoveryFoundResult, type RecoveryProgressResult,
+  type RecoverySearchMode, type RecoveryStartCommand, type RecoveryWorkerEvent,
 } from '@/lib/recovery-helpers'
+import { getRecoverySampleById, type RecoverySampleId } from '@/lib/recovery-samples'
 
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000
 
@@ -35,35 +31,24 @@ export const RecoveryPanel = (): React.ReactElement => {
   const [words, setWords] = useState<string[]>(() => Array.from({ length: 12 }, () => ''))
   const [poolText, setPoolText] = useState<string>('')
   const [hints, setHints] = useState<Record<number, RecoveryCellHint>>({})
-
+  const [activeSampleId, setActiveSampleId] = useState<RecoverySampleId | null>(null)
   const [isSearching, setIsSearching] = useState<boolean>(false)
   const [isPaused, setIsPaused] = useState<boolean>(false)
   const [progressData, setProgressData] = useState<RecoveryProgressResult | null>(null)
   const [foundResult, setFoundResult] = useState<RecoveryFoundResult | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [noMatchStats, setNoMatchStats] = useState<{ tested: number; elapsedMs: number } | null>(null)
-
   const workerRef = useRef<Worker | null>(null)
 
   const terminateWorker = useCallback((): void => {
-    workerRef.current?.terminate()
-    workerRef.current = null
-    setIsSearching(false)
-    setIsPaused(false)
+    workerRef.current?.terminate(); workerRef.current = null; setIsSearching(false); setIsPaused(false)
   }, [])
 
   const handleResetAll = useCallback((): void => {
     terminateWorker()
-    setWords(Array.from({ length: wordCount }, () => ''))
-    setPoolText('')
-    setHints({})
-    setPassphrase('')
-    setTargetAddress('')
-    setWrongWordPosition(0)
-    setProgressData(null)
-    setFoundResult(null)
-    setErrorMessage(null)
-    setNoMatchStats(null)
+    setWords(Array.from({ length: wordCount }, () => '')); setPoolText(''); setHints({})
+    setPassphrase(''); setTargetAddress(''); setWrongWordPosition(0); setActiveSampleId(null)
+    setProgressData(null); setFoundResult(null); setErrorMessage(null); setNoMatchStats(null)
   }, [terminateWorker, wordCount])
 
   useEffect(() => {
@@ -84,70 +69,58 @@ export const RecoveryPanel = (): React.ReactElement => {
 
   const activePreset = DERIVATION_PATH_PRESETS.find((p) => p.id === presetId) ?? DERIVATION_PATH_PRESETS[0]
   const poolWords = useMemo(() => tokenizePoolInput(poolText), [poolText])
-
   const metrics = useMemo(
     () => computeRecoveryMetrics({ words, poolWords, wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, liveRatePerSec: progressData?.ratePerSec }),
     [words, poolWords, wordCount, hints, mode, wrongWordPosition, indexFrom, indexTo, progressData?.ratePerSec]
   )
 
+  const handleSelectSample = (sampleId: RecoverySampleId): void => {
+    const sample = getRecoverySampleById(sampleId)
+    if (!sample) return
+    terminateWorker()
+    setActiveSampleId(sample.id); setWordCount(sample.wordCount); setMode(sample.mode)
+    setWords([...sample.words]); setTargetAddress(sample.targetAddress); setPresetId(sample.presetId)
+    setIndexFrom(sample.indexFrom); setIndexTo(sample.indexTo); setHints({ ...sample.hints })
+    setPassphrase(''); setPoolText(''); setWrongWordPosition(0)
+    setErrorMessage(null); setFoundResult(null); setNoMatchStats(null); setProgressData(null)
+  }
+
   const handleChangeMode = (nextMode: RecoverySearchMode): void => {
-    setMode(nextMode)
-    if (nextMode === 'word-pool') {
-      setIndexFrom(0)
-      setIndexTo(5)
-    }
-    setErrorMessage(null)
-    setFoundResult(null)
-    setNoMatchStats(null)
+    setMode(nextMode); if (nextMode === 'word-pool') { setIndexFrom(0); setIndexTo(5) }
+    setErrorMessage(null); setFoundResult(null); setNoMatchStats(null)
   }
 
   const handleChangeWordCount = (count: 12 | 24): void => {
-    setWordCount(count)
-    setWords((prev) => Array.from({ length: count }, (_, i) => prev[i] ?? ''))
-    setWrongWordPosition((prev) => Math.min(prev, count - 1))
-    setFoundResult(null)
-    setNoMatchStats(null)
+    setWordCount(count); setWords((prev) => Array.from({ length: count }, (_, i) => prev[i] ?? ''))
+    setWrongWordPosition((prev) => Math.min(prev, count - 1)); setFoundResult(null); setNoMatchStats(null)
   }
 
   const handlePasteFullPhrase = (phrase: string): void => {
     const tokens = phrase.trim().split(/[\s,]+/).filter(Boolean)
     setWords(Array.from({ length: wordCount }, (_, i) => tokens[i]?.toLowerCase() ?? '?'))
-    setFoundResult(null)
-    setNoMatchStats(null)
+    setFoundResult(null); setNoMatchStats(null)
   }
 
   const handleStartSearch = (): void => {
     const cleanAddr = targetAddress.trim().toLowerCase()
-    if (!cleanAddr || !cleanAddr.startsWith('0x') || cleanAddr.length !== 42) {
-      return setErrorMessage('Enter a valid 42-character 0x Ethereum target address.')
-    }
-    if (metrics.invalidCells.length > 0) {
-      return setErrorMessage(`Fix ${metrics.invalidCells.length} word(s) not in the BIP-39 wordlist before starting.`)
-    }
+    if (!cleanAddr || !cleanAddr.startsWith('0x') || cleanAddr.length !== 42) return setErrorMessage('Enter a valid 42-character 0x Ethereum target address.')
+    if (metrics.invalidCells.length > 0) return setErrorMessage(`Fix ${metrics.invalidCells.length} word(s) not in the BIP-39 wordlist before starting.`)
     if (mode === 'word-pool') {
-      if (!metrics.isPoolCountValid) {
-        return setErrorMessage(`Word pool mode requires 12 to 16 known words (currently ${metrics.poolWordCount}).`)
-      }
-      if (metrics.exceedsCombinationsCap) {
-        return setErrorMessage('Refused: Combination count exceeds 10^11. Please narrow the word pool.')
-      }
+      if (!metrics.isPoolCountValid) return setErrorMessage(`Word pool mode requires 12 to 16 known words (currently ${metrics.poolWordCount}).`)
+      if (metrics.exceedsCombinationsCap) return setErrorMessage('Refused: Combination count exceeds 10^11. Please narrow the word pool.')
     } else if (mode === 'missing' && metrics.exceedsMissingCap) {
       return setErrorMessage(`Found ${metrics.missingCount} missing words. Maximum 2 missing words supported.`)
     } else if (mode !== 'missing' && metrics.missingCount > 0) {
       return setErrorMessage('Fill all word positions when using Wrong Word or Adjacent Swap mode.')
     }
 
-    setErrorMessage(null)
-    setFoundResult(null)
-    setNoMatchStats(null)
+    setErrorMessage(null); setFoundResult(null); setNoMatchStats(null)
     setProgressData({ type: 'progress', tested: 0, total: metrics.phraseCombinations, validChecksums: 0, elapsedMs: 0, ratePerSec: 0, etaSec: metrics.estimatedSeconds, paused: false })
-    setIsSearching(true)
-    setIsPaused(false)
+    setIsSearching(true); setIsPaused(false)
 
     workerRef.current?.terminate()
     const worker = new Worker(new URL('@/lib/recovery-worker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
-
     worker.onmessage = (e: MessageEvent<RecoveryWorkerEvent>) => {
       const ev = e.data
       if (ev.type === 'progress') { setProgressData(ev); setIsPaused(ev.paused) }
@@ -165,8 +138,7 @@ export const RecoveryPanel = (): React.ReactElement => {
 
   const handleTogglePause = (): void => {
     if (!workerRef.current || !isSearching) return
-    workerRef.current.postMessage({ type: isPaused ? 'resume' : 'pause' })
-    setIsPaused((prev) => !prev)
+    workerRef.current.postMessage({ type: isPaused ? 'resume' : 'pause' }); setIsPaused((prev) => !prev)
   }
 
   const percent = progressData && progressData.total > 0 ? Math.min(100, (progressData.tested / progressData.total) * 100) : 0
@@ -176,14 +148,11 @@ export const RecoveryPanel = (): React.ReactElement => {
     <div className="space-y-6">
       <div className="border border-slate-800 bg-slate-900/50 rounded-lg p-6 space-y-6">
         <RecoveryOptionsBar
-          wordCount={wordCount} onChangeWordCount={handleChangeWordCount}
-          targetAddress={targetAddress} onChangeTargetAddress={setTargetAddress}
-          mode={mode} onChangeMode={handleChangeMode}
-          wrongWordPosition={wrongWordPosition} onChangeWrongWordPosition={setWrongWordPosition}
-          presetId={presetId} onChangePresetId={setPresetId}
-          indexFrom={indexFrom} indexTo={indexTo} onChangeIndexRange={(from, to) => { setIndexFrom(from); setIndexTo(to) }}
-          passphrase={passphrase} onChangePassphrase={setPassphrase}
-          disabled={isSearching}
+          wordCount={wordCount} onChangeWordCount={handleChangeWordCount} targetAddress={targetAddress} onChangeTargetAddress={setTargetAddress}
+          mode={mode} onChangeMode={handleChangeMode} wrongWordPosition={wrongWordPosition} onChangeWrongWordPosition={setWrongWordPosition}
+          presetId={presetId} onChangePresetId={setPresetId} indexFrom={indexFrom} indexTo={indexTo}
+          onChangeIndexRange={(from, to) => { setIndexFrom(from); setIndexTo(to) }} passphrase={passphrase} onChangePassphrase={setPassphrase}
+          activeSampleId={activeSampleId} onSelectSample={handleSelectSample} disabled={isSearching}
         />
 
         <RecoveryStatusBar metrics={metrics} mode={mode} wrongWordPosition={wrongWordPosition} />
@@ -201,22 +170,18 @@ export const RecoveryPanel = (): React.ReactElement => {
 
         {errorMessage && (
           <div className="flex items-center gap-2 p-3 text-xs text-rose-400 bg-rose-950/20 border border-rose-800/60 rounded-md">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMessage}</span>
+            <AlertCircle className="w-4 h-4 shrink-0" /><span>{errorMessage}</span>
           </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-800">
           <div className="flex items-center gap-2 text-xs text-sky-300/90 font-medium">
-            <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
-            <span>Verify with a trusted offline wallet before funding.</span>
+            <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" /><span>Verify with a trusted offline wallet before funding.</span>
           </div>
-
           <div className="flex items-center gap-2">
             {!isSearching ? (
               <button type="button" disabled={isStartDisabled} onClick={handleStartSearch} className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md transition-colors cursor-pointer">
-                <Search className="w-3.5 h-3.5" />
-                <span>Start Recovery Search</span>
+                <Search className="w-3.5 h-3.5" /><span>Start Recovery Search</span>
               </button>
             ) : (
               <>
@@ -225,8 +190,7 @@ export const RecoveryPanel = (): React.ReactElement => {
                   <span>{isPaused ? 'Resume' : 'Pause'}</span>
                 </button>
                 <button type="button" onClick={terminateWorker} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-md transition-colors cursor-pointer">
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>Cancel</span>
+                  <Square className="w-3.5 h-3.5 fill-current" /><span>Cancel</span>
                 </button>
               </>
             )}
