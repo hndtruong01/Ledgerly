@@ -1,7 +1,7 @@
 // lib/wallet-store-helpers.ts — Balance snapshot merge & write-through sync helpers for useWalletStore
 
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
-import { patchRemoteAddress } from '@/lib/sync'
+import { patchRemoteAddress, postRemoteAddress } from '@/lib/sync'
 import type {
   Erc20TokenConfig,
   PersistedBalanceSnapshot,
@@ -89,6 +89,7 @@ export const syncOfflineBalanceSnapshotsToRemote = async (
   trackedAddresses: TrackedAddress[],
   remoteDocs: RemoteAddressDto[]
 ): Promise<void> => {
+  const remoteKeys = new Set<string>()
   const localByKey = new Map<string, PersistedBalanceSnapshot>()
   for (const w of wallets) {
     if (w.balance) localByKey.set(`${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`, w.balance)
@@ -96,22 +97,56 @@ export const syncOfflineBalanceSnapshotsToRemote = async (
   for (const t of trackedAddresses) {
     if (t.balance) localByKey.set(`${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}`, t.balance)
   }
-  const patches: Promise<unknown>[] = []
+  const tasks: Promise<unknown>[] = []
   for (const doc of remoteDocs) {
     const key = `${doc.chain.toLowerCase()}:${doc.address.trim().toLowerCase()}`
+    remoteKeys.add(key)
     const localSnap = localByKey.get(key)
     if (localSnap && snapshotTimestampMs(localSnap) > snapshotTimestampMs(doc.balance)) {
-      patches.push(
+      tasks.push(
         patchRemoteAddress({
           id: doc.id,
           chain: doc.chain,
           address: doc.address,
+          label: doc.label,
           balance: localSnap,
         }).catch(() => {})
       )
     }
   }
-  if (patches.length > 0) await Promise.all(patches)
+  for (const w of wallets) {
+    const key = `${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`
+    if (!remoteKeys.has(key)) {
+      remoteKeys.add(key)
+      tasks.push(
+        postRemoteAddress({
+          id: w.id,
+          label: w.label,
+          chain: w.chain,
+          address: w.address,
+          tracked: false,
+          balance: w.balance ?? null,
+        }).catch(() => {})
+      )
+    }
+  }
+  for (const t of trackedAddresses) {
+    const key = `${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}`
+    if (!remoteKeys.has(key)) {
+      remoteKeys.add(key)
+      tasks.push(
+        postRemoteAddress({
+          id: t.id,
+          label: t.label,
+          chain: t.chain,
+          address: t.address,
+          tracked: t.tracked,
+          balance: t.balance ?? null,
+        }).catch(() => {})
+      )
+    }
+  }
+  if (tasks.length > 0) await Promise.all(tasks)
 }
 
 export const mergeRemoteDocsIntoState = (params: {
@@ -127,9 +162,13 @@ export const mergeRemoteDocsIntoState = (params: {
   const trackedByAddr = new Map(trackedAddresses.map((t) => [`${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}`, t]))
   const nextWallets: Wallet[] = [...wallets]
   const nextTracked: TrackedAddress[] = []
+  const seenRemoteKeys = new Set<string>()
 
   for (const doc of remoteDocs) {
     const addrKey = `${doc.chain.toLowerCase()}:${doc.address.trim().toLowerCase()}`
+    if (seenRemoteKeys.has(addrKey) && !doc.balance) continue
+    seenRemoteKeys.add(addrKey)
+
     const existingW = localMap.get(doc.id) ?? localByAddr.get(addrKey)
     const existingT = trackedByAddr.get(addrKey)
     const mergedBalance = pickNewerBalanceSnapshot(existingW?.balance ?? existingT?.balance, doc.balance)
@@ -139,8 +178,8 @@ export const mergeRemoteDocsIntoState = (params: {
       const idx = nextWallets.findIndex((w) => w.id === targetId)
       const hasSec = Boolean(encryptedSecrets[targetId]) || hasInMemorySecret(targetId)
       const mergedW: Wallet = {
-        id: doc.id,
-        label: doc.label,
+        id: targetId,
+        label: doc.label || existingW?.label || 'Wallet',
         ...(existingW?.batchTag ? { batchTag: existingW.batchTag } : {}),
         chain: doc.chain,
         address: doc.address,
@@ -152,18 +191,20 @@ export const mergeRemoteDocsIntoState = (params: {
       }
       if (idx >= 0) nextWallets[idx] = mergedW
       else nextWallets.push(mergedW)
-    }
-    if (doc.tracked || !existingW) {
-      nextTracked.push({
+    } else {
+      const tIdx = nextTracked.findIndex((t) => `${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}` === addrKey)
+      const trackedEntry: TrackedAddress = {
         id: doc.id,
         label: doc.label,
         chain: doc.chain,
         address: doc.address,
-        derivationPath: existingT?.derivationPath ?? existingW?.derivationPath,
+        derivationPath: existingT?.derivationPath,
         tracked: doc.tracked,
         createdAt: doc.createdAt,
         ...(mergedBalance ? { balance: mergedBalance } : {}),
-      })
+      }
+      if (tIdx >= 0) nextTracked[tIdx] = trackedEntry
+      else nextTracked.push(trackedEntry)
     }
   }
   return { nextWallets, nextTracked }

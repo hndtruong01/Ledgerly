@@ -1,4 +1,4 @@
-// components/vault/vault-list.tsx — Unified Wallets & Watchlist table with bulk selection, confirmation delete, and 10s Undo restore
+// components/vault/vault-list.tsx — Unified Wallets & Watchlist table with persisted balance attachment, PATCH write-through on Check, and bulk delete
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -6,7 +6,7 @@ import { AddWatchAddressDialog } from '@/components/vault/add-watch-address-dial
 import { BulkDeleteDialog, BulkDeleteUndoToast } from '@/components/vault/bulk-delete-dialog'
 import { ImportPrivateKeyDialog } from '@/components/vault/import-private-key-dialog'
 import { VaultListPagination, VaultListToolbar } from '@/components/vault/vault-list-toolbar'
-import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, classifyWalletBalance, fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
+import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, classifyWalletBalance, fetchAddressBalanceQueued, hasPositiveBalance, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
 import { MAX_WATCHLIST_WALLETS, WatchlistRefreshBar, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
 import { deriveNextIndexedWallet } from '@/lib/derive'
@@ -19,34 +19,23 @@ const MAX_REFRESH_BATCH = 20
 const UNDO_SECONDS = 10
 
 export const VaultList = (): React.ReactElement => {
-  const wallets = useWalletStore(selectWallets)
-  const trackedAddresses = useWalletStore(selectTrackedAddresses)
-  const customChains = useWalletStore(selectCustomChains)
-  const tokens = useWalletStore(selectTokens)
-  const rpcUrls = useWalletStore(selectRpcUrls)
-  const addWallet = useWalletStore((s) => s.addWallet)
-  const updateWalletLabel = useWalletStore((s) => s.updateWalletLabel)
-  const softDeleteBulk = useWalletStore((s) => s.softDeleteBulk)
-  const restoreSoftDeletedBulk = useWalletStore((s) => s.restoreSoftDeletedBulk)
-  const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
+  const wallets = useWalletStore(selectWallets), trackedAddresses = useWalletStore(selectTrackedAddresses)
+  const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
+  const addWallet = useWalletStore((s) => s.addWallet), updateWalletLabel = useWalletStore((s) => s.updateWalletLabel)
+  const updateAddressBalance = useWalletStore((s) => s.updateAddressBalance), softDeleteBulk = useWalletStore((s) => s.softDeleteBulk)
+  const restoreSoftDeletedBulk = useWalletStore((s) => s.restoreSoftDeletedBulk), toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
   const revealSecret = useWalletStore((s) => s.revealSecret)
 
   const [viewMode, setViewMode] = useState<'all' | 'watchlist'>('all')
-  const [searchQuery, setSearchQuery] = useState<string>('')
-  const [batchFilter, setBatchFilter] = useState<string>('all')
-  const [statusFilter, setStatusFilter] = useState<BalanceFilterStatus>('all')
-  const [sortBy, setSortBy] = useState<BalanceSortField>('default')
-  const [page, setPage] = useState<number>(1)
-  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [searchQuery, setSearchQuery] = useState<string>(''), [batchFilter, setBatchFilter] = useState<string>('all')
+  const [statusFilter, setStatusFilter] = useState<BalanceFilterStatus>('all'), [sortBy, setSortBy] = useState<BalanceSortField>('default')
+  const [page, setPage] = useState<number>(1), [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
   const [activeReveal, setActiveReveal] = useState<{ rowKey: string; secret: string } | null>(null)
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
-  const [isRefreshingBatch, setIsRefreshingBatch] = useState<boolean>(false)
-  const [isRefreshingWatchlist, setIsRefreshingWatchlist] = useState<boolean>(false)
+  const [isRefreshingBatch, setIsRefreshingBatch] = useState<boolean>(false), [isRefreshingWatchlist, setIsRefreshingWatchlist] = useState<boolean>(false)
   const [watchlistSummary, setWatchlistSummary] = useState<WatchlistRefreshSummary | null>(null)
   const [cooldownSec, setCooldownSec] = useState<number>(() => getWatchlistCooldownRemainingSec())
-  const [addDialogOpen, setAddDialogOpen] = useState<boolean>(false)
-  const [importKeyOpen, setImportKeyOpen] = useState<boolean>(false)
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false)
+  const [addDialogOpen, setAddDialogOpen] = useState<boolean>(false), [importKeyOpen, setImportKeyOpen] = useState<boolean>(false), [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false)
   const [undoState, setUndoState] = useState<{ snapshot: SoftDeletedWalletBatch; count: number; secondsLeft: number } | null>(null)
   const cancelWatchlistRef = useRef<boolean>(false)
 
@@ -61,8 +50,7 @@ export const VaultList = (): React.ReactElement => {
     const startedAt = Date.now()
     const timer = setInterval(() => {
       const rem = UNDO_SECONDS - Math.floor((Date.now() - startedAt) / 1000)
-      if (rem <= 0) { setUndoState(null); clearInterval(timer) }
-      else setUndoState((prev) => (prev ? { ...prev, secondsLeft: rem } : null))
+      if (rem <= 0) { setUndoState(null); clearInterval(timer) } else setUndoState((prev) => (prev ? { ...prev, secondsLeft: rem } : null))
     }, 250)
     return () => clearInterval(timer)
   }, [undoState?.snapshot])
@@ -79,6 +67,7 @@ export const VaultList = (): React.ReactElement => {
       if (!next[r.rowKey]) {
         const cached = getCachedWalletBalance(r.chain, r.address)
         if (cached) next[r.rowKey] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber }
+        else if (r.persistedBalance) next[r.rowKey] = persistedSnapshotToRowBalance(r.persistedBalance)
       }
     }
     return next
@@ -104,8 +93,7 @@ export const VaultList = (): React.ReactElement => {
     })
   }, [baseRows, searchQuery, batchFilter, statusFilter, sortBy, resolvedBalances])
 
-  const totalPages = Math.max(1, Math.ceil(filteredAndSortedRows.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
+  const totalPages = Math.max(1, Math.ceil(filteredAndSortedRows.length / PAGE_SIZE)), safePage = Math.min(page, totalPages)
   const pageRows = useMemo(() => filteredAndSortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filteredAndSortedRows, safePage])
   const allCurrentPageSelected = pageRows.length > 0 && pageRows.every((r) => selectedKeys.has(r.rowKey))
   const selectedRowObjects = useMemo(() => allRows.filter((r) => selectedKeys.has(r.rowKey)), [allRows, selectedKeys])
@@ -113,8 +101,7 @@ export const VaultList = (): React.ReactElement => {
   const deleteSummary = useMemo(() => {
     let seedCount = 0, keyCount = 0, fundedCount = 0
     for (const r of selectedRowObjects) {
-      if (r.hasSecret && r.walletType === 'seed') seedCount += 1
-      else if (r.hasSecret && r.walletType === 'key') keyCount += 1
+      if (r.hasSecret && r.walletType === 'seed') seedCount += 1; else if (r.hasSecret && r.walletType === 'key') keyCount += 1
       if (hasPositiveBalance(resolvedBalances[r.rowKey])) fundedCount += 1
     }
     return { totalCount: selectedRowObjects.length, seedCount, keyCount, fundedCount }
@@ -123,18 +110,15 @@ export const VaultList = (): React.ReactElement => {
   const handleToggleCurrentPage = (): void => {
     setSelectedKeys((prev) => {
       const next = new Set(prev)
-      if (allCurrentPageSelected) { for (const r of pageRows) next.delete(r.rowKey) }
-      else { for (const r of pageRows) next.add(r.rowKey) }
+      if (allCurrentPageSelected) { for (const r of pageRows) next.delete(r.rowKey) } else { for (const r of pageRows) next.add(r.rowKey) }
       return next
     })
   }
 
   const handleSelectBatch = (): void => {
-    const targetTag = batchFilter !== 'all' ? batchFilter : batchTags[0]
-    if (!targetTag) return
+    const targetTag = batchFilter !== 'all' ? batchFilter : batchTags[0]; if (!targetTag) return
     if (batchFilter === 'all') setBatchFilter(targetTag)
-    const matching = baseRows.filter((r) => r.batchTag === targetTag)
-    setSelectedKeys(new Set(matching.map((r) => r.rowKey)))
+    setSelectedKeys(new Set(baseRows.filter((r) => r.batchTag === targetTag).map((r) => r.rowKey)))
   }
 
   const executeConfirmDelete = (): void => {
@@ -142,24 +126,20 @@ export const VaultList = (): React.ReactElement => {
     const walletIds = selectedRowObjects.map((r) => r.walletId).filter((id): id is string => Boolean(id))
     const trackedIds = selectedRowObjects.map((r) => r.trackedId).filter((id): id is string => Boolean(id))
     setActiveReveal(null); setDeleteDialogOpen(false)
-    const snapshot = softDeleteBulk(walletIds, trackedIds)
-    setUndoState({ snapshot, count: selectedRowObjects.length, secondsLeft: UNDO_SECONDS })
-    setSelectedKeys(new Set())
+    setUndoState({ snapshot: softDeleteBulk(walletIds, trackedIds), count: selectedRowObjects.length, secondsLeft: UNDO_SECONDS }); setSelectedKeys(new Set())
   }
 
   const handleToggleReveal = useCallback((row: UnifiedWalletRow): void => {
     setActiveReveal((prev) => {
       if (prev?.rowKey === row.rowKey || !row.walletId || !row.hasSecret) return null
-      const p = revealSecret(row.walletId)
-      const text = p?.privateKey ?? p?.seedPhrase ?? p?.secret ?? null
+      const p = revealSecret(row.walletId), text = p?.privateKey ?? p?.seedPhrase ?? p?.secret ?? null
       return text ? { rowKey: row.rowKey, secret: text } : null
     })
   }, [revealSecret])
 
   const handleDeriveNextAddress = useCallback(async (row: UnifiedWalletRow): Promise<void> => {
     if (!row.walletId || !row.isSeedWallet) return
-    const p = revealSecret(row.walletId)
-    const mnemonic = (p?.seedPhrase ?? p?.secret ?? '').trim(); if (!mnemonic) return
+    const p = revealSecret(row.walletId), mnemonic = (p?.seedPhrase ?? p?.secret ?? '').trim(); if (!mnemonic) return
     const baseLabel = row.label.replace(/\s+#\d+$/, '').trim() || row.label.trim()
     const siblingPaths = wallets.filter((w) => w.chain === row.chain && w.label.replace(/\s+#\d+$/, '').trim() === baseLabel).map((w) => w.derivationPath)
     const next = deriveNextIndexedWallet({ mnemonic, currentPath: row.derivationPath, existingPaths: siblingPaths })
@@ -173,8 +153,9 @@ export const VaultList = (): React.ReactElement => {
     }))
     const nextState = await fetchAddressBalanceQueued({ address: row.address, chain: row.chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[row.rowKey], bypassCache })
     setBalances((prev) => ({ ...prev, [row.rowKey]: nextState }))
+    if (nextState.snapshot) void updateAddressBalance({ id: row.walletId ?? row.trackedId, chain: row.chain, address: row.address, label: row.label, balance: nextState.snapshot })
     return nextState
-  }, [customChains, tokens, rpcUrls, resolvedBalances])
+  }, [customChains, tokens, rpcUrls, resolvedBalances, updateAddressBalance])
 
   const handleCheckSelected = async (): Promise<void> => {
     if (isRefreshingBatch || isRefreshingWatchlist || getWatchlistCooldownRemainingSec() > 0) return
@@ -191,8 +172,7 @@ export const VaultList = (): React.ReactElement => {
       await Promise.all(trackedRows.map(async (row) => {
         if (cancelWatchlistRef.current) return
         const res = await checkSingleRow(row, false); if (cancelWatchlistRef.current) return
-        const isErr = res.status === 'Rate limited' || res.status === 'Offline'
-        const isFun = !isErr && hasPositiveBalance(res)
+        const isErr = res.status === 'Rate limited' || res.status === 'Offline', isFun = !isErr && hasPositiveBalance(res)
         setWatchlistSummary((prev) => prev ? { ...prev, completed: prev.completed + 1, funded: prev.funded + (isFun ? 1 : 0), zero: prev.zero + (!isErr && !isFun ? 1 : 0), errors: prev.errors + (isErr ? 1 : 0) } : null)
       }))
     } finally { setIsRefreshingWatchlist(false) }
@@ -208,18 +188,8 @@ export const VaultList = (): React.ReactElement => {
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg">
       <AddWatchAddressDialog open={addDialogOpen} onClose={() => setAddDialogOpen(false)} />
       <ImportPrivateKeyDialog open={importKeyOpen} onClose={() => setImportKeyOpen(false)} />
-      <BulkDeleteDialog
-        open={deleteDialogOpen} totalCount={deleteSummary.totalCount} seedCount={deleteSummary.seedCount}
-        keyCount={deleteSummary.keyCount} fundedCount={deleteSummary.fundedCount}
-        onCancel={() => setDeleteDialogOpen(false)} onConfirm={executeConfirmDelete}
-      />
-      {undoState && (
-        <BulkDeleteUndoToast
-          deletedCount={undoState.count} secondsLeft={undoState.secondsLeft}
-          onUndo={() => { const snap = undoState.snapshot; setUndoState(null); void restoreSoftDeletedBulk(snap) }}
-          onDismiss={() => setUndoState(null)}
-        />
-      )}
+      <BulkDeleteDialog open={deleteDialogOpen} totalCount={deleteSummary.totalCount} seedCount={deleteSummary.seedCount} keyCount={deleteSummary.keyCount} fundedCount={deleteSummary.fundedCount} onCancel={() => setDeleteDialogOpen(false)} onConfirm={executeConfirmDelete} />
+      {undoState && <BulkDeleteUndoToast deletedCount={undoState.count} secondsLeft={undoState.secondsLeft} onUndo={() => { const snap = undoState.snapshot; setUndoState(null); void restoreSoftDeletedBulk(snap) }} onDismiss={() => setUndoState(null)} />}
       <WatchlistRefreshBar
         viewMode={viewMode} onViewModeChange={(m) => { setViewMode(m); setActiveReveal(null); setPage(1) }} totalWalletsCount={allRows.length} trackedCount={trackedRows.length}
         isRefreshingWatchlist={isRefreshingWatchlist} cooldownSec={cooldownSec} summary={watchlistSummary} onRefreshWatchlist={() => void handleRefreshWatchlist()}
@@ -247,7 +217,7 @@ export const VaultList = (): React.ReactElement => {
             <thead>
               <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/70">
                 <th className="py-2.5 px-2 sm:px-3 w-9"><input type="checkbox" aria-label="Select all rows on current page" checked={allCurrentPageSelected} onChange={handleToggleCurrentPage} title="Select all rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-                <th className="py-2.5 px-2 sm:px-3 w-36 sm:w-44">Label</th><th className="py-2.5 px-2 w-20">Type</th><th className="hidden md:table-cell py-2.5 px-3 w-24">Batch</th><th className="hidden sm:table-cell py-2.5 px-3 w-44 lg:w-72">Address</th><th className="py-2.5 px-2 sm:px-3 w-32">Balance</th><th className="hidden sm:table-cell py-2.5 px-2.5 w-32">Key / Secret</th><th className="py-2.5 px-2 sm:px-3 w-28 sm:w-36 text-right">Actions</th>
+                <th className="py-2.5 px-2 sm:px-3 w-36 sm:w-44">Label</th><th className="py-2.5 px-2 w-20">Type</th><th className="hidden md:table-cell py-2.5 px-3 w-24">Batch</th><th className="hidden sm:table-cell py-2.5 px-3 w-44 lg:w-64">Address</th><th className="py-2.5 px-2 sm:px-3 w-40">Balance</th><th className="hidden sm:table-cell py-2.5 px-2.5 w-32">Key / Secret</th><th className="py-2.5 px-2 sm:px-3 w-28 sm:w-36 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">

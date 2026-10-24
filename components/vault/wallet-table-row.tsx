@@ -1,4 +1,4 @@
-// components/vault/wallet-table-row.tsx — Compact Wallets table row with Derive next address, fixed Key column, and 15s Reveal panel
+// components/vault/wallet-table-row.tsx — Compact Wallets table row with Stale badge + checked time, Derive next address, and 15s Reveal panel
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
@@ -107,18 +107,30 @@ export const WalletTableRow = ({
 
         <td className="hidden md:table-cell py-2.5 px-3 w-24 whitespace-nowrap truncate text-xs text-slate-400 font-mono">{row.batchTag}</td>
 
-        <td className="hidden sm:table-cell py-2.5 px-3 w-44 lg:w-72 font-mono text-xs text-sky-400 tabular-nums whitespace-nowrap truncate" title={row.address}>
+        <td className="hidden sm:table-cell py-2.5 px-3 w-44 lg:w-64 font-mono text-xs text-sky-400 tabular-nums whitespace-nowrap truncate" title={row.address}>
           <span className="hidden lg:inline">{row.address}</span>
           <span className="lg:hidden">{row.address.slice(0, 8)}…{row.address.slice(-6)}</span>
         </td>
 
-        <td className="py-2.5 px-2 sm:px-3 w-32 whitespace-nowrap">
-          <div title={balInfo.tooltip} className="inline-flex items-center gap-2 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/80 cursor-help max-w-full truncate">
-            <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
-            {balInfo.mainAmountText ? (
-              <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums truncate">{balInfo.mainAmountText}</span>
-            ) : (
-              <span className="font-mono text-[11px] text-slate-400 tabular-nums truncate">{balInfo.statusLabel}</span>
+        <td className="py-2.5 px-2 sm:px-3 w-40 whitespace-nowrap">
+          <div title={balInfo.tooltip} className="inline-flex flex-col gap-0.5 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/80 cursor-help max-w-full truncate">
+            <div className="inline-flex items-center gap-1.5 min-w-0">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
+              {balInfo.mainAmountText ? (
+                <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums truncate">{balInfo.mainAmountText}</span>
+              ) : (
+                <span className="font-mono text-[11px] text-slate-300 tabular-nums truncate">{balInfo.statusLabel}</span>
+              )}
+              {balance?.isStale && (
+                <span className="px-1 py-0.2 text-[9px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
+                  Stale
+                </span>
+              )}
+            </div>
+            {balInfo.checkedTimeShort && (
+              <span className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
+                Checked {balInfo.checkedTimeShort}
+              </span>
             )}
           </div>
         </td>

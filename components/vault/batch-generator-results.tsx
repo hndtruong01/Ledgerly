@@ -15,33 +15,22 @@ const IDLE_AUTO_CLEAR_MS = 5 * 60 * 1000
 const PAGE_SIZE = 25
 
 export interface BatchGeneratorResultsProps {
-  items: GeneratedWalletResult[]
-  isGeneratorRunning?: boolean
-  labelPrefix?: string
-  onDeleteItem?: (index: number) => void
-  onClear: () => void
+  items: GeneratedWalletResult[]; isGeneratorRunning?: boolean; labelPrefix?: string
+  onDeleteItem?: (index: number) => void; onClear: () => void
 }
 
 export const BatchGeneratorResults = ({
   items, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', onDeleteItem, onClear,
 }: BatchGeneratorResultsProps): React.ReactElement => {
-  const addWallet = useWalletStore((state) => state.addWallet)
-  const isUnlocked = useWalletStore((state) => state.isUnlocked)
-  const customChains = useWalletStore(selectCustomChains)
-  const tokens = useWalletStore(selectTokens)
-  const rpcUrls = useWalletStore(selectRpcUrls)
+  const addWallet = useWalletStore((state) => state.addWallet), isUnlocked = useWalletStore((state) => state.isUnlocked)
+  const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
 
   const [selectedChain, setSelectedChain] = useState<string>('ethereum')
-  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set())
-  const [deletedIndices, setDeletedIndices] = useState<Set<number>>(new Set())
-  const [revealedIndex, setRevealedIndex] = useState<number | null>(null)
-  const [copiedId, setCopiedId] = useState<number | 'all' | null>(null)
-  const [toastMessage, setToastMessage] = useState<string | null>(null)
-  const [currentPage, setCurrentPage] = useState<number>(1)
-  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
-  const [isCheckingBalances, setIsCheckingBalances] = useState<boolean>(false)
-  const [hourlyRemaining, setHourlyRemaining] = useState<number>(() => getHourlyChecksRemaining())
-  const [toolbarHeight, setToolbarHeight] = useState<number>(58)
+  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set()), [deletedIndices, setDeletedIndices] = useState<Set<number>>(new Set())
+  const [revealedIndex, setRevealedIndex] = useState<number | null>(null), [copiedId, setCopiedId] = useState<number | 'all' | null>(null)
+  const [toastMessage, setToastMessage] = useState<string | null>(null), [currentPage, setCurrentPage] = useState<number>(1)
+  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBalances, setIsCheckingBalances] = useState<boolean>(false)
+  const [hourlyRemaining, setHourlyRemaining] = useState<number>(() => getHourlyChecksRemaining()), [toolbarHeight, setToolbarHeight] = useState<number>(58)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
 
   const chains = useMemo(() => getAllChains(customChains), [customChains])
@@ -57,13 +46,11 @@ export const BatchGeneratorResults = ({
   }, [toastMessage])
 
   useEffect(() => {
-    const el = toolbarRef.current
-    if (!el) return
+    const el = toolbarRef.current; if (!el) return
     const updateHeight = (): void => { const h = Math.ceil(el.getBoundingClientRect().height); if (h > 0) setToolbarHeight(h) }
     updateHeight()
     if (typeof ResizeObserver === 'undefined') return
-    const obs = new ResizeObserver(() => updateHeight())
-    obs.observe(el)
+    const obs = new ResizeObserver(() => updateHeight()); obs.observe(el)
     return () => obs.disconnect()
   }, [visibleItems.length, revealedIndex])
 
@@ -85,101 +72,74 @@ export const BatchGeneratorResults = ({
   const resolvedBalances = useMemo(() => {
     const next: Record<string, RowBalanceState> = { ...balances }
     for (const item of visibleItems) {
-      const rk = rowKeyFor(item.address)
-      const cached = !next[rk] ? getCachedWalletBalance(selectedChain, item.address) : null
-      if (cached) {
-        next[rk] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber }
-      }
+      const rk = rowKeyFor(item.address), cached = !next[rk] ? getCachedWalletBalance(selectedChain, item.address) : null
+      if (cached) next[rk] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber }
     }
     return next
   }, [visibleItems, balances, selectedChain, rowKeyFor])
 
   const sortedItems = useMemo(() => [...visibleItems].sort((a, b) => {
-    const aMatched = a.matchedTarget ? 1 : 0
-    const bMatched = b.matchedTarget ? 1 : 0
+    const aMatched = a.matchedTarget ? 1 : 0, bMatched = b.matchedTarget ? 1 : 0
     if (aMatched !== bMatched) return bMatched - aMatched
-    const aFunded = hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0
-    const bFunded = hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0
+    const aFunded = hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0, bFunded = hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0
     return aFunded !== bFunded ? bFunded - aFunded : a.index - b.index
   }), [visibleItems, resolvedBalances, rowKeyFor])
 
-  const totalPages = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE))
-  const safePage = Math.min(currentPage, totalPages)
+  const totalPages = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE)), safePage = Math.min(currentPage, totalPages)
   const pageItems = useMemo(() => sortedItems.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [sortedItems, safePage])
   const pageTop20 = useMemo(() => pageItems.slice(0, MAX_GENERATE_CHECK_PER_CLICK), [pageItems])
   const allPageTopSelected = pageTop20.length > 0 && pageTop20.every((i) => selectedIndices.has(i.index))
 
   const toggleSelectPage = (): void => setSelectedIndices(allPageTopSelected ? new Set() : new Set(pageTop20.map((i) => i.index)))
-  const toggleRowSelect = useCallback((index: number): void => {
-    setSelectedIndices((prev) => { const n = new Set(prev); if (n.has(index)) n.delete(index); else n.add(index); return n })
-  }, [])
+  const toggleRowSelect = useCallback((index: number): void => { setSelectedIndices((prev) => { const n = new Set(prev); if (n.has(index)) n.delete(index); else n.add(index); return n }) }, [])
 
   const checkSingleAddress = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
     const rk = rowKeyFor(item.address)
-    setBalances((prev) => ({
-      ...prev,
-      [rk]: { eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null, status: prev[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking public address via hardened RPC queue...', updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null },
-    }))
+    setBalances((prev) => ({ ...prev, [rk]: { eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null, status: prev[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking public address via hardened RPC queue...', updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null } }))
     const res = await fetchAddressBalanceQueued({ address: item.address, chain: selectedChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk] })
     setBalances((prev) => ({ ...prev, [rk]: res }))
   }, [selectedChain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor])
 
   const handleCheckRow = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
     if (isGeneratorRunning) return
-    const allowed = consumeHourlyChecks(1)
-    setHourlyRemaining(getHourlyChecksRemaining())
+    const allowed = consumeHourlyChecks(1); setHourlyRemaining(getHourlyChecksRemaining())
     if (allowed <= 0) { showToast('Hourly limit of 60 balance checks reached'); return }
-    await checkSingleAddress(item)
-    setHourlyRemaining(getHourlyChecksRemaining())
+    await checkSingleAddress(item); setHourlyRemaining(getHourlyChecksRemaining())
   }, [isGeneratorRunning, checkSingleAddress, showToast])
 
   const handleCheckSelectedBalances = async (): Promise<void> => {
     if (isGeneratorRunning || isCheckingBalances) return
-    const ticked = visibleItems.filter((i) => selectedIndices.has(i.index)).slice(0, MAX_GENERATE_CHECK_PER_CLICK)
-    if (ticked.length === 0) return
-    const allowedCount = consumeHourlyChecks(ticked.length)
-    setHourlyRemaining(getHourlyChecksRemaining())
+    const ticked = visibleItems.filter((i) => selectedIndices.has(i.index)).slice(0, MAX_GENERATE_CHECK_PER_CLICK); if (ticked.length === 0) return
+    const allowedCount = consumeHourlyChecks(ticked.length); setHourlyRemaining(getHourlyChecksRemaining())
     if (allowedCount === 0) { showToast('Hourly limit of 60 balance checks reached'); return }
-    const batch = ticked.slice(0, allowedCount)
-    setIsCheckingBalances(true)
-    try {
-      await Promise.all(batch.map((item) => checkSingleAddress(item)))
-      setHourlyRemaining(getHourlyChecksRemaining())
-      showToast(`Checked ${batch.length} address(es) on ${chainMeta.name}`)
-    } finally { setIsCheckingBalances(false) }
+    const batch = ticked.slice(0, allowedCount); setIsCheckingBalances(true)
+    try { await Promise.all(batch.map((item) => checkSingleAddress(item))); setHourlyRemaining(getHourlyChecksRemaining()); showToast(`Checked ${batch.length} address(es) on ${chainMeta.name}`) } finally { setIsCheckingBalances(false) }
   }
 
   const persistRowToVault = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
-    const cleanPrefix = labelPrefix.trim() || 'Batch-Wallet-'
-    if (item.secretType === 'private-key') await addWallet({ label: `${cleanPrefix}${item.index}`, chain: selectedChain, address: item.address, derivationPath: 'key/secp256k1', type: 'key', privateKey: item.phrase })
-    else await addWallet({ label: `${cleanPrefix}${item.index}`, chain: selectedChain, address: item.address, type: 'seed', seedPhrase: item.phrase })
-  }, [addWallet, labelPrefix, selectedChain])
+    const cleanPrefix = labelPrefix.trim() || 'Batch-Wallet-', snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
+    if (item.secretType === 'private-key') await addWallet({ label: `${cleanPrefix}${item.index}`, chain: selectedChain, address: item.address, derivationPath: 'key/secp256k1', type: 'key', privateKey: item.phrase, balance: snap })
+    else await addWallet({ label: `${cleanPrefix}${item.index}`, chain: selectedChain, address: item.address, type: 'seed', seedPhrase: item.phrase, balance: snap })
+  }, [addWallet, labelPrefix, selectedChain, resolvedBalances, rowKeyFor])
 
   const handleSaveSingleWallet = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
-    try { await persistRowToVault(item); showToast(`Saved wallet #${item.index} to vault`) }
-    catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving wallet') }
+    try { await persistRowToVault(item); showToast(`Saved wallet #${item.index} to vault`) } catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving wallet') }
   }, [persistRowToVault, showToast])
 
   const handleSaveSelected = async (): Promise<void> => {
-    const selected = visibleItems.filter((i) => selectedIndices.has(i.index))
-    if (selected.length === 0) return
-    try { for (const item of selected) await persistRowToVault(item); showToast(`Saved ${selected.length} wallet(s) to vault`) }
-    catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving to vault') }
+    const selected = visibleItems.filter((i) => selectedIndices.has(i.index)); if (selected.length === 0) return
+    try { for (const item of selected) await persistRowToVault(item); showToast(`Saved ${selected.length} wallet(s) to vault`) } catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving to vault') }
   }
 
   const handleDeleteRow = useCallback((index: number): void => {
-    setRevealedIndex((prev) => (prev === index ? null : prev))
-    setSelectedIndices((prev) => { const n = new Set(prev); n.delete(index); return n })
-    setDeletedIndices((prev) => new Set(prev).add(index))
-    onDeleteItem?.(index)
-    showToast(`Deleted row #${index}`)
+    setRevealedIndex((prev) => (prev === index ? null : prev)); setSelectedIndices((prev) => { const n = new Set(prev); n.delete(index); return n })
+    setDeletedIndices((prev) => new Set(prev).add(index)); onDeleteItem?.(index); showToast(`Deleted row #${index}`)
   }, [onDeleteItem, showToast])
 
   if (visibleItems.length === 0) {
     return (
       <div className="mt-4 rounded-lg border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center">
-        <Sparkles className="w-5 h-5 text-sky-400/80 mx-auto mb-2" />
-        <p className="text-xs font-semibold text-slate-200">No batch wallets generated yet</p>
+        <Sparkles className="w-5 h-5 text-sky-400/80 mx-auto mb-2" /><p className="text-xs font-semibold text-slate-200">No batch wallets generated yet</p>
         <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">Select your secret type and run mode above, then click <span className="text-sky-400 font-medium">Start</span> to generate offline BIP-39 phrases or raw private keys.</p>
       </div>
     )
@@ -194,7 +154,6 @@ export const BatchGeneratorResults = ({
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><span>{toastMessage}</span>
         </div>
       )}
-
       <div className="border border-slate-800 rounded-lg bg-slate-950">
         <BatchGeneratorToolbar
           toolbarRef={toolbarRef} totalCount={visibleItems.length} selectedCount={selectedIndices.size} selectedChain={selectedChain} chains={chains}
@@ -205,13 +164,10 @@ export const BatchGeneratorResults = ({
           onExportCsv={() => downloadBatchCsv(visibleItems)} onExportTxt={() => downloadBatchTxt(visibleItems)} onSaveSelected={() => void handleSaveSelected()}
           onClear={() => { setBalances({}); setSelectedIndices(new Set()); setDeletedIndices(new Set()); setRevealedIndex(null); onClear() }}
         />
-
         <table className="w-full table-fixed text-left text-xs font-mono border-collapse">
           <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 text-slate-400 border-b border-slate-700">
             <tr>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-7 sm:w-9">
-                <input type="checkbox" aria-label="Tick up to 20 rows on this page" checked={allPageTopSelected} onChange={toggleSelectPage} title="Select up to 20 rows on this page" className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" />
-              </th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-7 sm:w-9"><input type="checkbox" aria-label="Tick up to 20 rows on this page" checked={allPageTopSelected} onChange={toggleSelectPage} title="Select up to 20 rows on this page" className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" /></th>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1 sm:px-2 w-10 sm:w-14">#</th>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-[26%] sm:w-[24%]">Address</th>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-[38%] sm:w-[32%]">Balance ({chainMeta.symbol})</th>
@@ -233,7 +189,6 @@ export const BatchGeneratorResults = ({
             ))}
           </tbody>
         </table>
-
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-t border-slate-800 bg-slate-950 rounded-b-lg text-xs">
           <span className="text-slate-400 font-mono tabular-nums">Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, sortedItems.length)} of {sortedItems.length}</span>
           <div className="flex items-center gap-2">

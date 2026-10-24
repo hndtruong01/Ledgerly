@@ -78,6 +78,7 @@ export interface WalletSecretPayload {
 export interface CreateWalletInput {
   id?: string; label: string; batchTag?: string; chain: string; address: string
   derivationPath?: string; type?: WalletType; secret?: string; seedPhrase?: string; privateKey?: string
+  balance?: PersistedBalanceSnapshot | null
 }
 
 export interface DerivedWalletPreview {
@@ -136,6 +137,9 @@ export interface WalletStoreState {
   uploadLocalAddressesOnce: () => Promise<void>
   addWallet: (input: CreateWalletInput) => Promise<Wallet>
   updateWalletLabel: (id: string, label: string) => Promise<void>
+  updateAddressBalance: (params: {
+    id?: string | null; chain: string; address: string; label?: string; balance: PersistedBalanceSnapshot
+  }) => Promise<RemoteAddressDto | null>
   removeWallet: (id: string) => void
   softDeleteBulk: (walletIds: string[], trackedIds: string[]) => SoftDeletedWalletBatch
   restoreSoftDeletedBulk: (snapshot: SoftDeletedWalletBatch) => Promise<void>

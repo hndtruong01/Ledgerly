@@ -1,5 +1,4 @@
-// app/api/addresses/route.ts — Public CRUD API for wallet_addresses collection with balance snapshot persistence
-
+// app/api/addresses/route.ts — Public CRUD API for wallet_addresses collection with balance snapshot persistence and PATCH upsert
 import { NextRequest, NextResponse } from 'next/server'
 import { createAddressSchema, hasForbiddenSecretField, mergePersistedBalanceSnapshot, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
@@ -26,19 +25,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const addressLower = parsed.data.address.trim().toLowerCase()
     const duplicate = await col.findOne({ chain: chainClean, addressLower })
     if (duplicate) {
-      if (parsed.data.balance && !duplicate.balance) {
-        await col.updateOne({ id: duplicate.id }, { $set: { balance: mergePersistedBalanceSnapshot(duplicate.balance, parsed.data.balance) } })
-      }
+      if (parsed.data.balance) await col.updateOne({ id: duplicate.id }, { $set: { balance: mergePersistedBalanceSnapshot(duplicate.balance, parsed.data.balance) } })
       return NextResponse.json({ error: 'Duplicate EVM address for this chain' }, { status: 409 })
     }
     const doc: WalletAddressDocument = {
-      id: parsed.data.id ?? crypto.randomUUID(),
-      label: parsed.data.label.trim(),
-      chain: chainClean,
-      address: parsed.data.address.trim(),
-      addressLower,
-      tracked: parsed.data.tracked,
-      createdAt: new Date().toISOString(),
+      id: parsed.data.id ?? crypto.randomUUID(), label: parsed.data.label.trim(), chain: chainClean,
+      address: parsed.data.address.trim(), addressLower, tracked: parsed.data.tracked, createdAt: new Date().toISOString(),
       ...(parsed.data.balance ? { balance: mergePersistedBalanceSnapshot(null, parsed.data.balance) } : {}),
     }
     await col.insertOne(doc)
@@ -56,11 +48,23 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid update payload' }, { status: 400 })
 
     const col = await getWalletAddressesCollection()
-    let existing = await col.findOne({ id: parsed.data.id.trim() })
-    if (!existing && parsed.data.chain && parsed.data.address) {
-      existing = await col.findOne({ chain: parsed.data.chain.trim().toLowerCase(), addressLower: parsed.data.address.trim().toLowerCase() })
+    const chainClean = (parsed.data.chain ?? 'ethereum').trim().toLowerCase()
+    const addressTrimmed = parsed.data.address?.trim()
+    const addressLower = addressTrimmed?.toLowerCase()
+
+    let existing = parsed.data.id ? await col.findOne({ id: parsed.data.id.trim() }) : null
+    if (!existing && addressLower) existing = await col.findOne({ chain: chainClean, addressLower })
+
+    if (!existing) {
+      if (!addressTrimmed || !addressLower) return NextResponse.json({ error: 'Address not found and no address provided for upsert' }, { status: 404 })
+      const newDoc: WalletAddressDocument = {
+        id: parsed.data.id?.trim() || crypto.randomUUID(), label: parsed.data.label?.trim() || `Wallet ${addressTrimmed.slice(0, 6)}`,
+        chain: chainClean, address: addressTrimmed, addressLower, tracked: parsed.data.tracked ?? false, createdAt: new Date().toISOString(),
+        ...(parsed.data.balance ? { balance: mergePersistedBalanceSnapshot(null, parsed.data.balance) } : {}),
+      }
+      await col.insertOne(newDoc)
+      return NextResponse.json({ address: toPublicDto(newDoc), upserted: true })
     }
-    if (!existing) return NextResponse.json({ error: 'Address not found' }, { status: 404 })
 
     const updateFields: Partial<WalletAddressDocument> = {}
     if (parsed.data.label !== undefined) updateFields.label = parsed.data.label.trim()
@@ -87,5 +91,3 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Delete failed' }, { status: 500 })
   }
 }
-
-

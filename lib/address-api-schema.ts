@@ -2,7 +2,7 @@
 
 import { z } from 'zod'
 import type { WalletAddressDocument } from '@/lib/db/mongo'
-import type { PersistedBalanceSnapshot, RemoteAddressDto } from '@/types/wallet'
+import type { PersistedBalanceSnapshot, PersistedBalanceStatus, RemoteAddressDto } from '@/types/wallet'
 
 const FORBIDDEN_SECRET_KEYS = [
   'secret',
@@ -17,19 +17,31 @@ const FORBIDDEN_SECRET_KEYS = [
 
 const evmAddressRegex = /^0x[a-fA-F0-9]{40}$/
 
-const tokenAmountSchema = z
-  .object({
-    raw: z.string().max(120),
-    formatted: z.string().max(120),
+const tokenAmountSchema = z.union([
+  z
+    .object({
+      raw: z.string().max(120),
+      formatted: z.string().max(120),
+    })
+    .strict(),
+  z.string().max(120).transform((val) => ({ raw: val, formatted: val })),
+])
+
+const statusSchema = z
+  .enum(['ok', 'zero', 'error', 'rate_limited', 'OK', 'funded', 'Rate limited', 'Offline'])
+  .transform((val): PersistedBalanceStatus => {
+    if (val === 'OK' || val === 'funded' || val === 'ok') return 'ok'
+    if (val === 'Rate limited' || val === 'rate_limited') return 'rate_limited'
+    if (val === 'Offline' || val === 'error') return 'error'
+    return 'zero'
   })
-  .strict()
 
 export const balanceSnapshotSchema = z
   .object({
     eth: tokenAmountSchema,
     usdt: tokenAmountSchema,
     usdc: tokenAmountSchema,
-    status: z.enum(['ok', 'zero', 'error', 'rate_limited']),
+    status: statusSchema,
     endpoint: z.string().max(300),
     blockNumber: z.number().int().nonnegative().nullable(),
     checkedAt: z.string().min(1).max(64),
@@ -50,14 +62,17 @@ export const createAddressSchema = z
 
 export const updateAddressSchema = z
   .object({
-    id: z.string().min(1),
+    id: z.string().min(1).optional(),
     chain: z.string().min(1).max(60).optional(),
-    address: z.string().regex(evmAddressRegex).optional(),
+    address: z.string().regex(evmAddressRegex, 'Invalid EVM address format').optional(),
     label: z.string().min(1).max(120).optional(),
     tracked: z.boolean().optional(),
     balance: balanceSnapshotSchema.optional(),
   })
   .strict()
+  .refine((data) => Boolean(data.id?.trim() || data.address?.trim()), {
+    message: 'Either id or address must be provided in PATCH payload',
+  })
 
 export const hasForbiddenSecretField = (obj: unknown): boolean => {
   if (!obj || typeof obj !== 'object') return false
