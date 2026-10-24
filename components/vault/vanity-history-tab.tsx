@@ -44,7 +44,7 @@ export const VanityHistoryTab = ({
           <History className="w-4 h-4 text-sky-400 shrink-0" />
           <div>
             <h2 className="text-base font-semibold text-slate-100">Vanity Run History ({history.length}/{MAX_HISTORY_ENTRIES})</h2>
-            <p className="text-xs text-slate-400">Local-only run metrics (time, patterns, mode, workers, attempts, duration, speed, stop reason, matches). Never stores addresses or keys.</p>
+            <p className="text-xs text-slate-400">MongoDB &amp; offline-cached run metrics (time, patterns, mode, workers, attempts, duration, speed, stop reason, matches). Never stores addresses or keys.</p>
           </div>
         </div>
         <button type="button" disabled={history.length === 0} onClick={onClearHistory} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-300 bg-slate-950 border border-slate-800 hover:bg-rose-950/40 disabled:opacity-40 rounded cursor-pointer">
@@ -60,7 +60,7 @@ export const VanityHistoryTab = ({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
-          {(['all', 'Target matches reached', 'Time limit reached', 'Attempts limit reached', 'User stop'] as const).map((r) => (
+          {(['all', 'Target matches reached', 'Time limit reached', 'Attempts limit reached', 'User stop', 'Interrupted by reload'] as const).map((r) => (
             <button key={r} type="button" onClick={() => setReasonFilter(r)} className={`px-2.5 py-1 text-xs font-mono rounded border cursor-pointer ${reasonFilter === r ? 'bg-sky-400 text-slate-950 border-sky-400 font-semibold' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-900'}`}>
               {r === 'all' ? 'All reasons' : r}
             </button>
@@ -101,7 +101,11 @@ export const VanityHistoryTab = ({
                   <td className="py-2.5 px-3 text-slate-200 tabular-nums">{entry.attempts.toLocaleString()}</td>
                   <td className="py-2.5 px-3 text-slate-300 tabular-nums">{(entry.durationMs / 1000).toFixed(2)}s</td>
                   <td className="py-2.5 px-3 text-sky-300 tabular-nums">{entry.speed.toLocaleString()} /s</td>
-                  <td className="py-2.5 px-3"><span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-amber-300 text-[11px]">{entry.stopReason}</span></td>
+                  <td className="py-2.5 px-3">
+                    <span className={`px-2 py-0.5 rounded border text-[11px] ${entry.interrupted ? 'bg-rose-950/60 border-rose-700/60 text-rose-300' : 'bg-slate-950 border-slate-800 text-amber-300'}`}>
+                      {entry.stopReason}{entry.interrupted && entry.stopReason !== 'Interrupted by reload' ? ' (Interrupted)' : ''}
+                    </span>
+                  </td>
                   <td className="py-2.5 px-3 text-emerald-300 font-semibold">{entry.matchCount}</td>
                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
                     <div className="inline-flex items-center justify-end gap-1.5 font-sans">

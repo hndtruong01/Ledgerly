@@ -1,0 +1,146 @@
+// lib/vanity-sync.ts — Client write-through, one-time local import, and offline cache sync for /api/vanity/presets and /api/vanity/runs
+import {
+  loadVanityHistory,
+  loadVanityPresets,
+  LOCAL_IMPORTED_FLAG_KEY,
+  MAX_HISTORY_ENTRIES,
+  MAX_SAVED_PRESETS,
+  recoverInterruptedVanityRun,
+   sanitizePatternListForStorage,
+  saveVanityHistory,
+  saveVanityPresets,
+  type SavedVanityPreset,
+  type VanityRunHistoryEntry,
+  type VanitySyncStatus,
+} from '@/lib/vanity-presets'
+
+const mergeById = <T extends { id: string }>(remote: T[], local: T[], cap: number): T[] => {
+  const seen = new Set<string>()
+  const merged: T[] = []
+  for (const item of [...remote, ...local]) {
+    if (!item?.id || seen.has(item.id)) continue
+    seen.add(item.id)
+    merged.push(item)
+    if (merged.length >= cap) break
+  }
+  return merged
+}
+
+export const hydrateAndSyncVanityPersistence = async (): Promise<{
+  presets: SavedVanityPreset[]
+  runs: VanityRunHistoryEntry[]
+  syncState: VanitySyncStatus
+}> => {
+  let localPresets = loadVanityPresets()
+  let localRuns = loadVanityHistory()
+  const recoveredInterrupted = recoverInterruptedVanityRun()
+  if (recoveredInterrupted) {
+    localRuns = saveVanityHistory([recoveredInterrupted, ...localRuns.filter((r) => r.id !== recoveredInterrupted.id)])
+  }
+
+  try {
+    const alreadyImported = typeof window !== 'undefined' && window.localStorage.getItem(LOCAL_IMPORTED_FLAG_KEY) === '1'
+    if (!alreadyImported) {
+      if (localPresets.length > 0) {
+        const resP = await fetch('/api/vanity/presets', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: localPresets }),
+        })
+        if (!resP.ok) throw new Error(`Presets import HTTP ${resP.status}`)
+      }
+      if (localRuns.length > 0) {
+        const resR = await fetch('/api/vanity/runs', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: localRuns }),
+        })
+        if (!resR.ok) throw new Error(`Runs import HTTP ${resR.status}`)
+      }
+      if (typeof window !== 'undefined') {
+        try { window.localStorage.setItem(LOCAL_IMPORTED_FLAG_KEY, '1') } catch { /* ignore */ }
+      }
+    } else if (recoveredInterrupted) {
+      await fetch('/api/vanity/runs', {
+        method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(recoveredInterrupted),
+      })
+    }
+
+    const [presetsRes, runsRes] = await Promise.all([
+      fetch('/api/vanity/presets', { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } }),
+      fetch('/api/vanity/runs', { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } }),
+    ])
+    if (!presetsRes.ok || !runsRes.ok) throw new Error('Vanity MongoDB fetch failed')
+
+    const presetsData = (await presetsRes.json()) as { presets?: SavedVanityPreset[] }
+    const runsData = (await runsRes.json()) as { runs?: VanityRunHistoryEntry[] }
+    const remotePresets = Array.isArray(presetsData.presets) ? presetsData.presets : []
+    const remoteRuns = Array.isArray(runsData.runs) ? runsData.runs : []
+
+    localPresets = saveVanityPresets(mergeById(remotePresets, localPresets, MAX_SAVED_PRESETS))
+    localRuns = saveVanityHistory(mergeById(remoteRuns, localRuns, MAX_HISTORY_ENTRIES))
+
+    return { presets: localPresets, runs: localRuns, syncState: 'synced' }
+  } catch {
+    return { presets: localPresets, runs: localRuns, syncState: 'offline' }
+  }
+}
+
+export const writeThroughCreatePreset = async (preset: SavedVanityPreset): Promise<boolean> => {
+  try {
+    const clean = { ...preset, patterns: sanitizePatternListForStorage(preset.patterns) }
+    const res = await fetch('/api/vanity/presets', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(clean),
+    })
+    return res.ok
+  } catch { return false }
+}
+
+export const writeThroughRenamePreset = async (id: string, name: string): Promise<boolean> => {
+  try {
+    const res = await fetch('/api/vanity/presets', {
+      method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, name }),
+    })
+    return res.ok
+  } catch { return false }
+}
+
+export const writeThroughDeletePreset = async (id: string): Promise<boolean> => {
+  try {
+    const res = await fetch(`/api/vanity/presets?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE', credentials: 'same-origin',
+    })
+    return res.ok
+  } catch { return false }
+}
+
+export const writeThroughRecordRun = async (run: VanityRunHistoryEntry, keepalive = false): Promise<boolean> => {
+  try {
+    const clean = { ...run, patterns: sanitizePatternListForStorage(run.patterns) }
+    const res = await fetch('/api/vanity/runs', {
+      method: 'POST', credentials: 'same-origin', keepalive,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(clean),
+    })
+    return res.ok
+  } catch { return false }
+}
+
+export const writeThroughDeleteRun = async (id: string): Promise<boolean> => {
+  try {
+    const res = await fetch(`/api/vanity/runs?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE', credentials: 'same-origin',
+    })
+    return res.ok
+  } catch { return false }
+}
+
+export const writeThroughClearRuns = async (): Promise<boolean> => {
+  try {
+    const res = await fetch('/api/vanity/runs?all=1', {
+      method: 'DELETE', credentials: 'same-origin',
+    })
+    return res.ok
+  } catch { return false }
+}

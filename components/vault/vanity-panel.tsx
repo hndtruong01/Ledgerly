@@ -1,8 +1,8 @@
-// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with URL prefill/sync, Word-to-Hex, My Presets, History, and Safeguards
+// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with MongoDB write-through presets/runs, interrupted-run recovery, and URL sync
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, History, Play, RotateCcw, Sparkles, Square } from 'lucide-react'
+import { AlertCircle, Cloud, CloudOff, History, Play, RefreshCw, RotateCcw, Sparkles, Square } from 'lucide-react'
 import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vault/vanity-activity-log'
 import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
 import { VanityLinkBar } from '@/components/vault/vanity-link-bar'
@@ -13,7 +13,8 @@ import { VanitySafeguardsBar } from '@/components/vault/vanity-safeguards-bar'
 import { VanityWordToHex } from '@/components/vault/vanity-word-to-hex'
 import { compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, verifyAndFormatMatch, type VanityPatternInput, type VanityStopMode, type VanityStopReason } from '@/lib/vanity'
 import { createVanityWorkerPool, runVanityBenchmark } from '@/lib/vanity-pool'
-import { loadVanityHistory, loadVanityPresets, saveVanityHistory, saveVanityPresets, syncPresetsToAppSettings, type HexPlacementMode, type SavedVanityPreset, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
+import { clearInProgressVanityRun, loadVanityHistory, loadVanityPresets, saveInProgressVanityRun, saveVanityHistory, saveVanityPresets, type HexPlacementMode, type SavedVanityPreset, type VanityRunHistoryEntry, type VanitySyncStatus } from '@/lib/vanity-presets'
+import { hydrateAndSyncVanityPersistence, writeThroughClearRuns, writeThroughCreatePreset, writeThroughDeletePreset, writeThroughDeleteRun, writeThroughRecordRun, writeThroughRenamePreset } from '@/lib/vanity-sync'
 import type { VanityUrlParseResult } from '@/lib/vanity-url'
 
 type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
@@ -31,7 +32,8 @@ export const VanityPanel = (): React.ReactElement => {
   const [confirmedOver24h, setConfirmedOver24h] = useState<boolean>(false)
   const [presets, setPresets] = useState<SavedVanityPreset[]>(() => loadVanityPresets())
   const [history, setHistory] = useState<VanityRunHistoryEntry[]>(() => loadVanityHistory())
-  const [syncStatus, setSyncStatus] = useState<string | null>(null)
+  const [vanitySyncState, setVanitySyncState] = useState<VanitySyncStatus>('syncing')
+  const [syncNotice, setSyncNotice] = useState<string | null>(null)
   const [measuredSpeed, setMeasuredSpeed] = useState<number>(0)
   const [isBenchmarking, setIsBenchmarking] = useState<boolean>(true)
   const [status, setStatus] = useState<GeneratorStatus>('idle')
@@ -58,9 +60,43 @@ export const VanityPanel = (): React.ReactElement => {
   const lastRafFlushMsRef = useRef<number>(0)
   const rafIdRef = useRef<number | null>(null)
   const seenMatchesRef = useRef<Set<string>>(new Set())
+  const activeRunRef = useRef<Omit<VanityRunHistoryEntry, 'stopReason' | 'interrupted'> | null>(null)
 
   useEffect(() => { isLogPausedRef.current = isLogPaused }, [isLogPaused])
   const spawnWorker = useCallback(() => new Worker(new URL('@/lib/vanity-worker.ts', import.meta.url), { type: 'module' }), [])
+
+  const runMongoSync = useCallback(async (): Promise<void> => {
+    setVanitySyncState('syncing')
+    const res = await hydrateAndSyncVanityPersistence()
+    setPresets(res.presets); setHistory(res.runs); setVanitySyncState(res.syncState)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    void hydrateAndSyncVanityPersistence().then((res) => {
+      if (!active) return
+      setPresets(res.presets); setHistory(res.runs); setVanitySyncState(res.syncState)
+    })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    const flushInterruptedOnUnload = (): void => {
+      const snap = activeRunRef.current
+      if (!snap) return
+      activeRunRef.current = null
+      clearInProgressVanityRun()
+      const interruptedEntry: VanityRunHistoryEntry = { ...snap, stopReason: 'Interrupted by reload', interrupted: true }
+      saveVanityHistory([interruptedEntry, ...loadVanityHistory().filter((r) => r.id !== interruptedEntry.id)])
+      void writeThroughRecordRun(interruptedEntry, true)
+    }
+    window.addEventListener('beforeunload', flushInterruptedOnUnload)
+    window.addEventListener('pagehide', flushInterruptedOnUnload)
+    return () => {
+      window.removeEventListener('beforeunload', flushInterruptedOnUnload)
+      window.removeEventListener('pagehide', flushInterruptedOnUnload)
+    }
+  }, [])
 
   const applyPatternsChange = useCallback((updater: VanityPatternInput[] | ((prev: VanityPatternInput[]) => VanityPatternInput[])): void => {
     setConfirmedOver24h(false); seenMatchesRef.current.clear(); setResults([]); setPatterns(updater)
@@ -112,20 +148,31 @@ export const VanityPanel = (): React.ReactElement => {
     })
   }
 
+  const handleCreatePreset = async (preset: SavedVanityPreset): Promise<void> => {
+    setPresets((prev) => saveVanityPresets([preset, ...prev.filter((p) => p.id !== preset.id)]))
+    setVanitySyncState('syncing')
+    const ok = await writeThroughCreatePreset(preset)
+    setVanitySyncState(ok ? 'synced' : 'offline')
+  }
+
   const handleStart = (): void => {
     if (!validation.valid) { setErrorMessage(validation.error); return }
     if (exceeds30d) { setErrorMessage('Pattern too hard for the browser, shorten it'); return }
     if (exceeds24h && !confirmedOver24h) { setErrorMessage('Confirm the >24h expected time checkbox before starting.'); return }
     handleStopAll(); seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0
     setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setResults([]); setLogLines([]); setBestMatch(null); setNearMissCount(0); setStatus('running')
+    const runId = `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     const snapshotPatterns = [...patterns]
     const snapshotSummary = validation.compiledPatterns.map((c) => c.label).join(' | ')
     const snapshotModes = Array.from(new Set(validation.compiledPatterns.map((c) => c.mode))).join(', ')
+    const baseRun = { id: runId, timestamp: new Date().toISOString(), patterns: snapshotPatterns, patternSummary: snapshotSummary, mode: snapshotModes, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: 0, durationMs: 0, speed: effectiveSpeed, matchCount: 0 }
+    activeRunRef.current = baseRun; saveInProgressVanityRun(baseRun)
 
     poolRef.current = createVanityWorkerPool({
       patterns: validation.compiledPatterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunSeconds: maxRunMinutes * 60, maxAttempts: maxAttemptsCap, spawnWorker,
       onProgress: (total, rate, elapsed, stats) => {
         setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed); if (rate > 0) setMeasuredSpeed(rate)
+        if (activeRunRef.current) { activeRunRef.current = { ...activeRunRef.current, attempts: total, durationMs: elapsed, speed: rate || effectiveSpeed, matchCount: seenMatchesRef.current.size }; saveInProgressVanityRun(activeRunRef.current) }
         if (stats) {
           nearMissRef.current = stats.totalNearMisses; setNearMissCount(stats.totalNearMisses)
           if (stats.bestMatch) { bestMatchRef.current = { len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address }; setBestMatch({ ...bestMatchRef.current }) }
@@ -150,33 +197,45 @@ export const VanityPanel = (): React.ReactElement => {
         const keyLower = verified.toLowerCase()
         if (seenMatchesRef.current.has(keyLower)) return
         seenMatchesRef.current.add(keyLower); setAttempts(total); setElapsedMs(elapsed)
+        if (activeRunRef.current) { activeRunRef.current = { ...activeRunRef.current, attempts: total, durationMs: elapsed, matchCount: seenMatchesRef.current.size }; saveInProgressVanityRun(activeRunRef.current) }
         setResults((prev) => prev.some((r) => r.address.toLowerCase() === keyLower) ? prev : [{ id: `match-${Date.now()}-${prev.length}`, address: verified, privateKey, matchedPattern, highlightRanges, attempts: total, elapsedMs: elapsed }, ...prev])
       },
       onStopped: (total, elapsed, reason, stats) => {
+        activeRunRef.current = null; clearInProgressVanityRun()
         setAttempts(total); setElapsedMs(elapsed); setStopReason(reason); setStatus('stopped')
         if (stats) { setNearMissCount(stats.totalNearMisses); if (stats.bestMatch) setBestMatch({ len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address }) }
         const speed = stats?.totalSpeed || (elapsed > 0 ? Math.round((total / elapsed) * 1000) : effectiveSpeed)
-        setHistory((prev) => saveVanityHistory([{ id: `run-${Date.now()}`, timestamp: new Date().toISOString(), patterns: snapshotPatterns, patternSummary: snapshotSummary, mode: snapshotModes, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: total, durationMs: elapsed, speed, stopReason: reason, matchCount: seenMatchesRef.current.size }, ...prev]))
+        const entry: VanityRunHistoryEntry = { ...baseRun, attempts: total, durationMs: elapsed, speed, stopReason: reason, interrupted: false, matchCount: seenMatchesRef.current.size }
+        setHistory((prev) => saveVanityHistory([entry, ...prev.filter((r) => r.id !== entry.id)]))
+        setVanitySyncState('syncing')
+        void writeThroughRecordRun(entry).then((ok) => setVanitySyncState(ok ? 'synced' : 'offline'))
       },
-      onError: (msg) => { setErrorMessage(msg); setStatus('error') },
+      onError: (msg) => { activeRunRef.current = null; clearInProgressVanityRun(); setErrorMessage(msg); setStatus('error') },
     })
   }
 
   return (
     <div className="space-y-5">
       <VanityLinkBar shareState={shareState} savedPresets={presets} onApplyParsedUrl={handleApplyParsedUrl} />
-      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
         <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1 gap-1">
           <button type="button" onClick={() => setActiveTab('generator')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${activeTab === 'generator' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-slate-100'}`}><Sparkles className="w-3.5 h-3.5" /><span>Vanity Generator</span></button>
           <button type="button" onClick={() => setActiveTab('history')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${activeTab === 'history' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-slate-100'}`}><History className="w-3.5 h-3.5" /><span>Run History ({history.length})</span></button>
         </div>
-        <div className="text-xs font-mono tabular-nums text-slate-300">Status: <strong className={status === 'running' ? 'text-sky-400' : status === 'stopped' ? 'text-amber-400' : 'text-slate-400'}>{status.toUpperCase()}{status === 'stopped' && stopReason ? ` (${stopReason})` : ''}</strong></div>
+        <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border ${vanitySyncState === 'synced' ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300' : vanitySyncState === 'syncing' ? 'border-sky-700/60 bg-sky-950/30 text-sky-300' : 'border-amber-700/60 bg-amber-950/30 text-amber-300'}`}>
+            {vanitySyncState === 'offline' ? <CloudOff className="w-3.5 h-3.5" /> : <Cloud className="w-3.5 h-3.5" />}
+            <span>{vanitySyncState === 'synced' ? 'MongoDB Synced' : vanitySyncState === 'syncing' ? 'Syncing MongoDB…' : 'Offline Cache'}</span>
+          </span>
+          <button type="button" onClick={() => void runMongoSync()} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-800 bg-slate-900 text-slate-300 hover:text-slate-100 cursor-pointer" title="Sync Vanity presets and run history with MongoDB"><RefreshCw className={`w-3 h-3 ${vanitySyncState === 'syncing' ? 'animate-spin text-sky-400' : ''}`} /><span>Sync</span></button>
+          <span className="text-slate-300">Status: <strong className={status === 'running' ? 'text-sky-400' : status === 'stopped' ? 'text-amber-400' : 'text-slate-400'}>{status.toUpperCase()}{status === 'stopped' && stopReason ? ` (${stopReason})` : ''}</strong></span>
+        </div>
       </div>
       {activeTab === 'history' ? (
-        <VanityHistoryTab history={history} onRerunEntry={(e) => { applyPatternsChange(e.patterns); setWorkerCount(e.workerCount); setStopMode(e.stopMode); setTargetMatches(e.targetMatches); setTargetSeconds(e.targetSeconds); setMaxRunMinutes(e.maxRunMinutes); setMaxAttemptsCap(e.maxAttemptsCap); setActiveTab('generator') }} onSaveEntryAsPreset={(e) => setPresets((prev) => saveVanityPresets([{ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32) || 'History Preset', patterns: e.patterns, workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: new Date().toISOString() }, ...prev]))} onDeleteEntry={(id) => setHistory((prev) => saveVanityHistory(prev.filter((h) => h.id !== id)))} onClearHistory={() => setHistory(saveVanityHistory([]))} />
+        <VanityHistoryTab history={history} onRerunEntry={(e) => { applyPatternsChange(e.patterns); setWorkerCount(e.workerCount); setStopMode(e.stopMode); setTargetMatches(e.targetMatches); setTargetSeconds(e.targetSeconds); setMaxRunMinutes(e.maxRunMinutes); setMaxAttemptsCap(e.maxAttemptsCap); setActiveTab('generator') }} onSaveEntryAsPreset={(e) => void handleCreatePreset({ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32) || 'History Preset', patterns: e.patterns, workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: new Date().toISOString() })} onDeleteEntry={(id) => { setHistory((prev) => saveVanityHistory(prev.filter((h) => h.id !== id))); void writeThroughDeleteRun(id).then((ok) => setVanitySyncState(ok ? 'synced' : 'offline')) }} onClearHistory={() => { setHistory(saveVanityHistory([])); void writeThroughClearRuns().then((ok) => setVanitySyncState(ok ? 'synced' : 'offline')) }} />
       ) : (
         <>
-          <VanityMyPresets disabled={status === 'running'} presets={presets} onSavePreset={(name) => setPresets((prev) => saveVanityPresets([{ id: `pr-${Date.now()}`, name, patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, updatedAt: new Date().toISOString() }, ...prev]))} onApplyPreset={(pr) => { applyPatternsChange(pr.patterns); setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setTargetSeconds(pr.targetSeconds); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap) }} onRenamePreset={(id, name) => setPresets((prev) => saveVanityPresets(prev.map((p) => (p.id === id ? { ...p, name, updatedAt: new Date().toISOString() } : p))))} onDeletePreset={(id) => setPresets((prev) => saveVanityPresets(prev.filter((p) => p.id !== id)))} onSyncPresets={async () => { const ok = await syncPresetsToAppSettings(presets); setSyncStatus(ok ? 'Synced to app_settings' : 'Local saved'); setTimeout(() => setSyncStatus(null), 2500) }} syncStatus={syncStatus} />
+          <VanityMyPresets disabled={status === 'running'} presets={presets} onSavePreset={(name) => void handleCreatePreset({ id: `pr-${Date.now()}`, name, patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, updatedAt: new Date().toISOString() })} onApplyPreset={(pr) => { applyPatternsChange(pr.patterns); setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setTargetSeconds(pr.targetSeconds); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap) }} onRenamePreset={(id, name) => { setPresets((prev) => saveVanityPresets(prev.map((p) => (p.id === id ? { ...p, name, updatedAt: new Date().toISOString() } : p)))); void writeThroughRenamePreset(id, name).then((ok) => setVanitySyncState(ok ? 'synced' : 'offline')) }} onDeletePreset={(id) => { setPresets((prev) => saveVanityPresets(prev.filter((p) => p.id !== id))); void writeThroughDeletePreset(id).then((ok) => setVanitySyncState(ok ? 'synced' : 'offline')) }} onSyncPresets={async () => { await runMongoSync(); setSyncNotice('Synced with MongoDB'); setTimeout(() => setSyncNotice(null), 2500) }} syncStatus={syncNotice} />
           <VanityWordToHex effectiveSpeed={effectiveSpeed} patternCount={patterns.length} disabled={status === 'running'} onAddHexCandidate={handleAddHexCandidate} />
           <section className="p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">
             <VanityPatternList patterns={patterns} onChangePattern={(idx, next) => applyPatternsChange((p) => p.map((item, i) => (i === idx ? next : item)))} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) applyPatternsChange((p) => [...p, { id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => { if (patterns.length > 1) applyPatternsChange((p) => p.filter((_, i) => i !== idx)) }} workerCount={workerCount} onChangeWorkerCount={(c) => { setIsBenchmarking(true); setWorkerCount(c) }} validation={validation} effectiveSpeed={effectiveSpeed} disabled={status === 'running'} />

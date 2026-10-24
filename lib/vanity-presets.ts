@@ -1,12 +1,15 @@
-// lib/vanity-presets.ts — Word-to-Hex leet helper, My Presets (max 30), and Run History (max 50)
+// lib/vanity-presets.ts — Word-to-Hex helper, My Presets (max 100), Run History (max 200), interrupted-run recovery, and MongoDB write-through sync
 import type { VanityPatternInput, VanityPatternMode, VanityStopMode, VanityStopReason } from '@/lib/vanity-rules'
 
-export const MAX_SAVED_PRESETS = 30
-export const MAX_HISTORY_ENTRIES = 50
+export const MAX_SAVED_PRESETS = 100
+export const MAX_HISTORY_ENTRIES = 200
 export const PRESETS_STORAGE_KEY = 'ledgerly.vanity.presets.v1'
 export const HISTORY_STORAGE_KEY = 'ledgerly.vanity.history.v1'
+export const IN_PROGRESS_RUN_KEY = 'ledgerly.vanity.inprogress.v1'
+export const LOCAL_IMPORTED_FLAG_KEY = 'ledgerly.vanity.mongoImported.v1'
 
 export type HexPlacementMode = 'prefix' | 'suffix' | 'contains'
+export type VanitySyncStatus = 'synced' | 'syncing' | 'offline'
 
 export const computePlacementOdds = (hex: string, mode: HexPlacementMode): number => {
   const k = hex.length
@@ -71,8 +74,7 @@ export const analyzeWordToHex = (input: string): WordToHexAnalysis => {
     if (v.hex.length > 8 || seen.has(v.hex)) continue
     seen.add(v.hex)
     candidates.push({
-      hex: v.hex,
-      note: v.note,
+      hex: v.hex, note: v.note,
       prefixOdds: computePlacementOdds(v.hex, 'prefix'),
       suffixOdds: computePlacementOdds(v.hex, 'suffix'),
       containsOdds: computePlacementOdds(v.hex, 'contains'),
@@ -110,6 +112,7 @@ export interface VanityRunHistoryEntry {
   durationMs: number
   speed: number
   stopReason: VanityStopReason
+  interrupted?: boolean
   matchCount: number
 }
 
@@ -119,7 +122,7 @@ export const sanitizePatternListForStorage = (patterns: VanityPatternInput[]): V
     mode: (p.mode ?? 'prefix') as VanityPatternMode,
     prefix: (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
     suffix: (p.suffix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
-    length: p.length,
+    ...(p.length !== undefined ? { length: p.length } : {}),
     freeChars: Boolean(p.freeChars),
     caseSensitive: Boolean(p.caseSensitive),
   }))
@@ -138,16 +141,6 @@ export const saveVanityPresets = (presets: SavedVanityPreset[]): SavedVanityPres
   return capped
 }
 
-export const syncPresetsToAppSettings = async (presets: SavedVanityPreset[]): Promise<boolean> => {
-  try {
-    const res = await fetch('/api/settings', {
-      method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ key: 'global', vanityPresets: saveVanityPresets(presets) }),
-    })
-    return res.ok
-  } catch { return false }
-}
-
 export const loadVanityHistory = (): VanityRunHistoryEntry[] => {
   if (typeof window === 'undefined') return []
   try {
@@ -160,4 +153,44 @@ export const saveVanityHistory = (entries: VanityRunHistoryEntry[]): VanityRunHi
   const capped = entries.slice(0, MAX_HISTORY_ENTRIES).map((e) => ({ ...e, patterns: sanitizePatternListForStorage(e.patterns) }))
   if (typeof window !== 'undefined') { try { window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(capped)) } catch { /* ignore */ } }
   return capped
+}
+
+export const saveInProgressVanityRun = (entry: Omit<VanityRunHistoryEntry, 'stopReason' | 'interrupted'>): void => {
+  if (typeof window === 'undefined') return
+  try {
+    const clean = { ...entry, patterns: sanitizePatternListForStorage(entry.patterns) }
+    window.localStorage.setItem(IN_PROGRESS_RUN_KEY, JSON.stringify(clean))
+  } catch { /* ignore */ }
+}
+
+export const clearInProgressVanityRun = (): void => {
+  if (typeof window === 'undefined') return
+  try { window.localStorage.removeItem(IN_PROGRESS_RUN_KEY) } catch { /* ignore */ }
+}
+
+export const recoverInterruptedVanityRun = (): VanityRunHistoryEntry | null => {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(IN_PROGRESS_RUN_KEY)
+    if (!raw) return null
+    window.localStorage.removeItem(IN_PROGRESS_RUN_KEY)
+    const parsed = JSON.parse(raw) as VanityRunHistoryEntry
+    if (!parsed || !parsed.id || !Array.isArray(parsed.patterns)) return null
+    return {
+      ...parsed,
+      patterns: sanitizePatternListForStorage(parsed.patterns),
+      stopReason: 'Interrupted by reload',
+      interrupted: true,
+    }
+  } catch { return null }
+}
+
+export const syncPresetsToAppSettings = async (presets: SavedVanityPreset[]): Promise<boolean> => {
+  try {
+    const res = await fetch('/api/vanity/presets', {
+      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: saveVanityPresets(presets) }),
+    })
+    return res.ok
+  } catch { return false }
 }

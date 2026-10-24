@@ -35,9 +35,66 @@ export interface AppSettingsDocument {
   updatedAt: string
 }
 
+export interface VanityPresetDocument {
+  id: string
+  userId: string
+  name: string
+  patterns: Array<{
+    id: string
+    mode: string
+    prefix: string
+    suffix: string
+    length?: number
+    freeChars: boolean
+    caseSensitive: boolean
+  }>
+  workerCount: number
+  stopMode: 'matches' | 'duration' | 'manual'
+  targetMatches: number
+  targetSeconds: number
+  maxRunMinutes: number
+  maxAttemptsCap: number
+  updatedAt: string
+}
+
+export interface VanityRunDocument {
+  id: string
+  userId: string
+  timestamp: string
+  patterns: Array<{
+    id: string
+    mode: string
+    prefix: string
+    suffix: string
+    length?: number
+    freeChars: boolean
+    caseSensitive: boolean
+  }>
+  patternSummary: string
+  mode: string
+  workerCount: number
+  stopMode: 'matches' | 'duration' | 'manual'
+  targetMatches: number
+  targetSeconds: number
+  maxRunMinutes: number
+  maxAttemptsCap: number
+  attempts: number
+  durationMs: number
+  speed: number
+  stopReason:
+    | 'Target matches reached'
+    | 'Time limit reached'
+    | 'Attempts limit reached'
+    | 'User stop'
+    | 'Interrupted by reload'
+  interrupted: boolean
+  matchCount: number
+}
+
 interface GlobalMongoCache {
   clientPromise: Promise<MongoClient> | null
   rateLimitIndexesEnsured: boolean
+  vanityIndexesEnsured?: boolean
 }
 
 const globalForMongo = globalThis as unknown as {
@@ -47,6 +104,7 @@ const globalForMongo = globalThis as unknown as {
 const cache: GlobalMongoCache = globalForMongo.__ledgerlyMongoCache ?? {
   clientPromise: null,
   rateLimitIndexesEnsured: false,
+  vanityIndexesEnsured: false,
 }
 
 globalForMongo.__ledgerlyMongoCache = cache
@@ -108,3 +166,18 @@ export const getAppSettingsCollection = async (): Promise<
   const db: Db = await getMongoDb()
   return db.collection<AppSettingsDocument>('app_settings')
 }
+
+export const getVanityPresetsCollection = async (): Promise<
+  Collection<VanityPresetDocument>
+> => {
+  const db: Db = await getMongoDb()
+  return db.collection<VanityPresetDocument>('vanity_presets')
+}
+
+export const getVanityRunsCollection = async (): Promise<
+  Collection<VanityRunDocument>
+> => {
+  const db: Db = await getMongoDb()
+  return db.collection<VanityRunDocument>('vanity_runs')
+}
+

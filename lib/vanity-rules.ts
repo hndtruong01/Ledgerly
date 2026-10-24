@@ -18,7 +18,12 @@ export type VanityPatternMode =
 
 export type VanityMatchMode = VanityPatternMode | 'either'
 export type VanityStopMode = 'matches' | 'duration' | 'manual'
-export type VanityStopReason = 'Target matches reached' | 'Time limit reached' | 'Attempts limit reached' | 'User stop'
+export type VanityStopReason =
+  | 'Target matches reached'
+  | 'Time limit reached'
+  | 'Attempts limit reached'
+  | 'User stop'
+  | 'Interrupted by reload'
 
 export interface VanityPatternInput {
   id: string

@@ -1,0 +1,182 @@
+// lib/vanity-db.ts — Validation, clamping, userId scoping, and MongoDB CRUD for vanity_presets (cap 100) and vanity_runs (cap 200)
+import {
+  getVanityPresetsCollection,
+  getVanityRunsCollection,
+  type VanityPresetDocument,
+  type VanityRunDocument,
+} from '@/lib/db/mongo'
+import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
+import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPatternMode, type VanityStopMode, type VanityStopReason } from '@/lib/vanity-rules'
+
+export const MAX_VANITY_PRESETS_PER_USER = 100
+export const MAX_VANITY_RUNS_PER_USER = 200
+
+const FORBIDDEN_SECRET_AND_ADDRESS_KEYS = new Set([
+  'address', 'addresses', 'privateKey', 'secret', 'seed', 'seedPhrase',
+  'mnemonic', 'encryptedSecret', 'encryptedSecrets', 'encryptedVault',
+  'vaultVerifier', 'plaintextSecret', 'results',
+])
+
+const VALID_MODES = new Set<VanityPatternMode>([
+  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends',
+])
+const VALID_STOP_MODES = new Set<VanityStopMode>(['matches', 'duration', 'manual'])
+const VALID_STOP_REASONS = new Set<VanityStopReason>([
+  'Target matches reached', 'Time limit reached', 'Attempts limit reached', 'User stop', 'Interrupted by reload',
+])
+
+export const hasForbiddenVanityFields = (value: unknown): boolean => {
+  if (!value || typeof value !== 'object') return false
+  if (Array.isArray(value)) return value.some(hasForbiddenVanityFields)
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (FORBIDDEN_SECRET_AND_ADDRESS_KEYS.has(k)) return true
+    if (hasForbiddenVanityFields(v)) return true
+  }
+  return false
+}
+
+export const resolveVanityUserId = (req: {
+  headers: { get: (name: string) => string | null }
+  cookies?: { get: (name: string) => { value?: string } | undefined }
+}): string => {
+  const fromHeader = req.headers.get('x-user-id')?.trim()
+  if (fromHeader && /^[a-zA-Z0-9._@-]{1,120}$/.test(fromHeader)) return fromHeader
+  const fromCookie = req.cookies?.get('ledgerly_user')?.value?.trim() || req.cookies?.get('ledgerly_session')?.value?.trim()
+  if (fromCookie && /^[a-zA-Z0-9._@-]{1,120}$/.test(fromCookie)) return fromCookie
+  return 'global'
+}
+
+const clampInt = (val: unknown, min: number, max: number, fallback: number): number => {
+  const n = Number(val)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, Math.floor(n)))
+}
+
+export const sanitizeVanityPatterns = (raw: unknown): VanityPatternInput[] => {
+  if (!Array.isArray(raw)) return []
+  const out: VanityPatternInput[] = []
+  for (let i = 0; i < Math.min(MAX_VANITY_PATTERNS, raw.length); i += 1) {
+    const item = raw[i] as Record<string, unknown> | null
+    if (!item || typeof item !== 'object') continue
+    const modeRaw = typeof item.mode === 'string' && VALID_MODES.has(item.mode as VanityPatternMode)
+      ? (item.mode as VanityPatternMode)
+      : 'prefix'
+    const caseSensitive = Boolean(item.caseSensitive)
+    const rawPre = typeof item.prefix === 'string' ? item.prefix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH) : ''
+    const rawSuf = typeof item.suffix === 'string' ? item.suffix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH) : ''
+    out.push({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `pat-${i}`,
+      mode: modeRaw,
+      prefix: caseSensitive ? rawPre : rawPre.toLowerCase(),
+      suffix: caseSensitive ? rawSuf : rawSuf.toLowerCase(),
+      ...(item.length !== undefined ? { length: clampInt(item.length, 1, 8, 4) } : {}),
+      freeChars: Boolean(item.freeChars),
+      caseSensitive,
+    })
+  }
+  return out
+}
+
+export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: string): VanityPresetDocument | null => {
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : ''
+  const patterns = sanitizeVanityPatterns(raw.patterns)
+  if (!name || patterns.length === 0) return null
+  const stopMode: VanityStopMode = typeof raw.stopMode === 'string' && VALID_STOP_MODES.has(raw.stopMode as VanityStopMode)
+    ? (raw.stopMode as VanityStopMode)
+    : 'matches'
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `pr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    userId,
+    name,
+    patterns: patterns.map((p) => ({
+      id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
+      ...(p.length !== undefined ? { length: p.length } : {}),
+      freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
+    })),
+    workerCount: clampInt(raw.workerCount, 1, 8, 4),
+    stopMode,
+    targetMatches: clampInt(raw.targetMatches, 1, 50, 5),
+    targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
+    maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10),
+    maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
+    updatedAt: typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt)) ? new Date(raw.updatedAt).toISOString() : new Date().toISOString(),
+  }
+}
+
+export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string): VanityRunDocument | null => {
+  const patterns = sanitizeVanityPatterns(raw.patterns)
+  if (patterns.length === 0) return null
+  const stopMode: VanityStopMode = typeof raw.stopMode === 'string' && VALID_STOP_MODES.has(raw.stopMode as VanityStopMode)
+    ? (raw.stopMode as VanityStopMode)
+    : 'matches'
+  const interrupted = Boolean(raw.interrupted) || raw.stopReason === 'Interrupted by reload'
+  const stopReason: VanityStopReason = interrupted
+    ? (typeof raw.stopReason === 'string' && VALID_STOP_REASONS.has(raw.stopReason as VanityStopReason) ? (raw.stopReason as VanityStopReason) : 'Interrupted by reload')
+    : typeof raw.stopReason === 'string' && VALID_STOP_REASONS.has(raw.stopReason as VanityStopReason)
+      ? (raw.stopReason as VanityStopReason)
+      : 'User stop'
+  const patternSummary = typeof raw.patternSummary === 'string' && raw.patternSummary.trim()
+    ? raw.patternSummary.trim().slice(0, 240)
+    : patterns.map((p) => `${p.mode}:${p.prefix || p.suffix}`).join(' | ').slice(0, 240)
+  const mode = typeof raw.mode === 'string' && raw.mode.trim()
+    ? raw.mode.trim().slice(0, 120)
+    : Array.from(new Set(patterns.map((p) => p.mode ?? 'prefix'))).join(', ')
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    userId,
+    timestamp: typeof raw.timestamp === 'string' && !Number.isNaN(Date.parse(raw.timestamp)) ? new Date(raw.timestamp).toISOString() : new Date().toISOString(),
+    patterns: patterns.map((p) => ({
+      id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
+      ...(p.length !== undefined ? { length: p.length } : {}),
+      freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
+    })),
+    patternSummary,
+    mode,
+    workerCount: clampInt(raw.workerCount, 1, 8, 4),
+    stopMode,
+    targetMatches: clampInt(raw.targetMatches, 1, 50, 5),
+    targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
+    maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10),
+    maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
+    attempts: clampInt(raw.attempts, 0, 100_000_000_000, 0),
+    durationMs: clampInt(raw.durationMs, 0, 864_000_000, 0),
+    speed: clampInt(raw.speed, 0, 100_000_000, 0),
+    stopReason,
+    interrupted,
+    matchCount: clampInt(raw.matchCount, 0, 10_000, 0),
+  }
+}
+
+export const toPresetDto = (doc: VanityPresetDocument): SavedVanityPreset => ({
+  id: doc.id, name: doc.name, patterns: doc.patterns as VanityPatternInput[],
+  workerCount: doc.workerCount, stopMode: doc.stopMode, targetMatches: doc.targetMatches,
+  targetSeconds: doc.targetSeconds, maxRunMinutes: doc.maxRunMinutes, maxAttemptsCap: doc.maxAttemptsCap,
+  updatedAt: doc.updatedAt,
+})
+
+export const toRunDto = (doc: VanityRunDocument): VanityRunHistoryEntry => ({
+  id: doc.id, timestamp: doc.timestamp, patterns: doc.patterns as VanityPatternInput[],
+  patternSummary: doc.patternSummary, mode: doc.mode, workerCount: doc.workerCount,
+  stopMode: doc.stopMode, targetMatches: doc.targetMatches, targetSeconds: doc.targetSeconds,
+  maxRunMinutes: doc.maxRunMinutes, maxAttemptsCap: doc.maxAttemptsCap, attempts: doc.attempts,
+  durationMs: doc.durationMs, speed: doc.speed, stopReason: doc.stopReason,
+  interrupted: Boolean(doc.interrupted), matchCount: doc.matchCount,
+})
+
+export const enforcePresetCap = async (userId: string): Promise<void> => {
+  const col = await getVanityPresetsCollection()
+  const docs = await col.find({ userId }, { projection: { id: 1, updatedAt: 1 } }).sort({ updatedAt: -1 }).toArray()
+  if (docs.length > MAX_VANITY_PRESETS_PER_USER) {
+    const overflowIds = docs.slice(MAX_VANITY_PRESETS_PER_USER).map((d) => d.id)
+    await col.deleteMany({ userId, id: { $in: overflowIds } })
+  }
+}
+
+export const enforceRunCap = async (userId: string): Promise<void> => {
+  const col = await getVanityRunsCollection()
+  const docs = await col.find({ userId }, { projection: { id: 1, timestamp: 1 } }).sort({ timestamp: -1 }).toArray()
+  if (docs.length > MAX_VANITY_RUNS_PER_USER) {
+    const overflowIds = docs.slice(MAX_VANITY_RUNS_PER_USER).map((d) => d.id)
+    await col.deleteMany({ userId, id: { $in: overflowIds } })
+  }
+}

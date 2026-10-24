@@ -1,6 +1,7 @@
 // components/layout/header.tsx — Top navigation bar with Wordlist link, Sync, and active route tracking
 'use client'
 
+import { useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { CloudOff, RefreshCw } from 'lucide-react'
@@ -11,6 +12,10 @@ export const Header = (): React.ReactElement => {
   const syncStatus = useWalletStore((state) => state.syncStatus)
   const syncError = useWalletStore((state) => state.syncError)
   const syncWithMongo = useWalletStore((state) => state.syncWithMongo)
+
+  useEffect(() => {
+    void syncWithMongo()
+  }, [syncWithMongo])
 
   const navItems: Array<{ label: string; href: string; active: boolean }> = [
     {
