@@ -8,17 +8,14 @@ import { BatchGeneratorControls, type BatchGeneratorStatus } from '@/components/
 import { BatchGeneratorResults } from '@/components/vault/batch-generator-results'
 import { BatchTargetMatcher, playMatchAlertTone } from '@/components/vault/batch-target-matcher'
 import { CustomPoolPanel } from '@/components/vault/custom-pool-panel'
+import { retainRollingBufferWithPinned } from '@/lib/batch-export'
 import type { BatchGeneratorCommand, BatchGeneratorEvent, BatchRunMode, BatchSecretType, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { analyzeCustomWordPool, computeCustomPoolEntropyBits, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { RAW_PRIVATE_KEY_ENTROPY_BITS } from '@/lib/secp256k1-key'
 import { useWalletStore } from '@/store/wallets'
 import type { MnemonicWordCount } from '@/types/wallet'
 
-const MAX_LOG_LINES = 50
-const LOG_RENDER_INTERVAL_MS = 200
-const SHOW_SEEDS_TIMEOUT_SEC = 60
-const ROLLING_BUFFER_CAP = 1000
-const HEAP_LIMIT_BYTES = 300 * 1024 * 1024
+const MAX_LOG_LINES = 50, LOG_RENDER_INTERVAL_MS = 200, SHOW_SEEDS_TIMEOUT_SEC = 60, ROLLING_BUFFER_CAP = 1000, HEAP_LIMIT_BYTES = 300 * 1024 * 1024
 export const WORDLIST_RUNS_STORAGE_KEY = 'ledgerly.wordlist.runs.v1'
 
 export interface WordlistBatchRunSummary {
@@ -29,8 +26,7 @@ export interface WordlistBatchRunSummary {
 const recordWordlistRunSummary = (entry: WordlistBatchRunSummary): void => {
   if (typeof window === 'undefined') return
   try {
-    const raw = window.localStorage.getItem(WORDLIST_RUNS_STORAGE_KEY)
-    const prev = raw ? (JSON.parse(raw) as WordlistBatchRunSummary[]) : []
+    const raw = window.localStorage.getItem(WORDLIST_RUNS_STORAGE_KEY), prev = raw ? (JSON.parse(raw) as WordlistBatchRunSummary[]) : []
     window.localStorage.setItem(WORDLIST_RUNS_STORAGE_KEY, JSON.stringify([entry, ...(Array.isArray(prev) ? prev : [])].slice(0, 10)))
   } catch {}
 }
@@ -42,56 +38,28 @@ const getUsedHeapBytes = (): number => {
 }
 
 const STATUS_PILL_STYLES: Record<BatchGeneratorStatus, string> = {
-  Idle: 'bg-slate-800/80 text-slate-300 border-slate-700',
-  Running: 'bg-sky-950/80 text-sky-300 border-sky-500/60',
-  Done: 'bg-emerald-950/80 text-emerald-300 border-emerald-500/60',
-  Stopped: 'bg-amber-950/80 text-amber-300 border-amber-500/60',
+  Idle: 'bg-slate-800/80 text-slate-300 border-slate-700', Running: 'bg-sky-950/80 text-sky-300 border-sky-500/60',
+  Done: 'bg-emerald-950/80 text-emerald-300 border-emerald-500/60', Stopped: 'bg-amber-950/80 text-amber-300 border-amber-500/60',
 }
 
 export const BatchGeneratorSection = (): React.ReactElement => {
-  const [secretType, setSecretType] = useState<BatchSecretType>('seed')
-  const [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
-  const [runMode, setRunMode] = useState<BatchRunMode>('quantity')
-  const [targetQuantity, setTargetQuantity] = useState<number>(50)
-  const [targetDuration, setTargetDuration] = useState<number>(10)
-  const [throttle, setThrottle] = useState<BatchThrottle>('Medium')
-  const [autoSave, setAutoSave] = useState<boolean>(false)
-  const [labelPrefix, setLabelPrefix] = useState<string>('Batch-Wallet-')
-  const [sourceMode, setSourceMode] = useState<WordPoolSourceMode>('full-bip39')
+  const [secretType, setSecretType] = useState<BatchSecretType>('seed'), [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
+  const [runMode, setRunMode] = useState<BatchRunMode>('quantity'), [targetQuantity, setTargetQuantity] = useState<number>(50), [targetDuration, setTargetDuration] = useState<number>(10)
+  const [throttle, setThrottle] = useState<BatchThrottle>('Medium'), [autoSave, setAutoSave] = useState<boolean>(false), [labelPrefix, setLabelPrefix] = useState<string>('Batch-Wallet-')
+  const [sourceMode, setSourceMode] = useState<WordPoolSourceMode>('full-bip39'), [allowRepeats, setAllowRepeats] = useState<boolean>(true)
   const [poolText, setPoolText] = useState<string>('abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid')
-  const [allowRepeats, setAllowRepeats] = useState<boolean>(true)
-  const [selectedTargets, setSelectedTargets] = useState<string[]>([])
-  const [stopOnMatch, setStopOnMatch] = useState<boolean>(true)
-  const [soundAlert, setSoundAlert] = useState<boolean>(true)
-  const [matchedItems, setMatchedItems] = useState<GeneratedWalletResult[]>([])
+  const [selectedTargets, setSelectedTargets] = useState<string[]>([]), [stopOnMatch, setStopOnMatch] = useState<boolean>(true), [soundAlert, setSoundAlert] = useState<boolean>(true)
+  const [matchedItems, setMatchedItems] = useState<GeneratedWalletResult[]>([]), [status, setStatus] = useState<BatchGeneratorStatus>('Idle')
+  const [liveCount, setLiveCount] = useState<number>(0), [totalAttempts, setTotalAttempts] = useState<number>(0), [attemptsPerValid, setAttemptsPerValid] = useState<number>(0)
+  const [savedCount, setSavedCount] = useState<number>(0), [elapsedMs, setElapsedMs] = useState<number>(0), [speedPerSec, setSpeedPerSec] = useState<number>(0)
+  const [results, setResults] = useState<GeneratedWalletResult[]>([]), [droppedCount, setDroppedCount] = useState<number>(0), [memoryGuardAlert, setMemoryGuardAlert] = useState<string | null>(null)
+  const [logLines, setLogLines] = useState<BatchActivityLogLine[]>([]), [isLogPaused, setIsLogPaused] = useState<boolean>(false)
+  const [showSeeds, setShowSeeds] = useState<boolean>(false), [showSeedsRemainingSec, setShowSeedsRemainingSec] = useState<number>(SHOW_SEEDS_TIMEOUT_SEC)
 
-  const [status, setStatus] = useState<BatchGeneratorStatus>('Idle')
-  const [liveCount, setLiveCount] = useState<number>(0)
-  const [totalAttempts, setTotalAttempts] = useState<number>(0)
-  const [attemptsPerValid, setAttemptsPerValid] = useState<number>(0)
-  const [savedCount, setSavedCount] = useState<number>(0)
-  const [elapsedMs, setElapsedMs] = useState<number>(0)
-  const [speedPerSec, setSpeedPerSec] = useState<number>(0)
-  const [results, setResults] = useState<GeneratedWalletResult[]>([])
-  const [droppedCount, setDroppedCount] = useState<number>(0)
-  const [memoryGuardAlert, setMemoryGuardAlert] = useState<string | null>(null)
-  const [logLines, setLogLines] = useState<BatchActivityLogLine[]>([])
-  const [isLogPaused, setIsLogPaused] = useState<boolean>(false)
-  const [showSeeds, setShowSeeds] = useState<boolean>(false)
-  const [showSeedsRemainingSec, setShowSeedsRemainingSec] = useState<number>(SHOW_SEEDS_TIMEOUT_SEC)
-
-  const workerRef = useRef<Worker | null>(null)
-  const autoSaveRef = useRef<boolean>(autoSave)
-  const prefixRef = useRef<string>(labelPrefix)
-  const isLogPausedRef = useRef<boolean>(isLogPaused)
-  const showSeedsRef = useRef<boolean>(showSeeds)
-  const stopOnMatchRef = useRef<boolean>(stopOnMatch)
-  const soundAlertRef = useRef<boolean>(soundAlert)
-  const targetSetRef = useRef<Set<string>>(new Set())
-  const ringBufferRef = useRef<BatchActivityLogLine[]>([])
-  const logSeqRef = useRef<number>(0)
-  const rafIdRef = useRef<number | null>(null)
-  const lastLogFlushMsRef = useRef<number>(0)
+  const workerRef = useRef<Worker | null>(null), autoSaveRef = useRef<boolean>(autoSave), prefixRef = useRef<string>(labelPrefix)
+  const isLogPausedRef = useRef<boolean>(isLogPaused), showSeedsRef = useRef<boolean>(showSeeds), stopOnMatchRef = useRef<boolean>(stopOnMatch), soundAlertRef = useRef<boolean>(soundAlert)
+  const targetSetRef = useRef<Set<string>>(new Set()), pinnedIndicesRef = useRef<ReadonlySet<number>>(new Set()), ringBufferRef = useRef<BatchActivityLogLine[]>([])
+  const logSeqRef = useRef<number>(0), rafIdRef = useRef<number | null>(null), lastLogFlushMsRef = useRef<number>(0)
 
   const disableShowSeedsAndScrub = useCallback((): void => {
     showSeedsRef.current = false; setShowSeeds(false); setShowSeedsRemainingSec(SHOW_SEEDS_TIMEOUT_SEC)
@@ -116,8 +84,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   useEffect(() => {
     if (!showSeeds) return
     setShowSeedsRemainingSec(SHOW_SEEDS_TIMEOUT_SEC)
-    const startedAt = Date.now()
-    const intervalId = window.setInterval(() => {
+    const startedAt = Date.now(), intervalId = window.setInterval(() => {
       const remaining = SHOW_SEEDS_TIMEOUT_SEC - Math.floor((Date.now() - startedAt) / 1000)
       if (remaining <= 0) disableShowSeedsAndScrub(); else setShowSeedsRemainingSec(remaining)
     }, 250)
@@ -173,7 +140,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   const handleStart = (): void => {
     if (status === 'Running' || !canStart) return
     setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0)
-    ringBufferRef.current = []; setLogLines([]); setStatus('Running'); terminateWorkerNow()
+    pinnedIndicesRef.current = new Set(); ringBufferRef.current = []; setLogLines([]); setStatus('Running'); terminateWorkerNow()
     const worker = new Worker(new URL('@/lib/batch-generator-worker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
 
@@ -194,9 +161,9 @@ export const BatchGeneratorSection = (): React.ReactElement => {
           const taggedItems = ev.items.map((item) => (item.matchedTarget || targetSetRef.current.has(item.address.toLowerCase()) ? { ...item, matchedTarget: true } : item))
           const newlyMatched = taggedItems.filter((item) => item.matchedTarget)
           setResults((prev) => {
-            const combined = [...prev, ...taggedItems]
-            if (combined.length > ROLLING_BUFFER_CAP) { setDroppedCount((d) => d + (combined.length - ROLLING_BUFFER_CAP)); return combined.slice(combined.length - ROLLING_BUFFER_CAP) }
-            return combined
+            const { retained, evictedCount } = retainRollingBufferWithPinned([...prev, ...taggedItems], pinnedIndicesRef.current, ROLLING_BUFFER_CAP)
+            if (evictedCount > 0) setDroppedCount((d) => d + evictedCount)
+            return retained
           })
           if (newlyMatched.length > 0) {
             setMatchedItems((prev) => [...prev, ...newlyMatched])
@@ -208,8 +175,8 @@ export const BatchGeneratorSection = (): React.ReactElement => {
             void (async () => {
               for (const item of taggedItems) {
                 try {
-                  if (item.secretType === 'private-key') await add({ label: `${prefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: 'key/secp256k1', type: 'key', privateKey: item.phrase })
-                  else await add({ label: `${prefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: "m/44'/60'/0'/0/0", type: 'seed', seedPhrase: item.phrase })
+                  if (item.secretType === 'private-key') await add({ label: `${prefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: 'key/secp256k1', type: 'key', privateKey: item.phrase, batchTag: prefix })
+                  else await add({ label: `${prefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: "m/44'/60'/0'/0/0", type: 'seed', seedPhrase: item.phrase, batchTag: prefix })
                   setSavedCount((c) => c + 1)
                 } catch {}
               }
@@ -273,7 +240,9 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       </div>
 
       <BatchActivityLog lines={logLines} generatedCount={totalAttempts} validCount={liveCount} speedPerSec={speedPerSec} elapsedMs={elapsedMs} isLogPaused={isLogPaused} showSeeds={showSeeds} showSeedsRemainingSec={showSeedsRemainingSec} onToggleShowSeeds={handleToggleShowSeeds} onTogglePauseLog={() => setIsLogPaused((prev) => { const next = !prev; if (next) disableShowSeedsAndScrub(); return next })} onClearLog={() => { disableShowSeedsAndScrub(); ringBufferRef.current = []; setLogLines([]) }} />
-      <BatchGeneratorResults items={results} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} onDeleteItem={(idx) => setResults((prev) => prev.filter((r) => r.index !== idx))} onClear={() => { disableShowSeedsAndScrub(); setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); ringBufferRef.current = []; setLogLines([]); setStatus('Idle') }} />
+      <BatchGeneratorResults items={results} totalGeneratedCount={liveCount} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} onPinnedIndicesChange={(pinned) => { pinnedIndicesRef.current = pinned }} onDeleteItem={(idx) => setResults((prev) => prev.filter((r) => r.index !== idx))} onClear={() => { disableShowSeedsAndScrub(); pinnedIndicesRef.current = new Set(); setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); ringBufferRef.current = []; setLogLines([]); setStatus('Idle') }} />
     </section>
   )
 }
+
+
