@@ -164,6 +164,7 @@ export const mergeRemoteDocsIntoState = (params: {
       const mergedW: Wallet = {
         id: targetId,
         label: doc.label || existingW?.label || 'Wallet',
+        ...(existingW?.batchId ? { batchId: existingW.batchId } : {}),
         ...(existingW?.batchTag ? { batchTag: existingW.batchTag } : {}),
         chain: doc.chain,
         address: doc.address,
@@ -171,6 +172,8 @@ export const mergeRemoteDocsIntoState = (params: {
         type: existingW?.type ?? 'seed',
         createdAt: doc.createdAt,
         hasSecret: hasSec,
+        ...(existingW?.exportedAt !== undefined ? { exportedAt: existingW.exportedAt } : {}),
+        ...(existingW?.verifiedRestore !== undefined ? { verifiedRestore: existingW.verifiedRestore } : {}),
         ...(mergedBalance ? { balance: mergedBalance } : {}),
       }
       if (idx >= 0) nextWallets[idx] = mergedW

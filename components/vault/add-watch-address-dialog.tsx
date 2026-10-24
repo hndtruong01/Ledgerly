@@ -1,11 +1,10 @@
-// components/vault/add-watch-address-dialog.tsx — Modal dialog to add single or bulk/CSV watch-only EVM addresses (checksum-aware, max 200 lines, no seed/key)
+// components/vault/add-watch-address-dialog.tsx — Modal dialog to add single or bulk/CSV watch-only EVM addresses via dedicated addWatchAddress
 'use client'
 
 import { useMemo, useState } from 'react'
 import { CheckCircle2, FileSpreadsheet, Plus, ShieldCheck, X } from 'lucide-react'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
-import { patchRemoteAddress } from '@/lib/sync'
 import { MAX_BULK_WATCH_LINES, parseBulkWatchAddresses, validateWatchEvmAddress } from '@/lib/watch-address-utils'
 import { selectCustomChains, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -18,8 +17,7 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
   const wallets = useWalletStore(selectWallets)
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
   const customChains = useWalletStore(selectCustomChains)
-  const addWallet = useWalletStore((s) => s.addWallet)
-  const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
+  const addWatchAddress = useWalletStore((s) => s.addWatchAddress)
 
   const [tab, setTab] = useState<'single' | 'bulk'>('single')
   const [chain, setChain] = useState<string>('ethereum')
@@ -56,22 +54,19 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
     e.target.value = ''
   }
 
-  const saveWatchEntry = async (params: { address: string; label: string; entryChain: string; entryTag: string; shouldTrack: boolean }): Promise<void> => {
-    const watchPath = `watch:${params.entryTag.trim() || 'Watch'}`
-    const created = await addWallet({ label: params.label.trim() || `Watch ${params.address.slice(0, 6)}`, chain: params.entryChain, address: params.address, derivationPath: watchPath })
-    if (params.shouldTrack) {
-      toggleTrackedAddress({ address: params.address, chain: params.entryChain, label: created.label, derivationPath: watchPath, sourceWalletId: created.id })
-      void patchRemoteAddress({ id: created.id, tracked: true }).catch(() => {})
-    }
-  }
-
   const handleSaveSingle = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
     if (singleValidation.status !== 'valid' || !singleValidation.normalizedAddress || isSaving) return
     setIsSaving(true); setStatusMsg(null)
     try {
       const canTrack = trackOnSave && currentTrackedCount < MAX_WATCHLIST_WALLETS
-      await saveWatchEntry({ address: singleValidation.normalizedAddress, label: singleLabel.trim() || `Watch ${singleValidation.normalizedAddress.slice(0, 6)}`, entryChain: chain, entryTag: tag, shouldTrack: canTrack })
+      await addWatchAddress({
+        address: singleValidation.normalizedAddress,
+        label: singleLabel.trim() || `Watch ${singleValidation.normalizedAddress.slice(0, 6)}`,
+        chain,
+        batchTag: tag,
+        track: canTrack,
+      })
       setSingleAddress(''); setSingleLabel(''); setStatusMsg('Watch-only address saved and synced to /api/addresses.')
       setTimeout(() => { setStatusMsg(null); onClose() }, 700)
     } finally { setIsSaving(false) }
@@ -86,7 +81,13 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
       for (const row of validRows) {
         const shouldTrack = trackOnSave && slotsLeft > 0
         if (shouldTrack) slotsLeft -= 1
-        await saveWatchEntry({ address: row.normalizedAddress!, label: row.label, entryChain: row.chain, entryTag: row.tag, shouldTrack })
+        await addWatchAddress({
+          address: row.normalizedAddress!,
+          label: row.label,
+          chain: row.chain,
+          batchTag: row.tag,
+          track: shouldTrack,
+        })
       }
       setBulkText(''); setStatusMsg(`Imported ${validRows.length} watch-only address${validRows.length === 1 ? '' : 'es'}.`)
       setTimeout(() => { setStatusMsg(null); onClose() }, 800)
@@ -102,7 +103,7 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
             <h3 id="add-watch-dialog-title" className="text-sm sm:text-base font-semibold text-slate-100">Add Watch-Only External Address</h3>
             <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-sky-950/80 text-sky-300 border border-sky-700/50">Watch · No Seed/Key</span>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close dialog" className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+          <button type="button" onClick={onClose} aria-label="Close dialog" className="p-1 text-slate-400 hover:text-slate-200 rounded cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
 
         <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">

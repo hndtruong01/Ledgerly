@@ -1,4 +1,4 @@
-// lib/backup.ts — Vault backup export and Zod schema import carrying wallet type ('seed' | 'key')
+// lib/backup.ts — Vault backup export, download helper, and Zod schema import carrying wallet type ('seed' | 'key')
 
 import { z } from 'zod'
 import type { BackupPreviewSummary, VaultBackupPayload, Wallet, WalletType } from '@/types/wallet'
@@ -31,6 +31,7 @@ const encryptedRecordSchema = z.object({
 const walletSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
+  batchId: z.string().optional(),
   batchTag: z.string().optional(),
   chain: z.string().min(1),
   address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
@@ -38,6 +39,8 @@ const walletSchema = z.object({
   type: z.enum(['seed', 'key']).optional(),
   createdAt: z.string().min(1),
   hasSecret: z.boolean(),
+  exportedAt: z.string().nullable().optional(),
+  verifiedRestore: z.boolean().optional(),
 })
 
 const trackedAddressSchema = z.object({
@@ -100,9 +103,10 @@ export const buildBackupJson = (
     wallets: input.wallets.map((w) => {
       const wType = resolveBackupWalletType(w)
       return {
-        id: w.id, label: w.label, ...(w.batchTag ? { batchTag: w.batchTag } : {}),
+        id: w.id, label: w.label, ...(w.batchId ? { batchId: w.batchId } : {}), ...(w.batchTag ? { batchTag: w.batchTag } : {}),
         chain: w.chain, address: w.address, derivationPath: w.derivationPath,
         type: wType, createdAt: w.createdAt, hasSecret: Boolean(input.encryptedVault.encryptedSecrets[w.id]),
+        exportedAt, ...(w.verifiedRestore ? { verifiedRestore: true } : {}),
       }
     }),
     trackedAddresses: input.trackedAddresses,
@@ -115,6 +119,27 @@ export const buildBackupJson = (
     },
   }
   return JSON.stringify(payload, null, 2)
+}
+
+export const downloadVaultBackupFile = (
+  input: Omit<VaultBackupPayload, 'schemaVersion' | 'exportedAt'>,
+  filenameSuffix?: string
+): string => {
+  const jsonString = buildBackupJson(input)
+  const exportedAt = getLastBackupDateIso() ?? new Date().toISOString()
+  if (typeof window !== 'undefined') {
+    const blob = new Blob([jsonString], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    const suffix = filenameSuffix ? `-${filenameSuffix.replace(/[^a-zA-Z0-9_-]/g, '')}` : ''
+    anchor.download = `ledgerly-backup${suffix}-${exportedAt.slice(0, 10)}.json`
+    document.body.appendChild(anchor)
+    anchor.click()
+    document.body.removeChild(anchor)
+    URL.revokeObjectURL(url)
+  }
+  return exportedAt
 }
 
 export const parseAndValidateBackup = (

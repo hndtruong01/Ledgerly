@@ -1,4 +1,4 @@
-// components/vault/vanity-results-list.tsx — Discovered Matches table with sticky toolbar/header, Include tokens toggle, single-row 15s reveal, and balance checks
+// components/vault/vanity-results-list.tsx — Discovered Matches table with canonical "<prefix>-<batchId>-<index>" save path, secret guard, and balance checks
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -6,6 +6,7 @@ import { BookmarkPlus, CheckCircle2, PlusCircle, RefreshCw, ShieldCheck, Trash2 
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
+import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight, SUPPORTED_CHAINS } from '@/lib/rpc'
 import { patchRemoteAddress } from '@/lib/sync'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
@@ -106,19 +107,29 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
 
   const handleSaveSelected = async (addToWatchlist: boolean): Promise<void> => {
     const picked = sortedResults.filter((r) => selectedIds.has(r.id)); if (picked.length === 0) return
-    const cleanPrefix = labelPrefix.trim() || 'Vanity-'
+    const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Vanity'
+    const batchId = createBatchId()
     let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - trackedAddresses.filter((t) => t.tracked).length), trackedAdded = 0
-    for (let i = 0; i < picked.length; i += 1) {
-      const item = picked[i], snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
-      const created = await addWallet({ label: `${cleanPrefix}${item.address.slice(2, 6)}-${i + 1}`, chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap })
-      if (addToWatchlist && slotsLeft > 0) {
-        slotsLeft -= 1; trackedAdded += 1
-        toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id })
-        void patchRemoteAddress({ id: created.id, tracked: true }).catch(() => {})
+    try {
+      for (let i = 0; i < picked.length; i += 1) {
+        const item = picked[i], snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
+        if (!item.privateKey?.trim()) throw new Error('Refusing to save vanity match: Private key is missing (never saving a Watch record)')
+        const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, batchId, i + 1)
+        const created = await addWallet({
+          label: canonicalLabel, labelPrefix: cleanPrefix, batchId, index: i + 1, batchTag: cleanPrefix,
+          chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap,
+        })
+        if (addToWatchlist && slotsLeft > 0) {
+          slotsLeft -= 1; trackedAdded += 1
+          toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id })
+          void patchRemoteAddress({ id: created.id, tracked: true }).catch(() => {})
+        }
       }
+      setStatusNote(addToWatchlist ? `Saved ${picked.length} to batch ${batchId} & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s) to batch ${batchId}`)
+    } catch (err: unknown) {
+      setStatusNote(err instanceof Error ? err.message : 'Failed to save vanity wallet')
     }
-    setStatusNote(addToWatchlist ? `Saved ${picked.length} to Vault & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s) to Vault`)
-    setTimeout(() => setStatusNote(null), 3200)
+    setTimeout(() => setStatusNote(null), 3500)
   }
 
   if (results.length === 0) return null

@@ -10,6 +10,7 @@ import { BatchTargetMatcher, playMatchAlertTone } from '@/components/vault/batch
 import { CustomPoolPanel } from '@/components/vault/custom-pool-panel'
 import { retainRollingBufferWithPinned } from '@/lib/batch-export'
 import type { BatchGeneratorCommand, BatchGeneratorEvent, BatchRunMode, BatchSecretType, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
+import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { analyzeCustomWordPool, computeCustomPoolEntropyBits, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { RAW_PRIVATE_KEY_ENTROPY_BITS } from '@/lib/secp256k1-key'
 import { useWalletStore } from '@/store/wallets'
@@ -46,6 +47,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   const [secretType, setSecretType] = useState<BatchSecretType>('seed'), [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
   const [runMode, setRunMode] = useState<BatchRunMode>('quantity'), [targetQuantity, setTargetQuantity] = useState<number>(50), [targetDuration, setTargetDuration] = useState<number>(10)
   const [throttle, setThrottle] = useState<BatchThrottle>('Medium'), [autoSave, setAutoSave] = useState<boolean>(false), [labelPrefix, setLabelPrefix] = useState<string>('Batch-Wallet-')
+  const [activeBatchId, setActiveBatchId] = useState<string>(() => createBatchId())
   const [sourceMode, setSourceMode] = useState<WordPoolSourceMode>('full-bip39'), [allowRepeats, setAllowRepeats] = useState<boolean>(true)
   const [poolText, setPoolText] = useState<string>('abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid')
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]), [stopOnMatch, setStopOnMatch] = useState<boolean>(true), [soundAlert, setSoundAlert] = useState<boolean>(true)
@@ -56,7 +58,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   const [logLines, setLogLines] = useState<BatchActivityLogLine[]>([]), [isLogPaused, setIsLogPaused] = useState<boolean>(false)
   const [showSeeds, setShowSeeds] = useState<boolean>(false), [showSeedsRemainingSec, setShowSeedsRemainingSec] = useState<number>(SHOW_SEEDS_TIMEOUT_SEC)
 
-  const workerRef = useRef<Worker | null>(null), autoSaveRef = useRef<boolean>(autoSave), prefixRef = useRef<string>(labelPrefix)
+  const workerRef = useRef<Worker | null>(null), autoSaveRef = useRef<boolean>(autoSave), prefixRef = useRef<string>(labelPrefix), batchIdRef = useRef<string>(activeBatchId)
   const isLogPausedRef = useRef<boolean>(isLogPaused), showSeedsRef = useRef<boolean>(showSeeds), stopOnMatchRef = useRef<boolean>(stopOnMatch), soundAlertRef = useRef<boolean>(soundAlert)
   const targetSetRef = useRef<Set<string>>(new Set()), pinnedIndicesRef = useRef<ReadonlySet<number>>(new Set()), ringBufferRef = useRef<BatchActivityLogLine[]>([])
   const logSeqRef = useRef<number>(0), rafIdRef = useRef<number | null>(null), lastLogFlushMsRef = useRef<number>(0)
@@ -76,10 +78,10 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   }, [])
 
   useEffect(() => {
-    autoSaveRef.current = autoSave; prefixRef.current = labelPrefix; isLogPausedRef.current = isLogPaused
+    autoSaveRef.current = autoSave; prefixRef.current = labelPrefix; batchIdRef.current = activeBatchId; isLogPausedRef.current = isLogPaused
     showSeedsRef.current = showSeeds; stopOnMatchRef.current = stopOnMatch; soundAlertRef.current = soundAlert
     targetSetRef.current = new Set(selectedTargets.map((a) => a.toLowerCase()))
-  }, [autoSave, labelPrefix, isLogPaused, showSeeds, stopOnMatch, soundAlert, selectedTargets])
+  }, [autoSave, labelPrefix, activeBatchId, isLogPaused, showSeeds, stopOnMatch, soundAlert, selectedTargets])
 
   useEffect(() => {
     if (!showSeeds) return
@@ -139,6 +141,8 @@ export const BatchGeneratorSection = (): React.ReactElement => {
 
   const handleStart = (): void => {
     if (status === 'Running' || !canStart) return
+    const nextBatchId = createBatchId()
+    batchIdRef.current = nextBatchId; setActiveBatchId(nextBatchId)
     setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0)
     pinnedIndicesRef.current = new Set(); ringBufferRef.current = []; setLogLines([]); setStatus('Running'); terminateWorkerNow()
     const worker = new Worker(new URL('@/lib/batch-generator-worker.ts', import.meta.url), { type: 'module' })
@@ -171,12 +175,12 @@ export const BatchGeneratorSection = (): React.ReactElement => {
             if (stopOnMatchRef.current) { terminateWorkerNow(); disableShowSeedsAndScrub(); setLogLines([...ringBufferRef.current]); setStatus('Stopped') }
           }
           if (autoSaveRef.current) {
-            const add = useWalletStore.getState().addWallet, prefix = prefixRef.current.trim() || 'Batch-Wallet-'
+            const add = useWalletStore.getState().addWallet, prefix = prefixRef.current.trim().replace(/[-_\s]+$/, '') || 'Batch-Wallet', runBatchId = batchIdRef.current
             void (async () => {
               for (const item of taggedItems) {
                 try {
-                  if (item.secretType === 'private-key') await add({ label: `${prefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: 'key/secp256k1', type: 'key', privateKey: item.phrase, batchTag: prefix })
-                  else await add({ label: `${prefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: "m/44'/60'/0'/0/0", type: 'seed', seedPhrase: item.phrase, batchTag: prefix })
+                  const canonicalLabel = formatCanonicalWalletLabel(prefix, runBatchId, item.index)
+                  await add({ label: canonicalLabel, labelPrefix: prefix, batchId: runBatchId, index: item.index, batchTag: prefix, chain: 'ethereum', address: item.address, derivationPath: item.secretType === 'private-key' ? 'key/secp256k1' : "m/44'/60'/0'/0/0", type: item.secretType === 'private-key' ? 'key' : 'seed', ...(item.secretType === 'private-key' ? { privateKey: item.phrase } : { seedPhrase: item.phrase }), isAutoSave: true, autoSaveEnabled: autoSaveRef.current })
                   setSavedCount((c) => c + 1)
                 } catch {}
               }
@@ -186,7 +190,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       } else if (ev.type === 'completed') {
         setLiveCount(ev.count); setTotalAttempts(ev.totalAttempts); setAttemptsPerValid(ev.attemptsPerValid); setElapsedMs(ev.elapsedMs)
         setSpeedPerSec(ev.elapsedMs > 0 ? Math.round((ev.totalAttempts / ev.elapsedMs) * 1000) : 0)
-        recordWordlistRunSummary({ id: `wl-${Date.now()}`, timestamp: new Date().toISOString(), runMode, secretType, generated: ev.totalAttempts, valid: ev.count, elapsedMs: ev.elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' })
+        recordWordlistRunSummary({ id: batchIdRef.current, timestamp: new Date().toISOString(), runMode, secretType, generated: ev.totalAttempts, valid: ev.count, elapsedMs: ev.elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' })
         disableShowSeedsAndScrub(); setLogLines([...ringBufferRef.current]); setStatus(ev.reason === 'stopped' ? 'Stopped' : 'Done'); terminateWorkerNow()
       } else if (ev.type === 'error') {
         disableShowSeedsAndScrub(); setStatus('Stopped'); terminateWorkerNow()
@@ -232,7 +236,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
 
       <BatchTargetMatcher selectedAddresses={selectedTargets} onChangeSelectedAddresses={setSelectedTargets} stopOnMatch={stopOnMatch} onChangeStopOnMatch={setStopOnMatch} soundAlert={soundAlert} onChangeSoundAlert={setSoundAlert} matchedItems={matchedItems} onDismissMatches={() => setMatchedItems([])} disabled={status === 'Running'} />
       {secretType === 'seed' && <CustomPoolPanel sourceMode={sourceMode} onChangeSourceMode={setSourceMode} poolText={poolText} onChangePoolText={setPoolText} allowRepeats={allowRepeats} onChangeAllowRepeats={setAllowRepeats} wordCount={wordCount} analysis={poolAnalysis} effectiveEntropyBits={effectiveEntropyBits} attemptsPerValid={attemptsPerValid} disabled={status === 'Running'} />}
-      <BatchGeneratorControls secretType={secretType} setSecretType={setSecretType} effectiveEntropyBits={effectiveEntropyBits} wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} autoSave={autoSave} setAutoSave={setAutoSave} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={handleStart} onStop={() => { terminateWorkerNow(); disableShowSeedsAndScrub(); recordWordlistRunSummary({ id: `wl-${Date.now()}`, timestamp: new Date().toISOString(), runMode, secretType, generated: totalAttempts, valid: liveCount, elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' }); setStatus('Stopped') }} />
+      <BatchGeneratorControls secretType={secretType} setSecretType={setSecretType} effectiveEntropyBits={effectiveEntropyBits} wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} autoSave={autoSave} setAutoSave={setAutoSave} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={handleStart} onStop={() => { terminateWorkerNow(); disableShowSeedsAndScrub(); recordWordlistRunSummary({ id: batchIdRef.current, timestamp: new Date().toISOString(), runMode, secretType, generated: totalAttempts, valid: liveCount, elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' }); setStatus('Stopped') }} />
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-400"><span>Batch Progress ({status})</span><span>{runMode === 'until-stopped' && status === 'Running' ? 'Continuous (Until I stop)' : `${progressPercent}%`}</span></div>
@@ -240,9 +244,7 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       </div>
 
       <BatchActivityLog lines={logLines} generatedCount={totalAttempts} validCount={liveCount} speedPerSec={speedPerSec} elapsedMs={elapsedMs} isLogPaused={isLogPaused} showSeeds={showSeeds} showSeedsRemainingSec={showSeedsRemainingSec} onToggleShowSeeds={handleToggleShowSeeds} onTogglePauseLog={() => setIsLogPaused((prev) => { const next = !prev; if (next) disableShowSeedsAndScrub(); return next })} onClearLog={() => { disableShowSeedsAndScrub(); ringBufferRef.current = []; setLogLines([]) }} />
-      <BatchGeneratorResults items={results} totalGeneratedCount={liveCount} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} onPinnedIndicesChange={(pinned) => { pinnedIndicesRef.current = pinned }} onDeleteItem={(idx) => setResults((prev) => prev.filter((r) => r.index !== idx))} onClear={() => { disableShowSeedsAndScrub(); pinnedIndicesRef.current = new Set(); setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); ringBufferRef.current = []; setLogLines([]); setStatus('Idle') }} />
+      <BatchGeneratorResults items={results} totalGeneratedCount={liveCount} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} batchId={activeBatchId} onPinnedIndicesChange={(pinned) => { pinnedIndicesRef.current = pinned }} onDeleteItem={(idx) => setResults((prev) => prev.filter((r) => r.index !== idx))} onClear={() => { disableShowSeedsAndScrub(); pinnedIndicesRef.current = new Set(); setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); ringBufferRef.current = []; setLogLines([]); setStatus('Idle') }} />
     </section>
   )
 }
-
-

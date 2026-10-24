@@ -1,21 +1,31 @@
 // components/vault/activity-lookup-tab.tsx — Address Lookup tab showing balance, contract/EOA type (eth_getCode), first/last tx time, last 25 txs/tokentx, and Add to Wallets
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Clock, Code2, Coins, Plus, Search, Wallet as WalletIcon } from 'lucide-react'
 import { type AddressLookupReport, inspectAddressOnChain } from '@/lib/activity-rpc'
 import { getAllChains } from '@/lib/rpc'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectWallets, useWalletStore } from '@/store/wallets'
 
-export const ActivityLookupTab = (): React.ReactElement => {
+interface ActivityLookupTabProps {
+  initialAddress?: string
+  initialChain?: string
+  lookupNonce?: number
+}
+
+export const ActivityLookupTab = ({
+  initialAddress,
+  initialChain,
+  lookupNonce,
+}: ActivityLookupTabProps): React.ReactElement => {
   const wallets = useWalletStore(selectWallets)
   const customChains = useWalletStore(selectCustomChains)
   const rpcUrls = useWalletStore(selectRpcUrls)
   const tokens = useWalletStore(selectTokens)
   const addWallet = useWalletStore((s) => s.addWallet)
 
-  const [addressInput, setAddressInput] = useState<string>('')
-  const [chain, setChain] = useState<string>('ethereum')
+  const [addressInput, setAddressInput] = useState<string>(initialAddress ?? '')
+  const [chain, setChain] = useState<string>(initialChain ?? 'ethereum')
   const [isLoading, setIsLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   const [report, setReport] = useState<AddressLookupReport | null>(null)
@@ -27,17 +37,32 @@ export const ActivityLookupTab = (): React.ReactElement => {
     report && wallets.some((w) => w.chain.toLowerCase() === report.chain.toLowerCase() && w.address.toLowerCase() === report.address.toLowerCase())
   )
 
-  const handleLookup = async (e: React.FormEvent): Promise<void> => {
-    e.preventDefault()
-    if (!addressInput.trim() || isLoading) return
+  const runLookup = useCallback(async (targetAddress: string, targetChain: string): Promise<void> => {
+    const clean = targetAddress.trim()
+    if (!clean) return
     setIsLoading(true); setError(null); setAddedMsg(null)
     try {
-      const res = await inspectAddressOnChain({ address: addressInput.trim(), chain, userRpcMap: rpcUrls, tokens })
+      const res = await inspectAddressOnChain({ address: clean, chain: targetChain, userRpcMap: rpcUrls, tokens })
       setReport(res)
       if (res.transactions.length === 0 && res.tokenTransfers.length > 0) setActiveSubTab('tokentx')
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Lookup failed')
     } finally { setIsLoading(false) }
+  }, [rpcUrls, tokens])
+
+  useEffect(() => {
+    if (initialAddress) {
+      setAddressInput(initialAddress)
+      const nextChain = initialChain ?? 'ethereum'
+      setChain(nextChain)
+      void runLookup(initialAddress, nextChain)
+    }
+  }, [initialAddress, initialChain, lookupNonce, runLookup])
+
+  const handleLookup = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (!addressInput.trim() || isLoading) return
+    await runLookup(addressInput, chain)
   }
 
   const handleAddToWallets = async (): Promise<void> => {
@@ -63,7 +88,7 @@ export const ActivityLookupTab = (): React.ReactElement => {
         <input
           type="text" value={addressInput} onChange={(e) => setAddressInput(e.target.value)}
           placeholder="Paste any 0x EVM address (wallet or contract)..." spellCheck={false}
-          className="flex-1 min-w-[240px] px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+          className="flex-1 min-w-[200px] px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
         />
         <button type="submit" disabled={isLoading || !addressInput.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
           <Search className="w-3.5 h-3.5" /><span>{isLoading ? 'Inspecting...' : 'Lookup Address'}</span>

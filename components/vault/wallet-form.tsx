@@ -1,9 +1,10 @@
-// components/vault/wallet-form.tsx — Generate or import BIP-39 mnemonic, validate, derive EVM address, and encrypt to store
+// components/vault/wallet-form.tsx — Generate or import BIP-39 mnemonic, validate, derive EVM address, and encrypt to store with canonical "<prefix>-<batchId>-<index>" label
 'use client'
 
 import { useEffect, useState } from 'react'
 import { KeyRound, Plus, RefreshCw } from 'lucide-react'
 import { EphemeralSecretReveal } from '@/components/vault/secret-reveal-modal'
+import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { generate, getWordCount, normalizeMnemonic, validate } from '@/lib/bip39'
 import { DEFAULT_DERIVATION_PATH, previewDerivation } from '@/lib/derive'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
@@ -21,7 +22,7 @@ export const WalletForm = (): React.ReactElement => {
   const [chain, setChain] = useState<SupportedChain>('ethereum')
   const [derivationPath, setDerivationPath] = useState<string>(DEFAULT_DERIVATION_PATH)
   const [isSaving, setIsSaving] = useState<boolean>(false)
-  const [formMessage, setFormMessage] = useState<string | null>(null)
+  const [formMessage, setFormMessage] = useState<{ text: string; isError?: boolean } | null>(null)
 
   useEffect(() => {
     queueMicrotask(() => setMnemonic(generate(12)))
@@ -46,25 +47,27 @@ export const WalletForm = (): React.ReactElement => {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault()
-    if (!isUnlocked) { setFormMessage('Unlock the vault first to encrypt and save wallets.'); return }
-    if (!isMnemonicValid || !derivation.isValid || !derivation.address) {
-      setFormMessage(derivation.error ?? 'Provide a valid BIP-39 mnemonic and HD path.')
+    if (!isUnlocked) { setFormMessage({ text: 'Unlock the vault first to encrypt and save wallets.', isError: true }); return }
+    if (!normalizedPhrase || !isMnemonicValid || !derivation.isValid || !derivation.address) {
+      setFormMessage({ text: derivation.error ?? 'Refusing to save: a valid BIP-39 mnemonic phrase is required (never saving a Watch record).', isError: true })
       return
     }
-    const finalLabel = label.trim() || `${chain.charAt(0).toUpperCase() + chain.slice(1)} Vault ${derivation.address.slice(0, 6)}`
+    const prefix = label.trim().replace(/[-_\s]+$/, '') || (mode === 'import' ? 'Import-Seed' : 'Seed-Vault')
+    const batchId = createBatchId()
+    const canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1)
     setIsSaving(true)
     try {
       await addWallet({
-        label: finalLabel, chain, address: derivation.address,
-        derivationPath: derivation.derivationPath, type: 'seed',
-        seedPhrase: normalizedPhrase, secret: normalizedPhrase,
+        label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix,
+        chain, address: derivation.address, derivationPath: derivation.derivationPath,
+        type: 'seed', seedPhrase: normalizedPhrase, secret: normalizedPhrase,
       })
       setLabel('')
       setMnemonic(mode === 'generate' ? generate(wordCount) : '')
-      setFormMessage('Seed wallet saved. Secret encrypted with AES-GCM (PBKDF2) in localStorage.')
+      setFormMessage({ text: `Saved ${canonicalLabel} · Encrypted locally on this device.` })
       setTimeout(() => setFormMessage(null), 4000)
     } catch (err: unknown) {
-      setFormMessage(err instanceof Error ? err.message : 'Failed to save encrypted wallet')
+      setFormMessage({ text: err instanceof Error ? err.message : 'Failed to save encrypted wallet', isError: true })
     } finally {
       setIsSaving(false)
     }
@@ -99,8 +102,8 @@ export const WalletForm = (): React.ReactElement => {
       <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-5">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label htmlFor="wallet-label" className="block text-xs font-medium text-slate-300 mb-1.5">Wallet Label</label>
-            <input id="wallet-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Cold Treasury Alpha" className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
+            <label htmlFor="wallet-label" className="block text-xs font-medium text-slate-300 mb-1.5">Wallet Label Prefix</label>
+            <input id="wallet-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Treasury" className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
           </div>
 
           <div>
@@ -152,7 +155,7 @@ export const WalletForm = (): React.ReactElement => {
 
         <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-800">
           <div className="space-y-0.5">
-            <span className="text-xs text-slate-400 block">Derived Public EVM Address (Only Public Metadata Displayed)</span>
+            <span className="text-xs text-slate-400 block">Derived Public EVM Address (Secret on this device only)</span>
             {derivation.isValid ? (
               <p className="font-mono text-sm text-sky-400 tabular-nums select-all">{derivation.address}</p>
             ) : (
@@ -161,7 +164,7 @@ export const WalletForm = (): React.ReactElement => {
           </div>
 
           <div className="flex items-center gap-3">
-            {formMessage && <span className="text-xs text-emerald-400">{formMessage}</span>}
+            {formMessage && <span className={`text-xs ${formMessage.isError ? 'text-rose-400' : 'text-emerald-400'}`}>{formMessage.text}</span>}
             <button type="submit" disabled={!isMnemonicValid || !derivation.isValid || isSaving} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed rounded-md transition-colors cursor-pointer">
               <Plus className="w-4 h-4" /><span>{isSaving ? 'Encrypting...' : 'Save Wallet'}</span>
             </button>

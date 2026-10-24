@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { AlertTriangle, Download, Upload } from 'lucide-react'
-import { buildBackupJson, parseAndValidateBackup } from '@/lib/backup'
+import { downloadVaultBackupFile, parseAndValidateBackup } from '@/lib/backup'
 import { DEFAULT_VAULT_PASSWORD, useWalletStore } from '@/store/wallets'
 import type { BackupPreviewSummary, VaultBackupPayload } from '@/types/wallet'
 
@@ -16,6 +16,7 @@ export const BackupPanel = (): React.ReactElement => {
   const vaultVerifier = useWalletStore((state) => state.vaultVerifier)
   const encryptedSecrets = useWalletStore((state) => state.encryptedSecrets)
   const importBackup = useWalletStore((state) => state.importBackup)
+  const markBackupExported = useWalletStore((state) => state.markBackupExported)
 
   const [rawImportText, setRawImportText] = useState<string>('')
   const [preview, setPreview] = useState<{ payload: VaultBackupPayload; summary: BackupPreviewSummary } | null>(null)
@@ -27,7 +28,7 @@ export const BackupPanel = (): React.ReactElement => {
   const isVaultOff = vaultVerifier === null
 
   const handleExport = (): void => {
-    const jsonString = buildBackupJson({
+    downloadVaultBackupFile({
       wallets,
       trackedAddresses,
       customChains,
@@ -35,13 +36,8 @@ export const BackupPanel = (): React.ReactElement => {
       tokens,
       encryptedVault: { vaultVerifier, encryptedSecrets },
     })
-    const blob = new Blob([jsonString], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const anchor = document.createElement('a')
-    anchor.href = url
-    anchor.download = `ledgerly-backup-${new Date().toISOString().slice(0, 10)}.json`
-    anchor.click()
-    URL.revokeObjectURL(url)
+    const exportedIso = markBackupExported()
+    setFeedback({ type: 'ok', text: `Exported backup JSON and marked all batches exported at ${new Date(exportedIso).toLocaleTimeString()}.` })
   }
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
@@ -73,17 +69,14 @@ export const BackupPanel = (): React.ReactElement => {
     if (!preview) return
     const passwordToUse = masterPassword.trim() || (preview.summary.isVaultUnprotected ? DEFAULT_VAULT_PASSWORD : '')
     if (!passwordToUse) return
-    setIsRestoring(true)
-    setFeedback(null)
+    setIsRestoring(true); setFeedback(null)
     try {
       await importBackup(preview.payload, importMode, passwordToUse)
       setFeedback({
         type: 'ok',
         text: `Backup restored (${importMode.toUpperCase()} mode: ${preview.summary.seedWalletCount} seed, ${preview.summary.keyWalletCount} key wallets).`,
       })
-      setMasterPassword('')
-      setPreview(null)
-      setRawImportText('')
+      setMasterPassword(''); setPreview(null); setRawImportText('')
     } catch (err: unknown) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Restore failed' })
     } finally {
@@ -144,12 +137,7 @@ export const BackupPanel = (): React.ReactElement => {
           value={rawImportText}
           onChange={(e) => {
             setRawImportText(e.target.value)
-            try {
-              setPreview(parseAndValidateBackup(e.target.value))
-              setFeedback(null)
-            } catch {
-              setPreview(null)
-            }
+            try { setPreview(parseAndValidateBackup(e.target.value)); setFeedback(null) } catch { setPreview(null) }
           }}
           placeholder="Or paste backup JSON payload here to validate schema and preview seed/key wallet counts..."
           className="w-full p-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
@@ -180,14 +168,9 @@ export const BackupPanel = (): React.ReactElement => {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="flex items-center gap-2 p-1 bg-slate-900 border border-slate-800 rounded-md">
-                <button type="button" onClick={() => setImportMode('merge')} className={`flex-1 py-1.5 text-xs font-medium rounded cursor-pointer ${importMode === 'merge' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>
-                  Merge
-                </button>
-                <button type="button" onClick={() => setImportMode('replace')} className={`flex-1 py-1.5 text-xs font-medium rounded cursor-pointer ${importMode === 'replace' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>
-                  Replace
-                </button>
+                <button type="button" onClick={() => setImportMode('merge')} className={`flex-1 py-1.5 text-xs font-medium rounded cursor-pointer ${importMode === 'merge' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>Merge</button>
+                <button type="button" onClick={() => setImportMode('replace')} className={`flex-1 py-1.5 text-xs font-medium rounded cursor-pointer ${importMode === 'replace' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>Replace</button>
               </div>
-
               <input
                 type="password"
                 required={!preview.summary.isVaultUnprotected}
@@ -196,7 +179,6 @@ export const BackupPanel = (): React.ReactElement => {
                 placeholder={preview.summary.isVaultUnprotected ? 'Optional (vault was off)...' : 'Master password to decrypt secrets...'}
                 className="px-3 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100"
               />
-
               <button
                 type="submit"
                 disabled={isRestoring || (!preview.summary.isVaultUnprotected && !masterPassword)}
@@ -208,11 +190,7 @@ export const BackupPanel = (): React.ReactElement => {
           </form>
         )}
 
-        {feedback && (
-          <p className={`text-xs font-mono ${feedback.type === 'ok' ? 'text-emerald-400' : 'text-rose-400'}`}>
-            {feedback.text}
-          </p>
-        )}
+        {feedback && <p className={`text-xs font-mono ${feedback.type === 'ok' ? 'text-emerald-400' : 'text-rose-400'}`}>{feedback.text}</p>}
       </div>
     </section>
   )

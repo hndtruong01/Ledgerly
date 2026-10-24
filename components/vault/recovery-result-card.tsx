@@ -1,8 +1,9 @@
-// components/vault/recovery-result-card.tsx — Masked recovered phrase with 15s auto-hide reveal, matched path/index, save to wallets, and no-match checklist
+// components/vault/recovery-result-card.tsx — Masked recovered phrase with 15s auto-hide reveal, matched path/index, canonical save to wallets, and no-match checklist
 'use client'
 
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, CheckCircle2, Copy, Eye, EyeOff, PlusCircle, ShieldCheck } from 'lucide-react'
+import { formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { useWalletStore } from '@/store/wallets'
 
 interface RecoveryResultCardProps {
@@ -61,6 +62,7 @@ export const RecoveryResultCard = ({
   const [copiedType, setCopiedType] = useState<'phrase' | null>(null)
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false)
   const [isSaving, setIsSaving] = useState<boolean>(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isRevealed) return
@@ -96,16 +98,25 @@ export const RecoveryResultCard = ({
 
   const handleSaveToWallets = async (): Promise<void> => {
     if (savedSuccess || isSaving) return
-    setIsSaving(true)
+    setIsSaving(true); setSaveError(null)
     try {
+      const batchId = address.slice(2, 8).toLowerCase() || 'rec01'
+      const canonicalLabel = formatCanonicalWalletLabel('Recovered', batchId, matchedIndex + 1)
       await addWallet({
-        label: `Recovered-${address.slice(0, 6)}`,
+        label: canonicalLabel,
+        labelPrefix: 'Recovered',
+        batchId,
+        index: matchedIndex + 1,
+        batchTag: 'Recovered',
         chain: 'ethereum',
         address,
         derivationPath: matchedPath,
+        type: 'seed',
         seedPhrase: phrase,
       })
       setSavedSuccess(true)
+    } catch (err: unknown) {
+      setSaveError(err instanceof Error ? err.message : 'Failed to save recovered wallet')
     } finally {
       setIsSaving(false)
     }
@@ -165,6 +176,8 @@ export const RecoveryResultCard = ({
           ))}
         </div>
       </div>
+
+      {saveError && <p className="text-xs text-rose-400 font-mono">{saveError}</p>}
 
       <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-emerald-900/50">
         <div className="flex items-center gap-2 text-xs text-sky-300 font-medium">

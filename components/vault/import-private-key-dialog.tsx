@@ -1,8 +1,9 @@
-// components/vault/import-private-key-dialog.tsx — Modal dialog to import a 64-hex secp256k1 private key with live address preview and per-chain duplicate rejection
+// components/vault/import-private-key-dialog.tsx — Modal dialog to import a 64-hex secp256k1 private key with canonical "<prefix>-<batchId>-<index>" label
 'use client'
 
 import { useMemo, useState } from 'react'
 import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Plus, ShieldCheck, X } from 'lucide-react'
+import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
 import { deriveAddressFromPrivateKey, isValidSecp256k1Scalar } from '@/lib/secp256k1-key'
 import { selectCustomChains, selectWallets, useWalletStore } from '@/store/wallets'
@@ -20,7 +21,7 @@ export const ImportPrivateKeyDialog = ({ open, onClose }: ImportPrivateKeyDialog
   const [privateKeyInput, setPrivateKeyInput] = useState<string>('')
   const [showKey, setShowKey] = useState<boolean>(false)
   const [label, setLabel] = useState<string>('')
-  const [batchTag, setBatchTag] = useState<string>('Key')
+  const [batchTag, setBatchTag] = useState<string>('Import-Key')
   const [chain, setChain] = useState<string>('ethereum')
   const [isSaving, setIsSaving] = useState<boolean>(false)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
@@ -52,17 +53,22 @@ export const ImportPrivateKeyDialog = ({ open, onClose }: ImportPrivateKeyDialog
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault()
-    if (!validation.valid || !validation.derivedAddress || isSaving) return
+    if (!validation.valid || !validation.derivedAddress || !validation.cleanHex || isSaving) {
+      setFeedback({ type: 'err', text: 'Refusing to save: a valid 64-hex private key is required (never saving a Watch record).' })
+      return
+    }
     setIsSaving(true); setFeedback(null)
     try {
-      const finalLabel = label.trim() || `Key Wallet ${validation.derivedAddress.slice(0, 6)}`
+      const prefix = (label.trim() || batchTag.trim() || 'Import-Key').replace(/[-_\s]+$/, '')
+      const batchId = createBatchId()
+      const canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1)
       await addWallet({
-        label: finalLabel, batchTag: batchTag.trim() || 'Key', chain,
+        label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain,
         address: validation.derivedAddress, derivationPath: 'key/secp256k1', type: 'key',
         privateKey: `0x${validation.cleanHex}`,
       })
       setPrivateKeyInput(''); setShowKey(false); setLabel('')
-      setFeedback({ type: 'ok', text: `Saved ${finalLabel} (${validation.derivedAddress.slice(0, 8)}…) and cleared key input.` })
+      setFeedback({ type: 'ok', text: `Saved ${canonicalLabel} (${validation.derivedAddress.slice(0, 8)}…) and cleared key input.` })
     } catch (err: unknown) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Failed to import private key' })
     } finally {
@@ -102,8 +108,8 @@ export const ImportPrivateKeyDialog = ({ open, onClose }: ImportPrivateKeyDialog
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label htmlFor="pk-label" className="block text-xs font-medium text-slate-300 mb-1">Label</label>
-              <input id="pk-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Deployer Key" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
+              <label htmlFor="pk-label" className="block text-xs font-medium text-slate-300 mb-1">Label Prefix</label>
+              <input id="pk-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Deployer" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
             <div>
               <label htmlFor="pk-chain" className="block text-xs font-medium text-slate-300 mb-1">Chain</label>
@@ -113,7 +119,7 @@ export const ImportPrivateKeyDialog = ({ open, onClose }: ImportPrivateKeyDialog
             </div>
             <div>
               <label htmlFor="pk-batch" className="block text-xs font-medium text-slate-300 mb-1">Batch Tag</label>
-              <input id="pk-batch" type="text" value={batchTag} onChange={(e) => setBatchTag(e.target.value)} placeholder="Key" className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
+              <input id="pk-batch" type="text" value={batchTag} onChange={(e) => setBatchTag(e.target.value)} placeholder="Import-Key" className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
           </div>
 
@@ -142,7 +148,7 @@ export const ImportPrivateKeyDialog = ({ open, onClose }: ImportPrivateKeyDialog
           <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-800">
             <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
               <ShieldCheck className="w-3.5 h-3.5 text-violet-400 shrink-0" />
-              <span>Encrypted with AES-GCM; input cleared on save</span>
+              <span>Secret on this device only · Encrypted with AES-GCM</span>
             </span>
             <div className="flex items-center gap-2">
               <button type="button" onClick={handleClose} className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded cursor-pointer">Close</button>

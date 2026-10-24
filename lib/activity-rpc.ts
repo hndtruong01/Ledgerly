@@ -1,4 +1,4 @@
-// lib/activity-rpc.ts — Hardened RPC helpers for Activity Address Lookup (eth_getCode, txlist/tokentx) and Network Feed (latest 10 blocks & largest transfers)
+// lib/activity-rpc.ts — Hardened RPC helpers for Activity Address Lookup and N-block Transfers Feed
 
 import type { ExplorerProxyResponse, ExplorerTransactionItem } from '@/lib/explorer-proxy'
 import {
@@ -8,6 +8,9 @@ import {
 } from '@/lib/rpc'
 import type { ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot } from '@/types/wallet'
 
+export type ActivityBlockDepth = 1 | 5 | 10 | 25
+export type ActivityTransferType = 'eth_transfer' | 'contract_call'
+
 export interface AddressLookupReport {
   address: string; chain: string; symbol: string; nativeFormatted: string; usdtFormatted: string; usdcFormatted: string
   isContract: boolean; bytecodeBytes: number; txNonce: number; firstTxTime: string | null; lastTxTime: string | null
@@ -15,26 +18,61 @@ export interface AddressLookupReport {
   transactions: ExplorerTransactionItem[]; tokenTransfers: ExplorerTransactionItem[]; balanceSnapshot: PersistedBalanceSnapshot
 }
 
-export interface NetworkBlockSummary {
-  number: number; hash: string; timestampSec: number; txCount: number; gasUsedM: string; baseFeeGwei: string
-}
-
-export interface LargestBlockTransfer {
-  hash: string; from: string; to: string; valueFormatted: string; symbol: string; gasPriceGwei: string
+export interface ActivityTransferItem {
+  hash: string
+  blockNumber: number
+  timestampSec: number
+  from: string
+  to: string
+  valueWei: string
+  valueEthNumeric: number
+  valueFormatted: string
+  symbol: string
+  txType: ActivityTransferType
+  gasPriceGwei: string
 }
 
 export interface NetworkFeedSnapshot {
-  chain: string; symbol: string; endpointUsed: string; fetchedAt: string; newestBlockNumber: number
-  blocks: NetworkBlockSummary[]; largestTransfers: LargestBlockTransfer[]
+  chain: string
+  symbol: string
+  endpointUsed: string
+  fetchedAt: string
+  newestBlockNumber: number
+  scannedBlockCount: number
+  requestCount: number
+  transfers: ActivityTransferItem[]
 }
 
 interface RawRpcTransaction {
-  hash?: string; from?: string; to?: string | null; value?: string; gasPrice?: string
+  hash?: string; from?: string; to?: string | null; value?: string; gasPrice?: string; maxFeePerGas?: string; input?: string
 }
 
 interface RawRpcBlock {
-  number?: string; hash?: string; timestamp?: string; gasUsed?: string; baseFeePerGas?: string
-  transactions?: Array<string | RawRpcTransaction>
+  number?: string; hash?: string; timestamp?: string; transactions?: Array<string | RawRpcTransaction>
+}
+
+const EXPLORER_BASE_BY_CHAIN: Record<string, string> = {
+  ethereum: 'https://etherscan.io',
+  bsc: 'https://bscscan.com',
+  polygon: 'https://polygonscan.com',
+  arbitrum: 'https://arbiscan.io',
+  optimism: 'https://optimistic.etherscan.io',
+  base: 'https://basescan.org',
+  avalanche: 'https://snowtrace.io',
+}
+
+export const getExplorerTxUrl = (chain: string, hash: string): string =>
+  `${EXPLORER_BASE_BY_CHAIN[chain.toLowerCase()] ?? 'https://etherscan.io'}/tx/${hash}`
+
+export const getExplorerAddressUrl = (chain: string, address: string): string =>
+  `${EXPLORER_BASE_BY_CHAIN[chain.toLowerCase()] ?? 'https://etherscan.io'}/address/${address}`
+
+export const formatRelativeAge = (timestampSec: number, nowSec = Math.floor(Date.now() / 1000)): string => {
+  const diff = Math.max(0, nowSec - timestampSec)
+  if (diff < 60) return `${diff}s ago`
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ${diff % 60}s ago`
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`
+  return `${Math.floor(diff / 86400)}d ago`
 }
 
 const rpcJsonCall = async <T>(rpcUrl: string, method: string, params: unknown[], timeoutMs = DEFAULT_RPC_TIMEOUT_MS): Promise<T> => {
@@ -127,29 +165,78 @@ export const inspectAddressOnChain = async (params: {
   }
 }
 
-export const fetchNetworkFeedSnapshot = async (params: { chain: string; userRpcMap?: ChainRpcMap }): Promise<NetworkFeedSnapshot> => {
+export const fetchNetworkFeedSnapshot = async (params: {
+  chain: string
+  blockDepth?: ActivityBlockDepth
+  userRpcMap?: ChainRpcMap
+}): Promise<NetworkFeedSnapshot> => {
+  const depth: ActivityBlockDepth = params.blockDepth ?? 5
   const chainMeta = resolveChainConfig(params.chain)
-  const headCall = await enqueueBalanceRequest(() => executeHardenedRpcCall({ chain: params.chain, method: 'eth_blockNumber', rpcParams: [], userRpcMap: params.userRpcMap }))
-  const newestNum = Number(BigInt(headCall.resultHex)), blockNumbers = Array.from({ length: 10 }, (_, idx) => Math.max(0, newestNum - idx))
+  const headCall = await enqueueBalanceRequest(() =>
+    executeHardenedRpcCall({ chain: params.chain, method: 'eth_blockNumber', rpcParams: [], userRpcMap: params.userRpcMap })
+  )
+  const newestNum = Number(BigInt(headCall.resultHex))
+  const blockNumbers = Array.from({ length: depth }, (_, idx) => Math.max(0, newestNum - idx))
 
-  const [newestFull, ...olderBlocks] = await Promise.all([
-    enqueueBalanceRequest(() => executeHardenedBlockRpc<RawRpcBlock>(params.chain, 'eth_getBlockByNumber', [`0x${blockNumbers[0].toString(16)}`, true], params.userRpcMap)),
-    ...blockNumbers.slice(1).map((num) => enqueueBalanceRequest(() => executeHardenedBlockRpc<RawRpcBlock>(params.chain, 'eth_getBlockByNumber', [`0x${num.toString(16)}`, false], params.userRpcMap))),
-  ])
+  const blockResults = await Promise.all(
+    blockNumbers.map((num) =>
+      enqueueBalanceRequest(() =>
+        executeHardenedBlockRpc<RawRpcBlock>(params.chain, 'eth_getBlockByNumber', [`0x${num.toString(16)}`, true], params.userRpcMap)
+      )
+    )
+  )
 
-  const allRawBlocks = [newestFull.data, ...olderBlocks.map((b) => b.data)]
-  const blocks: NetworkBlockSummary[] = allRawBlocks.map((b, i) => {
-    const num = b.number ? Number(BigInt(b.number)) : blockNumbers[i], ts = b.timestamp ? Number(BigInt(b.timestamp)) : Math.floor(Date.now() / 1000)
-    const gasUsed = b.gasUsed ? Number(BigInt(b.gasUsed)) / 1e6 : 0, baseFee = b.baseFeePerGas ? Number(BigInt(b.baseFeePerGas)) / 1e9 : 0
-    return { number: num, hash: b.hash ?? '0x', timestampSec: ts, txCount: Array.isArray(b.transactions) ? b.transactions.length : 0, gasUsedM: `${gasUsed.toFixed(2)}M`, baseFeeGwei: baseFee > 0 ? `${baseFee.toFixed(2)} Gwei` : '—' }
+  const endpointUsed = blockResults[0]?.endpointUsed ?? headCall.endpointUsed
+  const nowSec = Math.floor(Date.now() / 1000)
+  const allTransfers: ActivityTransferItem[] = []
+
+  blockResults.forEach((res, idx) => {
+    const blk = res.data
+    const blockNum = blk.number ? Number(BigInt(blk.number)) : blockNumbers[idx]
+    const ts = blk.timestamp ? Number(BigInt(blk.timestamp)) : nowSec
+    const rawTxs = (Array.isArray(blk.transactions) ? blk.transactions : []).filter(
+      (tx): tx is RawRpcTransaction => typeof tx === 'object' && tx !== null
+    )
+    for (const tx of rawTxs) {
+      const valWei = BigInt(tx.value || '0x0')
+      const rawGas = tx.gasPrice || tx.maxFeePerGas || '0x0'
+      const gpGwei = Number(BigInt(rawGas)) / 1e9
+      const inputClean = (tx.input ?? '0x').trim().toLowerCase()
+      const isContractCall = !tx.to || (inputClean !== '0x' && inputClean !== '0x0' && inputClean.length > 2)
+      const formatted = formatDecimalAmount(valWei, 18)
+      const numericEth = Number(valWei) / 1e18
+      allTransfers.push({
+        hash: tx.hash ?? '0x',
+        blockNumber: blockNum,
+        timestampSec: ts,
+        from: tx.from ?? '0x0000000000000000000000000000000000000000',
+        to: tx.to ?? '',
+        valueWei: valWei.toString(10),
+        valueEthNumeric: Number.isFinite(numericEth) ? numericEth : 0,
+        valueFormatted: formatted,
+        symbol: chainMeta.symbol,
+        txType: isContractCall ? 'contract_call' : 'eth_transfer',
+        gasPriceGwei: gpGwei > 0 ? `${gpGwei.toFixed(1)} Gwei` : '—',
+      })
+    }
   })
 
-  const rawTxs = (Array.isArray(newestFull.data.transactions) ? newestFull.data.transactions : []).filter((tx): tx is RawRpcTransaction => typeof tx === 'object' && tx !== null)
-  const sortedTxs = [...rawTxs].sort((a, b) => { const va = BigInt(a.value || '0x0'), vb = BigInt(b.value || '0x0'); return vb > va ? 1 : vb < va ? -1 : 0 }).slice(0, 12)
-  const largestTransfers: LargestBlockTransfer[] = sortedTxs.map((tx) => {
-    const valWei = BigInt(tx.value || '0x0'), gpGwei = tx.gasPrice ? Number(BigInt(tx.gasPrice)) / 1e9 : 0
-    return { hash: tx.hash ?? '0x', from: tx.from ?? '0x', to: tx.to ?? 'Contract Creation', valueFormatted: formatDecimalAmount(valWei, 18), symbol: chainMeta.symbol, gasPriceGwei: gpGwei > 0 ? `${gpGwei.toFixed(1)} Gwei` : '—' }
+  allTransfers.sort((a, b) => {
+    const va = BigInt(a.valueWei)
+    const vb = BigInt(b.valueWei)
+    if (vb > va) return 1
+    if (vb < va) return -1
+    return b.blockNumber - a.blockNumber
   })
 
-  return { chain: params.chain, symbol: chainMeta.symbol, endpointUsed: newestFull.endpointUsed, fetchedAt: new Date().toISOString(), newestBlockNumber: newestNum, blocks, largestTransfers }
+  return {
+    chain: params.chain,
+    symbol: chainMeta.symbol,
+    endpointUsed,
+    fetchedAt: new Date().toISOString(),
+    newestBlockNumber: newestNum,
+    scannedBlockCount: blockNumbers.length,
+    requestCount: 1 + blockNumbers.length,
+    transfers: allTransfers,
+  }
 }

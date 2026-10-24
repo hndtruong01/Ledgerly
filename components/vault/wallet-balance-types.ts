@@ -5,11 +5,13 @@ import {
   isRateLimitError, resolveChainConfig, setCachedWalletBalance,
 } from '@/lib/rpc'
 import { pickNewerBalanceSnapshot } from '@/lib/wallet-store-helpers'
-import type { ChainConfig, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, TrackedAddress, Wallet } from '@/types/wallet'
+import type { ChainConfig, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, SecretStorageState, TrackedAddress, Wallet } from '@/types/wallet'
 
 export type ShortBalanceStatus = 'Not checked' | 'OK' | 'Rate limited' | 'Offline'
 export type BalanceFilterStatus = 'all' | 'funded' | 'zero' | 'not-checked' | 'errors'
 export type BalanceSortField = 'default' | 'eth_desc' | 'eth_asc' | 'usdt_desc' | 'usdc_desc'
+export type WalletTypeFilter = 'all' | 'seed' | 'key' | 'watch'
+export type SecretStateFilter = 'all' | SecretStorageState
 
 export interface RowBalanceState {
   eth: string | null; usdt: string | null; usdc: string | null; status: ShortBalanceStatus
@@ -18,9 +20,10 @@ export interface RowBalanceState {
 }
 
 export interface UnifiedWalletRow {
-  rowKey: string; walletId: string | null; trackedId: string | null; label: string; batchTag: string
+  rowKey: string; walletId: string | null; trackedId: string | null; label: string; batchId: string | null; batchTag: string
   address: string; chain: string; derivationPath: string; walletType: 'seed' | 'key' | 'watch'
-  hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean; createdAt: string; persistedBalance?: PersistedBalanceSnapshot | null
+  secretState: SecretStorageState; hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean
+  createdAt: string; exportedAt: string | null; verifiedRestore: boolean; persistedBalance?: PersistedBalanceSnapshot | null
 }
 
 export const hasPositiveBalance = (b?: RowBalanceState): boolean =>
@@ -69,12 +72,14 @@ export const extractBatchTag = (label: string, isTrackedOnly: boolean, derivatio
   if (derivationPath?.startsWith('watch:')) { const tagPart = derivationPath.slice(6).trim(); if (tagPart) return tagPart }
   if (derivationPath === 'watch-only') return 'Watch'
   const trimmed = label.trim()
+  const canonical = trimmed.match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
+  if (canonical?.[1]) return canonical[1].trim()
   const bracketMatch = trimmed.match(/^\[([^\]]+)\]\s*/)
   if (bracketMatch?.[1]) return bracketMatch[1].trim()
-  const m = trimmed.match(/^([A-Za-z0-9]+)[-_#\s]\d+/)
+  const m = trimmed.match(/^([A-Za-z0-9-]+?)[-_#\s]\d+$/)
   if (m?.[1]) return m[1]
   if (trimmed.toLowerCase().startsWith('recovered')) return 'Recovered'
-  if (trimmed.toLowerCase().startsWith('batch')) return 'Batch'
+  if (trimmed.toLowerCase().startsWith('batch')) return 'Batch-Wallet'
   if (trimmed.toLowerCase().startsWith('vanity')) return 'Vanity'
   if (trimmed.toLowerCase().startsWith('watch')) return 'Watch'
   return isTrackedOnly || trimmed.includes('#') ? 'Derived' : 'Manual'
@@ -86,12 +91,18 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     const key = `${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`
     const match = trackedAddresses.find((t) => t.chain.toLowerCase() === w.chain.toLowerCase() && t.address.trim().toLowerCase() === w.address.trim().toLowerCase())
     const path = w.derivationPath || match?.derivationPath || "m/44'/60'/0'/0/0"
+    const isExplicitWatch = path.startsWith('watch:') || path === 'watch-only'
     const isKeyPath = w.type === 'key' || path === 'vanity/secp256k1' || path === 'key/secp256k1'
-    const walletType: 'seed' | 'key' | 'watch' = !w.hasSecret || path.startsWith('watch:') ? 'watch' : isKeyPath ? 'key' : 'seed'
+    const walletType: 'seed' | 'key' | 'watch' = isExplicitWatch ? 'watch' : isKeyPath ? 'key' : 'seed'
+    const secretState: SecretStorageState = w.hasSecret ? 'stored' : isExplicitWatch ? 'watch-only' : 'missing'
+    const parsed = w.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
     map.set(key, {
       rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label,
+      batchId: w.batchId ?? parsed?.[2] ?? null,
       batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address, chain: w.chain,
-      derivationPath: path, walletType, hasSecret: w.hasSecret, isSeedWallet: walletType === 'seed', isTracked: Boolean(match?.tracked), createdAt: w.createdAt,
+      derivationPath: path, walletType, secretState, hasSecret: w.hasSecret,
+      isSeedWallet: walletType === 'seed' && w.hasSecret, isTracked: Boolean(match?.tracked),
+      createdAt: w.createdAt, exportedAt: w.exportedAt ?? null, verifiedRestore: Boolean(w.verifiedRestore),
       persistedBalance: pickNewerBalanceSnapshot(w.balance, match?.balance),
     })
   }
@@ -99,11 +110,14 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     const key = `${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}`
     if (!map.has(key)) {
       const path = t.derivationPath ?? 'watch:Watch'
+      const parsed = t.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label,
+        batchId: parsed?.[2] ?? null,
         batchTag: extractBatchTag(t.label, true, path), address: t.address, chain: t.chain,
-        derivationPath: path, walletType: 'watch', hasSecret: false, isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt,
-        persistedBalance: t.balance ?? null,
+        derivationPath: path, walletType: 'watch', secretState: 'watch-only', hasSecret: false,
+        isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt,
+        exportedAt: null, verifiedRestore: false, persistedBalance: t.balance ?? null,
       })
     }
   }

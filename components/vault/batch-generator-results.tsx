@@ -2,9 +2,10 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import { downloadBatchCsv, downloadBatchTxt, filterBatchItemsByAddress, formatBatchClipboardText } from '@/lib/batch-export'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
+import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { getAllChains, getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight, resolveChainConfig } from '@/lib/rpc'
 import { BatchResultRow } from '@/components/vault/batch-generator-row'
 import { BatchGeneratorToolbar, MAX_GENERATE_CHECK_PER_CLICK, type BatchExportAction } from '@/components/vault/batch-generator-toolbar'
@@ -15,21 +16,23 @@ const IDLE_AUTO_CLEAR_MS = 5 * 60 * 1000
 const PAGE_SIZE = 25
 
 export interface BatchGeneratorResultsProps {
-  items: GeneratedWalletResult[]; totalGeneratedCount?: number; isGeneratorRunning?: boolean; labelPrefix?: string
+  items: GeneratedWalletResult[]; totalGeneratedCount?: number; isGeneratorRunning?: boolean; labelPrefix?: string; batchId?: string
   onPinnedIndicesChange?: (pinned: ReadonlySet<number>) => void; onDeleteItem?: (index: number) => void; onClear: () => void
 }
 
 export const BatchGeneratorResults = ({
-  items, totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', onPinnedIndicesChange, onDeleteItem, onClear,
+  items, totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', batchId, onPinnedIndicesChange, onDeleteItem, onClear,
 }: BatchGeneratorResultsProps): React.ReactElement => {
   const addWallet = useWalletStore((state) => state.addWallet), isUnlocked = useWalletStore((state) => state.isUnlocked), storedWallets = useWalletStore((state) => state.wallets)
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
 
+  const [fallbackBatchId] = useState<string>(() => createBatchId())
+  const resolvedBatchId = batchId || fallbackBatchId
   const [selectedChain, setSelectedChain] = useState<string>('ethereum'), [showBalance, setShowBalance] = useState<boolean>(false), [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [searchQuery, setSearchQuery] = useState<string>(''), [pendingExportAction, setPendingExportAction] = useState<BatchExportAction | null>(null)
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set()), [deletedIndices, setDeletedIndices] = useState<Set<number>>(new Set()), [savedIndices, setSavedIndices] = useState<Set<number>>(new Set())
   const [revealedIndex, setRevealedIndex] = useState<number | null>(null), [copiedId, setCopiedId] = useState<number | 'all' | null>(null)
-  const [toastMessage, setToastMessage] = useState<string | null>(null), [currentPage, setCurrentPage] = useState<number>(1)
+  const [toastState, setToastState] = useState<{ text: string; isError?: boolean } | null>(null), [currentPage, setCurrentPage] = useState<number>(1)
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBalances, setIsCheckingBalances] = useState<boolean>(false)
   const [hourlyRemaining, setHourlyRemaining] = useState<number>(() => getHourlyChecksRemaining()), [toolbarHeight, setToolbarHeight] = useState<number>(88)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
@@ -38,7 +41,7 @@ export const BatchGeneratorResults = ({
   const chainMeta = useMemo(() => resolveChainConfig(selectedChain, customChains), [selectedChain, customChains])
   const visibleItems = useMemo(() => items.filter((i) => !deletedIndices.has(i.index)), [items, deletedIndices])
   const rowKeyFor = useCallback((address: string): string => `${selectedChain.toLowerCase()}:${address.toLowerCase()}`, [selectedChain])
-  const showToast = useCallback((msg: string): void => setToastMessage(msg), [])
+  const showToast = useCallback((text: string, isError: boolean = false): void => setToastState({ text, isError }), [])
 
   const storedAddressSet = useMemo(() => {
     const chainNorm = selectedChain.toLowerCase()
@@ -50,10 +53,10 @@ export const BatchGeneratorResults = ({
   useEffect(() => { onPinnedIndicesChange?.(selectedIndices) }, [selectedIndices, onPinnedIndicesChange])
   useEffect(() => { if (selectedIndices.size > 0) setPendingExportAction(null) }, [selectedIndices.size])
   useEffect(() => {
-    if (!toastMessage) return
-    const timer = setTimeout(() => setToastMessage(null), 2600)
+    if (!toastState) return
+    const timer = setTimeout(() => setToastState(null), 3000)
     return () => clearTimeout(timer)
-  }, [toastMessage])
+  }, [toastState])
 
   useEffect(() => {
     const el = toolbarRef.current; if (!el) return
@@ -117,39 +120,48 @@ export const BatchGeneratorResults = ({
 
   const handleCheckRow = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
     if (isGeneratorRunning || isAddressCheckInFlight(selectedChain, item.address)) return
-    if (getHourlyChecksRemaining() <= 0) { showToast('Hourly limit of 60 balance checks reached'); return }
+    if (getHourlyChecksRemaining() <= 0) { showToast('Hourly limit of 60 balance checks reached', true); return }
     await checkSingleAddress(item, true)
   }, [isGeneratorRunning, selectedChain, checkSingleAddress, showToast])
 
   const handleCheckSelectedBalances = async (): Promise<void> => {
     if (isGeneratorRunning || isCheckingBalances) return
     const ticked = visibleItems.filter((i) => selectedIndices.has(i.index)).slice(0, MAX_GENERATE_CHECK_PER_CLICK); if (ticked.length === 0) return
-    const rem = getHourlyChecksRemaining(); if (rem <= 0) { showToast('Hourly limit of 60 balance checks reached'); return }
+    const rem = getHourlyChecksRemaining(); if (rem <= 0) { showToast('Hourly limit of 60 balance checks reached', true); return }
     const batch = ticked.slice(0, rem); setIsCheckingBalances(true); setShowBalance(true)
     try { await Promise.all(batch.map((item) => checkSingleAddress(item, false))); setHourlyRemaining(getHourlyChecksRemaining()); showToast(`Checked ${batch.length} address(es) on ${chainMeta.name}`) } finally { setIsCheckingBalances(false) }
   }
 
   const persistRowToVault = useCallback(async (item: GeneratedWalletResult): Promise<boolean> => {
     if (isRowSaved(item)) return false
-    const cleanPrefix = labelPrefix.trim() || 'Batch-Wallet-', batchTag = cleanPrefix.replace(/[-_\s]+$/, '') || 'Batch-Wallet'
+    const rawSecret = (item.phrase ?? '').trim()
+    if (!rawSecret) throw new Error(`Refusing to save #${item.index}: Secret is missing (never saving a Watch record)`)
+    const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Batch-Wallet'
+    const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, resolvedBatchId, item.index)
     const snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
-    if (item.secretType === 'private-key') await addWallet({ label: `${cleanPrefix}${item.index}`, chain: selectedChain, address: item.address, derivationPath: 'key/secp256k1', type: 'key', privateKey: item.phrase, balance: snap, batchTag })
-    else await addWallet({ label: `${cleanPrefix}${item.index}`, chain: selectedChain, address: item.address, type: 'seed', seedPhrase: item.phrase, balance: snap, batchTag })
+    await addWallet({
+      label: canonicalLabel, labelPrefix: cleanPrefix, batchId: resolvedBatchId, index: item.index, batchTag: cleanPrefix,
+      chain: selectedChain, address: item.address, derivationPath: item.secretType === 'private-key' ? 'key/secp256k1' : "m/44'/60'/0'/0/0",
+      type: item.secretType === 'private-key' ? 'key' : 'seed',
+      ...(item.secretType === 'private-key' ? { privateKey: rawSecret } : { seedPhrase: rawSecret }),
+      balance: snap,
+    })
     setSavedIndices((prev) => new Set(prev).add(item.index))
     return true
-  }, [addWallet, isRowSaved, labelPrefix, selectedChain, resolvedBalances, rowKeyFor])
+  }, [addWallet, isRowSaved, labelPrefix, resolvedBatchId, selectedChain, resolvedBalances, rowKeyFor])
 
   const handleSaveSingleWallet = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
-    try { const ok = await persistRowToVault(item); showToast(ok ? `Saved wallet #${item.index} to Wallets` : `Wallet #${item.index} is already saved`) } catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving wallet') }
-  }, [persistRowToVault, showToast])
+    try { const ok = await persistRowToVault(item); showToast(ok ? `Saved ${formatCanonicalWalletLabel(labelPrefix, resolvedBatchId, item.index)} to Wallets` : `Wallet #${item.index} is already saved`) }
+    catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving wallet', true) }
+  }, [persistRowToVault, showToast, labelPrefix, resolvedBatchId])
 
   const handleSaveSelected = async (): Promise<void> => {
     const selected = visibleItems.filter((i) => selectedIndices.has(i.index)); if (selected.length === 0) return
     let savedNow = 0, skipped = 0
     try {
       for (const item of selected) { const ok = await persistRowToVault(item); if (ok) savedNow += 1; else skipped += 1 }
-      showToast(savedNow > 0 ? `Saved ${savedNow} wallet(s) to Wallets${skipped > 0 ? ` (${skipped} already saved skipped)` : ''}` : 'Selected wallet(s) already saved — skipped')
-    } catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving to vault') }
+      showToast(savedNow > 0 ? `Saved ${savedNow} wallet(s) to batch ${resolvedBatchId}${skipped > 0 ? ` (${skipped} already saved skipped)` : ''}` : 'Selected wallet(s) already saved — skipped')
+    } catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving to vault', true) }
   }
 
   const executeExport = useCallback((action: BatchExportAction, rowsToExport: GeneratedWalletResult[]): void => {
@@ -183,9 +195,9 @@ export const BatchGeneratorResults = ({
 
   return (
     <div style={{ ['--wordlist-toolbar-h' as string]: `${toolbarHeight}px` }} className="space-y-3 pt-4 border-t border-slate-800 relative">
-      {toastMessage && (
-        <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 rounded-md border border-emerald-500/40 bg-slate-950 px-3.5 py-2 text-xs font-medium text-emerald-300 shadow-lg">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><span>{toastMessage}</span>
+      {toastState && (
+        <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 rounded-md border bg-slate-950 px-3.5 py-2 text-xs font-medium shadow-lg ${toastState.isError ? 'border-rose-500/60 text-rose-300' : 'border-emerald-500/40 text-emerald-300'}`}>
+          {toastState.isError ? <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}<span>{toastState.text}</span>
         </div>
       )}
       <div className="border border-slate-800 rounded-lg bg-slate-950">
@@ -240,5 +252,3 @@ export const BatchGeneratorResults = ({
     </div>
   )
 }
-
-

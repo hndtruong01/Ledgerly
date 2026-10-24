@@ -9,7 +9,7 @@ import {
   SUPPORTED_CHAINS,
 } from '@/lib/rpc'
 
-export type AllowedExplorerAction = 'balancemulti' | 'txlist' | 'tokentx'
+export type AllowedExplorerAction = 'balancemulti' | 'txlist' | 'txlistinternal' | 'tokentx'
 
 export type ExplorerErrorCode =
   | 'INVALID_ACTION'
@@ -39,6 +39,10 @@ export interface ExplorerTransactionItem {
   value: string
   formattedValue: string
   isError: string
+  gasUsed?: string
+  gasPrice?: string
+  input?: string
+  methodId?: string
   functionName?: string
   tokenSymbol?: string
   tokenDecimal?: string
@@ -57,7 +61,7 @@ export interface ExplorerProxyResponse {
   result?: unknown
 }
 
-const ALLOWED_ACTIONS = new Set<AllowedExplorerAction>(['balancemulti', 'txlist', 'tokentx'])
+const ALLOWED_ACTIONS = new Set<AllowedExplorerAction>(['balancemulti', 'txlist', 'txlistinternal', 'tokentx'])
 const MAX_BALANCEMULTI_ADDRESSES = 20
 const PLAN_RATE_CALLS_PER_SEC = 3
 const MIN_CALL_SPACING_MS = Math.ceil(1000 / PLAN_RATE_CALLS_PER_SEC)
@@ -113,7 +117,7 @@ export const resolveExplorerChain = (chainParam: string | null, chainIdParam: st
 export const validateExplorerParams = (searchParams: URLSearchParams): { ok: true; data: ValidatedExplorerQuery } | { ok: false; status: number; errorCode: ExplorerErrorCode; message: string } => {
   const actionRaw = (searchParams.get('action') ?? '').trim() as AllowedExplorerAction
   if (!ALLOWED_ACTIONS.has(actionRaw)) {
-    return { ok: false, status: 400, errorCode: 'INVALID_ACTION', message: 'Allowlisted actions only: balancemulti, txlist, tokentx' }
+    return { ok: false, status: 400, errorCode: 'INVALID_ACTION', message: 'Allowlisted actions only: balancemulti, txlist, txlistinternal, tokentx' }
   }
   const chainInfo = resolveExplorerChain(searchParams.get('chain'), searchParams.get('chainid'))
   if (!chainInfo) {
@@ -134,7 +138,7 @@ export const validateExplorerParams = (searchParams: URLSearchParams): { ok: tru
     return { ok: false, status: 400, errorCode: 'INVALID_ADDRESS', message: 'One or more addresses failed 0x40-hex validation' }
   }
   const page = Math.max(1, Math.min(100, Number(searchParams.get('page') ?? '1') || 1))
-  const offset = Math.max(1, Math.min(100, Number(searchParams.get('offset') ?? '25') || 25))
+  const offset = Math.max(1, Math.min(200, Number(searchParams.get('offset') ?? '50') || 50))
   const sortRaw = (searchParams.get('sort') ?? 'desc').trim().toLowerCase()
   const sort: 'asc' | 'desc' = sortRaw === 'asc' ? 'asc' : 'desc'
 
@@ -160,6 +164,9 @@ export const executeRpcFallbackForAction = async (q: ValidatedExplorerQuery): Pr
         return { account, balance: res.rawWei, formatted: res.formatted, blockNumber: res.blockNumber ?? null, endpoint: res.endpointUsed ?? res.rpcUrl }
       })
     )
+  }
+  if (q.action === 'txlistinternal') {
+    return []
   }
   const targetAddr = q.addresses[0].toLowerCase()
   const paddedTopic = `0x000000000000000000000000${targetAddr.slice(2)}`

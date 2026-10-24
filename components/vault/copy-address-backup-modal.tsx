@@ -1,0 +1,128 @@
+// components/vault/copy-address-backup-modal.tsx — Notice modal opened on Copy address ("Back up this secret before sending funds") with Export backup and Verified restore tick
+'use client'
+
+import { AlertTriangle, CheckCircle2, Copy, Download, ShieldCheck, X } from 'lucide-react'
+import type { UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
+
+interface CopyAddressBackupModalProps {
+  row: UnifiedWalletRow | null
+  onClose: () => void
+  onExportBackup: (batchId?: string) => void
+  onToggleVerifiedRestore: (walletId: string, verified: boolean) => void
+}
+
+export const CopyAddressBackupModal = ({
+  row,
+  onClose,
+  onExportBackup,
+  onToggleVerifiedRestore,
+}: CopyAddressBackupModalProps): React.ReactElement | null => {
+  if (!row) return null
+
+  const isBackedUp = Boolean(row.exportedAt)
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="copy-backup-notice-title"
+    >
+      <div className="w-full max-w-md rounded-lg border border-amber-500/60 bg-slate-900 shadow-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-950">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <h3 id="copy-backup-notice-title" className="text-sm font-semibold text-amber-300">
+              Back up this secret before sending funds
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close notice"
+            className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4 text-xs">
+          <div className="flex items-center gap-2 p-2.5 rounded border border-emerald-500/40 bg-emerald-950/25 text-emerald-300 font-mono">
+            <Copy className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate">Address copied: {row.address}</span>
+          </div>
+
+          <div className="p-3 rounded-md bg-slate-950 border border-slate-800 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">Wallet Label:</span>
+              <span className="font-mono font-semibold text-slate-100">{row.label}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">Secret Storage:</span>
+              <span className="font-mono text-sky-300">Stored on this device only ({row.walletType.toUpperCase()})</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">Backup Status:</span>
+              {isBackedUp ? (
+                <span className="inline-flex items-center gap-1 font-mono text-emerald-400">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Exported {new Date(row.exportedAt!).toLocaleString()}</span>
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  Not backed up
+                </span>
+              )}
+            </div>
+          </div>
+
+          <p className="text-slate-300 leading-relaxed">
+            Secrets live exclusively in this browser&apos;s encrypted storage and are never synced to MongoDB. Export a backup file and verify you can restore it before transferring funds to this address.
+          </p>
+
+          <div className="flex items-center justify-between gap-3 p-3 rounded-md bg-amber-950/25 border border-amber-500/40">
+            <span className="font-medium text-amber-200">Download encrypted vault backup JSON</span>
+            <button
+              type="button"
+              onClick={() => onExportBackup(row.batchId ?? row.batchTag)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded cursor-pointer shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export backup</span>
+            </button>
+          </div>
+
+          {row.walletId && (
+            <label className="flex items-center gap-2.5 p-3 rounded-md bg-slate-950 border border-slate-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={row.verifiedRestore}
+                onChange={(e) => onToggleVerifiedRestore(row.walletId!, e.target.checked)}
+                className="rounded border-slate-700 bg-slate-900 text-emerald-400 cursor-pointer"
+              />
+              <div className="space-y-0.5">
+                <span className="font-semibold text-slate-100 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Verified restore</span>
+                </span>
+                <span className="block text-[11px] text-slate-400">
+                  Tick after testing a restore of your exported backup file.
+                </span>
+              </div>
+            </label>
+          )}
+
+          <div className="flex justify-end pt-2 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-1.5 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 rounded cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
