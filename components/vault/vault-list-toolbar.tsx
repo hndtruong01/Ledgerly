@@ -1,7 +1,7 @@
-// components/vault/vault-list-toolbar.tsx — Search, batch filter, balance status filter, sort, Add address button, and Check selected (max 20)
+// components/vault/vault-list-toolbar.tsx — Search, batch filter, Select batch, Select all matching filters link, Delete selected, and Check selected
 'use client'
 
-import { ChevronLeft, ChevronRight, Clock, KeyRound, Plus, RefreshCw } from 'lucide-react'
+import { CheckSquare, ChevronLeft, ChevronRight, Clock, KeyRound, Layers, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { BalanceFilterStatus, BalanceSortField } from '@/components/vault/wallet-balance-types'
 
 interface VaultListToolbarProps {
@@ -20,6 +20,10 @@ interface VaultListToolbarProps {
   onStatusFilterChange: (f: BalanceFilterStatus) => void
   sortBy: BalanceSortField
   onSortChange: (s: BalanceSortField) => void
+  onSelectAllMatching: () => void
+  onSelectBatch: () => void
+  onClearSelection: () => void
+  onOpenDeleteSelected: () => void
   onCheckSelected: () => void
   onOpenAddAddress: () => void
   onOpenImportKey: () => void
@@ -32,30 +36,19 @@ const formatCooldown = (sec: number): string => {
 }
 
 export const VaultListToolbar = ({
-  visibleCount,
-  totalCount,
-  selectedCount,
-  maxRefreshBatch,
-  isRefreshingBatch,
-  cooldownSec,
-  searchQuery,
-  onSearchChange,
-  batchFilter,
-  batchTags,
-  onBatchFilterChange,
-  statusFilter,
-  onStatusFilterChange,
-  sortBy,
-  onSortChange,
-  onCheckSelected,
-  onOpenAddAddress,
-  onOpenImportKey,
+  visibleCount, totalCount, selectedCount, maxRefreshBatch, isRefreshingBatch, cooldownSec,
+  searchQuery, onSearchChange, batchFilter, batchTags, onBatchFilterChange,
+  statusFilter, onStatusFilterChange, sortBy, onSortChange,
+  onSelectAllMatching, onSelectBatch, onClearSelection, onOpenDeleteSelected,
+  onCheckSelected, onOpenAddAddress, onOpenImportKey,
 }: VaultListToolbarProps): React.ReactElement => {
+  const targetBatchLabel = batchFilter !== 'all' ? batchFilter : batchTags[0] ?? null
+
   return (
-    <div className="p-4 sm:p-5 border-b border-slate-800 space-y-4">
+    <div className="p-4 sm:p-5 border-b border-slate-800 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets & Multi-Asset Balances</h2>
+          <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets &amp; Multi-Asset Balances</h2>
           <p className="text-xs text-slate-400">
             Showing <span className="font-mono text-sky-400 tabular-nums">{visibleCount}</span> of{' '}
             <span className="font-mono tabular-nums">{totalCount}</span> addresses · Hover status dot for ETH, USDT, USDC, endpoint &amp; time
@@ -71,6 +64,16 @@ export const VaultListToolbar = ({
           )}
           <button
             type="button"
+            disabled={!targetBatchLabel}
+            onClick={onSelectBatch}
+            title={targetBatchLabel ? `Select all wallets in batch "${targetBatchLabel}"` : 'No batch available'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md disabled:opacity-40 cursor-pointer"
+          >
+            <Layers className="w-3.5 h-3.5 text-sky-400" />
+            <span>Select batch{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span>
+          </button>
+          <button
+            type="button"
             onClick={onOpenImportKey}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-violet-200 bg-violet-950/70 hover:bg-violet-900/70 border border-violet-500/40 rounded-md cursor-pointer"
           >
@@ -84,6 +87,16 @@ export const VaultListToolbar = ({
           >
             <Plus className="w-3.5 h-3.5 text-sky-400" />
             <span>Add address</span>
+          </button>
+          <button
+            type="button"
+            disabled={selectedCount === 0}
+            onClick={onOpenDeleteSelected}
+            title={selectedCount === 0 ? 'Tick rows to delete' : `Delete ${selectedCount} selected row(s)`}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-200 bg-rose-950/70 hover:bg-rose-900/80 border border-rose-500/50 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+            <span>Delete selected ({selectedCount})</span>
           </button>
           <button
             type="button"
@@ -144,22 +157,41 @@ export const VaultListToolbar = ({
           <option value="usdc_desc">Sort: USDC High → Low</option>
         </select>
       </div>
+
+      {visibleCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md border border-slate-800 bg-slate-950/80 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 text-slate-300 font-mono tabular-nums">
+              <CheckSquare className="w-3.5 h-3.5 text-sky-400" />
+              <span>{selectedCount} selected</span>
+            </span>
+            <button
+              type="button"
+              onClick={onSelectAllMatching}
+              className="text-sky-400 hover:text-sky-300 underline underline-offset-2 font-medium cursor-pointer"
+            >
+              Select all {visibleCount} matching filters
+            </button>
+          </div>
+          {selectedCount > 0 && (
+            <button
+              type="button"
+              onClick={onClearSelection}
+              className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer"
+            >
+              Clear selection
+            </button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
 
 export const VaultListPagination = ({
-  page,
-  totalPages,
-  pageSize,
-  onPrev,
-  onNext,
+  page, totalPages, pageSize, onPrev, onNext,
 }: {
-  page: number
-  totalPages: number
-  pageSize: number
-  onPrev: () => void
-  onNext: () => void
+  page: number; totalPages: number; pageSize: number; onPrev: () => void; onNext: () => void
 }): React.ReactElement => (
   <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-t border-slate-800 bg-slate-950/60 text-xs text-slate-400">
     <span>
@@ -167,12 +199,10 @@ export const VaultListPagination = ({
     </span>
     <div className="flex items-center gap-2">
       <button type="button" disabled={page <= 1} onClick={onPrev} className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer">
-        <ChevronLeft className="w-3.5 h-3.5" />
-        <span>Prev</span>
+        <ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span>
       </button>
       <button type="button" disabled={page >= totalPages} onClick={onNext} className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer">
-        <span>Next</span>
-        <ChevronRight className="w-3.5 h-3.5" />
+        <span>Next</span><ChevronRight className="w-3.5 h-3.5" />
       </button>
     </div>
   </div>

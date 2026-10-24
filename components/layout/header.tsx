@@ -1,4 +1,4 @@
-// components/layout/header.tsx — Top navigation bar with Wordlist link, Sync, and active route tracking
+// components/layout/header.tsx — Top navigation bar with Home, Wallets, Wordlist, Recover, Vanity, Settings, and manual Sync
 'use client'
 
 import { useEffect } from 'react'
@@ -14,47 +14,30 @@ export const Header = (): React.ReactElement => {
   const syncWithMongo = useWalletStore((state) => state.syncWithMongo)
 
   useEffect(() => {
+    // Do not make automatic network calls on Home ('/') load
+    if (pathname === '/') return
     void syncWithMongo()
-  }, [syncWithMongo])
+  }, [pathname, syncWithMongo])
 
   const navItems: Array<{ label: string; href: string; active: boolean }> = [
-    {
-      label: 'Wallets',
-      href: '/wallets',
-      active: pathname === '/' || pathname.startsWith('/wallets'),
-    },
-    {
-      label: 'Wordlist',
-      href: '/wordlist',
-      active: pathname.startsWith('/wordlist'),
-    },
-    {
-      label: 'Recover',
-      href: '/recover',
-      active: pathname.startsWith('/recover'),
-    },
-    {
-      label: 'Vanity',
-      href: '/vanity',
-      active: pathname.startsWith('/vanity'),
-    },
-    {
-      label: 'Settings',
-      href: '/settings',
-      active: pathname.startsWith('/settings'),
-    },
+    { label: 'Home', href: '/', active: pathname === '/' },
+    { label: 'Wallets', href: '/wallets', active: pathname.startsWith('/wallets') },
+    { label: 'Wordlist', href: '/wordlist', active: pathname.startsWith('/wordlist') },
+    { label: 'Recover', href: '/recover', active: pathname.startsWith('/recover') },
+    { label: 'Vanity', href: '/vanity', active: pathname.startsWith('/vanity') },
+    { label: 'Settings', href: '/settings', active: pathname.startsWith('/settings') },
   ]
 
   return (
-    <header className="flex items-center justify-between gap-8 px-6 py-4 border-b border-slate-800 bg-slate-950/90 backdrop-blur-sm sticky top-0 z-30">
+    <header className="flex items-center justify-between gap-4 sm:gap-8 px-4 sm:px-6 py-3.5 border-b border-slate-800 bg-slate-950/90 backdrop-blur-sm sticky top-0 z-30">
       <Link
-        href="/wallets"
+        href="/"
         className="text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
       >
         Ledgerly
       </Link>
 
-      <nav className="flex items-center gap-6 text-sm font-medium text-slate-400">
+      <nav className="flex items-center gap-4 sm:gap-6 text-xs sm:text-sm font-medium text-slate-400 overflow-x-auto">
         {navItems.map((item) => (
           <Link
             key={item.href}
@@ -73,7 +56,7 @@ export const Header = (): React.ReactElement => {
       <div className="flex items-center gap-2.5 shrink-0">
         {syncStatus === 'offline' && (
           <span
-            className="inline-flex items-center gap-1.5 text-xs text-amber-400 whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex items-center gap-1.5 text-xs text-amber-400 whitespace-nowrap shrink-0"
             title={syncError ?? 'API unreachable; using localStorage offline cache'}
           >
             <CloudOff className="w-3.5 h-3.5" />
@@ -85,7 +68,7 @@ export const Header = (): React.ReactElement => {
           type="button"
           disabled={syncStatus === 'syncing'}
           onClick={() => void syncWithMongo()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-lg hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-lg hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           title="Manual write-through sync with MongoDB"
         >
           <RefreshCw

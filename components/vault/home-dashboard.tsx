@@ -1,0 +1,207 @@
+// components/vault/home-dashboard.tsx — Stored-data-only Home dashboard (no network calls or balance checks on load, no secrets)
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { AlertTriangle, BookmarkCheck, Cloud, CloudOff, Coins, Database, Download, Plus, Sparkles, Wallet as WalletIcon, Wand2 } from 'lucide-react'
+import { AddWatchAddressDialog } from '@/components/vault/add-watch-address-dialog'
+import { WORDLIST_RUNS_STORAGE_KEY, type WordlistBatchRunSummary } from '@/components/vault/batch-generator-section'
+import { HomeDashboardBottomGrid, type RpcEndpointHealthItem, type WordlistBatchGroupItem } from '@/components/vault/home-dashboard-cards'
+import { buildUnifiedRows } from '@/components/vault/wallet-balance-types'
+import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
+import { buildBackupJson, getLastBackupDateIso } from '@/lib/backup'
+import { getAllCachedBalancesSnapshot, getAllChains, getChainRpcUrls, getDefaultRpcUrls, isEndpointCoolingDown } from '@/lib/rpc'
+import { loadVanityHistory, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
+import { LAST_SYNC_STORAGE_KEY, selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+
+const BACKUP_REMINDER_DAYS = 14
+
+export const HomeDashboard = (): React.ReactElement => {
+  const wallets = useWalletStore(selectWallets)
+  const trackedAddresses = useWalletStore(selectTrackedAddresses)
+  const customChains = useWalletStore(selectCustomChains)
+  const rpcUrls = useWalletStore(selectRpcUrls)
+  const tokens = useWalletStore(selectTokens)
+  const vaultVerifier = useWalletStore((s) => s.vaultVerifier)
+  const encryptedSecrets = useWalletStore((s) => s.encryptedSecrets)
+  const syncStatus = useWalletStore((s) => s.syncStatus)
+
+  const [addAddressOpen, setAddAddressOpen] = useState<boolean>(false)
+  const [lastBackupIso, setLastBackupIso] = useState<string | null>(null)
+  const [lastSyncIso, setLastSyncIso] = useState<string | null>(null)
+  const [wordlistRuns, setWordlistRuns] = useState<WordlistBatchRunSummary[]>([])
+  const [vanityRuns, setVanityRuns] = useState<VanityRunHistoryEntry[]>([])
+  const [hasLoginSession, setHasLoginSession] = useState<boolean>(true)
+
+  useEffect(() => {
+    setLastBackupIso(getLastBackupDateIso())
+    setVanityRuns(loadVanityHistory().slice(0, 5))
+    try {
+      setLastSyncIso(window.localStorage.getItem(LAST_SYNC_STORAGE_KEY))
+      const rawWl = window.localStorage.getItem(WORDLIST_RUNS_STORAGE_KEY)
+      if (rawWl) {
+        const parsed = JSON.parse(rawWl) as WordlistBatchRunSummary[]
+        if (Array.isArray(parsed)) setWordlistRuns(parsed.slice(0, 5))
+      }
+      setHasLoginSession(document.cookie.includes('ledgerly') || window.location.protocol.startsWith('http'))
+    } catch {}
+  }, [])
+
+  const unifiedRows = useMemo(() => buildUnifiedRows(wallets, trackedAddresses), [wallets, trackedAddresses])
+
+  const countsByType = useMemo(() => {
+    let seed = 0, key = 0, watch = 0
+    for (const r of unifiedRows) {
+      if (r.walletType === 'seed') seed += 1
+      else if (r.walletType === 'key') key += 1
+      else watch += 1
+    }
+    return { seed, key, watch, total: unifiedRows.length }
+  }, [unifiedRows])
+
+  const storedBalancesSummary = useMemo(() => {
+    const cacheMap = new Map(getAllCachedBalancesSnapshot().map((c) => [c.key, c]))
+    let fundedCount = 0, totalNative = 0, checkedRowCount = 0
+    let latestCheckedAt: string | null = null
+    for (const r of unifiedRows) {
+      const mem = cacheMap.get(r.rowKey)
+      const persisted = wallets.find((w) => w.id === r.walletId)?.balance ?? trackedAddresses.find((t) => t.id === r.trackedId)?.balance ?? null
+      const ethStr = mem?.entry.eth ?? persisted?.eth?.formatted ?? null
+      const usdtStr = mem?.entry.usdt ?? persisted?.usdt?.formatted ?? null
+      const usdcStr = mem?.entry.usdc ?? persisted?.usdc?.formatted ?? null
+      const checkedAt = mem?.entry.updatedAt ?? persisted?.checkedAt ?? null
+      if (ethStr !== null || usdtStr !== null || usdcStr !== null) {
+        checkedRowCount += 1
+        const ethVal = parseFloat(ethStr || '0') || 0
+        const usdtVal = parseFloat(usdtStr || '0') || 0
+        const usdcVal = parseFloat(usdcStr || '0') || 0
+        totalNative += ethVal
+        if (ethVal > 0 || usdtVal > 0 || usdcVal > 0) fundedCount += 1
+        if (checkedAt && (!latestCheckedAt || checkedAt > latestCheckedAt)) latestCheckedAt = checkedAt
+      }
+    }
+    return { fundedCount, totalNative: totalNative.toFixed(4), latestCheckedAt, checkedRowCount }
+  }, [unifiedRows, wallets, trackedAddresses])
+
+  const watchlistCount = useMemo(() => unifiedRows.filter((r) => r.isTracked).length, [unifiedRows])
+
+  const backupStatus = useMemo(() => {
+    if (!lastBackupIso) return { daysSince: null, isOverdue: true, label: 'Never backed up' }
+    const days = Math.max(0, Math.floor((Date.now() - new Date(lastBackupIso).getTime()) / (1000 * 60 * 60 * 24)))
+    return { daysSince: days, isOverdue: days >= BACKUP_REMINDER_DAYS, label: `${new Date(lastBackupIso).toLocaleDateString()} (${days}d ago)` }
+  }, [lastBackupIso])
+
+  const wordlistBatches = useMemo((): WordlistBatchGroupItem[] => {
+    const groups = new Map<string, { count: number; latestCreatedAt: string }>()
+    for (const r of unifiedRows) {
+      const cur = groups.get(r.batchTag)
+      if (!cur) groups.set(r.batchTag, { count: 1, latestCreatedAt: r.createdAt })
+      else groups.set(r.batchTag, { count: cur.count + 1, latestCreatedAt: r.createdAt > cur.latestCreatedAt ? r.createdAt : cur.latestCreatedAt })
+    }
+    return Array.from(groups.entries()).map(([tag, info]) => ({ tag, ...info })).sort((a, b) => b.latestCreatedAt.localeCompare(a.latestCreatedAt))
+  }, [unifiedRows])
+
+  const rpcHealth = useMemo((): RpcEndpointHealthItem[] => {
+    const observedMap = new Map<string, { lastBlock: number | null; latencyMs: number | null; checkedAt: string }>()
+    for (const { entry } of getAllCachedBalancesSnapshot()) {
+      if (entry.endpointUsed) observedMap.set(entry.endpointUsed.trim().toLowerCase(), { lastBlock: entry.blockNumber, latencyMs: entry.latencyMs, checkedAt: entry.updatedAt })
+    }
+    for (const w of wallets) {
+      if (w.balance?.endpoint) {
+        const k = w.balance.endpoint.trim().toLowerCase()
+        if (!observedMap.has(k)) observedMap.set(k, { lastBlock: w.balance.blockNumber, latencyMs: null, checkedAt: w.balance.checkedAt })
+      }
+    }
+    const items: RpcEndpointHealthItem[] = []
+    for (const chain of getAllChains(customChains)) {
+      for (const u of getChainRpcUrls(chain.id, rpcUrls).slice(0, 2)) {
+        const obs = observedMap.get(u.trim().toLowerCase())
+        items.push({ chain: chain.symbol, endpoint: u, status: isEndpointCoolingDown(u) ? 'Cooling Down' : obs ? 'Healthy' : 'Configured (Idle)', lastBlock: obs?.lastBlock ?? null, latencyMs: obs?.latencyMs ?? null, checkedAt: obs?.checkedAt ?? null })
+      }
+    }
+    return items
+  }, [customChains, rpcUrls, wallets])
+
+  const isRpcCustomised = useMemo(() => {
+    if (customChains.length > 0) return true
+    const defaults = getDefaultRpcUrls()
+    return Object.keys(defaults).some((k) => (rpcUrls[k] ?? '').trim() !== (defaults[k] ?? '').trim())
+  }, [customChains, rpcUrls])
+
+  const handleQuickExportBackup = (): void => {
+    const jsonString = buildBackupJson({ wallets, trackedAddresses, customChains, rpcUrls, tokens, encryptedVault: { vaultVerifier, encryptedSecrets } })
+    setLastBackupIso(getLastBackupDateIso())
+    const blob = new Blob([jsonString], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url; anchor.download = `ledgerly-backup-${new Date().toISOString().slice(0, 10)}.json`; anchor.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <AddWatchAddressDialog open={addAddressOpen} onClose={() => setAddAddressOpen(false)} />
+
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100">Ledgerly Vault Overview</h1>
+          <p className="text-xs sm:text-sm text-slate-400 mt-1">Computed strictly from stored local snapshots · Zero automatic network calls or balance checks on load · Secrets isolated</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/wordlist" className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer"><Sparkles className="w-3.5 h-3.5" /><span>Generate wallets</span></Link>
+          <Link href="/vanity" className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-violet-200 bg-violet-950/70 hover:bg-violet-900 border border-violet-500/40 rounded-md cursor-pointer"><Wand2 className="w-3.5 h-3.5 text-violet-400" /><span>Vanity</span></Link>
+          <button type="button" onClick={() => setAddAddressOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-sky-200 bg-sky-950/70 hover:bg-sky-900 border border-sky-500/40 rounded-md cursor-pointer"><Plus className="w-3.5 h-3.5 text-sky-400" /><span>Add address</span></button>
+          <button type="button" onClick={handleQuickExportBackup} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 rounded-md cursor-pointer"><Download className="w-3.5 h-3.5 text-emerald-400" /><span>Export backup</span></button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs text-slate-400"><span>Wallets by Type</span><WalletIcon className="w-4 h-4 text-sky-400" /></div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">{countsByType.total}</div>
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums">
+            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">Seed: {countsByType.seed}</span>
+            <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">Key: {countsByType.key}</span>
+            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Watch: {countsByType.watch}</span>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs text-slate-400"><span>Last-Known Balances</span><span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">Stale</span></div>
+          <div className="text-xl font-bold font-mono tabular-nums text-emerald-300">{storedBalancesSummary.totalNative} ETH</div>
+          <div className="text-[11px] font-mono text-slate-400 tabular-nums space-y-0.5">
+            <div>Funded: <strong className="text-emerald-400">{storedBalancesSummary.fundedCount}</strong> ({storedBalancesSummary.checkedRowCount} checked)</div>
+            <div className="truncate">Checked: {storedBalancesSummary.latestCheckedAt ? new Date(storedBalancesSummary.latestCheckedAt).toLocaleTimeString() : 'Never'}</div>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs text-slate-400"><span>Watchlist Size</span><BookmarkCheck className="w-4 h-4 text-emerald-400" /></div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">{watchlistCount} <span className="text-sm font-normal text-slate-500">/ {MAX_WATCHLIST_WALLETS}</span></div>
+          <div className="text-[11px] text-slate-400"><Link href="/wallets" className="text-sky-400 hover:text-sky-300 underline underline-offset-2">Manage Watchlist →</Link></div>
+        </div>
+
+        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs text-slate-400"><span>Last Backup Date</span><Coins className="w-4 h-4 text-amber-400" /></div>
+          <div className="text-sm font-bold font-mono tabular-nums text-slate-100 truncate">{backupStatus.label}</div>
+          {backupStatus.isOverdue ? (
+            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-950/60 border border-rose-500/50 text-[11px] text-rose-300"><AlertTriangle className="w-3 h-3 shrink-0" /><span>Reminder: &gt;14d since backup</span></div>
+          ) : (
+            <div className="text-[11px] font-mono text-emerald-400">Backup current (&lt;14 days)</div>
+          )}
+        </div>
+
+        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs text-slate-400"><span>Storage &amp; Sync Status</span><Database className="w-4 h-4 text-sky-400" /></div>
+          <div className="flex items-center gap-1.5 text-sm font-semibold">
+            {syncStatus === 'online' ? <span className="inline-flex items-center gap-1 text-emerald-400"><Cloud className="w-4 h-4" />MongoDB Online</span> : <span className="inline-flex items-center gap-1 text-amber-300"><CloudOff className="w-4 h-4" />MongoDB Offline</span>}
+          </div>
+          <div className="text-[11px] font-mono text-slate-400 truncate">Last sync: {lastSyncIso ? new Date(lastSyncIso).toLocaleTimeString() : 'Local cache only'}</div>
+        </div>
+      </div>
+
+      <HomeDashboardBottomGrid wordlistBatches={wordlistBatches} wordlistRuns={wordlistRuns} vanityRuns={vanityRuns} rpcHealth={rpcHealth} securityChecklist={{ loginOn: hasLoginSession, vaultOn: vaultVerifier !== null, backupExists: Boolean(lastBackupIso), rpcListCustomised: isRpcCustomised }} />
+    </main>
+  )
+}

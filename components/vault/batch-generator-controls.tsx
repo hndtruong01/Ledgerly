@@ -1,8 +1,8 @@
-// components/vault/batch-generator-controls.tsx — Responsive grid controls for batch seed phrase or raw private key generation
+// components/vault/batch-generator-controls.tsx — Responsive grid controls for batch seed phrase or raw private key generation (Quantity, Duration, Until I stop)
 'use client'
 
-import { KeyRound, Play, ShieldCheck, Square } from 'lucide-react'
-import type { BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
+import { Infinity as InfinityIcon, KeyRound, Play, ShieldCheck, Square } from 'lucide-react'
+import type { BatchRunMode, BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
 import type { MnemonicWordCount } from '@/types/wallet'
 
 export type BatchGeneratorStatus = 'Idle' | 'Running' | 'Done' | 'Stopped'
@@ -13,8 +13,8 @@ interface BatchGeneratorControlsProps {
   effectiveEntropyBits: number
   wordCount: MnemonicWordCount
   setWordCount: (wc: MnemonicWordCount) => void
-  runMode: 'quantity' | 'duration'
-  setRunMode: (m: 'quantity' | 'duration') => void
+  runMode: BatchRunMode
+  setRunMode: (m: BatchRunMode) => void
   targetQuantity: number
   setTargetQuantity: (q: number) => void
   targetDuration: number
@@ -30,6 +30,12 @@ interface BatchGeneratorControlsProps {
   onStart: () => void
   onStop: () => void
 }
+
+const RUN_MODES: ReadonlyArray<{ id: BatchRunMode; label: string }> = [
+  { id: 'quantity', label: 'Quantity' },
+  { id: 'duration', label: 'Duration' },
+  { id: 'until-stopped', label: 'Until I stop' },
+]
 
 export const BatchGeneratorControls = ({
   secretType, setSecretType, effectiveEntropyBits, wordCount, setWordCount,
@@ -97,15 +103,15 @@ export const BatchGeneratorControls = ({
 
         <div>
           <label className="block text-xs font-medium text-slate-300 mb-1.5">Run Mode</label>
-          <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
-            {(['quantity', 'duration'] as const).map((m) => (
+          <div className="grid grid-cols-3 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+            {RUN_MODES.map((m) => (
               <button
-                key={m} type="button" disabled={isRunning} onClick={() => setRunMode(m)}
-                className={`text-xs font-medium rounded transition-colors cursor-pointer disabled:cursor-not-allowed ${
-                  runMode === m ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'
+                key={m.id} type="button" disabled={isRunning} onClick={() => setRunMode(m.id)}
+                className={`text-[11px] sm:text-xs font-medium rounded transition-colors cursor-pointer disabled:cursor-not-allowed truncate px-1 ${
+                  runMode === m.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {m === 'quantity' ? 'Quantity' : 'Duration'}
+                {m.label}
               </button>
             ))}
           </div>
@@ -113,7 +119,7 @@ export const BatchGeneratorControls = ({
 
         <div>
           <label className="block text-xs font-medium text-slate-300 mb-1.5">
-            {runMode === 'quantity' ? 'Quantity (1–1000 Wallets)' : 'Seconds (1–60s)'}
+            {runMode === 'quantity' ? 'Quantity (1–1000 Wallets)' : runMode === 'duration' ? 'Seconds (1–60s)' : 'Rolling Window & Heap Guard'}
           </label>
           {runMode === 'quantity' ? (
             <input
@@ -121,12 +127,19 @@ export const BatchGeneratorControls = ({
               onChange={(e) => setTargetQuantity(Math.max(1, Math.min(1000, Number(e.target.value) || 1)))}
               className="w-full h-9 px-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50"
             />
-          ) : (
+          ) : runMode === 'duration' ? (
             <input
               type="number" min={1} max={60} disabled={isRunning} value={targetDuration}
               onChange={(e) => setTargetDuration(Math.max(1, Math.min(60, Number(e.target.value) || 1)))}
               className="w-full h-9 px-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50"
             />
+          ) : (
+            <div className="h-9 px-3 flex items-center justify-between rounded-md border border-sky-500/40 bg-sky-950/20 text-xs font-mono text-sky-300">
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <InfinityIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span className="truncate">Newest 1,000 · &lt;300 MB heap</span>
+              </span>
+            </div>
           )}
         </div>
       </div>

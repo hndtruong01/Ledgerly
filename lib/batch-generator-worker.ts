@@ -7,6 +7,7 @@ import type { MnemonicWordCount } from '@/types/wallet'
 
 export type { BatchSecretType }
 export type BatchThrottle = 'Low' | 'Medium' | 'High'
+export type BatchRunMode = 'quantity' | 'duration' | 'until-stopped'
 
 export interface GeneratedWalletResult {
   index: number
@@ -35,7 +36,7 @@ export type BatchGeneratorCommand =
       type: 'start'
       secretType?: BatchSecretType
       wordCount: MnemonicWordCount
-      runMode: 'quantity' | 'duration'
+      runMode: BatchRunMode
       targetQuantity: number
       targetDurationSeconds: number
       throttle: BatchThrottle
@@ -75,7 +76,7 @@ let pendingItems: GeneratedWalletResult[] = []
 
 let activeSecretType: BatchSecretType = 'seed'
 let activeWordCount: MnemonicWordCount = 12
-let activeRunMode: 'quantity' | 'duration' = 'quantity'
+let activeRunMode: BatchRunMode = 'quantity'
 let activeTargetQuantity = 100
 let activeTargetDurationSeconds = 10
 let activePauseMs = THROTTLE_PAUSE_MS.Medium
@@ -138,7 +139,7 @@ const runBatchStep = (): void => {
 
   while (validInChunk < CHUNK_SIZE && stepAttempts < MAX_REJECTION_TRIES_PER_STEP) {
     if (!isRunning) break
-    if (currentCount >= MAX_RESULTS_CAP) { finishRun(elapsedMs, 'capped'); return }
+    if (activeRunMode !== 'until-stopped' && currentCount >= MAX_RESULTS_CAP) { finishRun(elapsedMs, 'capped'); return }
     if (activeRunMode === 'quantity' && currentCount >= activeTargetQuantity) { finishRun(elapsedMs, 'quantity_reached'); return }
 
     try {

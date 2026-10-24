@@ -116,6 +116,13 @@ export interface BackupPreviewSummary {
   isVaultUnprotected: boolean
 }
 
+export interface SoftDeletedWalletBatch {
+  wallets: Wallet[]
+  trackedAddresses: TrackedAddress[]
+  encryptedSecrets: Record<string, EncryptedSecretRecord>
+  ramSecrets: Record<string, WalletSecretPayload>
+}
+
 export interface WalletStoreState {
   wallets: Wallet[]; trackedAddresses: TrackedAddress[]; customChains: ChainConfig[]
   tokens: Erc20TokenConfig[]; encryptedSecrets: Record<string, EncryptedSecretRecord>
@@ -130,6 +137,8 @@ export interface WalletStoreState {
   addWallet: (input: CreateWalletInput) => Promise<Wallet>
   updateWalletLabel: (id: string, label: string) => Promise<void>
   removeWallet: (id: string) => void
+  softDeleteBulk: (walletIds: string[], trackedIds: string[]) => SoftDeletedWalletBatch
+  restoreSoftDeletedBulk: (snapshot: SoftDeletedWalletBatch) => Promise<void>
   toggleTrackedAddress: (input: {
     address: string; chain: string; label: string
     derivationPath?: string; derivationIndex?: number; sourceWalletId?: string

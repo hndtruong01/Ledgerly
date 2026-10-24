@@ -3,6 +3,21 @@
 import { z } from 'zod'
 import type { BackupPreviewSummary, VaultBackupPayload, Wallet, WalletType } from '@/types/wallet'
 
+export const LAST_BACKUP_STORAGE_KEY = 'ledgerly.last_backup_at'
+
+export const getLastBackupDateIso = (): string | null => {
+  if (typeof window === 'undefined') return null
+  try { return window.localStorage.getItem(LAST_BACKUP_STORAGE_KEY) } catch { return null }
+}
+
+export const recordBackupExportedNow = (iso?: string): string => {
+  const ts = iso ?? new Date().toISOString()
+  if (typeof window !== 'undefined') {
+    try { window.localStorage.setItem(LAST_BACKUP_STORAGE_KEY, ts) } catch {}
+  }
+  return ts
+}
+
 const encryptedRecordSchema = z.object({
   version: z.literal(1),
   algorithm: z.literal('AES-GCM'),
@@ -78,21 +93,16 @@ const resolveBackupWalletType = (w: { type?: WalletType; derivationPath: string 
 export const buildBackupJson = (
   input: Omit<VaultBackupPayload, 'schemaVersion' | 'exportedAt'>
 ): string => {
+  const exportedAt = recordBackupExportedNow()
   const payload: VaultBackupPayload = {
     schemaVersion: 1,
-    exportedAt: new Date().toISOString(),
+    exportedAt,
     wallets: input.wallets.map((w) => {
       const wType = resolveBackupWalletType(w)
       return {
-        id: w.id,
-        label: w.label,
-        ...(w.batchTag ? { batchTag: w.batchTag } : {}),
-        chain: w.chain,
-        address: w.address,
-        derivationPath: w.derivationPath,
-        type: wType,
-        createdAt: w.createdAt,
-        hasSecret: Boolean(input.encryptedVault.encryptedSecrets[w.id]),
+        id: w.id, label: w.label, ...(w.batchTag ? { batchTag: w.batchTag } : {}),
+        chain: w.chain, address: w.address, derivationPath: w.derivationPath,
+        type: wType, createdAt: w.createdAt, hasSecret: Boolean(input.encryptedVault.encryptedSecrets[w.id]),
       }
     }),
     trackedAddresses: input.trackedAddresses,
@@ -109,48 +119,25 @@ export const buildBackupJson = (
 
 export const parseAndValidateBackup = (
   rawJson: string
-): {
-  payload: VaultBackupPayload
-  summary: BackupPreviewSummary
-} => {
+): { payload: VaultBackupPayload; summary: BackupPreviewSummary } => {
   let parsedUnknown: unknown
-  try {
-    parsedUnknown = JSON.parse(rawJson)
-  } catch {
-    throw new Error('Backup file is not valid JSON')
-  }
-
+  try { parsedUnknown = JSON.parse(rawJson) } catch { throw new Error('Backup file is not valid JSON') }
   const result = vaultBackupSchema.safeParse(parsedUnknown)
   if (!result.success) {
     const firstIssue = result.error.issues[0]
-    throw new Error(
-      `Invalid backup schema at ${firstIssue?.path.join('.') || 'root'}: ${firstIssue?.message ?? 'Validation error'}`
-    )
+    throw new Error(`Invalid backup schema at ${firstIssue?.path.join('.') || 'root'}: ${firstIssue?.message ?? 'Validation error'}`)
   }
-
-  const normalizedWallets: Wallet[] = result.data.wallets.map((w) => ({
-    ...w,
-    type: resolveBackupWalletType(w),
-  }))
-
-  const payload: VaultBackupPayload = {
-    ...result.data,
-    wallets: normalizedWallets,
-  }
-
+  const normalizedWallets: Wallet[] = result.data.wallets.map((w) => ({ ...w, type: resolveBackupWalletType(w) }))
+  const payload: VaultBackupPayload = { ...result.data, wallets: normalizedWallets }
   const seedWalletCount = normalizedWallets.filter((w) => w.type === 'seed').length
   const keyWalletCount = normalizedWallets.filter((w) => w.type === 'key').length
-
-  const summary: BackupPreviewSummary = {
-    walletCount: normalizedWallets.length,
-    seedWalletCount,
-    keyWalletCount,
-    trackedAddressCount: payload.trackedAddresses.length,
-    customChainCount: payload.customChains.length,
-    tokenCount: payload.tokens.length,
-    encryptedSecretCount: Object.keys(payload.encryptedVault.encryptedSecrets).length,
-    isVaultUnprotected: payload.encryptedVault.vaultVerifier === null,
+  return {
+    payload,
+    summary: {
+      walletCount: normalizedWallets.length, seedWalletCount, keyWalletCount,
+      trackedAddressCount: payload.trackedAddresses.length, customChainCount: payload.customChains.length,
+      tokenCount: payload.tokens.length, encryptedSecretCount: Object.keys(payload.encryptedVault.encryptedSecrets).length,
+      isVaultUnprotected: payload.encryptedVault.vaultVerifier === null,
+    },
   }
-
-  return { payload, summary }
 }

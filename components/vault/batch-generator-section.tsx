@@ -1,13 +1,14 @@
-// components/vault/batch-generator-section.tsx — Web Worker offline batch generator (Seed phrase or Raw private key) with target match alerts and memory-only Show seeds toggle
+// components/vault/batch-generator-section.tsx — Web Worker offline batch generator (Quantity, Duration, Until I stop) with 1000 rolling buffer & 300 MB heap guard
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, Info } from 'lucide-react'
 import { BatchActivityLog, type BatchActivityLogLine } from '@/components/vault/batch-activity-log'
 import { BatchGeneratorControls, type BatchGeneratorStatus } from '@/components/vault/batch-generator-controls'
 import { BatchGeneratorResults } from '@/components/vault/batch-generator-results'
 import { BatchTargetMatcher, playMatchAlertTone } from '@/components/vault/batch-target-matcher'
 import { CustomPoolPanel } from '@/components/vault/custom-pool-panel'
-import type { BatchGeneratorCommand, BatchGeneratorEvent, BatchSecretType, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
+import type { BatchGeneratorCommand, BatchGeneratorEvent, BatchRunMode, BatchSecretType, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { analyzeCustomWordPool, computeCustomPoolEntropyBits, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { RAW_PRIVATE_KEY_ENTROPY_BITS } from '@/lib/secp256k1-key'
 import { useWalletStore } from '@/store/wallets'
@@ -16,6 +17,29 @@ import type { MnemonicWordCount } from '@/types/wallet'
 const MAX_LOG_LINES = 50
 const LOG_RENDER_INTERVAL_MS = 200
 const SHOW_SEEDS_TIMEOUT_SEC = 60
+const ROLLING_BUFFER_CAP = 1000
+const HEAP_LIMIT_BYTES = 300 * 1024 * 1024
+export const WORDLIST_RUNS_STORAGE_KEY = 'ledgerly.wordlist.runs.v1'
+
+export interface WordlistBatchRunSummary {
+  id: string; timestamp: string; runMode: BatchRunMode; secretType: BatchSecretType
+  generated: number; valid: number; elapsedMs: number; labelPrefix: string
+}
+
+const recordWordlistRunSummary = (entry: WordlistBatchRunSummary): void => {
+  if (typeof window === 'undefined') return
+  try {
+    const raw = window.localStorage.getItem(WORDLIST_RUNS_STORAGE_KEY)
+    const prev = raw ? (JSON.parse(raw) as WordlistBatchRunSummary[]) : []
+    window.localStorage.setItem(WORDLIST_RUNS_STORAGE_KEY, JSON.stringify([entry, ...(Array.isArray(prev) ? prev : [])].slice(0, 10)))
+  } catch {}
+}
+
+const getUsedHeapBytes = (): number => {
+  if (typeof performance === 'undefined') return 0
+  const mem = (performance as unknown as { memory?: { usedJSHeapSize?: number } }).memory
+  return typeof mem?.usedJSHeapSize === 'number' ? mem.usedJSHeapSize : 0
+}
 
 const STATUS_PILL_STYLES: Record<BatchGeneratorStatus, string> = {
   Idle: 'bg-slate-800/80 text-slate-300 border-slate-700',
@@ -27,7 +51,7 @@ const STATUS_PILL_STYLES: Record<BatchGeneratorStatus, string> = {
 export const BatchGeneratorSection = (): React.ReactElement => {
   const [secretType, setSecretType] = useState<BatchSecretType>('seed')
   const [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
-  const [runMode, setRunMode] = useState<'quantity' | 'duration'>('quantity')
+  const [runMode, setRunMode] = useState<BatchRunMode>('quantity')
   const [targetQuantity, setTargetQuantity] = useState<number>(50)
   const [targetDuration, setTargetDuration] = useState<number>(10)
   const [throttle, setThrottle] = useState<BatchThrottle>('Medium')
@@ -49,6 +73,8 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   const [elapsedMs, setElapsedMs] = useState<number>(0)
   const [speedPerSec, setSpeedPerSec] = useState<number>(0)
   const [results, setResults] = useState<GeneratedWalletResult[]>([])
+  const [droppedCount, setDroppedCount] = useState<number>(0)
+  const [memoryGuardAlert, setMemoryGuardAlert] = useState<string | null>(null)
   const [logLines, setLogLines] = useState<BatchActivityLogLine[]>([])
   const [isLogPaused, setIsLogPaused] = useState<boolean>(false)
   const [showSeeds, setShowSeeds] = useState<boolean>(false)
@@ -76,6 +102,11 @@ export const BatchGeneratorSection = (): React.ReactElement => {
     }
   }, [])
 
+  const terminateWorkerNow = useCallback((): void => {
+    if (rafIdRef.current !== null) { cancelAnimationFrame(rafIdRef.current); rafIdRef.current = null }
+    workerRef.current?.terminate(); workerRef.current = null
+  }, [])
+
   useEffect(() => {
     autoSaveRef.current = autoSave; prefixRef.current = labelPrefix; isLogPausedRef.current = isLogPaused
     showSeedsRef.current = showSeeds; stopOnMatchRef.current = stopOnMatch; soundAlertRef.current = soundAlert
@@ -94,22 +125,15 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   }, [showSeeds, disableShowSeedsAndScrub])
 
   useEffect(() => {
-    const onVisibilityOrHide = (): void => { if (document.visibilityState === 'hidden') disableShowSeedsAndScrub() }
-    document.addEventListener('visibilitychange', onVisibilityOrHide); window.addEventListener('pagehide', disableShowSeedsAndScrub)
-    return () => { document.removeEventListener('visibilitychange', onVisibilityOrHide); window.removeEventListener('pagehide', disableShowSeedsAndScrub) }
-  }, [disableShowSeedsAndScrub])
-
-  useEffect(() => () => {
-    if (rafIdRef.current !== null) cancelAnimationFrame(rafIdRef.current)
-    ringBufferRef.current = []; workerRef.current?.terminate(); workerRef.current = null
-  }, [])
+    const onVis = (): void => { if (document.visibilityState === 'hidden') disableShowSeedsAndScrub() }
+    const onUnload = (): void => { disableShowSeedsAndScrub(); terminateWorkerNow() }
+    document.addEventListener('visibilitychange', onVis); window.addEventListener('pagehide', onUnload); window.addEventListener('beforeunload', onUnload)
+    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', onUnload); window.removeEventListener('beforeunload', onUnload); ringBufferRef.current = []; terminateWorkerNow() }
+  }, [disableShowSeedsAndScrub, terminateWorkerNow])
 
   const handleToggleShowSeeds = (): void => {
     if (showSeedsRef.current) disableShowSeedsAndScrub()
-    else {
-      showSeedsRef.current = true; setShowSeeds(true); setShowSeedsRemainingSec(SHOW_SEEDS_TIMEOUT_SEC)
-      workerRef.current?.postMessage({ type: 'set-show-seeds', showSeeds: true } satisfies BatchGeneratorCommand)
-    }
+    else { showSeedsRef.current = true; setShowSeeds(true); setShowSeedsRemainingSec(SHOW_SEEDS_TIMEOUT_SEC); workerRef.current?.postMessage({ type: 'set-show-seeds', showSeeds: true } satisfies BatchGeneratorCommand) }
   }
 
   const scheduleLogFlush = (): void => {
@@ -120,6 +144,16 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       else scheduleLogFlush()
     })
   }
+
+  const checkMemoryGuard = useCallback((): boolean => {
+    const used = getUsedHeapBytes()
+    if (used > HEAP_LIMIT_BYTES) {
+      terminateWorkerNow(); disableShowSeedsAndScrub(); setStatus('Stopped')
+      setMemoryGuardAlert(`Memory guard paused generation: Page heap (${Math.round(used / (1024 * 1024))} MB) passed 300 MB limit.`)
+      return true
+    }
+    return false
+  }, [terminateWorkerNow, disableShowSeedsAndScrub])
 
   const poolAnalysis = useMemo(() => analyzeCustomWordPool(poolText), [poolText])
   const effectiveEntropyBits = useMemo(() => {
@@ -132,26 +166,26 @@ export const BatchGeneratorSection = (): React.ReactElement => {
   const progressPercent = useMemo((): number => {
     if (status === 'Done') return 100
     if (status === 'Idle') return 0
+    if (runMode === 'until-stopped') return status === 'Running' ? 100 : 0
     return runMode === 'quantity' ? Math.min(100, Math.round((liveCount / Math.max(1, targetQuantity)) * 100)) : Math.min(100, Math.round((elapsedMs / Math.max(1000, targetDuration * 1000)) * 100))
   }, [status, runMode, liveCount, targetQuantity, elapsedMs, targetDuration])
 
   const handleStart = (): void => {
     if (status === 'Running' || !canStart) return
-    setResults([]); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0)
-    ringBufferRef.current = []; setLogLines([]); setStatus('Running')
-    workerRef.current?.terminate()
+    setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0)
+    ringBufferRef.current = []; setLogLines([]); setStatus('Running'); terminateWorkerNow()
     const worker = new Worker(new URL('@/lib/batch-generator-worker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
 
     worker.onmessage = (e: MessageEvent<BatchGeneratorEvent>): void => {
+      if (checkMemoryGuard()) return
       const ev = e.data
       if (ev.type === 'sample') {
         setTotalAttempts(ev.generated); setLiveCount(ev.valid); setSpeedPerSec(ev.speedPerSec); setElapsedMs(ev.elapsedMs)
         if (!isLogPausedRef.current) {
           logSeqRef.current += 1
           const nextLine: BatchActivityLogLine = { id: logSeqRef.current, timeText: new Date(ev.timeIso).toLocaleTimeString([], { hour12: false }), index: ev.index, derivedAddress: ev.derivedAddress, checksumStatus: ev.checksumStatus, ...(showSeedsRef.current && ev.seedPhrase ? { seedPhrase: ev.seedPhrase } : {}) }
-          ringBufferRef.current = [nextLine, ...ringBufferRef.current].slice(0, MAX_LOG_LINES)
-          scheduleLogFlush()
+          ringBufferRef.current = [nextLine, ...ringBufferRef.current].slice(0, MAX_LOG_LINES); scheduleLogFlush()
         }
       } else if (ev.type === 'progress') {
         setLiveCount(ev.count); setTotalAttempts(ev.totalAttempts); setAttemptsPerValid(ev.attemptsPerValid); setElapsedMs(ev.elapsedMs)
@@ -159,15 +193,18 @@ export const BatchGeneratorSection = (): React.ReactElement => {
         if (ev.items.length > 0) {
           const taggedItems = ev.items.map((item) => (item.matchedTarget || targetSetRef.current.has(item.address.toLowerCase()) ? { ...item, matchedTarget: true } : item))
           const newlyMatched = taggedItems.filter((item) => item.matchedTarget)
-          setResults((prev) => [...prev, ...taggedItems])
+          setResults((prev) => {
+            const combined = [...prev, ...taggedItems]
+            if (combined.length > ROLLING_BUFFER_CAP) { setDroppedCount((d) => d + (combined.length - ROLLING_BUFFER_CAP)); return combined.slice(combined.length - ROLLING_BUFFER_CAP) }
+            return combined
+          })
           if (newlyMatched.length > 0) {
             setMatchedItems((prev) => [...prev, ...newlyMatched])
             if (soundAlertRef.current) playMatchAlertTone()
-            if (stopOnMatchRef.current) { workerRef.current?.terminate(); workerRef.current = null; disableShowSeedsAndScrub(); setLogLines([...ringBufferRef.current]); setStatus('Stopped') }
+            if (stopOnMatchRef.current) { terminateWorkerNow(); disableShowSeedsAndScrub(); setLogLines([...ringBufferRef.current]); setStatus('Stopped') }
           }
           if (autoSaveRef.current) {
-            const add = useWalletStore.getState().addWallet
-            const prefix = prefixRef.current.trim() || 'Batch-Wallet-'
+            const add = useWalletStore.getState().addWallet, prefix = prefixRef.current.trim() || 'Batch-Wallet-'
             void (async () => {
               for (const item of taggedItems) {
                 try {
@@ -182,14 +219,14 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       } else if (ev.type === 'completed') {
         setLiveCount(ev.count); setTotalAttempts(ev.totalAttempts); setAttemptsPerValid(ev.attemptsPerValid); setElapsedMs(ev.elapsedMs)
         setSpeedPerSec(ev.elapsedMs > 0 ? Math.round((ev.totalAttempts / ev.elapsedMs) * 1000) : 0)
-        disableShowSeedsAndScrub(); setLogLines([...ringBufferRef.current]); setStatus('Done'); workerRef.current?.terminate(); workerRef.current = null
+        recordWordlistRunSummary({ id: `wl-${Date.now()}`, timestamp: new Date().toISOString(), runMode, secretType, generated: ev.totalAttempts, valid: ev.count, elapsedMs: ev.elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' })
+        disableShowSeedsAndScrub(); setLogLines([...ringBufferRef.current]); setStatus(ev.reason === 'stopped' ? 'Stopped' : 'Done'); terminateWorkerNow()
       } else if (ev.type === 'error') {
-        disableShowSeedsAndScrub(); setStatus('Stopped'); workerRef.current?.terminate(); workerRef.current = null
+        disableShowSeedsAndScrub(); setStatus('Stopped'); terminateWorkerNow()
       }
     }
 
-    const cmd: BatchGeneratorCommand = { type: 'start', secretType, wordCount, runMode, targetQuantity: Math.min(1000, Math.max(1, targetQuantity)), targetDurationSeconds: Math.min(60, Math.max(1, targetDuration)), throttle, sourceMode, customPool: poolAnalysis.distinctValidWords, allowRepeats, targetAddresses: selectedTargets, includeSeedsInSample: showSeedsRef.current }
-    worker.postMessage(cmd)
+    worker.postMessage({ type: 'start', secretType, wordCount, runMode, targetQuantity: Math.min(1000, Math.max(1, targetQuantity)), targetDurationSeconds: Math.min(60, Math.max(1, targetDuration)), throttle, sourceMode, customPool: poolAnalysis.distinctValidWords, allowRepeats, targetAddresses: selectedTargets, includeSeedsInSample: showSeedsRef.current } satisfies BatchGeneratorCommand)
   }
 
   return (
@@ -197,16 +234,15 @@ export const BatchGeneratorSection = (): React.ReactElement => {
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-100">BIP-39 &amp; Raw Key Batch Wallet Generator</h2>
-          <p className="text-xs text-slate-400 mt-0.5">Generates checksum-verified BIP-39 mnemonics or 256-bit CSPRNG secp256k1 private keys offline (capped at 1,000 results).</p>
+          <p className="text-xs text-slate-400 mt-0.5">Generates checksum-verified BIP-39 mnemonics or 256-bit CSPRNG secp256k1 private keys offline (newest 1,000 rolling buffer).</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border ${STATUS_PILL_STYLES[status]}`}>
-            <span className={`w-2 h-2 rounded-full ${status === 'Running' ? 'bg-sky-400 animate-pulse' : status === 'Done' ? 'bg-emerald-400' : status === 'Stopped' ? 'bg-amber-400' : 'bg-slate-400'}`} />
-            <span>{status}</span>
+            <span className={`w-2 h-2 rounded-full ${status === 'Running' ? 'bg-sky-400 animate-pulse' : status === 'Done' ? 'bg-emerald-400' : status === 'Stopped' ? 'bg-amber-400' : 'bg-slate-400'}`} /><span>{status}</span>
           </span>
           <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums bg-slate-950 border border-slate-800 rounded-md px-3 py-1.5">
             <span>Entropy: <strong className="text-emerald-400">{effectiveEntropyBits.toFixed(0)} bits</strong></span><span className="text-slate-700">|</span>
-            <span>Generated: <strong className="text-sky-400">{liveCount}</strong></span><span className="text-slate-700">|</span>
+            <span>Generated: <strong className="text-sky-400">{liveCount.toLocaleString()}</strong></span><span className="text-slate-700">|</span>
             <span>Attempts/valid: <strong className="text-violet-400">{attemptsPerValid > 0 ? attemptsPerValid.toFixed(1) : '—'}</strong> ({totalAttempts.toLocaleString()})</span><span className="text-slate-700">|</span>
             <span>Saved: <strong className="text-emerald-400">{savedCount}</strong></span><span className="text-slate-700">|</span>
             <span>Elapsed: <strong className="text-amber-400">{(elapsedMs / 1000).toFixed(1)}s</strong></span>
@@ -214,24 +250,30 @@ export const BatchGeneratorSection = (): React.ReactElement => {
         </div>
       </div>
 
+      {(runMode === 'until-stopped' || droppedCount > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-md border border-sky-500/40 bg-sky-950/25 text-xs text-sky-200">
+          <span className="inline-flex items-center gap-2 font-medium"><Info className="w-4 h-4 text-sky-400 shrink-0" /><span>Older results are dropped; Save selected keeps wallets</span></span>
+          <span className="font-mono text-[11px] text-sky-300 tabular-nums">Buffer: {results.length}/{ROLLING_BUFFER_CAP}{droppedCount > 0 ? ` · Dropped: ${droppedCount.toLocaleString()}` : ''}</span>
+        </div>
+      )}
+
+      {memoryGuardAlert && (
+        <div role="alert" className="flex items-center gap-2 px-3.5 py-2.5 rounded-md border border-amber-500/50 bg-amber-950/35 text-xs text-amber-200">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" /><span>{memoryGuardAlert}</span>
+        </div>
+      )}
+
       <BatchTargetMatcher selectedAddresses={selectedTargets} onChangeSelectedAddresses={setSelectedTargets} stopOnMatch={stopOnMatch} onChangeStopOnMatch={setStopOnMatch} soundAlert={soundAlert} onChangeSoundAlert={setSoundAlert} matchedItems={matchedItems} onDismissMatches={() => setMatchedItems([])} disabled={status === 'Running'} />
       {secretType === 'seed' && <CustomPoolPanel sourceMode={sourceMode} onChangeSourceMode={setSourceMode} poolText={poolText} onChangePoolText={setPoolText} allowRepeats={allowRepeats} onChangeAllowRepeats={setAllowRepeats} wordCount={wordCount} analysis={poolAnalysis} effectiveEntropyBits={effectiveEntropyBits} attemptsPerValid={attemptsPerValid} disabled={status === 'Running'} />}
-      <BatchGeneratorControls secretType={secretType} setSecretType={setSecretType} effectiveEntropyBits={effectiveEntropyBits} wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} autoSave={autoSave} setAutoSave={setAutoSave} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={handleStart} onStop={() => { workerRef.current?.terminate(); workerRef.current = null; disableShowSeedsAndScrub(); setStatus('Stopped') }} />
+      <BatchGeneratorControls secretType={secretType} setSecretType={setSecretType} effectiveEntropyBits={effectiveEntropyBits} wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} autoSave={autoSave} setAutoSave={setAutoSave} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={handleStart} onStop={() => { terminateWorkerNow(); disableShowSeedsAndScrub(); recordWordlistRunSummary({ id: `wl-${Date.now()}`, timestamp: new Date().toISOString(), runMode, secretType, generated: totalAttempts, valid: liveCount, elapsedMs, labelPrefix: prefixRef.current.trim() || 'Batch-Wallet-' }); setStatus('Stopped') }} />
 
       <div className="space-y-1.5">
-        <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-400"><span>Batch Progress ({status})</span><span>{progressPercent}%</span></div>
-        <div className="w-full h-2 bg-slate-950 border border-slate-800 rounded-full overflow-hidden">
-          <div className={`h-full transition-all duration-150 ${status === 'Done' ? 'bg-emerald-400' : status === 'Stopped' ? 'bg-amber-400' : 'bg-sky-400'}`} style={{ width: `${progressPercent}%` }} />
-        </div>
+        <div className="flex items-center justify-between text-xs font-mono tabular-nums text-slate-400"><span>Batch Progress ({status})</span><span>{runMode === 'until-stopped' && status === 'Running' ? 'Continuous (Until I stop)' : `${progressPercent}%`}</span></div>
+        <div className="w-full h-2 bg-slate-950 border border-slate-800 rounded-full overflow-hidden"><div className={`h-full transition-all duration-150 ${status === 'Done' ? 'bg-emerald-400' : status === 'Stopped' ? 'bg-amber-400' : 'bg-sky-400'}`} style={{ width: `${progressPercent}%` }} /></div>
       </div>
 
-      <BatchActivityLog
-        lines={logLines} generatedCount={totalAttempts} validCount={liveCount} speedPerSec={speedPerSec} elapsedMs={elapsedMs}
-        isLogPaused={isLogPaused} showSeeds={showSeeds} showSeedsRemainingSec={showSeedsRemainingSec} onToggleShowSeeds={handleToggleShowSeeds}
-        onTogglePauseLog={() => setIsLogPaused((prev) => { const next = !prev; if (next) disableShowSeedsAndScrub(); return next })}
-        onClearLog={() => { disableShowSeedsAndScrub(); ringBufferRef.current = []; setLogLines([]) }}
-      />
-      <BatchGeneratorResults items={results} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} onClear={() => { disableShowSeedsAndScrub(); setResults([]); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); ringBufferRef.current = []; setLogLines([]); setStatus('Idle') }} />
+      <BatchActivityLog lines={logLines} generatedCount={totalAttempts} validCount={liveCount} speedPerSec={speedPerSec} elapsedMs={elapsedMs} isLogPaused={isLogPaused} showSeeds={showSeeds} showSeedsRemainingSec={showSeedsRemainingSec} onToggleShowSeeds={handleToggleShowSeeds} onTogglePauseLog={() => setIsLogPaused((prev) => { const next = !prev; if (next) disableShowSeedsAndScrub(); return next })} onClearLog={() => { disableShowSeedsAndScrub(); ringBufferRef.current = []; setLogLines([]) }} />
+      <BatchGeneratorResults items={results} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} onDeleteItem={(idx) => setResults((prev) => prev.filter((r) => r.index !== idx))} onClear={() => { disableShowSeedsAndScrub(); setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); ringBufferRef.current = []; setLogLines([]); setStatus('Idle') }} />
     </section>
   )
 }
