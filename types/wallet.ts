@@ -39,6 +39,7 @@ export interface EncryptedSecretRecord {
 export interface Wallet {
   id: string
   label: string
+  batchTag?: string
   chain: string
   address: string
   derivationPath: string
@@ -71,12 +72,6 @@ export interface RemoteAddressDto {
   createdAt: string
 }
 
-export interface DerivedIndexedAddress {
-  index: number
-  address: string
-  path: string
-}
-
 export interface Erc20TokenConfig {
   id: string
   chain: string
@@ -104,6 +99,7 @@ export interface WalletSecretPayload {
 export interface CreateWalletInput {
   id?: string
   label: string
+  batchTag?: string
   chain: string
   address: string
   derivationPath?: string

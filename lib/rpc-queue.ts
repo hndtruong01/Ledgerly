@@ -125,8 +125,11 @@ export const checkEndpointsCooldown = (urls: string[]): ChainCooldownStatus => {
 
 export interface CachedWalletBalance {
   eth: string | null
+  ethRaw?: string | null
   usdt: string | null
+  usdtRaw?: string | null
   usdc: string | null
+  usdcRaw?: string | null
   updatedAt: string
   fetchedAtMs: number
   endpointUsed: string | null

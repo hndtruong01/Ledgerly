@@ -144,7 +144,6 @@ export const BalancesTable = (): React.ReactElement => {
           <p className="text-sm text-slate-300 font-medium">No wallets match the current filter</p>
           <div className="flex justify-center gap-3">
             <Link href="/wallets" className="px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 rounded-md">Add Wallet</Link>
-            <Link href="/derive" className="px-4 py-2 text-xs font-medium text-slate-200 bg-slate-800 rounded-md">Derive Addresses</Link>
           </div>
         </div>
       ) : (

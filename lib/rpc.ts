@@ -162,12 +162,12 @@ export const testChainConnectivity = async (
   }
 }
 
-export const fetchErc20Balance = async (params: {
+export const fetchErc20BalanceDetails = async (params: {
   walletAddress: string
   token: Erc20TokenConfig
   rpcUrl?: string
   userRpcMap?: ChainRpcMap
-}): Promise<string> => {
+}): Promise<{ raw: string; formatted: string }> => {
   if (!isPublicEvmAddress(params.walletAddress) || !isPublicEvmAddress(params.token.contractAddress)) {
     throw new Error('Invalid address for ERC-20')
   }
@@ -180,7 +180,17 @@ export const fetchErc20Balance = async (params: {
     userRpcMap: customMap,
   })
   const rawBalance = decodeFunctionResult({ abi: erc20Abi, functionName: 'balanceOf', data: callResult.resultHex as `0x${string}` })
-  return formatDecimalAmount(rawBalance, params.token.decimals)
+  return { raw: rawBalance.toString(10), formatted: formatDecimalAmount(rawBalance, params.token.decimals) }
+}
+
+export const fetchErc20Balance = async (params: {
+  walletAddress: string
+  token: Erc20TokenConfig
+  rpcUrl?: string
+  userRpcMap?: ChainRpcMap
+}): Promise<string> => {
+  const res = await fetchErc20BalanceDetails(params)
+  return res.formatted
 }
 
 export const fetchErc20TokenMetadata = async (params: {

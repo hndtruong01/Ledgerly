@@ -1,7 +1,7 @@
 // components/vault/batch-generator-toolbar.tsx — Sticky action bar for batch wallet results (Check balance, Save selected, Export, Clear)
 'use client'
 
-import { Check, Copy, Download, Eye, EyeOff, PlusCircle, RefreshCw, Trash2 } from 'lucide-react'
+import { Check, Copy, Download, EyeOff, PlusCircle, RefreshCw, Trash2 } from 'lucide-react'
 import { HOURLY_CHECK_CAP } from '@/lib/rpc'
 
 export const MAX_GENERATE_CHECK_PER_CLICK = 20
@@ -9,14 +9,14 @@ export const MAX_GENERATE_CHECK_PER_CLICK = 20
 interface BatchGeneratorToolbarProps {
   totalCount: number
   selectedCount: number
-  showAllSeeds: boolean
+  hasActiveReveal: boolean
   copiedId: number | 'all' | null
   isUnlocked: boolean
   isGeneratorRunning: boolean
   isCheckingBalances: boolean
   hourlyRemaining: number
   onCheckSelectedBalances: () => void
-  onToggleShowAllSeeds: () => void
+  onHideActiveReveal: () => void
   onCopyAll: () => void
   onExportCsv: () => void
   onExportTxt: () => void
@@ -30,14 +30,14 @@ const BTN_FOCUS =
 export const BatchGeneratorToolbar = ({
   totalCount,
   selectedCount,
-  showAllSeeds,
+  hasActiveReveal,
   copiedId,
   isUnlocked,
   isGeneratorRunning,
   isCheckingBalances,
   hourlyRemaining,
   onCheckSelectedBalances,
-  onToggleShowAllSeeds,
+  onHideActiveReveal,
   onCopyAll,
   onExportCsv,
   onExportTxt,
@@ -49,23 +49,21 @@ export const BatchGeneratorToolbar = ({
     selectedCount === 0 || isGeneratorRunning || isCheckingBalances || hourlyRemaining <= 0
 
   return (
-    <div className="sticky top-14 z-10 flex flex-wrap items-center justify-between gap-2.5 p-3 bg-slate-950/95 backdrop-blur border border-slate-800 rounded-lg shadow-md">
+    <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-2.5 p-3 bg-slate-950 border border-slate-700 rounded-lg shadow-md">
       <div className="flex flex-wrap items-center gap-2.5 min-w-0">
         <span className="text-xs font-semibold text-slate-200 font-mono tabular-nums">
           {totalCount} Wallets ({selectedCount} ticked)
         </span>
-        <button
-          type="button"
-          onClick={onToggleShowAllSeeds}
-          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer ${BTN_FOCUS}`}
-        >
-          {showAllSeeds ? (
+        {hasActiveReveal && (
+          <button
+            type="button"
+            onClick={onHideActiveReveal}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-amber-200 bg-amber-950/60 border border-amber-500/50 rounded hover:bg-amber-900/50 cursor-pointer ${BTN_FOCUS}`}
+          >
             <EyeOff className="w-3.5 h-3.5 text-amber-400" />
-          ) : (
-            <Eye className="w-3.5 h-3.5 text-sky-400" />
-          )}
-          <span>{showAllSeeds ? 'Mask All' : 'Show All'}</span>
-        </button>
+            <span>Hide Revealed Seed</span>
+          </button>
+        )}
         <span className="text-[11px] font-mono tabular-nums text-slate-400 bg-slate-900/90 border border-slate-800 rounded px-2 py-1">
           RPC Quota: <strong className={hourlyRemaining > 0 ? 'text-sky-400' : 'text-rose-400'}>{hourlyRemaining}</strong>/{HOURLY_CHECK_CAP} checks/hr left
         </span>
@@ -126,5 +124,3 @@ export const BatchGeneratorToolbar = ({
     </div>
   )
 }
-
-

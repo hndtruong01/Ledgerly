@@ -1,0 +1,115 @@
+// lib/address-api-schema.ts — Validation schemas, secret guard, and balance snapshot merger for /api/addresses
+
+import { z } from 'zod'
+import type { WalletAddressDocument } from '@/lib/db/mongo'
+import type { PersistedBalanceSnapshot, RemoteAddressDto } from '@/types/wallet'
+
+const FORBIDDEN_SECRET_KEYS = [
+  'secret',
+  'mnemonic',
+  'seedPhrase',
+  'privateKey',
+  'seed',
+  'encryptedSecret',
+  'encryptedSecrets',
+  'plaintextSecret',
+]
+
+const evmAddressRegex = /^0x[a-fA-F0-9]{40}$/
+
+const tokenAmountSchema = z
+  .object({
+    raw: z.string().max(120),
+    formatted: z.string().max(120),
+  })
+  .strict()
+
+export const balanceSnapshotSchema = z
+  .object({
+    eth: tokenAmountSchema,
+    usdt: tokenAmountSchema,
+    usdc: tokenAmountSchema,
+    status: z.enum(['ok', 'zero', 'error', 'rate_limited']),
+    endpoint: z.string().max(300),
+    blockNumber: z.number().int().nonnegative().nullable(),
+    checkedAt: z.string().min(1).max(64),
+    lastErrorAt: z.string().min(1).max(64).optional(),
+  })
+  .strict()
+
+export const createAddressSchema = z
+  .object({
+    id: z.string().min(1).optional(),
+    label: z.string().min(1).max(120),
+    chain: z.string().min(1).max(60),
+    address: z.string().regex(evmAddressRegex, 'Invalid EVM address format'),
+    tracked: z.boolean().default(true),
+    balance: balanceSnapshotSchema.nullable().optional(),
+  })
+  .strict()
+
+export const updateAddressSchema = z
+  .object({
+    id: z.string().min(1),
+    chain: z.string().min(1).max(60).optional(),
+    address: z.string().regex(evmAddressRegex).optional(),
+    label: z.string().min(1).max(120).optional(),
+    tracked: z.boolean().optional(),
+    balance: balanceSnapshotSchema.optional(),
+  })
+  .strict()
+
+export const hasForbiddenSecretField = (obj: unknown): boolean => {
+  if (!obj || typeof obj !== 'object') return false
+  for (const key of FORBIDDEN_SECRET_KEYS) {
+    if (key in obj) return true
+  }
+  const rec = obj as Record<string, unknown>
+  if (rec.balance && typeof rec.balance === 'object') {
+    return FORBIDDEN_SECRET_KEYS.some((k) => k in (rec.balance as Record<string, unknown>))
+  }
+  return false
+}
+
+export const mergePersistedBalanceSnapshot = (
+  existing: PersistedBalanceSnapshot | null | undefined,
+  incoming: PersistedBalanceSnapshot
+): PersistedBalanceSnapshot => {
+  const isFailed = incoming.status === 'error' || incoming.status === 'rate_limited'
+  if (isFailed && existing) {
+    return {
+      eth: { raw: existing.eth.raw, formatted: existing.eth.formatted },
+      usdt: { raw: existing.usdt.raw, formatted: existing.usdt.formatted },
+      usdc: { raw: existing.usdc.raw, formatted: existing.usdc.formatted },
+      status: incoming.status,
+      endpoint: existing.endpoint || incoming.endpoint,
+      blockNumber: existing.blockNumber ?? incoming.blockNumber,
+      checkedAt: existing.checkedAt || incoming.checkedAt,
+      lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString(),
+    }
+  }
+  return {
+    eth: { raw: incoming.eth.raw, formatted: incoming.eth.formatted },
+    usdt: { raw: incoming.usdt.raw, formatted: incoming.usdt.formatted },
+    usdc: { raw: incoming.usdc.raw, formatted: incoming.usdc.formatted },
+    status: incoming.status,
+    endpoint: incoming.endpoint,
+    blockNumber: incoming.blockNumber,
+    checkedAt: incoming.checkedAt,
+    ...(isFailed
+      ? { lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString() }
+      : incoming.lastErrorAt
+        ? { lastErrorAt: incoming.lastErrorAt }
+        : {}),
+  }
+}
+
+export const toPublicDto = (doc: WalletAddressDocument): RemoteAddressDto => ({
+  id: doc.id,
+  label: doc.label,
+  chain: doc.chain,
+  address: doc.address,
+  tracked: doc.tracked,
+  createdAt: doc.createdAt,
+  ...(doc.balance ? { balance: doc.balance } : {}),
+})

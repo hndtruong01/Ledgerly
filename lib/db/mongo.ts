@@ -5,6 +5,7 @@ import type {
   ChainConfig,
   ChainRpcMap,
   Erc20TokenConfig,
+  PersistedBalanceSnapshot,
 } from '@/types/wallet'
 
 export interface WalletAddressDocument {
@@ -15,6 +16,7 @@ export interface WalletAddressDocument {
   addressLower: string
   tracked: boolean
   createdAt: string
+  balance?: PersistedBalanceSnapshot | null
 }
 
 export interface RateLimitDocument {

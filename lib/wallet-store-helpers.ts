@@ -1,0 +1,168 @@
+// lib/wallet-store-helpers.ts — Balance snapshot merge & write-through sync helpers for useWalletStore
+
+import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
+import { patchRemoteAddress } from '@/lib/sync'
+import type {
+  Erc20TokenConfig,
+  PersistedBalanceSnapshot,
+  RemoteAddressDto,
+  TrackedAddress,
+  Wallet,
+} from '@/types/wallet'
+
+export const DEFAULT_PRELOADED_TOKENS: Erc20TokenConfig[] = [
+  {
+    id: 'tok_usdt_ethereum',
+    chain: 'ethereum',
+    contractAddress: '0xdAC17F958D2ee523a2206206994597C13D831ec7',
+    symbol: 'USDT',
+    decimals: 6,
+    name: 'Tether USD',
+  },
+  {
+    id: 'tok_usdc_ethereum',
+    chain: 'ethereum',
+    contractAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+    symbol: 'USDC',
+    decimals: 6,
+    name: 'USD Coin',
+  },
+]
+
+export const createWalletEntityId = (prefix: string): string =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+
+export const applyLocalBalanceSnapshot = (
+  existing: PersistedBalanceSnapshot | null | undefined,
+  incoming: PersistedBalanceSnapshot
+): PersistedBalanceSnapshot => {
+  const isFailed = incoming.status === 'error' || incoming.status === 'rate_limited'
+  if (isFailed && existing) {
+    return {
+      eth: { raw: existing.eth.raw, formatted: existing.eth.formatted },
+      usdt: { raw: existing.usdt.raw, formatted: existing.usdt.formatted },
+      usdc: { raw: existing.usdc.raw, formatted: existing.usdc.formatted },
+      status: incoming.status,
+      endpoint: existing.endpoint || incoming.endpoint,
+      blockNumber: existing.blockNumber ?? incoming.blockNumber,
+      checkedAt: existing.checkedAt || incoming.checkedAt,
+      lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString(),
+    }
+  }
+  return {
+    eth: { raw: incoming.eth.raw, formatted: incoming.eth.formatted },
+    usdt: { raw: incoming.usdt.raw, formatted: incoming.usdt.formatted },
+    usdc: { raw: incoming.usdc.raw, formatted: incoming.usdc.formatted },
+    status: incoming.status,
+    endpoint: incoming.endpoint,
+    blockNumber: incoming.blockNumber,
+    checkedAt: incoming.checkedAt,
+    ...(isFailed
+      ? { lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString() }
+      : incoming.lastErrorAt
+        ? { lastErrorAt: incoming.lastErrorAt }
+        : {}),
+  }
+}
+
+const snapshotTimestampMs = (b?: PersistedBalanceSnapshot | null): number => {
+  if (!b) return 0
+  const c = Date.parse(b.checkedAt) || 0
+  const e = b.lastErrorAt ? Date.parse(b.lastErrorAt) || 0 : 0
+  return Math.max(c, e)
+}
+
+export const pickNewerBalanceSnapshot = (
+  local?: PersistedBalanceSnapshot | null,
+  remote?: PersistedBalanceSnapshot | null
+): PersistedBalanceSnapshot | null => {
+  if (!local && !remote) return null
+  if (local && !remote) return local
+  if (!local && remote) return remote
+  return snapshotTimestampMs(local) > snapshotTimestampMs(remote) ? local! : remote!
+}
+
+export const syncOfflineBalanceSnapshotsToRemote = async (
+  wallets: Wallet[],
+  trackedAddresses: TrackedAddress[],
+  remoteDocs: RemoteAddressDto[]
+): Promise<void> => {
+  const localByKey = new Map<string, PersistedBalanceSnapshot>()
+  for (const w of wallets) {
+    if (w.balance) localByKey.set(`${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`, w.balance)
+  }
+  for (const t of trackedAddresses) {
+    if (t.balance) localByKey.set(`${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}`, t.balance)
+  }
+  const patches: Promise<unknown>[] = []
+  for (const doc of remoteDocs) {
+    const key = `${doc.chain.toLowerCase()}:${doc.address.trim().toLowerCase()}`
+    const localSnap = localByKey.get(key)
+    if (localSnap && snapshotTimestampMs(localSnap) > snapshotTimestampMs(doc.balance)) {
+      patches.push(
+        patchRemoteAddress({
+          id: doc.id,
+          chain: doc.chain,
+          address: doc.address,
+          balance: localSnap,
+        }).catch(() => {})
+      )
+    }
+  }
+  if (patches.length > 0) await Promise.all(patches)
+}
+
+export const mergeRemoteDocsIntoState = (params: {
+  remoteDocs: RemoteAddressDto[]
+  wallets: Wallet[]
+  trackedAddresses: TrackedAddress[]
+  encryptedSecrets: Record<string, unknown>
+  hasInMemorySecret: (id: string) => boolean
+}): { nextWallets: Wallet[]; nextTracked: TrackedAddress[] } => {
+  const { remoteDocs, wallets, trackedAddresses, encryptedSecrets, hasInMemorySecret } = params
+  const localMap = new Map(wallets.map((w) => [w.id, w]))
+  const localByAddr = new Map(wallets.map((w) => [`${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`, w]))
+  const trackedByAddr = new Map(trackedAddresses.map((t) => [`${t.chain.toLowerCase()}:${t.address.trim().toLowerCase()}`, t]))
+  const nextWallets: Wallet[] = [...wallets]
+  const nextTracked: TrackedAddress[] = []
+
+  for (const doc of remoteDocs) {
+    const addrKey = `${doc.chain.toLowerCase()}:${doc.address.trim().toLowerCase()}`
+    const existingW = localMap.get(doc.id) ?? localByAddr.get(addrKey)
+    const existingT = trackedByAddr.get(addrKey)
+    const mergedBalance = pickNewerBalanceSnapshot(existingW?.balance ?? existingT?.balance, doc.balance)
+
+    if (existingW || encryptedSecrets[doc.id]) {
+      const targetId = existingW?.id ?? doc.id
+      const idx = nextWallets.findIndex((w) => w.id === targetId)
+      const hasSec = Boolean(encryptedSecrets[targetId]) || hasInMemorySecret(targetId)
+      const mergedW: Wallet = {
+        id: doc.id,
+        label: doc.label,
+        chain: doc.chain,
+        address: doc.address,
+        derivationPath: existingW?.derivationPath || DEFAULT_DERIVATION_PATH,
+        createdAt: doc.createdAt,
+        hasSecret: hasSec,
+        ...(mergedBalance ? { balance: mergedBalance } : {}),
+      }
+      if (idx >= 0) nextWallets[idx] = mergedW
+      else nextWallets.push(mergedW)
+    }
+    if (doc.tracked || !existingW) {
+      nextTracked.push({
+        id: doc.id,
+        label: doc.label,
+        chain: doc.chain,
+        address: doc.address,
+        derivationPath: existingT?.derivationPath ?? existingW?.derivationPath,
+        tracked: doc.tracked,
+        createdAt: doc.createdAt,
+        ...(mergedBalance ? { balance: mergedBalance } : {}),
+      })
+    }
+  }
+  return { nextWallets, nextTracked }
+}

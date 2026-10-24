@@ -5,6 +5,7 @@ import type {
   ChainConfig,
   ChainRpcMap,
   Erc20TokenConfig,
+  PersistedBalanceSnapshot,
   RemoteAddressDto,
 } from '@/types/wallet'
 
@@ -14,12 +15,16 @@ export interface CreateRemoteAddressInput {
   chain: string
   address: string
   tracked: boolean
+  balance?: PersistedBalanceSnapshot | null
 }
 
 export interface UpdateRemoteAddressInput {
   id: string
+  chain?: string
+  address?: string
   label?: string
   tracked?: boolean
+  balance?: PersistedBalanceSnapshot
 }
 
 export interface RemoteAppSettingsPayload {
@@ -29,9 +34,18 @@ export interface RemoteAppSettingsPayload {
   tokens: Erc20TokenConfig[]
 }
 
-export const buildSafeAddressPostBody = (
-  input: CreateRemoteAddressInput
-): string => {
+const sanitizeBalanceSnapshot = (b: PersistedBalanceSnapshot): PersistedBalanceSnapshot => ({
+  eth: { raw: String(b.eth.raw), formatted: String(b.eth.formatted) },
+  usdt: { raw: String(b.usdt.raw), formatted: String(b.usdt.formatted) },
+  usdc: { raw: String(b.usdc.raw), formatted: String(b.usdc.formatted) },
+  status: b.status,
+  endpoint: String(b.endpoint || ''),
+  blockNumber: typeof b.blockNumber === 'number' ? b.blockNumber : null,
+  checkedAt: String(b.checkedAt),
+  ...(b.lastErrorAt ? { lastErrorAt: String(b.lastErrorAt) } : {}),
+})
+
+export const buildSafeAddressPostBody = (input: CreateRemoteAddressInput): string => {
   const cleanAddress: string = input.address.trim()
   if (!isPublicEvmAddress(cleanAddress)) {
     throw new Error('Cannot sync invalid public EVM address')
@@ -42,6 +56,7 @@ export const buildSafeAddressPostBody = (
     chain: input.chain.trim().toLowerCase(),
     address: cleanAddress,
     tracked: Boolean(input.tracked),
+    ...(input.balance ? { balance: sanitizeBalanceSnapshot(input.balance) } : {}),
   }
   return JSON.stringify(safePayload)
 }
@@ -81,9 +96,7 @@ export const fetchRemoteAddresses = async (): Promise<RemoteAddressDto[]> => {
     headers: { Accept: 'application/json' },
   })
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as {
-      error?: string
-    }
+    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
     throw new Error(errBody.error || `HTTP ${response.status}`)
   }
   const data = (await response.json()) as { addresses?: RemoteAddressDto[] }
@@ -104,9 +117,7 @@ export const postRemoteAddress = async (
     return { dto: null, requestBodyJson }
   }
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as {
-      error?: string
-    }
+    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
     throw new Error(errBody.error || `HTTP ${response.status}`)
   }
   const data = (await response.json()) as { address: RemoteAddressDto }
@@ -118,8 +129,11 @@ export const patchRemoteAddress = async (
 ): Promise<RemoteAddressDto> => {
   const safePayload: UpdateRemoteAddressInput = {
     id: input.id.trim(),
+    ...(input.chain ? { chain: input.chain.trim().toLowerCase() } : {}),
+    ...(input.address ? { address: input.address.trim() } : {}),
     ...(input.label !== undefined ? { label: input.label.trim() } : {}),
     ...(input.tracked !== undefined ? { tracked: Boolean(input.tracked) } : {}),
+    ...(input.balance !== undefined ? { balance: sanitizeBalanceSnapshot(input.balance) } : {}),
   }
   const response: Response = await fetch('/api/addresses', {
     method: 'PATCH',
@@ -128,9 +142,7 @@ export const patchRemoteAddress = async (
     body: JSON.stringify(safePayload),
   })
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as {
-      error?: string
-    }
+    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
     throw new Error(errBody.error || `HTTP ${response.status}`)
   }
   const data = (await response.json()) as { address: RemoteAddressDto }
@@ -140,40 +152,28 @@ export const patchRemoteAddress = async (
 export const deleteRemoteAddress = async (id: string): Promise<void> => {
   const response: Response = await fetch(
     `/api/addresses?id=${encodeURIComponent(id.trim())}`,
-    {
-      method: 'DELETE',
-      credentials: 'same-origin',
-    }
+    { method: 'DELETE', credentials: 'same-origin' }
   )
-  if (response.status === 404) {
-    return
-  }
+  if (response.status === 404) return
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as {
-      error?: string
-    }
+    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
     throw new Error(errBody.error || `HTTP ${response.status}`)
   }
 }
 
-export const fetchRemoteSettings =
-  async (): Promise<RemoteAppSettingsPayload> => {
-    const response: Response = await fetch('/api/settings', {
-      method: 'GET',
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-    })
-    if (!response.ok) {
-      const errBody = (await response.json().catch(() => ({}))) as {
-        error?: string
-      }
-      throw new Error(errBody.error || `HTTP ${response.status}`)
-    }
-    const data = (await response.json()) as {
-      settings: RemoteAppSettingsPayload
-    }
-    return data.settings
+export const fetchRemoteSettings = async (): Promise<RemoteAppSettingsPayload> => {
+  const response: Response = await fetch('/api/settings', {
+    method: 'GET',
+    credentials: 'same-origin',
+    headers: { Accept: 'application/json' },
+  })
+  if (!response.ok) {
+    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
+    throw new Error(errBody.error || `HTTP ${response.status}`)
   }
+  const data = (await response.json()) as { settings: RemoteAppSettingsPayload }
+  return data.settings
+}
 
 export const putRemoteSettings = async (input: {
   customChains: ChainConfig[]
@@ -188,13 +188,10 @@ export const putRemoteSettings = async (input: {
     body: requestBodyJson,
   })
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as {
-      error?: string
-    }
+    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
     throw new Error(errBody.error || `HTTP ${response.status}`)
   }
-  const data = (await response.json()) as {
-    settings: RemoteAppSettingsPayload
-  }
+  const data = (await response.json()) as { settings: RemoteAppSettingsPayload }
   return { settings: data.settings, requestBodyJson }
 }
+

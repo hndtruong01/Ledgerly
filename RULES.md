@@ -13,7 +13,6 @@ The codebase follows a strict, modular Next.js (App Router) structure with local
 │   │   ├── vaults/       # Public vault metadata listing endpoint
 │   │   └── reveal/       # Dedicated secret/seed/private-key reveal endpoint
 │   ├── balances/         # Multi-chain native & ERC-20 balances view
-│   ├── derive/           # Indexed HD address derivation explorer (0..N)
 │   ├── settings/         # Chains, RPC URLs, ERC-20 tokens, and encrypted backup management
 │   ├── wallets/          # HD wallet generator, importer, and directory
 │   ├── globals.css       # Tailwind CSS imports

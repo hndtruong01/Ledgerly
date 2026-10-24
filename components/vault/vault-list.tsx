@@ -1,4 +1,4 @@
-// components/vault/vault-list.tsx — Unified Wallets & Watchlist table with Add address dialog, single Balance status dot column, and 3 manual checks
+// components/vault/vault-list.tsx — Unified Wallets & Watchlist table with Derive next address, table-fixed, and 15s secret reveal
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -7,6 +7,7 @@ import { VaultListPagination, VaultListToolbar } from '@/components/vault/vault-
 import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, classifyWalletBalance, fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
 import { MAX_WATCHLIST_WALLETS, WatchlistRefreshBar, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
+import { deriveNextIndexedWallet } from '@/lib/derive'
 import { getCachedWalletBalance, getWatchlistCooldownRemainingSec, markWatchlistRefreshStarted } from '@/lib/rpc'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -19,6 +20,7 @@ export const VaultList = (): React.ReactElement => {
   const customChains = useWalletStore(selectCustomChains)
   const tokens = useWalletStore(selectTokens)
   const rpcUrls = useWalletStore(selectRpcUrls)
+  const addWallet = useWalletStore((s) => s.addWallet)
   const updateWalletLabel = useWalletStore((s) => s.updateWalletLabel)
   const removeWallet = useWalletStore((s) => s.removeWallet)
   const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
@@ -32,6 +34,7 @@ export const VaultList = (): React.ReactElement => {
   const [sortBy, setSortBy] = useState<BalanceSortField>('default')
   const [page, setPage] = useState<number>(1)
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [activeReveal, setActiveReveal] = useState<{ rowKey: string; secret: string } | null>(null)
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
   const [isRefreshingBatch, setIsRefreshingBatch] = useState<boolean>(false)
   const [isRefreshingWatchlist, setIsRefreshingWatchlist] = useState<boolean>(false)
@@ -97,6 +100,26 @@ export const VaultList = (): React.ReactElement => {
   const safePage = Math.min(page, totalPages)
   const pageRows = useMemo(() => filteredAndSortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filteredAndSortedRows, safePage])
 
+  const handleToggleReveal = useCallback((row: UnifiedWalletRow): void => {
+    setActiveReveal((prev) => {
+      if (prev?.rowKey === row.rowKey || !row.walletId || !row.hasSecret) return null
+      const p = revealSecret(row.walletId)
+      const text = p?.seedPhrase ?? p?.secret ?? null
+      return text ? { rowKey: row.rowKey, secret: text } : null
+    })
+  }, [revealSecret])
+
+  const handleDeriveNextAddress = useCallback(async (row: UnifiedWalletRow): Promise<void> => {
+    if (!row.walletId || !row.isSeedWallet) return
+    const p = revealSecret(row.walletId)
+    const mnemonic = (p?.seedPhrase ?? p?.secret ?? '').trim()
+    if (!mnemonic) return
+    const baseLabel = row.label.replace(/\s+#\d+$/, '').trim() || row.label.trim()
+    const siblingPaths = wallets.filter((w) => w.chain === row.chain && w.label.replace(/\s+#\d+$/, '').trim() === baseLabel).map((w) => w.derivationPath)
+    const next = deriveNextIndexedWallet({ mnemonic, currentPath: row.derivationPath, existingPaths: siblingPaths })
+    await addWallet({ label: `${baseLabel} #${next.index}`, batchTag: row.batchTag, chain: row.chain, address: next.address, derivationPath: next.path, seedPhrase: mnemonic })
+  }, [revealSecret, wallets, addWallet])
+
   const checkSingleRow = useCallback(async (row: UnifiedWalletRow, bypassCache: boolean = false): Promise<RowBalanceState> => {
     setBalances((prev) => ({
       ...prev,
@@ -144,10 +167,10 @@ export const VaultList = (): React.ReactElement => {
   }
 
   return (
-    <section className="border border-slate-800 bg-slate-900/50 rounded-lg overflow-hidden">
+    <section className="border border-slate-800 bg-slate-900/50 rounded-lg">
       <AddWatchAddressDialog open={addDialogOpen} onClose={() => setAddDialogOpen(false)} />
       <WatchlistRefreshBar
-        viewMode={viewMode} onViewModeChange={(m) => { setViewMode(m); setPage(1) }} totalWalletsCount={allRows.length} trackedCount={trackedRows.length}
+        viewMode={viewMode} onViewModeChange={(m) => { setViewMode(m); setActiveReveal(null); setPage(1) }} totalWalletsCount={allRows.length} trackedCount={trackedRows.length}
         isRefreshingWatchlist={isRefreshingWatchlist} cooldownSec={cooldownSec} summary={watchlistSummary} onRefreshWatchlist={() => void handleRefreshWatchlist()}
         onCancelWatchlist={() => { cancelWatchlistRef.current = true; setIsRefreshingWatchlist(false); setWatchlistSummary((prev) => (prev ? { ...prev, cancelled: true } : null)) }}
         batchFilter={batchFilter} batchTotalCount={activeBatchRows.length} batchTrackedCount={activeBatchTrackedCount} onTrackBatchSlice={handleTrackBatchSlice}
@@ -166,32 +189,30 @@ export const VaultList = (): React.ReactElement => {
         </div>
       ) : (
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full table-fixed text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/70">
-                <th className="py-2.5 px-2 sm:px-3 w-8"><input type="checkbox" checked={pageRows.slice(0, MAX_REFRESH_BATCH).length > 0 && pageRows.slice(0, MAX_REFRESH_BATCH).every((r) => selectedKeys.has(r.rowKey))} onChange={() => { const ps = pageRows.slice(0, MAX_REFRESH_BATCH); setSelectedKeys(ps.every((r) => selectedKeys.has(r.rowKey)) ? new Set() : new Set(ps.map((r) => r.rowKey))) }} title="Select up to 20 rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-                <th className="py-2.5 px-2 sm:px-3">Label</th>
-                <th className="hidden md:table-cell py-2.5 px-3">Batch</th>
-                <th className="hidden sm:table-cell py-2.5 px-3">Address</th>
-                <th className="py-2.5 px-2 sm:px-3">Balance</th>
-                <th className="py-2.5 px-2 sm:px-3 text-right">Actions</th>
+                <th className="py-2.5 px-2 sm:px-3 w-9"><input type="checkbox" checked={pageRows.slice(0, MAX_REFRESH_BATCH).length > 0 && pageRows.slice(0, MAX_REFRESH_BATCH).every((r) => selectedKeys.has(r.rowKey))} onChange={() => { const ps = pageRows.slice(0, MAX_REFRESH_BATCH); setSelectedKeys(ps.every((r) => selectedKeys.has(r.rowKey)) ? new Set() : new Set(ps.map((r) => r.rowKey))) }} title="Select up to 20 rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
+                <th className="py-2.5 px-2 sm:px-3 w-36 sm:w-44">Label</th><th className="hidden md:table-cell py-2.5 px-3 w-28">Batch</th><th className="hidden sm:table-cell py-2.5 px-3 w-44 lg:w-80">Address</th><th className="py-2.5 px-2 sm:px-3 w-32">Balance</th><th className="hidden sm:table-cell py-2.5 px-2.5 w-32">Key / Secret</th><th className="py-2.5 px-2 sm:px-3 w-28 sm:w-36 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">
               {pageRows.map((row) => (
                 <WalletTableRow
-                  key={row.rowKey} row={row} balance={resolvedBalances[row.rowKey]} selected={selectedKeys.has(row.rowKey)} isWatchlistFull={trackedRows.length >= MAX_WATCHLIST_WALLETS}
+                  key={row.rowKey} row={row} balance={resolvedBalances[row.rowKey]} selected={selectedKeys.has(row.rowKey)}
+                  isRevealed={activeReveal?.rowKey === row.rowKey} revealedSecret={activeReveal?.rowKey === row.rowKey ? activeReveal.secret : null}
+                  isWatchlistFull={trackedRows.length >= MAX_WATCHLIST_WALLETS}
                   onToggleSelect={(rk) => setSelectedKeys((p) => { const n = new Set(p); if (n.has(rk)) n.delete(rk); else if (n.size < MAX_REFRESH_BATCH) n.add(rk); return n })}
-                  onSaveLabel={updateWalletLabel} onResolveSecret={(id) => { const p = revealSecret(id); return p?.seedPhrase ?? p?.secret ?? null }}
-                  onToggleTrack={(r) => { if (!r.isTracked && trackedRows.length >= MAX_WATCHLIST_WALLETS) return; toggleTrackedAddress({ address: r.address, chain: r.chain, label: r.label, derivationPath: r.derivationPath }) }}
-                  onCheckRow={(r) => void checkSingleRow(r, true)} onDeleteRow={(r) => { if (r.walletId) removeWallet(r.walletId); if (r.trackedId) removeTrackedAddress(r.trackedId) }}
+                  onToggleReveal={handleToggleReveal} onHideReveal={() => setActiveReveal(null)} onDeriveNextAddress={handleDeriveNextAddress} onSaveLabel={updateWalletLabel}
+                  onToggleTrack={(r) => { if (!r.isTracked && trackedRows.length >= MAX_WATCHLIST_WALLETS) return; toggleTrackedAddress({ address: r.address, chain: r.chain, label: row.label, derivationPath: r.derivationPath }) }}
+                  onCheckRow={(r) => void checkSingleRow(r, true)} onDeleteRow={(r) => { if (activeReveal?.rowKey === r.rowKey) setActiveReveal(null); if (r.walletId) removeWallet(r.walletId); if (r.trackedId) removeTrackedAddress(r.trackedId) }}
                 />
               ))}
             </tbody>
           </table>
         </div>
       )}
-      <VaultListPagination page={safePage} totalPages={totalPages} pageSize={PAGE_SIZE} onPrev={() => setPage((p) => Math.max(1, p - 1))} onNext={() => setPage((p) => Math.min(totalPages, p + 1))} />
+      <VaultListPagination page={safePage} totalPages={totalPages} pageSize={PAGE_SIZE} onPrev={() => { setActiveReveal(null); setPage((p) => Math.max(1, p - 1)) }} onNext={() => { setActiveReveal(null); setPage((p) => Math.min(totalPages, p + 1)) }} />
     </section>
   )
 }

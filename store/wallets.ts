@@ -43,6 +43,7 @@ let activeMasterPassword: string | null = 'ledgerly-unlocked-vault-key'
 const toPublicWallet = (wallet: Wallet, hasEncrypted: boolean): Wallet => ({
   id: wallet.id,
   label: wallet.label,
+  ...(wallet.batchTag ? { batchTag: wallet.batchTag } : {}),
   chain: wallet.chain,
   address: wallet.address,
   derivationPath: wallet.derivationPath || DEFAULT_DERIVATION_PATH,
@@ -186,6 +187,7 @@ export const useWalletStore = create<WalletStoreState>()(
                   {
                     id: doc.id,
                     label: doc.label,
+                    batchTag: existingW?.batchTag,
                     chain: doc.chain,
                     address: doc.address,
                     derivationPath:
@@ -268,6 +270,7 @@ export const useWalletStore = create<WalletStoreState>()(
           {
             id,
             label: input.label.trim() || 'Untitled Wallet',
+            batchTag: input.batchTag?.trim() || undefined,
             chain: input.chain,
             address: input.address.trim(),
             derivationPath:

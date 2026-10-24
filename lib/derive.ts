@@ -1,11 +1,8 @@
-// lib/derive.ts — Deterministic EVM address, preset path templates, and multi-index derivation from BIP-39 mnemonic
+// lib/derive.ts — Deterministic EVM address, preset path templates, and next-index derivation from BIP-39 mnemonic
 import { mnemonicToSeedSync } from '@scure/bip39'
 import { HDKey, hdKeyToAccount, mnemonicToAccount } from 'viem/accounts'
 import { inspectPhraseDetailed, normalizeMnemonic, validate } from '@/lib/bip39'
-import type {
-  DerivedIndexedAddress,
-  DerivedWalletPreview,
-} from '@/types/wallet'
+import type { DerivedWalletPreview } from '@/types/wallet'
 
 export const DEFAULT_DERIVATION_PATH = "m/44'/60'/0'/0/0"
 export const DEFAULT_PATH_TEMPLATE = "m/44'/60'/0'/0/{i}"
@@ -64,6 +61,31 @@ export const resolvePathFromTemplate = (
   return `${trimmed.replace(/\/+$/, '')}/${index}`
 }
 
+export const extractTemplateAndIndex = (
+  savedPath: string
+): { template: string; currentIndex: number } => {
+  const trimmed = savedPath.trim() || DEFAULT_DERIVATION_PATH
+  if (trimmed.includes('{i}') || trimmed.includes('{index}')) {
+    return { template: trimmed, currentIndex: 0 }
+  }
+  const parts = trimmed.split('/')
+  if (
+    parts.length === 6 &&
+    parts[4] === '0' &&
+    parts[5] === '0' &&
+    /^[1-9]\d*'$/.test(parts[3] ?? '')
+  ) {
+    const idx = parseInt((parts[3] ?? '0').replace(/'$/, ''), 10) || 0
+    return { template: "m/44'/60'/{i}'/0/0", currentIndex: idx }
+  }
+  if (parts.length >= 5 && /^\d+$/.test(parts[parts.length - 1] ?? '')) {
+    const idx = parseInt(parts[parts.length - 1] ?? '0', 10) || 0
+    parts[parts.length - 1] = '{i}'
+    return { template: parts.join('/'), currentIndex: idx }
+  }
+  return { template: DEFAULT_PATH_TEMPLATE, currentIndex: 0 }
+}
+
 export const isValidPathTemplate = (template: string): boolean => {
   const samplePath: string = resolvePathFromTemplate(template, 0)
   return isValidDerivationPath(samplePath)
@@ -102,6 +124,28 @@ export const derive = (
   return account.address
 }
 
+export const deriveNextIndexedWallet = (params: {
+  mnemonic: string
+  currentPath: string
+  existingPaths?: string[]
+  passphrase?: string
+}): { index: number; path: string; address: string } => {
+  const { template, currentIndex } = extractTemplateAndIndex(params.currentPath)
+  const existingSet = new Set(
+    (params.existingPaths ?? []).map((p) => p.trim())
+  )
+  let nextIndex = currentIndex + 1
+  while (
+    existingSet.has(resolvePathFromTemplate(template, nextIndex)) &&
+    nextIndex < 10_000
+  ) {
+    nextIndex += 1
+  }
+  const path = resolvePathFromTemplate(template, nextIndex)
+  const address = derive(params.mnemonic, path, params.passphrase)
+  return { index: nextIndex, path, address }
+}
+
 export const matchTargetAcrossIndexRange = (params: {
   mnemonic: string
   targetAddressLower: string
@@ -129,47 +173,6 @@ export const matchTargetAcrossIndexRange = (params: {
     }
   }
   return null
-}
-
-export const deriveAddressBatch = (params: {
-  mnemonic: string
-  pathTemplate?: string
-  startIndex?: number
-  count: number
-  passphrase?: string
-}): DerivedIndexedAddress[] => {
-  const normalizedMnemonic: string = normalizeMnemonic(params.mnemonic)
-  if (!isChecksumValidAnyLanguage(normalizedMnemonic)) {
-    throw new Error('Invalid BIP-39 mnemonic phrase')
-  }
-
-  const template: string =
-    params.pathTemplate?.trim() || DEFAULT_PATH_TEMPLATE
-  if (!isValidPathTemplate(template)) {
-    throw new Error(
-      "Invalid path template. Use m/44'/60'/0'/0/{i} or a standard BIP-44 EVM path."
-    )
-  }
-
-  const seed = mnemonicToSeedSync(normalizedMnemonic, params.passphrase || '')
-  const hdKey = HDKey.fromMasterSeed(seed)
-  const start: number = Math.max(0, params.startIndex ?? 0)
-  const results: DerivedIndexedAddress[] = []
-
-  for (let i = 0; i < params.count; i += 1) {
-    const currentIndex: number = start + i
-    const resolvedPath: string = resolvePathFromTemplate(template, currentIndex)
-    const account = hdKeyToAccount(hdKey, {
-      path: resolvedPath as `m/44'/60'/${string}`,
-    })
-    results.push({
-      index: currentIndex,
-      address: account.address,
-      path: resolvedPath,
-    })
-  }
-
-  return results
 }
 
 export const previewDerivation = (

@@ -40,6 +40,7 @@ export interface UnifiedWalletRow {
   chain: string
   derivationPath: string
   hasSecret: boolean
+  isSeedWallet: boolean
   isTracked: boolean
   createdAt: string
 }
@@ -106,10 +107,11 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     const key = `${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`
     const match = trackedAddresses.find((t) => t.chain.toLowerCase() === w.chain.toLowerCase() && t.address.trim().toLowerCase() === w.address.trim().toLowerCase())
     const path = w.derivationPath || match?.derivationPath || "m/44'/60'/0'/0/0"
+    const isSeedWallet = Boolean(w.hasSecret && !path.startsWith('watch:') && path !== 'vanity/secp256k1')
     map.set(key, {
       rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label,
-      batchTag: extractBatchTag(w.label, false, path), address: w.address, chain: w.chain,
-      derivationPath: path, hasSecret: w.hasSecret, isTracked: Boolean(match?.tracked), createdAt: w.createdAt,
+      batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address, chain: w.chain,
+      derivationPath: path, hasSecret: w.hasSecret, isSeedWallet, isTracked: Boolean(match?.tracked), createdAt: w.createdAt,
     })
   }
   for (const t of trackedAddresses) {
@@ -119,7 +121,7 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label,
         batchTag: extractBatchTag(t.label, true, path), address: t.address, chain: t.chain,
-        derivationPath: path, hasSecret: false, isTracked: t.tracked, createdAt: t.createdAt,
+        derivationPath: path, hasSecret: false, isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt,
       })
     }
   }

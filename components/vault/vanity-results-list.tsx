@@ -1,7 +1,7 @@
-// components/vault/vanity-results-list.tsx — Discovered Matches table with Balance status dot, Check selected (max 20, 60/hr cap), funded pinning, and Add to watchlist
+// components/vault/vanity-results-list.tsx — Discovered Matches table with sticky toolbar/header, table-fixed, single-row 15s reveal, and balance checks
 'use client'
 
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, CheckCircle2, PlusCircle, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
@@ -37,12 +37,29 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
   const rpcUrls = useWalletStore(selectRpcUrls)
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [revealedId, setRevealedId] = useState<string | null>(null)
   const [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
   const [chain, setChain] = useState<string>('ethereum')
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
   const [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false)
   const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining())
   const [statusNote, setStatusNote] = useState<string | null>(null)
+  const [toolbarHeight, setToolbarHeight] = useState<number>(64)
+  const toolbarRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const el = toolbarRef.current
+    if (!el) return
+    const updateHeight = (): void => {
+      const h = Math.ceil(el.getBoundingClientRect().height)
+      if (h > 0) setToolbarHeight(h)
+    }
+    updateHeight()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => updateHeight())
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [results.length, statusNote])
 
   const rowKeyFor = useCallback((addr: string): string => `${chain.toLowerCase()}:${addr.toLowerCase()}`, [chain])
 
@@ -81,7 +98,6 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
         updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null,
       },
     }))
-    // Strictly public address only — never privateKey
     const nextState = await fetchAddressBalanceQueued({ address: item.address, chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache })
     setBalances((prev) => ({ ...prev, [rk]: nextState }))
   }, [chain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor])
@@ -127,10 +143,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
   if (results.length === 0) return null
   const top20 = sortedResults.slice(0, MAX_CHECK_PER_CLICK)
   const allTopSelected = top20.length > 0 && top20.every((r) => selectedIds.has(r.id))
+  const stickyHeaderStyle = { top: 'calc(3.5rem + var(--vanity-toolbar-h, 64px))' }
 
   return (
-    <section className="border border-slate-800 bg-slate-900/60 rounded-lg overflow-hidden">
-      <div className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-950/95 border-b border-slate-800">
+    <section style={{ ['--vanity-toolbar-h' as string]: `${toolbarHeight}px` }} className="border border-slate-800 bg-slate-900/60 rounded-lg">
+      <div ref={toolbarRef} className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-950 border-b border-slate-700 rounded-t-lg">
         <div className="flex flex-wrap items-center gap-2.5">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <h3 className="text-sm font-semibold text-slate-100">Discovered Matches ({results.length})</h3>
@@ -150,25 +167,35 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
           </button>
           <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(false)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded cursor-pointer"><PlusCircle className="w-3.5 h-3.5" /><span>Save to Vault ({selectedIds.size})</span></button>
           <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(true)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 rounded cursor-pointer"><BookmarkPlus className="w-3.5 h-3.5 text-sky-400" /><span>Add to watchlist</span></button>
-          <button type="button" onClick={() => { setSelectedIds(new Set()); onClearResults() }} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-slate-900 border border-slate-800 hover:bg-rose-950/40 rounded cursor-pointer"><Trash2 className="w-3.5 h-3.5" /><span>Clear</span></button>
+          <button type="button" onClick={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-slate-900 border border-slate-800 hover:bg-rose-950/40 rounded cursor-pointer"><Trash2 className="w-3.5 h-3.5" /><span>Clear</span></button>
         </div>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse">
-          <thead>
-            <tr className="border-b border-slate-800 bg-slate-950/70 text-xs font-medium text-slate-400">
-              <th className="py-2.5 px-3 w-9"><input type="checkbox" checked={allTopSelected} onChange={() => setSelectedIds(allTopSelected ? new Set() : new Set(top20.map((r) => r.id)))} title="Select up to 20 rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-              <th className="py-2.5 px-3">Matched Address &amp; Rule</th><th className="py-2.5 px-3">Attempts</th><th className="py-2.5 px-3">Time</th><th className="py-2.5 px-3">Balance</th><th className="py-2.5 px-3">Private Key (In-Memory Only)</th><th className="py-2.5 px-3 text-right">Actions</th>
+        <table className="w-full min-w-[780px] table-fixed text-left border-collapse">
+          <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
+            <tr>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-10"><input type="checkbox" checked={allTopSelected} onChange={() => setSelectedIds(allTopSelected ? new Set() : new Set(top20.map((r) => r.id)))} title="Select up to 20 rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-[260px]">Matched Address &amp; Rule</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-24">Attempts</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-20">Time</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-32">Balance</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-44">Private Key (In-Memory)</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-44 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/80">
             {sortedResults.map((item) => (
-              <VanityResultTableRow key={item.id} item={item} selected={selectedIds.has(item.id)} balance={resolvedBalances[rowKeyFor(item.address)]} isGeneratorRunning={isGeneratorRunning} remainingChecks={remainingChecks} onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })} onCheckRow={(m) => void handleCheckRow(m)} />
+              <VanityResultTableRow
+                key={item.id} item={item} selected={selectedIds.has(item.id)} isRevealed={revealedId === item.id}
+                balance={resolvedBalances[rowKeyFor(item.address)]} isGeneratorRunning={isGeneratorRunning} remainingChecks={remainingChecks}
+                onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })}
+                onToggleReveal={(id) => setRevealedId((prev) => (prev === id ? null : id))} onHideReveal={() => setRevealedId(null)} onCheckRow={(m) => void handleCheckRow(m)}
+              />
             ))}
           </tbody>
         </table>
       </div>
-      <div className="px-4 py-2.5 bg-slate-950/80 border-t border-slate-800 flex items-center gap-2 text-xs text-sky-300/90">
+      <div className="px-4 py-2.5 bg-slate-950/80 border-t border-slate-800 rounded-b-lg flex items-center gap-2 text-xs text-sky-300/90">
         <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
         <span>Balance checks query public addresses only via the hardened RPC queue. Private keys never leave memory unless saved to Vault.</span>
       </div>

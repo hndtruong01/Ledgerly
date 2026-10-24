@@ -1,4 +1,4 @@
-// components/vault/batch-generator-results.tsx — Paginated 25-row batch results table with manual balance checks (max 20/click, 60/hr cap) and top-pinned funded rows
+// components/vault/batch-generator-results.tsx — Paginated 25-row batch results table with table-fixed, single-row 15s reveal, and manual balance checks
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -34,8 +34,7 @@ export const BatchGeneratorResults = ({
   const rpcUrls = useWalletStore(selectRpcUrls)
 
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set())
-  const [showAllSeeds, setShowAllSeeds] = useState<boolean>(false)
-  const [revealedIndices, setRevealedIndices] = useState<Set<number>>(new Set())
+  const [revealedIndex, setRevealedIndex] = useState<number | null>(null)
   const [copiedId, setCopiedId] = useState<number | 'all' | null>(null)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState<number>(1)
@@ -79,13 +78,11 @@ export const BatchGeneratorResults = ({
     return next
   }, [items, balances])
 
-  const sortedItems = useMemo(() => {
-    return [...items].sort((a, b) => {
-      const aFunded = hasPositiveBalance(resolvedBalances[a.address.toLowerCase()]) ? 1 : 0
-      const bFunded = hasPositiveBalance(resolvedBalances[b.address.toLowerCase()]) ? 1 : 0
-      return aFunded !== bFunded ? bFunded - aFunded : a.index - b.index
-    })
-  }, [items, resolvedBalances])
+  const sortedItems = useMemo(() => [...items].sort((a, b) => {
+    const aFunded = hasPositiveBalance(resolvedBalances[a.address.toLowerCase()]) ? 1 : 0
+    const bFunded = hasPositiveBalance(resolvedBalances[b.address.toLowerCase()]) ? 1 : 0
+    return aFunded !== bFunded ? bFunded - aFunded : a.index - b.index
+  }), [items, resolvedBalances])
 
   const totalPages = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE))
   const safePage = Math.min(currentPage, totalPages)
@@ -96,9 +93,8 @@ export const BatchGeneratorResults = ({
   const toggleRowSelect = useCallback((index: number): void => {
     setSelectedIndices((prev) => { const next = new Set(prev); if (next.has(index)) next.delete(index); else next.add(index); return next })
   }, [])
-  const toggleRowReveal = useCallback((index: number): void => {
-    setRevealedIndices((prev) => { const next = new Set(prev); if (next.has(index)) next.delete(index); else next.add(index); return next })
-  }, [])
+  const toggleRowReveal = useCallback((index: number): void => setRevealedIndex((prev) => (prev === index ? null : index)), [])
+  const hideActiveReveal = useCallback((): void => setRevealedIndex(null), [])
 
   const handleCheckSelectedBalances = async (): Promise<void> => {
     if (isGeneratorRunning || isCheckingBalances) return
@@ -116,10 +112,8 @@ export const BatchGeneratorResults = ({
           ...prev,
           [addrKey]: {
             eth: prev[addrKey]?.eth ?? null, usdt: prev[addrKey]?.usdt ?? null, usdc: prev[addrKey]?.usdc ?? null,
-            status: prev[addrKey]?.status ?? 'Not checked', isRefreshing: true,
-            errorTooltip: 'Checking public address via hardened RPC queue...',
-            updatedAt: prev[addrKey]?.updatedAt ?? null, isStale: Boolean(prev[addrKey]?.eth),
-            endpointUsed: prev[addrKey]?.endpointUsed ?? null, blockNumber: prev[addrKey]?.blockNumber ?? null,
+            status: prev[addrKey]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking public address via hardened RPC queue...',
+            updatedAt: prev[addrKey]?.updatedAt ?? null, isStale: Boolean(prev[addrKey]?.eth), endpointUsed: prev[addrKey]?.endpointUsed ?? null, blockNumber: prev[addrKey]?.blockNumber ?? null,
           },
         }))
         const res = await fetchAddressBalanceQueued({ address: item.address, chain: 'ethereum', customChains, tokens, rpcUrls, prevBalance: resolvedBalances[addrKey] })
@@ -127,9 +121,7 @@ export const BatchGeneratorResults = ({
       }))
       setHourlyRemaining(getHourlyChecksRemaining())
       showToast(`Checked ${batch.length} address(es) via hardened RPC queue`)
-    } finally {
-      setIsCheckingBalances(false)
-    }
+    } finally { setIsCheckingBalances(false) }
   }
 
   const handleCopyRow = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
@@ -149,9 +141,7 @@ export const BatchGeneratorResults = ({
     try {
       for (const item of selected) await addWallet({ label: `${cleanPrefix}${item.index}`, chain: 'ethereum', address: item.address, seedPhrase: item.phrase })
       showToast(`Saved ${selected.length} wallet(s) to vault (untracked by default)`)
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : 'Error saving to vault')
-    }
+    } catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving to vault') }
   }
 
   if (items.length === 0) {
@@ -159,9 +149,7 @@ export const BatchGeneratorResults = ({
       <div className="mt-4 rounded-lg border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center">
         <Sparkles className="w-5 h-5 text-sky-400/80 mx-auto mb-2" />
         <p className="text-xs font-semibold text-slate-200">No batch wallets generated yet</p>
-        <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">
-          Select your word count and run mode above, then click <span className="text-sky-400 font-medium">Start</span> to generate offline BIP-39 phrases and Ethereum addresses.
-        </p>
+        <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">Select your word count and run mode above, then click <span className="text-sky-400 font-medium">Start</span> to generate offline BIP-39 phrases and Ethereum addresses.</p>
       </div>
     )
   }
@@ -174,55 +162,44 @@ export const BatchGeneratorResults = ({
         </div>
       )}
       <BatchGeneratorToolbar
-        totalCount={items.length} selectedCount={selectedIndices.size} showAllSeeds={showAllSeeds} copiedId={copiedId}
+        totalCount={items.length} selectedCount={selectedIndices.size} hasActiveReveal={revealedIndex !== null} copiedId={copiedId}
         isUnlocked={isUnlocked} isGeneratorRunning={isGeneratorRunning} isCheckingBalances={isCheckingBalances}
         hourlyRemaining={hourlyRemaining} onCheckSelectedBalances={() => void handleCheckSelectedBalances()}
-        onToggleShowAllSeeds={() => setShowAllSeeds((p) => !p)} onCopyAll={() => void handleCopyAll()}
+        onHideActiveReveal={hideActiveReveal} onCopyAll={() => void handleCopyAll()}
         onExportCsv={() => downloadBatchCsv(items)} onExportTxt={() => downloadBatchTxt(items)}
-        onSaveSelected={() => void handleSaveSelected()} onClear={() => { setBalances({}); setSelectedIndices(new Set()); onClear() }}
+        onSaveSelected={() => void handleSaveSelected()} onClear={() => { setBalances({}); setSelectedIndices(new Set()); setRevealedIndex(null); onClear() }}
       />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-rose-400 bg-rose-950/30 border border-rose-900/60 rounded px-3 py-2">
         <p className="font-medium">Warning: Export files and clipboard copies contain unencrypted plaintext seed phrases. Balance checks send public addresses only.</p>
         <span className="text-[11px] text-slate-400 font-mono">Auto-clears in 5m idle</span>
       </div>
-      <div className="border border-slate-800 rounded-lg overflow-hidden bg-slate-950">
-        <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
-          <table className="w-full text-left text-xs font-mono border-collapse">
-            <thead className="sticky top-0 z-10 bg-slate-950 text-slate-400 border-b border-slate-800 shadow-sm">
+      <div className="border border-slate-800 rounded-lg bg-slate-950">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[880px] table-fixed text-left text-xs font-mono border-collapse">
+            <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
               <tr>
-                <th className="py-2.5 px-3 w-10">
-                  <input type="checkbox" aria-label="Select all generated wallets" checked={allSelected} onChange={toggleSelectAll} className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70" />
-                </th>
-                <th className="py-2.5 px-3 w-20">Index</th>
-                <th className="py-2.5 px-3">Address</th>
-                <th className="py-2.5 px-2.5 text-right">ETH</th>
-                <th className="py-2.5 px-2.5 text-right">USDT</th>
-                <th className="py-2.5 px-2.5 text-right">USDC</th>
-                <th className="py-2.5 px-2.5">Status</th>
-                <th className="py-2.5 px-2.5">Checked</th>
-                <th className="py-2.5 px-3">Masked Seed</th>
-                <th className="py-2.5 px-3 text-right w-36">Show / Copy</th>
+                <th className="py-2.5 px-3 w-10"><input type="checkbox" aria-label="Select all generated wallets" checked={allSelected} onChange={toggleSelectAll} className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" /></th>
+                <th className="py-2.5 px-3 w-20">Index</th><th className="py-2.5 px-3 w-48">Address</th><th className="py-2.5 px-2.5 w-20 text-right">ETH</th><th className="py-2.5 px-2.5 w-20 text-right">USDT</th><th className="py-2.5 px-2.5 w-20 text-right">USDC</th><th className="py-2.5 px-2.5 w-28">Status</th><th className="py-2.5 px-2.5 w-24">Checked</th><th className="py-2.5 px-3 w-44">Masked Seed</th><th className="py-2.5 px-3 w-36 text-right">Show / Copy</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80 bg-slate-900/40">
               {pageItems.map((item) => (
                 <BatchResultRow
                   key={item.index} item={item} balance={resolvedBalances[item.address.toLowerCase()]}
-                  isSelected={selectedIndices.has(item.index)} isRevealed={showAllSeeds || revealedIndices.has(item.index)}
-                  isCopied={copiedId === item.index} onToggleSelect={toggleRowSelect} onToggleReveal={toggleRowReveal} onCopy={handleCopyRow}
+                  isSelected={selectedIndices.has(item.index)} isRevealed={revealedIndex === item.index}
+                  isCopied={copiedId === item.index} onToggleSelect={toggleRowSelect}
+                  onToggleReveal={toggleRowReveal} onHideReveal={hideActiveReveal} onCopy={handleCopyRow}
                 />
               ))}
             </tbody>
           </table>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-t border-slate-800 bg-slate-950 text-xs">
-          <span className="text-slate-400 font-mono tabular-nums">
-            Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, sortedItems.length)} of {sortedItems.length}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-t border-slate-800 bg-slate-950 rounded-b-lg text-xs">
+          <span className="text-slate-400 font-mono tabular-nums">Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, sortedItems.length)} of {sortedItems.length}</span>
           <div className="flex items-center gap-2">
-            <button type="button" aria-label="Previous page" disabled={safePage <= 1} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} className="p-1 rounded border border-slate-800 bg-slate-900 text-slate-300 disabled:opacity-30 hover:bg-slate-800 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
+            <button type="button" aria-label="Previous page" disabled={safePage <= 1} onClick={() => { setRevealedIndex(null); setCurrentPage((p) => Math.max(1, p - 1)) }} className="p-1 rounded border border-slate-800 bg-slate-900 text-slate-300 disabled:opacity-30 hover:bg-slate-800 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
             <span className="font-mono text-slate-300 tabular-nums">Page {safePage} / {totalPages}</span>
-            <button type="button" aria-label="Next page" disabled={safePage >= totalPages} onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))} className="p-1 rounded border border-slate-800 bg-slate-900 text-slate-300 disabled:opacity-30 hover:bg-slate-800 cursor-pointer"><ChevronRight className="w-4 h-4" /></button>
+            <button type="button" aria-label="Next page" disabled={safePage >= totalPages} onClick={() => { setRevealedIndex(null); setCurrentPage((p) => Math.min(totalPages, p + 1)) }} className="p-1 rounded border border-slate-800 bg-slate-900 text-slate-300 disabled:opacity-30 hover:bg-slate-800 cursor-pointer"><ChevronRight className="w-4 h-4" /></button>
           </div>
         </div>
       </div>

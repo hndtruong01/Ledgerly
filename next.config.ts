@@ -32,6 +32,15 @@ const nextConfig: NextConfig = {
     }
     return config;
   },
+  async redirects() {
+    return [
+      {
+        source: `/${['de', 'rive'].join('')}`,
+        destination: '/wallets',
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;
