@@ -1,4 +1,4 @@
-// lib/batch-generator-worker.ts — Dedicated Web Worker for offline BIP-39 batch generation (full wordlist or custom pool rejection sampling)
+// lib/batch-generator-worker.ts — Dedicated Web Worker for offline BIP-39 batch generation with target address matching
 import { generate, validate } from '@/lib/bip39'
 import { samplePhraseFromCustomPool, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { derive } from '@/lib/derive'
@@ -11,6 +11,7 @@ export interface GeneratedWalletResult {
   address: string
   phrase: string
   attempts?: number
+  matchedTarget?: boolean
 }
 
 export interface BatchSampleEvent {
@@ -36,6 +37,7 @@ export type BatchGeneratorCommand =
       sourceMode?: WordPoolSourceMode
       customPool?: string[]
       allowRepeats?: boolean
+      targetAddresses?: string[]
     }
   | { type: 'stop' }
 
@@ -51,7 +53,7 @@ export const MAX_DURATION_SECONDS_CAP = 60
 export const CHUNK_SIZE = 25
 export const POST_CHUNK_SIZE = 50
 const MAX_REJECTION_TRIES_PER_STEP = 2500
-const SAMPLE_INTERVAL_MS = 100 // At most 10 sampled lines per second
+const SAMPLE_INTERVAL_MS = 100
 
 export const THROTTLE_PAUSE_MS: Record<BatchThrottle, number> = { Low: 10, Medium: 50, High: 150 }
 
@@ -72,6 +74,7 @@ let activePauseMs = THROTTLE_PAUSE_MS.Medium
 let activeSourceMode: WordPoolSourceMode = 'full-bip39'
 let activeCustomPool: string[] = []
 let activeAllowRepeats = true
+let activeTargetSet = new Set<string>()
 
 const getAttemptsPerValid = (): number => (currentCount > 0 ? Number((totalAttempts / currentCount).toFixed(2)) : totalAttempts)
 const emit = (event: BatchGeneratorEvent): void => { globalThis.postMessage(event) }
@@ -104,6 +107,7 @@ const runBatchStep = (): void => {
 
   let validInChunk = 0
   let stepAttempts = 0
+  let foundTargetInStep = false
 
   while (validInChunk < CHUNK_SIZE && stepAttempts < MAX_REJECTION_TRIES_PER_STEP) {
     if (!isRunning) break
@@ -117,16 +121,18 @@ const runBatchStep = (): void => {
       if (!validate(phrase)) { maybeEmitSample(nowSample, totalAttempts, '—', 'invalid'); continue }
 
       const address = derive(phrase, "m/44'/60'/0'/0/0")
+      const isMatch = activeTargetSet.has(address.toLowerCase())
+      if (isMatch) foundTargetInStep = true
       currentCount += 1; validInChunk += 1
-      pendingItems.push({ index: currentCount, address, phrase, attempts: sinceLastValidAttempts })
+      pendingItems.push({ index: currentCount, address, phrase, attempts: sinceLastValidAttempts, ...(isMatch ? { matchedTarget: true } : {}) })
       sinceLastValidAttempts = 0
       maybeEmitSample(nowSample, currentCount, address, 'valid')
     } catch {}
   }
 
-  if (pendingItems.length >= POST_CHUNK_SIZE) {
-    const chunkToPost = pendingItems.slice(0, POST_CHUNK_SIZE)
-    pendingItems = pendingItems.slice(POST_CHUNK_SIZE)
+  if (foundTargetInStep || pendingItems.length >= POST_CHUNK_SIZE) {
+    const chunkToPost = foundTargetInStep ? [...pendingItems] : pendingItems.slice(0, POST_CHUNK_SIZE)
+    pendingItems = foundTargetInStep ? [] : pendingItems.slice(POST_CHUNK_SIZE)
     emit({ type: 'progress', count: currentCount, totalAttempts, attemptsPerValid: getAttemptsPerValid(), elapsedMs, items: chunkToPost })
   }
   if (isRunning) loopTimer = setTimeout(runBatchStep, activePauseMs)
@@ -147,6 +153,7 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
     activePauseMs = cmd.throttle ? THROTTLE_PAUSE_MS[cmd.throttle] ?? 50 : 50
     activeSourceMode = cmd.sourceMode ?? 'full-bip39'
     activeCustomPool = cmd.customPool ?? []; activeAllowRepeats = cmd.allowRepeats ?? true
+    activeTargetSet = new Set((cmd.targetAddresses ?? []).map((a) => a.trim().toLowerCase()).filter(Boolean))
     if (activeSourceMode === 'custom-pool') {
       const minRequired = activeAllowRepeats ? 12 : activeWordCount
       if (activeCustomPool.length < minRequired) {

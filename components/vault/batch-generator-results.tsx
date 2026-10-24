@@ -22,10 +22,7 @@ export interface BatchGeneratorResultsProps {
 }
 
 export const BatchGeneratorResults = ({
-  items,
-  isGeneratorRunning = false,
-  labelPrefix = 'Batch-Wallet-',
-  onClear,
+  items, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', onClear,
 }: BatchGeneratorResultsProps): React.ReactElement => {
   const addWallet = useWalletStore((state) => state.addWallet)
   const isUnlocked = useWalletStore((state) => state.isUnlocked)
@@ -79,6 +76,9 @@ export const BatchGeneratorResults = ({
   }, [items, balances])
 
   const sortedItems = useMemo(() => [...items].sort((a, b) => {
+    const aMatched = a.matchedTarget ? 1 : 0
+    const bMatched = b.matchedTarget ? 1 : 0
+    if (aMatched !== bMatched) return bMatched - aMatched
     const aFunded = hasPositiveBalance(resolvedBalances[a.address.toLowerCase()]) ? 1 : 0
     const bFunded = hasPositiveBalance(resolvedBalances[b.address.toLowerCase()]) ? 1 : 0
     return aFunded !== bFunded ? bFunded - aFunded : a.index - b.index

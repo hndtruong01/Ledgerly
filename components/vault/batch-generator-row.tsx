@@ -1,4 +1,4 @@
-// components/vault/batch-generator-row.tsx — Memoized row for batch generated wallets with fixed seed column and row-attached 15s Reveal panel
+// components/vault/batch-generator-row.tsx — Memoized row for batch generated wallets with fixed seed column, match badge, and row-attached 15s Reveal panel
 'use client'
 
 import React from 'react'
@@ -39,17 +39,11 @@ const formatTimeOnly = (iso: string | null | undefined): string => {
 }
 
 export const BatchResultRow = React.memo(function BatchResultRow({
-  item,
-  balance,
-  isSelected,
-  isRevealed,
-  isCopied,
-  onToggleSelect,
-  onToggleReveal,
-  onHideReveal,
-  onCopy,
+  item, balance, isSelected, isRevealed, isCopied,
+  onToggleSelect, onToggleReveal, onHideReveal, onCopy,
 }: BatchResultRowProps): React.ReactElement {
   const isFunded = hasPositiveBalance(balance)
+  const isMatched = Boolean(item.matchedTarget)
   const status: ShortBalanceStatus = balance?.status ?? 'Not checked'
   const isStale = Boolean(balance?.isStale)
   const wordCount = item.phrase.trim().split(/\s+/).length
@@ -58,25 +52,30 @@ export const BatchResultRow = React.memo(function BatchResultRow({
     <>
       <tr
         className={`h-10 hover:bg-slate-800/40 transition-colors motion-reduce:transition-none ${
-          isFunded
-            ? 'bg-emerald-950/30 border-l-2 border-l-emerald-400'
-            : isSelected
-              ? 'bg-sky-950/20'
-              : ''
+          isMatched
+            ? 'bg-emerald-950/50 border-l-2 border-l-emerald-400'
+            : isFunded
+              ? 'bg-emerald-950/30 border-l-2 border-l-emerald-400'
+              : isSelected
+                ? 'bg-sky-950/20'
+                : ''
         }`}
       >
         <td className="py-2 px-3 w-10">
           <input
-            type="checkbox"
-            aria-label={`Select wallet #${item.index}`}
-            checked={isSelected}
+            type="checkbox" aria-label={`Select wallet #${item.index}`} checked={isSelected}
             onChange={() => onToggleSelect(item.index)}
             className={`rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer ${FOCUS_RING}`}
           />
         </td>
         <td className="py-2 px-3 w-20 text-slate-400 font-mono tabular-nums text-xs whitespace-nowrap truncate">
           <span>#{item.index}</span>
-          {isFunded && (
+          {isMatched && (
+            <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[10px] font-bold bg-emerald-500/30 text-emerald-200 border border-emerald-400/70 rounded">
+              MATCH
+            </span>
+          )}
+          {!isMatched && isFunded && (
             <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 rounded">
               Funded
             </span>
@@ -122,16 +121,13 @@ export const BatchResultRow = React.memo(function BatchResultRow({
               <span>Revealed below</span>
             </span>
           ) : (
-            <span className="text-slate-500 select-none">
-              •••• •••• •••• ({wordCount}w)
-            </span>
+            <span className="text-slate-500 select-none">•••• •••• •••• ({wordCount}w)</span>
           )}
         </td>
         <td className="py-2 px-3 w-36 text-right whitespace-nowrap">
           <div className="inline-flex items-center justify-end gap-1.5">
             <button
-              type="button"
-              onClick={() => onToggleReveal(item.index)}
+              type="button" onClick={() => onToggleReveal(item.index)}
               className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] rounded border cursor-pointer ${FOCUS_RING} ${
                 isRevealed
                   ? 'text-amber-200 bg-amber-950/60 border-amber-500/60 hover:bg-amber-900/50'
@@ -143,8 +139,7 @@ export const BatchResultRow = React.memo(function BatchResultRow({
               <span>{isRevealed ? 'Hide' : 'Reveal'}</span>
             </button>
             <button
-              type="button"
-              onClick={() => onCopy(item)}
+              type="button" onClick={() => onCopy(item)}
               className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer ${FOCUS_RING}`}
             >
               {isCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
