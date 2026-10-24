@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import { downloadBatchCsv, downloadBatchTxt } from '@/lib/batch-export'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
-import { consumeHourlyChecks, getAllChains, getCachedWalletBalance, getHourlyChecksRemaining, resolveChainConfig } from '@/lib/rpc'
+import { getAllChains, getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight, resolveChainConfig } from '@/lib/rpc'
 import { BatchResultRow } from '@/components/vault/batch-generator-row'
 import { BatchGeneratorToolbar, MAX_GENERATE_CHECK_PER_CLICK } from '@/components/vault/batch-generator-toolbar'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
@@ -26,6 +26,7 @@ export const BatchGeneratorResults = ({
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
 
   const [selectedChain, setSelectedChain] = useState<string>('ethereum')
+  const [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set()), [deletedIndices, setDeletedIndices] = useState<Set<number>>(new Set())
   const [revealedIndex, setRevealedIndex] = useState<number | null>(null), [copiedId, setCopiedId] = useState<number | 'all' | null>(null)
   const [toastMessage, setToastMessage] = useState<string | null>(null), [currentPage, setCurrentPage] = useState<number>(1)
@@ -93,27 +94,27 @@ export const BatchGeneratorResults = ({
   const toggleSelectPage = (): void => setSelectedIndices(allPageTopSelected ? new Set() : new Set(pageTop20.map((i) => i.index)))
   const toggleRowSelect = useCallback((index: number): void => { setSelectedIndices((prev) => { const n = new Set(prev); if (n.has(index)) n.delete(index); else n.add(index); return n }) }, [])
 
-  const checkSingleAddress = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
+  const checkSingleAddress = useCallback(async (item: GeneratedWalletResult, bypassCache: boolean = false): Promise<void> => {
     const rk = rowKeyFor(item.address)
     setBalances((prev) => ({ ...prev, [rk]: { eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null, status: prev[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking public address via hardened RPC queue...', updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null } }))
-    const res = await fetchAddressBalanceQueued({ address: item.address, chain: selectedChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk] })
+    const res = await fetchAddressBalanceQueued({ address: item.address, chain: selectedChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
     setBalances((prev) => ({ ...prev, [rk]: res }))
-  }, [selectedChain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor])
+    setHourlyRemaining(getHourlyChecksRemaining())
+  }, [selectedChain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, includeTokens])
 
   const handleCheckRow = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
-    if (isGeneratorRunning) return
-    const allowed = consumeHourlyChecks(1); setHourlyRemaining(getHourlyChecksRemaining())
-    if (allowed <= 0) { showToast('Hourly limit of 60 balance checks reached'); return }
-    await checkSingleAddress(item); setHourlyRemaining(getHourlyChecksRemaining())
-  }, [isGeneratorRunning, checkSingleAddress, showToast])
+    if (isGeneratorRunning || isAddressCheckInFlight(selectedChain, item.address)) return
+    if (getHourlyChecksRemaining() <= 0) { showToast('Hourly limit of 60 balance checks reached'); return }
+    await checkSingleAddress(item, true)
+  }, [isGeneratorRunning, selectedChain, checkSingleAddress, showToast])
 
   const handleCheckSelectedBalances = async (): Promise<void> => {
     if (isGeneratorRunning || isCheckingBalances) return
     const ticked = visibleItems.filter((i) => selectedIndices.has(i.index)).slice(0, MAX_GENERATE_CHECK_PER_CLICK); if (ticked.length === 0) return
-    const allowedCount = consumeHourlyChecks(ticked.length); setHourlyRemaining(getHourlyChecksRemaining())
-    if (allowedCount === 0) { showToast('Hourly limit of 60 balance checks reached'); return }
-    const batch = ticked.slice(0, allowedCount); setIsCheckingBalances(true)
-    try { await Promise.all(batch.map((item) => checkSingleAddress(item))); setHourlyRemaining(getHourlyChecksRemaining()); showToast(`Checked ${batch.length} address(es) on ${chainMeta.name}`) } finally { setIsCheckingBalances(false) }
+    const rem = getHourlyChecksRemaining()
+    if (rem <= 0) { showToast('Hourly limit of 60 balance checks reached'); return }
+    const batch = ticked.slice(0, rem); setIsCheckingBalances(true)
+    try { await Promise.all(batch.map((item) => checkSingleAddress(item, false))); setHourlyRemaining(getHourlyChecksRemaining()); showToast(`Checked ${batch.length} address(es) on ${chainMeta.name}`) } finally { setIsCheckingBalances(false) }
   }
 
   const persistRowToVault = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
@@ -157,9 +158,10 @@ export const BatchGeneratorResults = ({
       <div className="border border-slate-800 rounded-lg bg-slate-950">
         <BatchGeneratorToolbar
           toolbarRef={toolbarRef} totalCount={visibleItems.length} selectedCount={selectedIndices.size} selectedChain={selectedChain} chains={chains}
-          hasActiveReveal={revealedIndex !== null} copiedId={copiedId} isUnlocked={isUnlocked} isGeneratorRunning={isGeneratorRunning}
+          includeTokens={includeTokens} hasActiveReveal={revealedIndex !== null} copiedId={copiedId} isUnlocked={isUnlocked} isGeneratorRunning={isGeneratorRunning}
           isCheckingBalances={isCheckingBalances} hourlyRemaining={hourlyRemaining}
-          onSelectChain={(c) => { setSelectedChain(c); setRevealedIndex(null) }} onCheckSelectedBalances={() => void handleCheckSelectedBalances()} onHideActiveReveal={() => setRevealedIndex(null)}
+          onSelectChain={(c) => { setSelectedChain(c); setRevealedIndex(null) }} onToggleIncludeTokens={setIncludeTokens}
+          onCheckSelectedBalances={() => void handleCheckSelectedBalances()} onHideActiveReveal={() => setRevealedIndex(null)}
           onCopyAll={() => { void navigator.clipboard.writeText(visibleItems.map((i) => `${i.index}\t${i.address}\t${i.phrase}`).join('\n')); setCopiedId('all'); showToast(`Copied ${visibleItems.length} wallets`); setTimeout(() => setCopiedId(null), 2000) }}
           onExportCsv={() => downloadBatchCsv(visibleItems)} onExportTxt={() => downloadBatchTxt(visibleItems)} onSaveSelected={() => void handleSaveSelected()}
           onClear={() => { setBalances({}); setSelectedIndices(new Set()); setDeletedIndices(new Set()); setRevealedIndex(null); onClear() }}

@@ -1,20 +1,18 @@
-// components/vault/balances-table.tsx — Multi-chain table with token columns, batch loading, zero-balance filter, and total row
+// components/vault/balances-table.tsx — Multi-chain table with Include tokens toggle (default native only), Multicall3 aggregate3, and zero-balance filter
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Filter, RefreshCw } from 'lucide-react'
 import { BalanceRow, type TargetEntry } from '@/components/vault/balance-row'
-import { fetchErc20Balance, fetchNativeBalance, getAllChains, resolveChainConfig } from '@/lib/rpc'
 import {
-  selectCustomChains,
-  selectRpcUrls,
-  selectTokens,
-  selectTrackedAddresses,
-  selectWallets,
-  useWalletStore,
+  consumeAddressCheckQuota, dedupeAddressCheck, enqueueBalanceRequest,
+  fetchMulticall3TokenBalances, fetchNativeBalance, getAllChains, getEffectiveChainTokens, resolveChainConfig,
+} from '@/lib/rpc'
+import {
+  selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore,
 } from '@/store/wallets'
-import type { AddressChainBalanceRow, ChainConfig, Erc20TokenConfig, TokenBalanceEntry, TrackedAddress, Wallet } from '@/types/wallet'
+import type { AddressChainBalanceRow, ChainConfig, TokenBalanceEntry, TrackedAddress, Wallet } from '@/types/wallet'
 
 const collectTargets = (wallets: Wallet[], tracked: TrackedAddress[], chain: string): TargetEntry[] => {
   const list: TargetEntry[] = []
@@ -38,11 +36,15 @@ export const BalancesTable = (): React.ReactElement => {
 
   const [selectedChain, setSelectedChain] = useState<string>('all')
   const [hideZero, setHideZero] = useState<boolean>(false)
+  const [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [rowsState, setRowsState] = useState<Record<string, AddressChainBalanceRow>>({})
   const [isRefreshingAll, setIsRefreshingAll] = useState<boolean>(false)
 
   const allChains: ChainConfig[] = getAllChains(customChains)
-  const relevantTokens = useMemo(() => tokens.filter((t) => selectedChain === 'all' || t.chain === selectedChain), [tokens, selectedChain])
+  const relevantTokens = useMemo(
+    () => (includeTokens ? tokens.filter((t) => selectedChain === 'all' || t.chain === selectedChain) : []),
+    [tokens, selectedChain, includeTokens]
+  )
   const targets = useMemo(() => collectTargets(wallets, trackedAddresses, selectedChain), [wallets, trackedAddresses, selectedChain])
 
   const visibleTargets = useMemo(() => {
@@ -58,7 +60,7 @@ export const BalancesTable = (): React.ReactElement => {
 
   const refreshRow = useCallback(async (target: TargetEntry): Promise<void> => {
     const chainMeta = resolveChainConfig(target.chain, customChains)
-    const chainTokens = tokens.filter((t) => t.chain === target.chain)
+    const chainTokens = getEffectiveChainTokens(target.chain, tokens)
     setRowsState((prev) => ({
       ...prev,
       [target.rowKey]: {
@@ -68,24 +70,33 @@ export const BalancesTable = (): React.ReactElement => {
         status: 'loading', error: null, updatedAt: prev[target.rowKey]?.updatedAt ?? null,
       },
     }))
+
     try {
-      const [nativeResult, ...tokenResults] = await Promise.all([
-        fetchNativeBalance({ address: target.address, chain: target.chain, userRpcMap: rpcUrls, symbol: chainMeta.symbol }),
-        ...chainTokens.map(async (tok): Promise<TokenBalanceEntry> => {
-          try {
-            const formatted = await fetchErc20Balance({ walletAddress: target.address, token: tok, userRpcMap: rpcUrls })
-            return { tokenId: tok.id, symbol: tok.symbol, contractAddress: tok.contractAddress, formatted, error: null }
-          } catch (err: unknown) {
-            return { tokenId: tok.id, symbol: tok.symbol, contractAddress: tok.contractAddress, formatted: null, error: err instanceof Error ? err.message : 'Error' }
+      const rowResult = await dedupeAddressCheck(target.chain, target.address, includeTokens, async () => {
+        if (!consumeAddressCheckQuota(target.chain, target.address)) {
+          throw new Error('Hourly limit of 60 address checks reached')
+        }
+        return enqueueBalanceRequest(async () => {
+          const nativeResult = await fetchNativeBalance({ address: target.address, chain: target.chain, userRpcMap: rpcUrls, symbol: chainMeta.symbol })
+          let tokenResults: TokenBalanceEntry[] = []
+          if (includeTokens && chainTokens.length > 0) {
+            const tokenMap = await fetchMulticall3TokenBalances({ walletAddress: target.address, chain: target.chain, tokens: chainTokens, userRpcMap: rpcUrls })
+            tokenResults = chainTokens.map((tok): TokenBalanceEntry => {
+              const hit = tokenMap[tok.contractAddress.toLowerCase()] ?? tokenMap[tok.symbol.toUpperCase()]
+              return { tokenId: tok.id, symbol: tok.symbol, contractAddress: tok.contractAddress, formatted: hit ? hit.formatted : '0.0000', error: null }
+            })
           }
-        }),
-      ])
+          return { nativeResult, tokenResults }
+        })
+      })
+
       setRowsState((prev) => ({
         ...prev,
         [target.rowKey]: {
           rowKey: target.rowKey, targetId: target.targetId, label: target.label, address: target.address, chain: target.chain,
-          nativeSymbol: nativeResult.symbol, nativeFormatted: nativeResult.formatted, tokenBalances: tokenResults, status: 'success', error: null,
-          updatedAt: nativeResult.fetchedAt, endpointUsed: nativeResult.endpointUsed ?? nativeResult.rpcUrl, blockNumber: nativeResult.blockNumber ?? null, latencyMs: nativeResult.latencyMs ?? null,
+          nativeSymbol: rowResult.nativeResult.symbol, nativeFormatted: rowResult.nativeResult.formatted, tokenBalances: rowResult.tokenResults, status: 'success', error: null,
+          updatedAt: rowResult.nativeResult.fetchedAt, endpointUsed: rowResult.nativeResult.endpointUsed ?? rowResult.nativeResult.rpcUrl,
+          blockNumber: rowResult.nativeResult.blockNumber ?? null, latencyMs: rowResult.nativeResult.latencyMs ?? null,
         },
       }))
     } catch (err: unknown) {
@@ -98,21 +109,17 @@ export const BalancesTable = (): React.ReactElement => {
         },
       }))
     }
-  }, [customChains, tokens, rpcUrls])
+  }, [customChains, tokens, rpcUrls, includeTokens])
 
   const refreshAll = useCallback(async (): Promise<void> => {
-    if (targets.length === 0) return
+    if (targets.length === 0 || isRefreshingAll) return
     setIsRefreshingAll(true)
     try {
       await Promise.all(targets.map((t) => refreshRow(t)))
     } finally {
       setIsRefreshingAll(false)
     }
-  }, [targets, refreshRow])
-
-  useEffect(() => {
-    if (targets.length > 0) void refreshAll()
-  }, [targets.length, selectedChain, refreshAll])
+  }, [targets, isRefreshingAll, refreshRow])
 
   const totalNative = useMemo(() => visibleTargets.reduce((acc, t) => acc + (parseFloat(rowsState[t.rowKey]?.nativeFormatted || '0') || 0), 0), [visibleTargets, rowsState])
 
@@ -120,10 +127,14 @@ export const BalancesTable = (): React.ReactElement => {
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-4 p-5 border-b border-slate-800">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">Ethereum & Multi-Chain Balances</h2>
-          <p className="text-xs text-slate-400">Total addresses: <span className="font-mono text-sky-400">{targets.length}</span> · One-batch per-address query with ERC-20 columns</p>
+          <h2 className="text-lg font-semibold text-slate-100">Ethereum &amp; Multi-Chain Balances</h2>
+          <p className="text-xs text-slate-400">Total addresses: <span className="font-mono text-sky-400">{targets.length}</span> · Native check = 1 JSON-RPC batch POST; Include tokens = 1 Multicall3 aggregate3 eth_call</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+            <input type="checkbox" checked={includeTokens} onChange={(e) => setIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-0" />
+            <span>Include tokens</span>
+          </label>
           <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
             <input type="checkbox" checked={hideZero} onChange={(e) => setHideZero(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-0" />
             <Filter className="w-3.5 h-3.5 text-slate-400" />

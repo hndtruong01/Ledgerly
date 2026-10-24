@@ -1,7 +1,7 @@
 // components/layout/header.tsx — Top navigation bar with Home, Wallets, Wordlist, Recover, Vanity, Settings, and manual Sync
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { CloudOff, RefreshCw } from 'lucide-react'
@@ -12,10 +12,12 @@ export const Header = (): React.ReactElement => {
   const syncStatus = useWalletStore((state) => state.syncStatus)
   const syncError = useWalletStore((state) => state.syncError)
   const syncWithMongo = useWalletStore((state) => state.syncWithMongo)
+  const lastSyncedPathRef = useRef<string | null>(null)
 
   useEffect(() => {
-    // Do not make automatic network calls on Home ('/') load
-    if (pathname === '/') return
+    // Do not make automatic network calls on Home ('/') load, and guard against Strict Mode double calls
+    if (pathname === '/' || lastSyncedPathRef.current === pathname) return
+    lastSyncedPathRef.current = pathname
     void syncWithMongo()
   }, [pathname, syncWithMongo])
 

@@ -18,6 +18,7 @@ export const LAST_SYNC_STORAGE_KEY = 'ledgerly.last_sync_at'
 
 const inMemorySecretMap = new Map<string, WalletSecretPayload>()
 let activeMasterPassword: string | null = DEFAULT_VAULT_PASSWORD
+let inFlightSyncPromise: Promise<void> | null = null
 
 const recordLastSyncAt = (): void => { if (typeof window !== 'undefined') { try { window.localStorage.setItem(LAST_SYNC_STORAGE_KEY, new Date().toISOString()) } catch {} } }
 
@@ -72,16 +73,20 @@ export const useWalletStore = create<WalletStoreState>()(
       },
 
       syncWithMongo: async (): Promise<void> => {
-        set({ syncStatus: 'syncing', syncError: null })
-        try {
-          if (!get().hasUploadedInitialLocal) await get().uploadLocalAddressesOnce()
-          const [remoteDocs, remoteSettings] = await Promise.all([fetchRemoteAddresses(), fetchRemoteSettings()])
-          void syncOfflineBalanceSnapshotsToRemote(get().wallets, get().trackedAddresses, remoteDocs); recordLastSyncAt()
-          set((state) => {
-            const { nextWallets, nextTracked } = mergeRemoteDocsIntoState({ remoteDocs, wallets: state.wallets, trackedAddresses: state.trackedAddresses, encryptedSecrets: state.encryptedSecrets, hasInMemorySecret: (id) => inMemorySecretMap.has(id) })
-            return { wallets: nextWallets, trackedAddresses: nextTracked, customChains: remoteSettings.customChains.length > 0 ? remoteSettings.customChains : state.customChains, rpcUrls: mergeAllStoredRpcMapWithDefaults({ ...state.rpcUrls, ...remoteSettings.rpcUrls }), tokens: remoteSettings.tokens.length > 0 ? remoteSettings.tokens : state.tokens, syncStatus: 'online', syncError: null }
-          })
-        } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline localStorage mode' }) }
+        if (inFlightSyncPromise) return inFlightSyncPromise
+        inFlightSyncPromise = (async () => {
+          set({ syncStatus: 'syncing', syncError: null })
+          try {
+            if (!get().hasUploadedInitialLocal) await get().uploadLocalAddressesOnce()
+            const [remoteDocs, remoteSettings] = await Promise.all([fetchRemoteAddresses(), fetchRemoteSettings()])
+            void syncOfflineBalanceSnapshotsToRemote(get().wallets, get().trackedAddresses, remoteDocs); recordLastSyncAt()
+            set((state) => {
+              const { nextWallets, nextTracked } = mergeRemoteDocsIntoState({ remoteDocs, wallets: state.wallets, trackedAddresses: state.trackedAddresses, encryptedSecrets: state.encryptedSecrets, hasInMemorySecret: (id) => inMemorySecretMap.has(id) })
+              return { wallets: nextWallets, trackedAddresses: nextTracked, customChains: remoteSettings.customChains.length > 0 ? remoteSettings.customChains : state.customChains, rpcUrls: mergeAllStoredRpcMapWithDefaults({ ...state.rpcUrls, ...remoteSettings.rpcUrls }), tokens: remoteSettings.tokens.length > 0 ? remoteSettings.tokens : state.tokens, syncStatus: 'online', syncError: null }
+            })
+          } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline localStorage mode' }) }
+        })().finally(() => { inFlightSyncPromise = null })
+        return inFlightSyncPromise
       },
 
       addWallet: async (input: CreateWalletInput): Promise<Wallet> => {

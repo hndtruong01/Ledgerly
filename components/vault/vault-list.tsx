@@ -10,7 +10,7 @@ import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, clas
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
 import { MAX_WATCHLIST_WALLETS, WatchlistRefreshBar, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
 import { deriveNextIndexedWallet } from '@/lib/derive'
-import { getCachedWalletBalance, getWatchlistCooldownRemainingSec, markWatchlistRefreshStarted } from '@/lib/rpc'
+import { getCachedWalletBalance, getWatchlistCooldownRemainingSec, isAddressCheckInFlight, markWatchlistRefreshStarted } from '@/lib/rpc'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 import type { SoftDeletedWalletBatch } from '@/types/wallet'
 
@@ -27,6 +27,7 @@ export const VaultList = (): React.ReactElement => {
   const revealSecret = useWalletStore((s) => s.revealSecret)
 
   const [viewMode, setViewMode] = useState<'all' | 'watchlist'>('all')
+  const [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [searchQuery, setSearchQuery] = useState<string>(''), [batchFilter, setBatchFilter] = useState<string>('all')
   const [statusFilter, setStatusFilter] = useState<BalanceFilterStatus>('all'), [sortBy, setSortBy] = useState<BalanceSortField>('default')
   const [page, setPage] = useState<number>(1), [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
@@ -147,15 +148,18 @@ export const VaultList = (): React.ReactElement => {
   }, [revealSecret, wallets, addWallet])
 
   const checkSingleRow = useCallback(async (row: UnifiedWalletRow, bypassCache: boolean = false): Promise<RowBalanceState> => {
+    if (isAddressCheckInFlight(row.chain, row.address)) {
+      return fetchAddressBalanceQueued({ address: row.address, chain: row.chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[row.rowKey], bypassCache, includeTokens })
+    }
     setBalances((prev) => ({
       ...prev,
       [row.rowKey]: { eth: prev[row.rowKey]?.eth ?? null, usdt: prev[row.rowKey]?.usdt ?? null, usdc: prev[row.rowKey]?.usdc ?? null, status: prev[row.rowKey]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: prev[row.rowKey]?.errorTooltip ?? 'Checking via hardened RPC queue...', updatedAt: prev[row.rowKey]?.updatedAt ?? null, isStale: Boolean(prev[row.rowKey]?.eth), endpointUsed: prev[row.rowKey]?.endpointUsed ?? null, blockNumber: prev[row.rowKey]?.blockNumber ?? null },
     }))
-    const nextState = await fetchAddressBalanceQueued({ address: row.address, chain: row.chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[row.rowKey], bypassCache })
+    const nextState = await fetchAddressBalanceQueued({ address: row.address, chain: row.chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[row.rowKey], bypassCache, includeTokens })
     setBalances((prev) => ({ ...prev, [row.rowKey]: nextState }))
     if (nextState.snapshot) void updateAddressBalance({ id: row.walletId ?? row.trackedId, chain: row.chain, address: row.address, label: row.label, balance: nextState.snapshot })
     return nextState
-  }, [customChains, tokens, rpcUrls, resolvedBalances, updateAddressBalance])
+  }, [customChains, tokens, rpcUrls, resolvedBalances, updateAddressBalance, includeTokens])
 
   const handleCheckSelected = async (): Promise<void> => {
     if (isRefreshingBatch || isRefreshingWatchlist || getWatchlistCooldownRemainingSec() > 0) return
@@ -199,7 +203,8 @@ export const VaultList = (): React.ReactElement => {
       />
       <VaultListToolbar
         visibleCount={filteredAndSortedRows.length} totalCount={baseRows.length} selectedCount={selectedKeys.size} maxRefreshBatch={MAX_REFRESH_BATCH}
-        isRefreshingBatch={isRefreshingBatch} cooldownSec={cooldownSec} searchQuery={searchQuery} onSearchChange={(q) => { setSearchQuery(q); setPage(1) }}
+        isRefreshingBatch={isRefreshingBatch} cooldownSec={cooldownSec} includeTokens={includeTokens} onToggleIncludeTokens={setIncludeTokens}
+        searchQuery={searchQuery} onSearchChange={(q) => { setSearchQuery(q); setPage(1) }}
         batchFilter={batchFilter} batchTags={batchTags} onBatchFilterChange={(b) => { setBatchFilter(b); setPage(1) }} statusFilter={statusFilter}
         onStatusFilterChange={(f) => { setStatusFilter(f); setPage(1) }} sortBy={sortBy} onSortChange={setSortBy}
         onSelectAllMatching={() => setSelectedKeys(new Set(filteredAndSortedRows.map((r) => r.rowKey)))}

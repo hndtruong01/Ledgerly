@@ -3,7 +3,7 @@
 import type { ExplorerProxyResponse, ExplorerTransactionItem } from '@/lib/explorer-proxy'
 import {
   checkEndpointsCooldown, DEFAULT_RPC_TIMEOUT_MS, enqueueBalanceRequest, executeHardenedRpcCall,
-  fetchErc20BalanceDetails, fetchNativeBalance, formatDecimalAmount, getChainRpcUrls,
+  fetchMulticall3TokenBalances, fetchNativeBalance, formatDecimalAmount, getChainRpcUrls,
   isEndpointCoolingDown, isPublicEvmAddress, isRateLimitError, recordEndpoint429, recordEndpointSuccess, resolveChainConfig,
 } from '@/lib/rpc'
 import type { ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot } from '@/types/wallet'
@@ -93,13 +93,10 @@ export const inspectAddressOnChain = async (params: {
   const cleanAddr = params.address.trim()
   if (!isPublicEvmAddress(cleanAddr)) throw new Error('Enter a valid 0x40-hex EVM address')
   const chainMeta = resolveChainConfig(params.chain)
-  const chainTokens = params.tokens.filter((t) => t.chain.toLowerCase() === params.chain.toLowerCase())
-  const usdtTok = chainTokens.find((t) => t.symbol.toUpperCase() === 'USDT'), usdcTok = chainTokens.find((t) => t.symbol.toUpperCase() === 'USDC')
 
-  const [nativeRes, usdtRes, usdcRes, codeRes, nonceRes, txListResp, tokenTxResp, firstTxResp] = await Promise.all([
+  const [nativeRes, tokenMap, codeRes, nonceRes, txListResp, tokenTxResp, firstTxResp] = await Promise.all([
     enqueueBalanceRequest(() => fetchNativeBalance({ address: cleanAddr, chain: params.chain, userRpcMap: params.userRpcMap, symbol: chainMeta.symbol })),
-    usdtTok ? enqueueBalanceRequest(() => fetchErc20BalanceDetails({ walletAddress: cleanAddr, token: usdtTok, userRpcMap: params.userRpcMap })).catch(() => ({ raw: '0', formatted: '0.0000' })) : Promise.resolve({ raw: '0', formatted: '0.0000' }),
-    usdcTok ? enqueueBalanceRequest(() => fetchErc20BalanceDetails({ walletAddress: cleanAddr, token: usdcTok, userRpcMap: params.userRpcMap })).catch(() => ({ raw: '0', formatted: '0.0000' })) : Promise.resolve({ raw: '0', formatted: '0.0000' }),
+    enqueueBalanceRequest(() => fetchMulticall3TokenBalances({ walletAddress: cleanAddr, chain: params.chain, tokens: params.tokens, userRpcMap: params.userRpcMap })).catch(() => ({} as Record<string, { raw: string; formatted: string }>)),
     enqueueBalanceRequest(() => executeHardenedRpcCall({ chain: params.chain, method: 'eth_getCode', rpcParams: [cleanAddr, 'latest'], userRpcMap: params.userRpcMap })),
     enqueueBalanceRequest(() => executeHardenedRpcCall({ chain: params.chain, method: 'eth_getTransactionCount', rpcParams: [cleanAddr, 'latest'], userRpcMap: params.userRpcMap })),
     fetch(`/api/explorer?action=txlist&chain=${encodeURIComponent(params.chain)}&address=${encodeURIComponent(cleanAddr)}&offset=25&sort=desc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
@@ -107,6 +104,7 @@ export const inspectAddressOnChain = async (params: {
     fetch(`/api/explorer?action=txlist&chain=${encodeURIComponent(params.chain)}&address=${encodeURIComponent(cleanAddr)}&offset=1&sort=asc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
   ])
 
+  const usdtRes = tokenMap.USDT ?? { raw: '0', formatted: '0.0000' }, usdcRes = tokenMap.USDC ?? { raw: '0', formatted: '0.0000' }
   const codeClean = codeRes.resultHex.replace(/^0x/, ''), isContract = codeClean.length > 0 && !/^0+$/.test(codeClean)
   const bytecodeBytes = isContract ? Math.floor(codeClean.length / 2) : 0, txNonce = Number(BigInt(nonceRes.resultHex || '0x0'))
   const transactions = normalizeTxItems(txListResp.result, 18), tokenTransfers = normalizeTxItems(tokenTxResp.result, 6), firstAsc = normalizeTxItems(firstTxResp.result, 18)

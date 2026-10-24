@@ -1,4 +1,4 @@
-// components/vault/vanity-results-list.tsx — Discovered Matches table with sticky toolbar/header, table-fixed, single-row 15s reveal, and balance checks
+// components/vault/vanity-results-list.tsx — Discovered Matches table with sticky toolbar/header, Include tokens toggle, single-row 15s reveal, and balance checks
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -6,40 +6,31 @@ import { BookmarkPlus, CheckCircle2, PlusCircle, RefreshCw, ShieldCheck, Trash2 
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
-import { consumeHourlyChecks, getCachedWalletBalance, getHourlyChecksRemaining, SUPPORTED_CHAINS } from '@/lib/rpc'
+import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight, SUPPORTED_CHAINS } from '@/lib/rpc'
 import { patchRemoteAddress } from '@/lib/sync'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
 
 export interface VanityMatchEntry {
-  id: string
-  address: string
-  privateKey: `0x${string}`
-  matchedPattern: string
-  highlightRanges: Array<[number, number]>
-  attempts: number
-  elapsedMs: number
+  id: string; address: string; privateKey: `0x${string}`; matchedPattern: string
+  highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number
 }
 
 interface VanityResultsListProps {
-  results: VanityMatchEntry[]
-  isGeneratorRunning?: boolean
-  onClearResults: () => void
+  results: VanityMatchEntry[]; isGeneratorRunning?: boolean; onClearResults: () => void
 }
 
 const MAX_CHECK_PER_CLICK = 20
 
 export const VanityResultsList = ({ results, isGeneratorRunning = false, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
-  const addWallet = useWalletStore((s) => s.addWallet)
-  const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
-  const trackedAddresses = useWalletStore(selectTrackedAddresses)
-  const customChains = useWalletStore(selectCustomChains)
-  const tokens = useWalletStore(selectTokens)
-  const rpcUrls = useWalletStore(selectRpcUrls)
+  const addWallet = useWalletStore((s) => s.addWallet), toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
+  const trackedAddresses = useWalletStore(selectTrackedAddresses), customChains = useWalletStore(selectCustomChains)
+  const tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [revealedId, setRevealedId] = useState<string | null>(null)
   const [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
   const [chain, setChain] = useState<string>('ethereum')
+  const [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
   const [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false)
   const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining())
@@ -48,16 +39,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
   const toolbarRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    const el = toolbarRef.current
-    if (!el) return
-    const updateHeight = (): void => {
-      const h = Math.ceil(el.getBoundingClientRect().height)
-      if (h > 0) setToolbarHeight(h)
-    }
+    const el = toolbarRef.current; if (!el) return
+    const updateHeight = (): void => { const h = Math.ceil(el.getBoundingClientRect().height); if (h > 0) setToolbarHeight(h) }
     updateHeight()
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => updateHeight())
-    observer.observe(el)
+    const observer = new ResizeObserver(() => updateHeight()); observer.observe(el)
     return () => observer.disconnect()
   }, [results.length, statusNote])
 
@@ -71,10 +57,9 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
         const cached = getCachedWalletBalance(chain, r.address)
         if (cached) {
           next[rk] = {
-            eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc,
-            status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)',
-            updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh,
-            endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber,
+            eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK',
+            errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt,
+            isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber,
           }
         }
       }
@@ -98,38 +83,33 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
         updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null,
       },
     }))
-    const nextState = await fetchAddressBalanceQueued({ address: item.address, chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache })
+    const nextState = await fetchAddressBalanceQueued({ address: item.address, chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
     setBalances((prev) => ({ ...prev, [rk]: nextState }))
-  }, [chain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor])
+    setRemainingChecks(getHourlyChecksRemaining())
+  }, [chain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, includeTokens])
 
   const handleCheckRow = async (item: VanityMatchEntry): Promise<void> => {
-    if (isGeneratorRunning) return
-    const allowed = consumeHourlyChecks(1)
-    setRemainingChecks(getHourlyChecksRemaining())
-    if (allowed <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
-    await executeCheckAddress(item, false)
+    if (isGeneratorRunning || isAddressCheckInFlight(chain, item.address)) return
+    if (getHourlyChecksRemaining() <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
+    await executeCheckAddress(item, true)
   }
 
   const handleCheckSelected = async (): Promise<void> => {
     if (isGeneratorRunning || isCheckingBatch) return
     const picked = sortedResults.filter((r) => selectedIds.has(r.id)).slice(0, MAX_CHECK_PER_CLICK)
     if (picked.length === 0) return
-    const allowed = consumeHourlyChecks(picked.length)
-    setRemainingChecks(getHourlyChecksRemaining())
-    if (allowed <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
+    const rem = getHourlyChecksRemaining()
+    if (rem <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
     setIsCheckingBatch(true)
-    try { await Promise.all(picked.slice(0, allowed).map((item) => executeCheckAddress(item, false))) } finally { setIsCheckingBatch(false) }
+    try { await Promise.all(picked.slice(0, rem).map((item) => executeCheckAddress(item, false))) } finally { setIsCheckingBatch(false) }
   }
 
   const handleSaveSelected = async (addToWatchlist: boolean): Promise<void> => {
-    const picked = sortedResults.filter((r) => selectedIds.has(r.id))
-    if (picked.length === 0) return
+    const picked = sortedResults.filter((r) => selectedIds.has(r.id)); if (picked.length === 0) return
     const cleanPrefix = labelPrefix.trim() || 'Vanity-'
-    let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - trackedAddresses.filter((t) => t.tracked).length)
-    let trackedAdded = 0
+    let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - trackedAddresses.filter((t) => t.tracked).length), trackedAdded = 0
     for (let i = 0; i < picked.length; i += 1) {
-      const item = picked[i]
-      const snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
+      const item = picked[i], snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
       const created = await addWallet({ label: `${cleanPrefix}${item.address.slice(2, 6)}-${i + 1}`, chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap })
       if (addToWatchlist && slotsLeft > 0) {
         slotsLeft -= 1; trackedAdded += 1
@@ -162,7 +142,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
           <select value={chain} onChange={(e) => setChain(e.target.value)} className="px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
             {SUPPORTED_CHAINS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <button type="button" disabled={isGeneratorRunning || isCheckingBatch || selectedIds.size === 0 || remainingChecks <= 0} onClick={() => void handleCheckSelected()} title={isGeneratorRunning ? 'Disabled while generator is running' : 'Check balances for ticked rows (max 20 per click, 60/hr cap)'} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
+          <label title="Default is native only (1 JSON-RPC batch POST). Tick to also query all ERC-20 tokens via 1 Multicall3 aggregate3 eth_call." className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
+            <input type="checkbox" checked={includeTokens} onChange={(e) => setIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+            <span>Include tokens</span>
+          </label>
+          <button type="button" disabled={isGeneratorRunning || isCheckingBatch || selectedIds.size === 0 || remainingChecks <= 0} onClick={() => void handleCheckSelected()} title={isGeneratorRunning ? 'Disabled while generator is running' : 'Check balances for ticked rows (max 20 per click, 1 quota per address)'} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
             <RefreshCw className={`w-3.5 h-3.5 ${isCheckingBatch ? 'animate-spin' : ''}`} />
             <span>Check selected ({Math.min(selectedIds.size, MAX_CHECK_PER_CLICK)}/{MAX_CHECK_PER_CLICK})</span>
           </button>

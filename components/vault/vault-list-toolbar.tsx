@@ -1,4 +1,4 @@
-// components/vault/vault-list-toolbar.tsx — Search, batch filter, Select batch, Select all matching filters link, Delete selected, and Check selected
+// components/vault/vault-list-toolbar.tsx — Search, batch filter, Include tokens toggle, Select batch, Select all matching, Delete selected, and Check selected
 'use client'
 
 import { CheckSquare, ChevronLeft, ChevronRight, Clock, KeyRound, Layers, Plus, RefreshCw, Trash2 } from 'lucide-react'
@@ -11,6 +11,8 @@ interface VaultListToolbarProps {
   maxRefreshBatch: number
   isRefreshingBatch: boolean
   cooldownSec: number
+  includeTokens: boolean
+  onToggleIncludeTokens: (checked: boolean) => void
   searchQuery: string
   onSearchChange: (q: string) => void
   batchFilter: string
@@ -37,7 +39,7 @@ const formatCooldown = (sec: number): string => {
 
 export const VaultListToolbar = ({
   visibleCount, totalCount, selectedCount, maxRefreshBatch, isRefreshingBatch, cooldownSec,
-  searchQuery, onSearchChange, batchFilter, batchTags, onBatchFilterChange,
+  includeTokens, onToggleIncludeTokens, searchQuery, onSearchChange, batchFilter, batchTags, onBatchFilterChange,
   statusFilter, onStatusFilterChange, sortBy, onSortChange,
   onSelectAllMatching, onSelectBatch, onClearSelection, onOpenDeleteSelected,
   onCheckSelected, onOpenAddAddress, onOpenImportKey,
@@ -51,7 +53,7 @@ export const VaultListToolbar = ({
           <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets &amp; Multi-Asset Balances</h2>
           <p className="text-xs text-slate-400">
             Showing <span className="font-mono text-sky-400 tabular-nums">{visibleCount}</span> of{' '}
-            <span className="font-mono tabular-nums">{totalCount}</span> addresses · Hover status dot for ETH, USDT, USDC, endpoint &amp; time
+            <span className="font-mono tabular-nums">{totalCount}</span> addresses · Default check is native only (1 JSON-RPC batch POST)
           </p>
         </div>
 
@@ -62,6 +64,18 @@ export const VaultListToolbar = ({
               <span>Group cooldown: {formatCooldown(cooldownSec)}</span>
             </span>
           )}
+          <label
+            title="Default is native only (1 JSON-RPC batch POST). Tick to also query all ERC-20 tokens via 1 Multicall3 aggregate3 eth_call."
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer select-none"
+          >
+            <input
+              type="checkbox"
+              checked={includeTokens}
+              onChange={(e) => onToggleIncludeTokens(e.target.checked)}
+              className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer"
+            />
+            <span>Include tokens</span>
+          </label>
           <button
             type="button"
             disabled={!targetBatchLabel}
@@ -102,7 +116,7 @@ export const VaultListToolbar = ({
             type="button"
             disabled={selectedCount === 0 || isRefreshingBatch || cooldownSec > 0}
             onClick={onCheckSelected}
-            title="Check ETH, USDT, and USDC for ticked rows only (max 20 per click, min 2m between group runs)"
+            title="Check native balance (and tokens if Include tokens is ticked) for ticked rows (max 20 per click)"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingBatch ? 'animate-spin' : ''}`} />

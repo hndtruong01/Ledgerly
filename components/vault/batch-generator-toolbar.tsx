@@ -1,4 +1,4 @@
-// components/vault/batch-generator-toolbar.tsx — Sticky opaque action bar for Wordlist results (chain selector, Check selected max 20, Save selected, Export, Clear)
+// components/vault/batch-generator-toolbar.tsx — Sticky opaque action bar for Wordlist results (chain selector, Include tokens, Check selected max 20, Save, Export, Clear)
 'use client'
 
 import React from 'react'
@@ -14,6 +14,7 @@ interface BatchGeneratorToolbarProps {
   selectedCount: number
   selectedChain: string
   chains: ChainConfig[]
+  includeTokens: boolean
   hasActiveReveal: boolean
   copiedId: number | 'all' | null
   isUnlocked: boolean
@@ -21,6 +22,7 @@ interface BatchGeneratorToolbarProps {
   isCheckingBalances: boolean
   hourlyRemaining: number
   onSelectChain: (chainId: string) => void
+  onToggleIncludeTokens: (checked: boolean) => void
   onCheckSelectedBalances: () => void
   onHideActiveReveal: () => void
   onCopyAll: () => void
@@ -39,6 +41,7 @@ export const BatchGeneratorToolbar = ({
   selectedCount,
   selectedChain,
   chains,
+  includeTokens,
   hasActiveReveal,
   copiedId,
   isUnlocked,
@@ -46,6 +49,7 @@ export const BatchGeneratorToolbar = ({
   isCheckingBalances,
   hourlyRemaining,
   onSelectChain,
+  onToggleIncludeTokens,
   onCheckSelectedBalances,
   onHideActiveReveal,
   onCopyAll,
@@ -65,7 +69,7 @@ export const BatchGeneratorToolbar = ({
         ? 'Stop generator before checking balances'
         : hourlyRemaining <= 0
           ? 'Hourly cap of 60 balance checks reached'
-          : `Check balances for ${checkBatchCount} ticked row(s) (max 20 per click)`
+          : `Check balances for ${checkBatchCount} ticked row(s) (max 20 per click, 1 quota per address)`
 
   return (
     <div
@@ -88,6 +92,18 @@ export const BatchGeneratorToolbar = ({
             </option>
           ))}
         </select>
+        <label
+          title="Default is native only (1 JSON-RPC batch POST). Tick to also query all ERC-20 tokens via 1 Multicall3 aggregate3 eth_call."
+          className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none"
+        >
+          <input
+            type="checkbox"
+            checked={includeTokens}
+            onChange={(e) => onToggleIncludeTokens(e.target.checked)}
+            className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer"
+          />
+          <span>Include tokens</span>
+        </label>
         <span className="text-[11px] font-mono tabular-nums text-slate-400">
           Quota: <strong className={hourlyRemaining > 0 ? 'text-sky-400' : 'text-rose-400'}>{hourlyRemaining}</strong>/{HOURLY_CHECK_CAP}/hr
         </span>
