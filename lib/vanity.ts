@@ -1,24 +1,26 @@
-// lib/vanity.ts — Multi-worker secp256k1 point-addition vanity generator with worker-tracked bestMatch and nearMissCount over every attempt
+// lib/vanity.ts — Multi-worker secp256k1 point-addition vanity generator with per-pattern counters, bestMatch, and nearMissCount
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { keccak_256 } from '@noble/hashes/sha3'
 import { getAddress } from 'viem'
 import { privateKeyToAddress } from 'viem/accounts'
-import { matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
+import { createPatternCounters, matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
 import {
   compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
   MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS,
   WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
-  type CompiledVanityPattern, type VanityMatchMode, type VanityPatternInput,
-  type VanityPatternMatchResult, type VanityPatternMode, type VanitySearchConfigValidation,
+  type CompiledVanityPattern, type VanityMatchMode, type VanityPatternCounter,
+  type VanityPatternInput, type VanityPatternMatchResult, type VanityPatternMode,
+  type VanityPerPatternCounters, type VanitySearchConfigValidation,
   type VanityStopMode, type VanityStopReason,
 } from '@/lib/vanity-rules'
 
 export {
-  compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
+  compileVanityConfig, CONFIRM_EXPECTED_SECONDS, createPatternCounters, formatDurationEta, formatProbabilityReadout,
   matchAddressAgainstRules, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH,
   MAX_VANITY_PATTERNS, scoreCandidatePrefix, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
-  type CompiledVanityPattern, type VanityMatchMode, type VanityPatternInput,
-  type VanityPatternMatchResult, type VanityPatternMode, type VanitySearchConfigValidation,
+  type CompiledVanityPattern, type VanityMatchMode, type VanityPatternCounter,
+  type VanityPatternInput, type VanityPatternMatchResult, type VanityPatternMode,
+  type VanityPerPatternCounters, type VanitySearchConfigValidation,
   type VanityStopMode, type VanityStopReason,
 }
 
@@ -59,6 +61,7 @@ export type VanityWorkerEvent =
       elapsedMs: number
       nearMissCount: number
       bestMatch: VanityCandidateSample | null
+      patternStats: VanityPerPatternCounters
     }
   | {
       type: 'sample'
@@ -66,19 +69,29 @@ export type VanityWorkerEvent =
       workerAttemptsPerSec: number
       nearMissCount: number
       bestMatch: VanityCandidateSample | null
+      patternStats: VanityPerPatternCounters
     }
   | {
       type: 'found'
       address: string
       privateKey: `0x${string}`
       matchedPattern: string
+      matchedPatternIds: string[]
       highlightRanges: Array<[number, number]>
       attempts: number
       elapsedMs: number
       nearMissCount: number
       bestMatch: VanityCandidateSample | null
+      patternStats: VanityPerPatternCounters
     }
-  | { type: 'stopped'; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null }
+  | {
+      type: 'stopped'
+      attempts: number
+      elapsedMs: number
+      nearMissCount: number
+      bestMatch: VanityCandidateSample | null
+      patternStats: VanityPerPatternCounters
+    }
   | { type: 'error'; message: string }
 
 export const clampWorkerCount = (count?: number): number => {
@@ -126,11 +139,18 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
   let stepsSinceReseed = VANITY_RESEED_INTERVAL
   let cumulativeNearMisses = 0
   let cumulativeBestMatch: VanityCandidateSample | null = null
+  const patternCounters: VanityPerPatternCounters = {}
 
   const reseed = (): void => {
     baseScalar = generateBaseScalar256()
     currentPoint = secp256k1.ProjectivePoint.fromPrivateKey(scalarToBytes32(baseScalar))
     stepsSinceReseed = 0
+  }
+
+  const cloneCounters = (): VanityPerPatternCounters => {
+    const out: VanityPerPatternCounters = {}
+    for (const [k, v] of Object.entries(patternCounters)) out[k] = { tested: v.tested, hits: v.hits }
+    return out
   }
 
   return {
@@ -140,6 +160,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
         address: string
         privateKey: `0x${string}`
         matchedPattern: string
+        matchedPatternIds: string[]
         highlightRanges: Array<[number, number]>
         stepIndex: number
       }> = []
@@ -159,7 +180,6 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
 
         if (onCandidatePublicAddress) onCandidatePublicAddress(getAddress(`0x${body}`))
 
-        // Score EVERY single candidate inside the worker for accurate near-miss count and global best match
         const score = scoreCandidatePrefix(body, patterns)
         if (score.isNearMiss) cumulativeNearMisses += 1
         if (!cumulativeBestMatch || score.matchedPrefixLen > cumulativeBestMatch.matchedPrefixLen) {
@@ -169,12 +189,19 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
           batchSample = { address: `0x${body}`, ...score }
         }
 
-        const hit = matchAddressAgainstRules(body, patterns, () => getAddress(`0x${body}`).slice(2))
+        const hit = matchAddressAgainstRules(body, patterns, () => getAddress(`0x${body}`).slice(2), patternCounters)
         if (hit) {
           const matchedScalar = (baseScalar + BigInt(offset)) % CURVE_N
           const privateKey = `0x${matchedScalar.toString(16).padStart(64, '0')}` as `0x${string}`
           const verifiedAddress = verifyAndFormatMatch(privateKey, `0x${body}`)
-          matches.push({ address: verifiedAddress, privateKey, matchedPattern: hit.label, highlightRanges: hit.highlightRanges, stepIndex: stepsTaken })
+          matches.push({
+            address: verifiedAddress,
+            privateKey,
+            matchedPattern: hit.label,
+            matchedPatternIds: hit.matchedPatternIds,
+            highlightRanges: hit.highlightRanges,
+            stepIndex: stepsTaken,
+          })
           break
         }
       }
@@ -184,6 +211,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
         bestMatchOverall: cumulativeBestMatch,
         nearMissCount: cumulativeNearMisses,
         attemptsDone: stepsTaken,
+        patternStats: cloneCounters(),
       }
     },
   }

@@ -1,8 +1,9 @@
-// components/vault/vault-list.tsx — Unified Wallets & Watchlist table with Derive next address, table-fixed, and 15s secret reveal
+// components/vault/vault-list.tsx — Unified Wallets & Watchlist table with Derive next address, Import private key, table-fixed, and 15s secret reveal
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddWatchAddressDialog } from '@/components/vault/add-watch-address-dialog'
+import { ImportPrivateKeyDialog } from '@/components/vault/import-private-key-dialog'
 import { VaultListPagination, VaultListToolbar } from '@/components/vault/vault-list-toolbar'
 import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, classifyWalletBalance, fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
@@ -41,15 +42,12 @@ export const VaultList = (): React.ReactElement => {
   const [watchlistSummary, setWatchlistSummary] = useState<WatchlistRefreshSummary | null>(null)
   const [cooldownSec, setCooldownSec] = useState<number>(() => getWatchlistCooldownRemainingSec())
   const [addDialogOpen, setAddDialogOpen] = useState<boolean>(false)
+  const [importKeyOpen, setImportKeyOpen] = useState<boolean>(false)
   const cancelWatchlistRef = useRef<boolean>(false)
 
   useEffect(() => {
     if (cooldownSec <= 0) return
-    const timer = setInterval(() => {
-      const rem = getWatchlistCooldownRemainingSec()
-      setCooldownSec(rem)
-      if (rem <= 0) clearInterval(timer)
-    }, 1000)
+    const timer = setInterval(() => { const rem = getWatchlistCooldownRemainingSec(); setCooldownSec(rem); if (rem <= 0) clearInterval(timer) }, 1000)
     return () => clearInterval(timer)
   }, [cooldownSec])
 
@@ -64,13 +62,7 @@ export const VaultList = (): React.ReactElement => {
     for (const r of allRows) {
       if (!next[r.rowKey]) {
         const cached = getCachedWalletBalance(r.chain, r.address)
-        if (cached) {
-          next[r.rowKey] = {
-            eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK',
-            errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt,
-            isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber,
-          }
-        }
+        if (cached) next[r.rowKey] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber }
       }
     }
     return next
@@ -104,7 +96,7 @@ export const VaultList = (): React.ReactElement => {
     setActiveReveal((prev) => {
       if (prev?.rowKey === row.rowKey || !row.walletId || !row.hasSecret) return null
       const p = revealSecret(row.walletId)
-      const text = p?.seedPhrase ?? p?.secret ?? null
+      const text = p?.privateKey ?? p?.seedPhrase ?? p?.secret ?? null
       return text ? { rowKey: row.rowKey, secret: text } : null
     })
   }, [revealSecret])
@@ -112,22 +104,17 @@ export const VaultList = (): React.ReactElement => {
   const handleDeriveNextAddress = useCallback(async (row: UnifiedWalletRow): Promise<void> => {
     if (!row.walletId || !row.isSeedWallet) return
     const p = revealSecret(row.walletId)
-    const mnemonic = (p?.seedPhrase ?? p?.secret ?? '').trim()
-    if (!mnemonic) return
+    const mnemonic = (p?.seedPhrase ?? p?.secret ?? '').trim(); if (!mnemonic) return
     const baseLabel = row.label.replace(/\s+#\d+$/, '').trim() || row.label.trim()
     const siblingPaths = wallets.filter((w) => w.chain === row.chain && w.label.replace(/\s+#\d+$/, '').trim() === baseLabel).map((w) => w.derivationPath)
     const next = deriveNextIndexedWallet({ mnemonic, currentPath: row.derivationPath, existingPaths: siblingPaths })
-    await addWallet({ label: `${baseLabel} #${next.index}`, batchTag: row.batchTag, chain: row.chain, address: next.address, derivationPath: next.path, seedPhrase: mnemonic })
+    await addWallet({ label: `${baseLabel} #${next.index}`, batchTag: row.batchTag, chain: row.chain, address: next.address, derivationPath: next.path, type: 'seed', seedPhrase: mnemonic })
   }, [revealSecret, wallets, addWallet])
 
   const checkSingleRow = useCallback(async (row: UnifiedWalletRow, bypassCache: boolean = false): Promise<RowBalanceState> => {
     setBalances((prev) => ({
       ...prev,
-      [row.rowKey]: {
-        eth: prev[row.rowKey]?.eth ?? null, usdt: prev[row.rowKey]?.usdt ?? null, usdc: prev[row.rowKey]?.usdc ?? null,
-        status: prev[row.rowKey]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: prev[row.rowKey]?.errorTooltip ?? 'Checking via hardened RPC queue...',
-        updatedAt: prev[row.rowKey]?.updatedAt ?? null, isStale: Boolean(prev[row.rowKey]?.eth), endpointUsed: prev[row.rowKey]?.endpointUsed ?? null, blockNumber: prev[row.rowKey]?.blockNumber ?? null,
-      },
+      [row.rowKey]: { eth: prev[row.rowKey]?.eth ?? null, usdt: prev[row.rowKey]?.usdt ?? null, usdc: prev[row.rowKey]?.usdc ?? null, status: prev[row.rowKey]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: prev[row.rowKey]?.errorTooltip ?? 'Checking via hardened RPC queue...', updatedAt: prev[row.rowKey]?.updatedAt ?? null, isStale: Boolean(prev[row.rowKey]?.eth), endpointUsed: prev[row.rowKey]?.endpointUsed ?? null, blockNumber: prev[row.rowKey]?.blockNumber ?? null },
     }))
     const nextState = await fetchAddressBalanceQueued({ address: row.address, chain: row.chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[row.rowKey], bypassCache })
     setBalances((prev) => ({ ...prev, [row.rowKey]: nextState }))
@@ -136,8 +123,7 @@ export const VaultList = (): React.ReactElement => {
 
   const handleCheckSelected = async (): Promise<void> => {
     if (isRefreshingBatch || isRefreshingWatchlist || getWatchlistCooldownRemainingSec() > 0) return
-    const targetRows = filteredAndSortedRows.filter((r) => selectedKeys.has(r.rowKey)).slice(0, MAX_REFRESH_BATCH)
-    if (targetRows.length === 0) return
+    const targetRows = filteredAndSortedRows.filter((r) => selectedKeys.has(r.rowKey)).slice(0, MAX_REFRESH_BATCH); if (targetRows.length === 0) return
     markWatchlistRefreshStarted(); setCooldownSec(getWatchlistCooldownRemainingSec()); setIsRefreshingBatch(true)
     try { await Promise.all(targetRows.map((r) => checkSingleRow(r, false))) } finally { setIsRefreshingBatch(false) }
   }
@@ -149,8 +135,7 @@ export const VaultList = (): React.ReactElement => {
     try {
       await Promise.all(trackedRows.map(async (row) => {
         if (cancelWatchlistRef.current) return
-        const res = await checkSingleRow(row, false)
-        if (cancelWatchlistRef.current) return
+        const res = await checkSingleRow(row, false); if (cancelWatchlistRef.current) return
         const isErr = res.status === 'Rate limited' || res.status === 'Offline'
         const isFun = !isErr && hasPositiveBalance(res)
         setWatchlistSummary((prev) => prev ? { ...prev, completed: prev.completed + 1, funded: prev.funded + (isFun ? 1 : 0), zero: prev.zero + (!isErr && !isFun ? 1 : 0), errors: prev.errors + (isErr ? 1 : 0) } : null)
@@ -161,27 +146,26 @@ export const VaultList = (): React.ReactElement => {
   const handleTrackBatchSlice = (startIndex: number, endIndex: number): void => {
     const slice = activeBatchRows.slice(startIndex, Math.min(endIndex, startIndex + MAX_WATCHLIST_WALLETS))
     let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - trackedRows.length)
-    for (const row of slice) {
-      if (!row.isTracked && slotsLeft > 0) { toggleTrackedAddress({ address: row.address, chain: row.chain, label: row.label, derivationPath: row.derivationPath }); slotsLeft -= 1 }
-    }
+    for (const row of slice) if (!row.isTracked && slotsLeft > 0) { toggleTrackedAddress({ address: row.address, chain: row.chain, label: row.label, derivationPath: row.derivationPath }); slotsLeft -= 1 }
   }
 
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg">
       <AddWatchAddressDialog open={addDialogOpen} onClose={() => setAddDialogOpen(false)} />
+      <ImportPrivateKeyDialog open={importKeyOpen} onClose={() => setImportKeyOpen(false)} />
       <WatchlistRefreshBar
         viewMode={viewMode} onViewModeChange={(m) => { setViewMode(m); setActiveReveal(null); setPage(1) }} totalWalletsCount={allRows.length} trackedCount={trackedRows.length}
         isRefreshingWatchlist={isRefreshingWatchlist} cooldownSec={cooldownSec} summary={watchlistSummary} onRefreshWatchlist={() => void handleRefreshWatchlist()}
         onCancelWatchlist={() => { cancelWatchlistRef.current = true; setIsRefreshingWatchlist(false); setWatchlistSummary((prev) => (prev ? { ...prev, cancelled: true } : null)) }}
         batchFilter={batchFilter} batchTotalCount={activeBatchRows.length} batchTrackedCount={activeBatchTrackedCount} onTrackBatchSlice={handleTrackBatchSlice}
-        onUntrackBatch={() => { for (const row of activeBatchRows) { if (row.isTracked) toggleTrackedAddress({ address: row.address, chain: row.chain, label: row.label, derivationPath: row.derivationPath }) } }}
+        onUntrackBatch={() => { for (const row of activeBatchRows) if (row.isTracked) toggleTrackedAddress({ address: row.address, chain: row.chain, label: row.label, derivationPath: row.derivationPath }) }}
       />
       <VaultListToolbar
         visibleCount={filteredAndSortedRows.length} totalCount={baseRows.length} selectedCount={selectedKeys.size} maxRefreshBatch={MAX_REFRESH_BATCH}
         isRefreshingBatch={isRefreshingBatch} cooldownSec={cooldownSec} searchQuery={searchQuery} onSearchChange={(q) => { setSearchQuery(q); setPage(1) }}
         batchFilter={batchFilter} batchTags={batchTags} onBatchFilterChange={(b) => { setBatchFilter(b); setPage(1) }} statusFilter={statusFilter}
         onStatusFilterChange={(f) => { setStatusFilter(f); setPage(1) }} sortBy={sortBy} onSortChange={setSortBy} onCheckSelected={() => void handleCheckSelected()}
-        onOpenAddAddress={() => setAddDialogOpen(true)}
+        onOpenAddAddress={() => setAddDialogOpen(true)} onOpenImportKey={() => setImportKeyOpen(true)}
       />
       {pageRows.length === 0 ? (
         <div className="p-10 text-center text-xs text-slate-400">
@@ -193,7 +177,7 @@ export const VaultList = (): React.ReactElement => {
             <thead>
               <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/70">
                 <th className="py-2.5 px-2 sm:px-3 w-9"><input type="checkbox" checked={pageRows.slice(0, MAX_REFRESH_BATCH).length > 0 && pageRows.slice(0, MAX_REFRESH_BATCH).every((r) => selectedKeys.has(r.rowKey))} onChange={() => { const ps = pageRows.slice(0, MAX_REFRESH_BATCH); setSelectedKeys(ps.every((r) => selectedKeys.has(r.rowKey)) ? new Set() : new Set(ps.map((r) => r.rowKey))) }} title="Select up to 20 rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-                <th className="py-2.5 px-2 sm:px-3 w-36 sm:w-44">Label</th><th className="hidden md:table-cell py-2.5 px-3 w-28">Batch</th><th className="hidden sm:table-cell py-2.5 px-3 w-44 lg:w-80">Address</th><th className="py-2.5 px-2 sm:px-3 w-32">Balance</th><th className="hidden sm:table-cell py-2.5 px-2.5 w-32">Key / Secret</th><th className="py-2.5 px-2 sm:px-3 w-28 sm:w-36 text-right">Actions</th>
+                <th className="py-2.5 px-2 sm:px-3 w-36 sm:w-44">Label</th><th className="py-2.5 px-2 w-20">Type</th><th className="hidden md:table-cell py-2.5 px-3 w-24">Batch</th><th className="hidden sm:table-cell py-2.5 px-3 w-44 lg:w-72">Address</th><th className="py-2.5 px-2 sm:px-3 w-32">Balance</th><th className="hidden sm:table-cell py-2.5 px-2.5 w-32">Key / Secret</th><th className="py-2.5 px-2 sm:px-3 w-28 sm:w-36 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">

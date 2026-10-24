@@ -1,13 +1,16 @@
-// components/vault/batch-generator-controls.tsx — Two-row responsive grid controls for batch mnemonic generation
+// components/vault/batch-generator-controls.tsx — Responsive grid controls for batch seed phrase or raw private key generation
 'use client'
 
-import { Play, Square } from 'lucide-react'
-import type { BatchThrottle } from '@/lib/batch-generator-worker'
+import { KeyRound, Play, ShieldCheck, Square } from 'lucide-react'
+import type { BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
 import type { MnemonicWordCount } from '@/types/wallet'
 
 export type BatchGeneratorStatus = 'Idle' | 'Running' | 'Done' | 'Stopped'
 
 interface BatchGeneratorControlsProps {
+  secretType: BatchSecretType
+  setSecretType: (st: BatchSecretType) => void
+  effectiveEntropyBits: number
   wordCount: MnemonicWordCount
   setWordCount: (wc: MnemonicWordCount) => void
   runMode: 'quantity' | 'duration'
@@ -29,29 +32,67 @@ interface BatchGeneratorControlsProps {
 }
 
 export const BatchGeneratorControls = ({
-  wordCount, setWordCount, runMode, setRunMode, targetQuantity, setTargetQuantity,
-  targetDuration, setTargetDuration, throttle, setThrottle, autoSave, setAutoSave,
-  labelPrefix, setLabelPrefix, status, canStart = true, onStart, onStop,
+  secretType, setSecretType, effectiveEntropyBits, wordCount, setWordCount,
+  runMode, setRunMode, targetQuantity, setTargetQuantity,
+  targetDuration, setTargetDuration, throttle, setThrottle,
+  autoSave, setAutoSave, labelPrefix, setLabelPrefix,
+  status, canStart = true, onStart, onStop,
 }: BatchGeneratorControlsProps): React.ReactElement => {
   const isRunning = status === 'Running'
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1.5">Word Count</label>
+          <label className="block text-xs font-medium text-slate-300 mb-1.5">Secret Type</label>
           <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
-            {([12, 24] as const).map((wc) => (
+            {([
+              { id: 'seed', label: 'Seed phrase' },
+              { id: 'private-key', label: 'Raw private key' },
+            ] as const).map((item) => (
               <button
-                key={wc} type="button" disabled={isRunning} onClick={() => setWordCount(wc)}
+                key={item.id} type="button" disabled={isRunning} onClick={() => setSecretType(item.id)}
                 className={`text-xs font-medium rounded transition-colors cursor-pointer disabled:cursor-not-allowed ${
-                  wordCount === wc ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'
+                  secretType === item.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {wc} Words
+                {item.label}
               </button>
             ))}
           </div>
+        </div>
+
+        <div>
+          {secretType === 'seed' ? (
+            <>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                Word Count ({effectiveEntropyBits.toFixed(0)} bits entropy)
+              </label>
+              <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+                {([12, 24] as const).map((wc) => (
+                  <button
+                    key={wc} type="button" disabled={isRunning} onClick={() => setWordCount(wc)}
+                    className={`text-xs font-medium rounded transition-colors cursor-pointer disabled:cursor-not-allowed ${
+                      wordCount === wc ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {wc} Words
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">Key Entropy &amp; Curve</label>
+              <div className="h-9 px-3 flex items-center justify-between rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-300">
+                <span className="inline-flex items-center gap-1.5 font-semibold">
+                  <KeyRound className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Effective entropy: 256 bits</span>
+                </span>
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              </div>
+            </>
+          )}
         </div>
 
         <div>
@@ -103,8 +144,7 @@ export const BatchGeneratorControls = ({
         <div className="lg:col-span-3">
           <label className="block text-xs font-medium text-slate-300 mb-1.5">Auto-Save to Wallets</label>
           <button
-            type="button" role="switch" aria-checked={autoSave} disabled={isRunning}
-            onClick={() => setAutoSave(!autoSave)}
+            type="button" role="switch" aria-checked={autoSave} disabled={isRunning} onClick={() => setAutoSave(!autoSave)}
             className="w-full h-9 px-3 flex items-center justify-between bg-slate-950 border border-slate-800 rounded-md text-xs text-slate-200 hover:border-slate-700 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <span className="font-medium">{autoSave ? 'Enabled (ON)' : 'Disabled (OFF)'}</span>

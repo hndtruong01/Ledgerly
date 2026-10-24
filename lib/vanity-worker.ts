@@ -1,14 +1,15 @@
-// lib/vanity-worker.ts — Dedicated Web Worker for continuous secp256k1 vanity search and 10/sec candidate sampling (no private keys in samples)
+// lib/vanity-worker.ts — Dedicated Web Worker for continuous secp256k1 vanity search, per-pattern counters, and 10/sec candidate sampling
 import {
   createVanityStepper,
   type ActiveWorkerPattern,
+  type VanityPerPatternCounters,
   type VanityWorkerCommand,
   type VanityWorkerEvent,
 } from '@/lib/vanity'
 
 const BATCH_SIZE = 1024
 const PROGRESS_INTERVAL_MS = 200
-const SAMPLE_INTERVAL_MS = 100 // At most 10 candidate samples per second
+const SAMPLE_INTERVAL_MS = 100
 
 let isRunning = false
 let activePatterns: ActiveWorkerPattern[] = []
@@ -16,6 +17,7 @@ let totalAttempts = 0
 let startTimeMs = 0
 let lastProgressReportMs = 0
 let lastSampleReportMs = 0
+let latestPatternStats: VanityPerPatternCounters = {}
 let loopTimer: ReturnType<typeof setTimeout> | null = null
 let stepper: ReturnType<typeof createVanityStepper> | null = null
 
@@ -27,12 +29,13 @@ const runBatch = (): void => {
   if (!isRunning || !stepper) return
 
   try {
-    const { matches, bestSample, bestMatchOverall, nearMissCount, attemptsDone } = stepper.stepBatch(
+    const { matches, bestSample, bestMatchOverall, nearMissCount, attemptsDone, patternStats } = stepper.stepBatch(
       activePatterns,
       BATCH_SIZE
     )
     const baseAttempts = totalAttempts
     totalAttempts += attemptsDone
+    latestPatternStats = patternStats
 
     const now = performance.now()
     const elapsedMs = Math.max(1, Math.round(now - startTimeMs))
@@ -46,6 +49,7 @@ const runBatch = (): void => {
         workerAttemptsPerSec: attemptsPerSecond,
         nearMissCount,
         bestMatch: bestMatchOverall,
+        patternStats,
       })
     }
 
@@ -55,11 +59,13 @@ const runBatch = (): void => {
         address: m.address,
         privateKey: m.privateKey,
         matchedPattern: m.matchedPattern,
+        matchedPatternIds: m.matchedPatternIds,
         highlightRanges: m.highlightRanges,
         attempts: baseAttempts + m.stepIndex,
         elapsedMs,
         nearMissCount,
         bestMatch: bestMatchOverall,
+        patternStats,
       })
     }
 
@@ -72,6 +78,7 @@ const runBatch = (): void => {
         elapsedMs,
         nearMissCount,
         bestMatch: bestMatchOverall,
+        patternStats,
       })
     }
   } catch (err: unknown) {
@@ -99,7 +106,7 @@ globalThis.onmessage = (e: MessageEvent<VanityWorkerCommand>): void => {
     }
     stepper = null
     const elapsedMs = startTimeMs ? Math.round(performance.now() - startTimeMs) : 0
-    emit({ type: 'stopped', attempts: totalAttempts, elapsedMs, nearMissCount: 0, bestMatch: null })
+    emit({ type: 'stopped', attempts: totalAttempts, elapsedMs, nearMissCount: 0, bestMatch: null, patternStats: latestPatternStats })
     return
   }
 
@@ -110,6 +117,7 @@ globalThis.onmessage = (e: MessageEvent<VanityWorkerCommand>): void => {
     }
     activePatterns = cmd.patterns
     totalAttempts = 0
+    latestPatternStats = {}
     startTimeMs = performance.now()
     lastProgressReportMs = startTimeMs
     lastSampleReportMs = startTimeMs

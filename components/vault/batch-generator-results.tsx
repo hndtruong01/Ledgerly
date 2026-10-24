@@ -1,4 +1,4 @@
-// components/vault/batch-generator-results.tsx — Paginated 25-row batch results table with table-fixed, single-row 15s reveal, and manual balance checks
+// components/vault/batch-generator-results.tsx — Paginated 25-row batch results table with Type column, single-row 15s reveal, and manual balance checks
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -130,7 +130,7 @@ export const BatchGeneratorResults = ({
   }, [showToast])
 
   const handleCopyAll = async (): Promise<void> => {
-    await navigator.clipboard.writeText(items.map((i) => `${i.index}\t${i.address}\t${i.phrase}`).join('\n'))
+    await navigator.clipboard.writeText(items.map((i) => `${i.index}\t${i.secretType === 'private-key' ? 'RawKey' : 'Seed'}\t${i.address}\t${i.phrase}`).join('\n'))
     setCopiedId('all'); showToast(`Copied all ${items.length} wallets to clipboard`); setTimeout(() => setCopiedId(null), 2000)
   }
 
@@ -139,7 +139,13 @@ export const BatchGeneratorResults = ({
     if (selected.length === 0) return
     const cleanPrefix = labelPrefix.trim() || 'Batch-Wallet-'
     try {
-      for (const item of selected) await addWallet({ label: `${cleanPrefix}${item.index}`, chain: 'ethereum', address: item.address, seedPhrase: item.phrase })
+      for (const item of selected) {
+        if (item.secretType === 'private-key') {
+          await addWallet({ label: `${cleanPrefix}${item.index}`, chain: 'ethereum', address: item.address, derivationPath: 'key/secp256k1', type: 'key', privateKey: item.phrase })
+        } else {
+          await addWallet({ label: `${cleanPrefix}${item.index}`, chain: 'ethereum', address: item.address, type: 'seed', seedPhrase: item.phrase })
+        }
+      }
       showToast(`Saved ${selected.length} wallet(s) to vault (untracked by default)`)
     } catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving to vault') }
   }
@@ -149,7 +155,7 @@ export const BatchGeneratorResults = ({
       <div className="mt-4 rounded-lg border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center">
         <Sparkles className="w-5 h-5 text-sky-400/80 mx-auto mb-2" />
         <p className="text-xs font-semibold text-slate-200">No batch wallets generated yet</p>
-        <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">Select your word count and run mode above, then click <span className="text-sky-400 font-medium">Start</span> to generate offline BIP-39 phrases and Ethereum addresses.</p>
+        <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">Select your secret type and run mode above, then click <span className="text-sky-400 font-medium">Start</span> to generate offline BIP-39 phrases or raw private keys.</p>
       </div>
     )
   }
@@ -170,16 +176,16 @@ export const BatchGeneratorResults = ({
         onSaveSelected={() => void handleSaveSelected()} onClear={() => { setBalances({}); setSelectedIndices(new Set()); setRevealedIndex(null); onClear() }}
       />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-rose-400 bg-rose-950/30 border border-rose-900/60 rounded px-3 py-2">
-        <p className="font-medium">Warning: Export files and clipboard copies contain unencrypted plaintext seed phrases. Balance checks send public addresses only.</p>
+        <p className="font-medium">Warning: Export files and clipboard copies contain unencrypted plaintext secrets. Balance checks send public addresses only.</p>
         <span className="text-[11px] text-slate-400 font-mono">Auto-clears in 5m idle</span>
       </div>
       <div className="border border-slate-800 rounded-lg bg-slate-950">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[880px] table-fixed text-left text-xs font-mono border-collapse">
+          <table className="w-full min-w-[940px] table-fixed text-left text-xs font-mono border-collapse">
             <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
               <tr>
                 <th className="py-2.5 px-3 w-10"><input type="checkbox" aria-label="Select all generated wallets" checked={allSelected} onChange={toggleSelectAll} className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" /></th>
-                <th className="py-2.5 px-3 w-20">Index</th><th className="py-2.5 px-3 w-48">Address</th><th className="py-2.5 px-2.5 w-20 text-right">ETH</th><th className="py-2.5 px-2.5 w-20 text-right">USDT</th><th className="py-2.5 px-2.5 w-20 text-right">USDC</th><th className="py-2.5 px-2.5 w-28">Status</th><th className="py-2.5 px-2.5 w-24">Checked</th><th className="py-2.5 px-3 w-44">Masked Seed</th><th className="py-2.5 px-3 w-36 text-right">Show / Copy</th>
+                <th className="py-2.5 px-3 w-20">Index</th><th className="py-2.5 px-2.5 w-24">Type</th><th className="py-2.5 px-3 w-48">Address</th><th className="py-2.5 px-2.5 w-20 text-right">ETH</th><th className="py-2.5 px-2.5 w-20 text-right">USDT</th><th className="py-2.5 px-2.5 w-20 text-right">USDC</th><th className="py-2.5 px-2.5 w-28">Status</th><th className="py-2.5 px-2.5 w-24">Checked</th><th className="py-2.5 px-3 w-44">Masked Secret</th><th className="py-2.5 px-3 w-36 text-right">Show / Copy</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80 bg-slate-900/40">

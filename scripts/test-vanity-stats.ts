@@ -41,9 +41,11 @@ const createInProcessWorker = (activePatterns: ActiveWorkerPattern[], onEveryAtt
           {
             data: {
               type: 'found', address: m.address, privateKey: m.privateKey,
-              matchedPattern: m.matchedPattern, highlightRanges: m.highlightRanges,
+              matchedPattern: m.matchedPattern, matchedPatternIds: m.matchedPatternIds,
+              highlightRanges: m.highlightRanges,
               attempts: baseAttempts + m.stepIndex, elapsedMs,
               nearMissCount: out.nearMissCount, bestMatch: out.bestMatchOverall,
+              patternStats: out.patternStats,
             } satisfies VanityWorkerEvent,
           } as MessageEvent<VanityWorkerEvent>
         )
@@ -56,6 +58,7 @@ const createInProcessWorker = (activePatterns: ActiveWorkerPattern[], onEveryAtt
             data: {
               type: 'progress', attempts: totalAttempts, attemptsPerSecond, elapsedMs,
               nearMissCount: out.nearMissCount, bestMatch: out.bestMatchOverall,
+              patternStats: out.patternStats,
             } satisfies VanityWorkerEvent,
           } as MessageEvent<VanityWorkerEvent>
         )

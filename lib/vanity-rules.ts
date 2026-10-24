@@ -50,8 +50,17 @@ export interface CompiledVanityPattern {
   oddsOneIn: number
 }
 
+export interface VanityPatternCounter {
+  tested: number
+  hits: number
+}
+
+export type VanityPerPatternCounters = Record<string, VanityPatternCounter>
+
 export interface VanityPatternMatchResult {
   label: string
+  matchedPatternIds: string[]
+  matchedLabels: string[]
   highlightRanges: Array<[number, number]>
 }
 

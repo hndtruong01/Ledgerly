@@ -129,7 +129,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
     let trackedAdded = 0
     for (let i = 0; i < picked.length; i += 1) {
       const item = picked[i]
-      const created = await addWallet({ label: `${cleanPrefix}${item.address.slice(2, 6)}-${i + 1}`, chain, address: item.address, derivationPath: 'vanity/secp256k1', privateKey: item.privateKey })
+      const created = await addWallet({ label: `${cleanPrefix}${item.address.slice(2, 6)}-${i + 1}`, chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey })
       if (addToWatchlist && slotsLeft > 0) {
         slotsLeft -= 1; trackedAdded += 1
         toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id })

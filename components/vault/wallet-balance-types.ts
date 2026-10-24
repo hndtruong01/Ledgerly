@@ -39,6 +39,7 @@ export interface UnifiedWalletRow {
   address: string
   chain: string
   derivationPath: string
+  walletType: 'seed' | 'key' | 'watch'
   hasSecret: boolean
   isSeedWallet: boolean
   isTracked: boolean
@@ -107,11 +108,13 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     const key = `${w.chain.toLowerCase()}:${w.address.trim().toLowerCase()}`
     const match = trackedAddresses.find((t) => t.chain.toLowerCase() === w.chain.toLowerCase() && t.address.trim().toLowerCase() === w.address.trim().toLowerCase())
     const path = w.derivationPath || match?.derivationPath || "m/44'/60'/0'/0/0"
-    const isSeedWallet = Boolean(w.hasSecret && !path.startsWith('watch:') && path !== 'vanity/secp256k1')
+    const isKeyPath = w.type === 'key' || path === 'vanity/secp256k1' || path === 'key/secp256k1'
+    const walletType: 'seed' | 'key' | 'watch' = !w.hasSecret || path.startsWith('watch:') ? 'watch' : isKeyPath ? 'key' : 'seed'
+    const isSeedWallet = walletType === 'seed'
     map.set(key, {
       rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label,
       batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address, chain: w.chain,
-      derivationPath: path, hasSecret: w.hasSecret, isSeedWallet, isTracked: Boolean(match?.tracked), createdAt: w.createdAt,
+      derivationPath: path, walletType, hasSecret: w.hasSecret, isSeedWallet, isTracked: Boolean(match?.tracked), createdAt: w.createdAt,
     })
   }
   for (const t of trackedAddresses) {
@@ -121,7 +124,7 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label,
         batchTag: extractBatchTag(t.label, true, path), address: t.address, chain: t.chain,
-        derivationPath: path, hasSecret: false, isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt,
+        derivationPath: path, walletType: 'watch', hasSecret: false, isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt,
       })
     }
   }

@@ -78,9 +78,6 @@ export const WalletTableRow = ({
             <div className="flex flex-col sm:flex-row sm:items-center gap-1 min-w-0">
               <div className="flex items-center gap-1 flex-wrap min-w-0">
                 <span className="text-xs font-semibold text-slate-100 truncate max-w-[110px] sm:max-w-[150px]" title={row.label}>{row.label}</span>
-                {isWatchOnly && (
-                  <span title="Watch-only external address (no seed or private key)" className="px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 shrink-0">Watch</span>
-                )}
                 {row.isTracked && <span title="Tracked in Watchlist"><BookmarkCheck className="w-3 h-3 text-emerald-400 shrink-0" /></span>}
                 {isFunded && <span className="px-1 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
                 {editableId && (
@@ -92,9 +89,25 @@ export const WalletTableRow = ({
           )}
         </td>
 
-        <td className="hidden md:table-cell py-2.5 px-3 w-28 whitespace-nowrap truncate text-xs text-slate-400 font-mono">{row.batchTag}</td>
+        <td className="py-2.5 px-2 w-20 whitespace-nowrap">
+          {row.walletType === 'key' ? (
+            <span title="Raw secp256k1 private key wallet" className="inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-violet-500/15 text-violet-300 border border-violet-500/40">
+              Key
+            </span>
+          ) : row.walletType === 'seed' ? (
+            <span title="BIP-39 HD seed phrase wallet" className="inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-sky-500/15 text-sky-300 border border-sky-500/40">
+              Seed
+            </span>
+          ) : (
+            <span title="Watch-only external address (no seed or private key)" className="inline-block px-2 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-slate-800/90 text-slate-300 border border-slate-700">
+              Watch
+            </span>
+          )}
+        </td>
 
-        <td className="hidden sm:table-cell py-2.5 px-3 w-44 lg:w-80 font-mono text-xs text-sky-400 tabular-nums whitespace-nowrap truncate" title={row.address}>
+        <td className="hidden md:table-cell py-2.5 px-3 w-24 whitespace-nowrap truncate text-xs text-slate-400 font-mono">{row.batchTag}</td>
+
+        <td className="hidden sm:table-cell py-2.5 px-3 w-44 lg:w-72 font-mono text-xs text-sky-400 tabular-nums whitespace-nowrap truncate" title={row.address}>
           <span className="hidden lg:inline">{row.address}</span>
           <span className="lg:hidden">{row.address.slice(0, 8)}…{row.address.slice(-6)}</span>
         </td>
@@ -119,7 +132,7 @@ export const WalletTableRow = ({
               <span>Revealed below</span>
             </span>
           ) : (
-            <span className="text-slate-500 select-none">••••••••••••</span>
+            <span className="text-slate-500 select-none">{row.walletType === 'key' ? '0x•••• ••••' : '•••• •••• ••••'}</span>
           )}
         </td>
 
@@ -141,7 +154,7 @@ export const WalletTableRow = ({
                   <span>{copied ? 'Copied address' : 'Copy address'}</span>
                 </button>
 
-                {row.isSeedWallet && (
+                {row.walletType === 'seed' && row.isSeedWallet && (
                   <button type="button" onClick={() => { setMenuOpen(false); void onDeriveNextAddress(row) }} className="w-full px-3 py-1.5 flex items-center gap-2 text-sky-300 hover:bg-slate-900 cursor-pointer">
                     <GitBranchPlus className="w-3.5 h-3.5 text-sky-400" />
                     <span>Derive next address</span>
@@ -151,7 +164,7 @@ export const WalletTableRow = ({
                 {!isWatchOnly && row.walletId && row.hasSecret && (
                   <button type="button" onClick={() => { onToggleReveal(row); setMenuOpen(false) }} className="w-full px-3 py-1.5 flex items-center gap-2 text-amber-300 hover:bg-slate-900 cursor-pointer">
                     {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    <span>{isRevealed ? 'Hide Secret' : 'Reveal Secret'}</span>
+                    <span>{isRevealed ? (row.walletType === 'key' ? 'Hide Key' : 'Hide Seed') : (row.walletType === 'key' ? 'Reveal Key' : 'Reveal Seed')}</span>
                   </button>
                 )}
 
@@ -170,7 +183,12 @@ export const WalletTableRow = ({
         </td>
       </tr>
       {!isWatchOnly && isRevealed && revealedSecret && (
-        <RowSecretRevealPanel colSpan={7} secret={revealedSecret} label={`Revealed Secret · ${row.label} (In-Memory Only)`} onClose={onHideReveal} />
+        <RowSecretRevealPanel
+          colSpan={8}
+          secret={revealedSecret}
+          label={`Revealed ${row.walletType === 'key' ? 'Private Key' : 'Seed Phrase'} · ${row.label} (In-Memory Only)`}
+          onClose={onHideReveal}
+        />
       )}
     </>
   )

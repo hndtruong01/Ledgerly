@@ -1,20 +1,13 @@
-// lib/recovery-worker.ts — Resumable Web Worker for BIP-39 recovery (missing words, wrong word, adjacent swap, and 12–16 word pool ordered arrangements)
+// lib/recovery-worker.ts — Resumable Web Worker for BIP-39 recovery and 3-second performance benchmarking
 import { validateMnemonic } from '@scure/bip39'
 import { wordlist } from '@scure/bip39/wordlists/english.js'
+import { buildPermutationStrides, computeOrderedPoolCombinations, unrankOrderedArrangement } from '@/lib/custom-pool'
+import { DEFAULT_PATH_TEMPLATE } from '@/lib/derive'
+import { BENCHMARK_DURATION_MS, matchTargetAcrossTemplates, runRecoveryBenchmarkSync } from '@/lib/recovery-benchmark'
 import {
-  buildPermutationStrides,
-  computeOrderedPoolCombinations,
-  unrankOrderedArrangement,
-} from '@/lib/custom-pool'
-import { DEFAULT_PATH_TEMPLATE, matchTargetAcrossIndexRange } from '@/lib/derive'
-import {
-  filterWordlistByHint,
-  MAX_RECOVERY_COMBINATIONS_CAP,
-  type RecoveryCommand,
-  type RecoveryFoundResult,
-  type RecoveryProgressResult,
-  type RecoveryStartCommand,
-  type RecoveryWorkerEvent,
+  filterWordlistByHint, MAX_RECOVERY_COMBINATIONS_CAP,
+  type RecoveryCommand, type RecoveryFoundResult, type RecoveryProgressResult,
+  type RecoveryStartCommand, type RecoveryWorkerEvent,
 } from '@/lib/recovery-helpers'
 
 export type { RecoveryCommand, RecoveryFoundResult, RecoveryProgressResult, RecoveryStartCommand, RecoveryWorkerEvent }
@@ -40,9 +33,7 @@ const getElapsedMs = (): number =>
   accumulatedMs + (isRunning && !isPaused ? performance.now() - lastResumeTimestamp : 0)
 
 const stopLoop = (): void => {
-  isRunning = false
-  isPaused = false
-  resumeStep = null
+  isRunning = false; isPaused = false; resumeStep = null
   if (loopTimer !== null) clearTimeout(loopTimer)
   loopTimer = null
 }
@@ -52,36 +43,35 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
   if (cmd.type === 'stop') return stopLoop()
   if (cmd.type === 'pause') {
     if (isRunning && !isPaused) {
-      accumulatedMs = getElapsedMs()
-      isPaused = true
+      accumulatedMs = getElapsedMs(); isPaused = true
       if (loopTimer !== null) clearTimeout(loopTimer)
-      loopTimer = null
-      resumeStep?.()
+      loopTimer = null; resumeStep?.()
     }
     return
   }
   if (cmd.type === 'resume') {
     if (isRunning && isPaused && resumeStep) {
-      isPaused = false
-      lastResumeTimestamp = performance.now()
+      isPaused = false; lastResumeTimestamp = performance.now()
       loopTimer = setTimeout(resumeStep, 0)
     }
+    return
+  }
+  if (cmd.type === 'benchmark') {
+    stopLoop()
+    const templates = (cmd.pathTemplates.length > 0 ? cmd.pathTemplates : [DEFAULT_PATH_TEMPLATE]).map(resolveTemplate)
+    const result = runRecoveryBenchmarkSync({
+      wordCount: cmd.wordCount, pathTemplates: templates, indexFrom: cmd.indexFrom,
+      indexTo: cmd.indexTo, passphrase: cmd.passphrase, durationMs: BENCHMARK_DURATION_MS,
+    })
+    self.postMessage({ type: 'benchmark-done', result })
     return
   }
 
   stopLoop()
   const {
-    mode,
-    knownWords,
-    wordPool = [],
-    targetWordCount = 12,
-    targetAddress,
-    pathTemplate,
-    indexFrom = 0,
-    indexTo = mode === 'word-pool' ? 5 : 0,
-    passphrase = '',
-    wrongWordPosition = 0,
-    hints = {},
+    mode, knownWords, wordPool = [], targetWordCount = 12, targetAddress,
+    pathTemplate, pathTemplates, indexFrom = 0, indexTo = mode === 'word-pool' ? 5 : 0,
+    passphrase = '', wrongWordPosition = 0, hints = {},
   } = cmd
 
   const cleanTarget = targetAddress.trim().toLowerCase()
@@ -107,10 +97,11 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
     return
   }
 
-  const effectiveTemplate = resolveTemplate(pathTemplate)
+  const effectiveTemplates = (pathTemplates && pathTemplates.length > 0 ? pathTemplates : [pathTemplate || DEFAULT_PATH_TEMPLATE]).map(resolveTemplate)
   const maxIdxCap = mode === 'word-pool' ? 5 : 20
   const clampedFrom = Math.max(0, Math.min(maxIdxCap, Math.floor(indexFrom)))
   const clampedTo = Math.max(clampedFrom, Math.min(maxIdxCap, Math.floor(indexTo)))
+  const indexCount = clampedTo - clampedFrom + 1
   const cleanPassphrase = passphrase.normalize('NFKD')
   const pos = Math.max(0, Math.min(baseWords.length - 1, wrongWordPosition))
 
@@ -120,37 +111,30 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
   const list1 = mode === 'missing' && missingIndices.length === 2 ? filterWordlistByHint(hints[missingIndices[1]]) : []
 
   const totalCandidates =
-    mode === 'word-pool'
-      ? computeOrderedPoolCombinations(cleanPool.length, targetWordCount)
-      : mode === 'missing'
-        ? missingIndices.length === 0 ? 1 : missingIndices.length === 1 ? list0.length : list0.length * list1.length
-        : mode === 'wrong-word' ? list0.length : baseWords.length
+    mode === 'word-pool' ? computeOrderedPoolCombinations(cleanPool.length, targetWordCount)
+    : mode === 'missing' ? (missingIndices.length === 0 ? 1 : missingIndices.length === 1 ? list0.length : list0.length * list1.length)
+    : mode === 'wrong-word' ? list0.length : baseWords.length
 
   if (totalCandidates > MAX_RECOVERY_COMBINATIONS_CAP) {
-    self.postMessage({
-      type: 'error',
-      message: `Combination count (${totalCandidates.toExponential(2)}) exceeds the 10^11 limit. Please narrow the word pool before searching.`,
-    })
+    self.postMessage({ type: 'error', message: `Combination count (${totalCandidates.toExponential(2)}) exceeds the 10^11 limit.` })
     return
   }
 
-  const poolStrides = mode === 'word-pool' && targetWordCount <= cleanPool.length
-    ? buildPermutationStrides(cleanPool.length, targetWordCount)
-    : []
+  const expectedDerivations = Math.max(1, Math.round(totalCandidates / (targetWordCount === 24 ? 256 : 16))) * effectiveTemplates.length * indexCount
+  const poolStrides = mode === 'word-pool' && targetWordCount <= cleanPool.length ? buildPermutationStrides(cleanPool.length, targetWordCount) : []
 
-  isRunning = true
-  isPaused = false
-  accumulatedMs = 0
-  lastResumeTimestamp = performance.now()
-  let cursor = 0
-  let validChecksums = 0
+  isRunning = true; isPaused = false; accumulatedMs = 0; lastResumeTimestamp = performance.now()
+  let cursor = 0; let validChecksums = 0; let derivationsExecuted = 0
 
   const emitProgress = (): void => {
     const elapsedMs = Math.max(1, Math.round(getElapsedMs()))
-    const ratePerSec = Math.round((cursor / elapsedMs) * 1000)
+    const ratePerSec = Number(((cursor / elapsedMs) * 1000).toFixed(1))
+    const derivationsPerSec = Number(((derivationsExecuted / elapsedMs) * 1000).toFixed(1))
+    const checksumPassRatePercent = cursor > 0 ? Number(((validChecksums / cursor) * 100).toFixed(2)) : 0
     const etaSec = ratePerSec > 0 ? Math.max(0, totalCandidates - cursor) / ratePerSec : 0
     self.postMessage({
-      type: 'progress', tested: cursor, total: totalCandidates, validChecksums, elapsedMs, ratePerSec, etaSec, paused: isPaused,
+      type: 'progress', tested: cursor, total: totalCandidates, validChecksums, derivationsExecuted,
+      expectedDerivations, elapsedMs, ratePerSec, derivationsPerSec, checksumPassRatePercent, etaSec, paused: isPaused,
     })
   }
 
@@ -168,25 +152,18 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
         recoveredWords = workWords.map((word, index) => ({ index, word }))
       } else if (mode === 'missing') {
         if (missingIndices.length === 1) {
-          const w0 = list0[cursor]
-          workWords[missingIndices[0]] = w0
-          recoveredWords = [{ index: missingIndices[0], word: w0 }]
+          const w0 = list0[cursor]; workWords[missingIndices[0]] = w0; recoveredWords = [{ index: missingIndices[0], word: w0 }]
         } else if (missingIndices.length === 2) {
-          const w0 = list0[Math.floor(cursor / list1.length)]
-          const w1 = list1[cursor % list1.length]
-          workWords[missingIndices[0]] = w0
-          workWords[missingIndices[1]] = w1
+          const w0 = list0[Math.floor(cursor / list1.length)], w1 = list1[cursor % list1.length]
+          workWords[missingIndices[0]] = w0; workWords[missingIndices[1]] = w1
           recoveredWords = [{ index: missingIndices[0], word: w0 }, { index: missingIndices[1], word: w1 }]
         }
       } else if (mode === 'wrong-word') {
-        workWords[pos] = list0[cursor]
-        recoveredWords = [{ index: pos, word: list0[cursor] }]
+        workWords[pos] = list0[cursor]; recoveredWords = [{ index: pos, word: list0[cursor] }]
       } else {
         for (let k = 0; k < baseWords.length; k += 1) workWords[k] = baseWords[k]
         if (cursor > 0) {
-          const s = cursor - 1
-          workWords[s] = baseWords[s + 1]
-          workWords[s + 1] = baseWords[s]
+          const s = cursor - 1; workWords[s] = baseWords[s + 1]; workWords[s + 1] = baseWords[s]
           recoveredWords = [{ index: s, word: workWords[s] }, { index: s + 1, word: workWords[s + 1] }]
         }
       }
@@ -197,19 +174,16 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
       if (validateMnemonic(candidate, wordlist)) {
         validChecksums += 1
         try {
-          const matched = matchTargetAcrossIndexRange({
-            mnemonic: candidate,
-            targetAddressLower: cleanTarget,
-            pathTemplate: effectiveTemplate,
-            indexFrom: clampedFrom,
-            indexTo: clampedTo,
-            passphrase: cleanPassphrase,
+          const res = matchTargetAcrossTemplates({
+            mnemonic: candidate, targetAddressLower: cleanTarget,
+            pathTemplates: effectiveTemplates, indexFrom: clampedFrom, indexTo: clampedTo, passphrase: cleanPassphrase,
           })
-          if (matched) {
+          derivationsExecuted += res.derivationsRun
+          if (res.matched) {
             self.postMessage({
-              type: 'found', phrase: candidate, recoveredWords, address: matched.address,
-              matchedPath: matched.path, matchedIndex: matched.index, tested: cursor,
-              elapsedMs: Math.max(1, Math.round(getElapsedMs())),
+              type: 'found', phrase: candidate, recoveredWords, address: res.matched.address,
+              matchedPath: res.matched.path, matchedIndex: res.matched.index, tested: cursor,
+              validChecksums, derivationsExecuted, elapsedMs: Math.max(1, Math.round(getElapsedMs())),
             })
             return stopLoop()
           }
@@ -218,10 +192,9 @@ self.onmessage = (e: MessageEvent<RecoveryCommand>): void => {
     }
 
     emitProgress()
-    if (cursor < totalCandidates) {
-      loopTimer = setTimeout(stepChunk, 0)
-    } else {
-      self.postMessage({ type: 'finished', found: false, tested: cursor, elapsedMs: Math.max(1, Math.round(getElapsedMs())) })
+    if (cursor < totalCandidates) loopTimer = setTimeout(stepChunk, 0)
+    else {
+      self.postMessage({ type: 'finished', found: false, tested: cursor, validChecksums, derivationsExecuted, elapsedMs: Math.max(1, Math.round(getElapsedMs())) })
       stopLoop()
     }
   }

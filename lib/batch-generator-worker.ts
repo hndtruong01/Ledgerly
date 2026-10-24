@@ -1,15 +1,18 @@
-// lib/batch-generator-worker.ts — Dedicated Web Worker for offline BIP-39 batch generation with target address matching
+// lib/batch-generator-worker.ts — Dedicated Web Worker for offline BIP-39 seed or 256-bit raw private key batch generation
 import { generate, validate } from '@/lib/bip39'
 import { samplePhraseFromCustomPool, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { derive } from '@/lib/derive'
+import { type BatchSecretType, drawRandomSecp256k1PrivateKey } from '@/lib/secp256k1-key'
 import type { MnemonicWordCount } from '@/types/wallet'
 
+export type { BatchSecretType }
 export type BatchThrottle = 'Low' | 'Medium' | 'High'
 
 export interface GeneratedWalletResult {
   index: number
   address: string
   phrase: string
+  secretType?: BatchSecretType
   attempts?: number
   matchedTarget?: boolean
 }
@@ -24,11 +27,13 @@ export interface BatchSampleEvent {
   valid: number
   speedPerSec: number
   elapsedMs: number
+  seedPhrase?: string
 }
 
 export type BatchGeneratorCommand =
   | {
       type: 'start'
+      secretType?: BatchSecretType
       wordCount: MnemonicWordCount
       runMode: 'quantity' | 'duration'
       targetQuantity: number
@@ -38,7 +43,9 @@ export type BatchGeneratorCommand =
       customPool?: string[]
       allowRepeats?: boolean
       targetAddresses?: string[]
+      includeSeedsInSample?: boolean
     }
+  | { type: 'set-show-seeds'; showSeeds: boolean }
   | { type: 'stop' }
 
 export type BatchGeneratorEvent =
@@ -66,6 +73,7 @@ let startTimeMs = 0
 let lastSampleMs = 0
 let pendingItems: GeneratedWalletResult[] = []
 
+let activeSecretType: BatchSecretType = 'seed'
 let activeWordCount: MnemonicWordCount = 12
 let activeRunMode: 'quantity' | 'duration' = 'quantity'
 let activeTargetQuantity = 100
@@ -75,16 +83,34 @@ let activeSourceMode: WordPoolSourceMode = 'full-bip39'
 let activeCustomPool: string[] = []
 let activeAllowRepeats = true
 let activeTargetSet = new Set<string>()
+let activeShowSeeds = false
 
 const getAttemptsPerValid = (): number => (currentCount > 0 ? Number((totalAttempts / currentCount).toFixed(2)) : totalAttempts)
 const emit = (event: BatchGeneratorEvent): void => { globalThis.postMessage(event) }
 
-const maybeEmitSample = (nowMs: number, index: number, derivedAddress: string, checksumStatus: 'valid' | 'invalid'): void => {
+const maybeEmitSample = (
+  nowMs: number,
+  index: number,
+  derivedAddress: string,
+  checksumStatus: 'valid' | 'invalid',
+  candidateSecret?: string,
+): void => {
   if (nowMs - lastSampleMs < SAMPLE_INTERVAL_MS) return
   lastSampleMs = nowMs
   const elapsedMs = Math.max(1, Math.round(nowMs - startTimeMs))
   const speedPerSec = Math.round((totalAttempts / elapsedMs) * 1000)
-  emit({ type: 'sample', timeIso: new Date().toISOString(), index, derivedAddress, checksumStatus, generated: totalAttempts, valid: currentCount, speedPerSec, elapsedMs })
+  emit({
+    type: 'sample',
+    timeIso: new Date().toISOString(),
+    index,
+    derivedAddress,
+    checksumStatus,
+    generated: totalAttempts,
+    valid: currentCount,
+    speedPerSec,
+    elapsedMs,
+    ...(activeShowSeeds && candidateSecret ? { seedPhrase: candidateSecret } : {}),
+  })
 }
 
 const flushPendingItems = (elapsedMs: number): void => {
@@ -96,6 +122,7 @@ const flushPendingItems = (elapsedMs: number): void => {
 
 const finishRun = (elapsedMs: number, reason: 'quantity_reached' | 'duration_reached' | 'capped' | 'stopped'): void => {
   isRunning = false
+  activeShowSeeds = false
   flushPendingItems(elapsedMs)
   emit({ type: 'completed', count: currentCount, totalAttempts, attemptsPerValid: getAttemptsPerValid(), elapsedMs, reason })
 }
@@ -114,19 +141,35 @@ const runBatchStep = (): void => {
     if (currentCount >= MAX_RESULTS_CAP) { finishRun(elapsedMs, 'capped'); return }
     if (activeRunMode === 'quantity' && currentCount >= activeTargetQuantity) { finishRun(elapsedMs, 'quantity_reached'); return }
 
-    stepAttempts += 1; totalAttempts += 1; sinceLastValidAttempts += 1
     try {
-      const phrase = activeSourceMode === 'custom-pool' ? samplePhraseFromCustomPool(activeCustomPool, activeWordCount, activeAllowRepeats) : generate(activeWordCount)
-      const nowSample = performance.now()
-      if (!validate(phrase)) { maybeEmitSample(nowSample, totalAttempts, '—', 'invalid'); continue }
+      if (activeSecretType === 'private-key') {
+        const drawn = drawRandomSecp256k1PrivateKey()
+        stepAttempts += drawn.attempts; totalAttempts += drawn.attempts
+        const isMatch = activeTargetSet.has(drawn.address.toLowerCase())
+        if (isMatch) foundTargetInStep = true
+        currentCount += 1; validInChunk += 1
+        pendingItems.push({
+          index: currentCount, address: drawn.address, phrase: drawn.privateKey,
+          secretType: 'private-key', attempts: drawn.attempts, ...(isMatch ? { matchedTarget: true } : {}),
+        })
+        maybeEmitSample(performance.now(), currentCount, drawn.address, 'valid', drawn.privateKey)
+      } else {
+        stepAttempts += 1; totalAttempts += 1; sinceLastValidAttempts += 1
+        const phrase = activeSourceMode === 'custom-pool' ? samplePhraseFromCustomPool(activeCustomPool, activeWordCount, activeAllowRepeats) : generate(activeWordCount)
+        const nowSample = performance.now()
+        if (!validate(phrase)) { maybeEmitSample(nowSample, totalAttempts, '—', 'invalid', phrase); continue }
 
-      const address = derive(phrase, "m/44'/60'/0'/0/0")
-      const isMatch = activeTargetSet.has(address.toLowerCase())
-      if (isMatch) foundTargetInStep = true
-      currentCount += 1; validInChunk += 1
-      pendingItems.push({ index: currentCount, address, phrase, attempts: sinceLastValidAttempts, ...(isMatch ? { matchedTarget: true } : {}) })
-      sinceLastValidAttempts = 0
-      maybeEmitSample(nowSample, currentCount, address, 'valid')
+        const address = derive(phrase, "m/44'/60'/0'/0/0")
+        const isMatch = activeTargetSet.has(address.toLowerCase())
+        if (isMatch) foundTargetInStep = true
+        currentCount += 1; validInChunk += 1
+        pendingItems.push({
+          index: currentCount, address, phrase, secretType: 'seed',
+          attempts: sinceLastValidAttempts, ...(isMatch ? { matchedTarget: true } : {}),
+        })
+        sinceLastValidAttempts = 0
+        maybeEmitSample(nowSample, currentCount, address, 'valid', phrase)
+      }
     } catch {}
   }
 
@@ -140,6 +183,10 @@ const runBatchStep = (): void => {
 
 globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
   const cmd = e.data
+  if (cmd.type === 'set-show-seeds') {
+    activeShowSeeds = Boolean(cmd.showSeeds)
+    return
+  }
   if (cmd.type === 'stop') {
     if (loopTimer) { clearTimeout(loopTimer); loopTimer = null }
     finishRun(startTimeMs ? Math.round(performance.now() - startTimeMs) : 0, 'stopped')
@@ -147,6 +194,7 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
   }
   if (cmd.type === 'start') {
     if (loopTimer) { clearTimeout(loopTimer); loopTimer = null }
+    activeSecretType = cmd.secretType ?? 'seed'
     activeWordCount = cmd.wordCount; activeRunMode = cmd.runMode
     activeTargetQuantity = Math.min(MAX_QUANTITY_CAP, Math.max(1, cmd.targetQuantity))
     activeTargetDurationSeconds = Math.min(MAX_DURATION_SECONDS_CAP, Math.max(1, cmd.targetDurationSeconds))
@@ -154,7 +202,8 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
     activeSourceMode = cmd.sourceMode ?? 'full-bip39'
     activeCustomPool = cmd.customPool ?? []; activeAllowRepeats = cmd.allowRepeats ?? true
     activeTargetSet = new Set((cmd.targetAddresses ?? []).map((a) => a.trim().toLowerCase()).filter(Boolean))
-    if (activeSourceMode === 'custom-pool') {
+    activeShowSeeds = Boolean(cmd.includeSeedsInSample)
+    if (activeSecretType === 'seed' && activeSourceMode === 'custom-pool') {
       const minRequired = activeAllowRepeats ? 12 : activeWordCount
       if (activeCustomPool.length < minRequired) {
         emit({ type: 'error', message: `Custom pool requires at least ${minRequired} distinct valid BIP-39 words.` })

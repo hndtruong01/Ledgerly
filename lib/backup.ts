@@ -1,10 +1,7 @@
-// lib/backup.ts — Encrypted vault, wallets, tracked addresses, chains, and tokens backup export/import
+// lib/backup.ts — Vault backup export and Zod schema import carrying wallet type ('seed' | 'key')
 
 import { z } from 'zod'
-import type {
-  BackupPreviewSummary,
-  VaultBackupPayload,
-} from '@/types/wallet'
+import type { BackupPreviewSummary, VaultBackupPayload, Wallet, WalletType } from '@/types/wallet'
 
 const encryptedRecordSchema = z.object({
   version: z.literal(1),
@@ -19,9 +16,11 @@ const encryptedRecordSchema = z.object({
 const walletSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
+  batchTag: z.string().optional(),
   chain: z.string().min(1),
   address: z.string().regex(/^0x[a-fA-F0-9]{40}$/),
   derivationPath: z.string().min(1),
+  type: z.enum(['seed', 'key']).optional(),
   createdAt: z.string().min(1),
   hasSecret: z.boolean(),
 })
@@ -70,21 +69,32 @@ export const vaultBackupSchema = z.object({
   }),
 })
 
+const resolveBackupWalletType = (w: { type?: WalletType; derivationPath: string }): WalletType => {
+  if (w.type === 'key' || w.type === 'seed') return w.type
+  if (w.derivationPath === 'vanity/secp256k1' || w.derivationPath === 'key/secp256k1') return 'key'
+  return 'seed'
+}
+
 export const buildBackupJson = (
   input: Omit<VaultBackupPayload, 'schemaVersion' | 'exportedAt'>
 ): string => {
   const payload: VaultBackupPayload = {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
-    wallets: input.wallets.map((w) => ({
-      id: w.id,
-      label: w.label,
-      chain: w.chain,
-      address: w.address,
-      derivationPath: w.derivationPath,
-      createdAt: w.createdAt,
-      hasSecret: Boolean(input.encryptedVault.encryptedSecrets[w.id]),
-    })),
+    wallets: input.wallets.map((w) => {
+      const wType = resolveBackupWalletType(w)
+      return {
+        id: w.id,
+        label: w.label,
+        ...(w.batchTag ? { batchTag: w.batchTag } : {}),
+        chain: w.chain,
+        address: w.address,
+        derivationPath: w.derivationPath,
+        type: wType,
+        createdAt: w.createdAt,
+        hasSecret: Boolean(input.encryptedVault.encryptedSecrets[w.id]),
+      }
+    }),
     trackedAddresses: input.trackedAddresses,
     customChains: input.customChains,
     rpcUrls: input.rpcUrls,
@@ -118,14 +128,28 @@ export const parseAndValidateBackup = (
     )
   }
 
-  const payload: VaultBackupPayload = result.data
+  const normalizedWallets: Wallet[] = result.data.wallets.map((w) => ({
+    ...w,
+    type: resolveBackupWalletType(w),
+  }))
+
+  const payload: VaultBackupPayload = {
+    ...result.data,
+    wallets: normalizedWallets,
+  }
+
+  const seedWalletCount = normalizedWallets.filter((w) => w.type === 'seed').length
+  const keyWalletCount = normalizedWallets.filter((w) => w.type === 'key').length
+
   const summary: BackupPreviewSummary = {
-    walletCount: payload.wallets.length,
+    walletCount: normalizedWallets.length,
+    seedWalletCount,
+    keyWalletCount,
     trackedAddressCount: payload.trackedAddresses.length,
     customChainCount: payload.customChains.length,
     tokenCount: payload.tokens.length,
-    encryptedSecretCount: Object.keys(payload.encryptedVault.encryptedSecrets)
-      .length,
+    encryptedSecretCount: Object.keys(payload.encryptedVault.encryptedSecrets).length,
+    isVaultUnprotected: payload.encryptedVault.vaultVerifier === null,
   }
 
   return { payload, summary }

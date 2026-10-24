@@ -38,9 +38,11 @@ export interface EncryptedSecretRecord {
   iterations: number; salt: string; iv: string; ciphertext: string
 }
 
+export type WalletType = 'seed' | 'key'
+
 export interface Wallet {
   id: string; label: string; batchTag?: string; chain: string
-  address: string; derivationPath: string; createdAt: string
+  address: string; derivationPath: string; type: WalletType; createdAt: string
   hasSecret: boolean; balance?: PersistedBalanceSnapshot | null
 }
 
@@ -70,12 +72,12 @@ export interface TokenBalanceEntry {
 }
 
 export interface WalletSecretPayload {
-  id: string; secret: string; seedPhrase?: string; privateKey?: string
+  id: string; type: WalletType; secret: string; seedPhrase?: string; privateKey?: string
 }
 
 export interface CreateWalletInput {
   id?: string; label: string; batchTag?: string; chain: string; address: string
-  derivationPath?: string; secret?: string; seedPhrase?: string; privateKey?: string
+  derivationPath?: string; type?: WalletType; secret?: string; seedPhrase?: string; privateKey?: string
 }
 
 export interface DerivedWalletPreview {
@@ -108,8 +110,10 @@ export interface VaultBackupPayload {
 }
 
 export interface BackupPreviewSummary {
-  walletCount: number; trackedAddressCount: number; customChainCount: number
+  walletCount: number; seedWalletCount: number; keyWalletCount: number
+  trackedAddressCount: number; customChainCount: number
   tokenCount: number; encryptedSecretCount: number
+  isVaultUnprotected: boolean
 }
 
 export interface WalletStoreState {

@@ -1,5 +1,5 @@
-// lib/vanity-matcher.ts — Pattern matching, EIP-55 verification, highlight range extraction, and candidate scoring
-import type { CompiledVanityPattern, VanityPatternMatchResult } from '@/lib/vanity-rules'
+// lib/vanity-matcher.ts — Multi-pattern vanity matcher (tests all patterns per candidate, merges multi-pattern hits & per-pattern counters)
+import type { CompiledVanityPattern, VanityPatternMatchResult, VanityPerPatternCounters } from '@/lib/vanity-rules'
 
 const isRun = (body: string, start: number, len: number, fixedCh: string): boolean => {
   const ch = body[start]
@@ -12,7 +12,7 @@ const checkSinglePattern = (
   body: string,
   pat: Pick<CompiledVanityPattern, 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars'>,
   useLower: boolean
-): VanityPatternMatchResult | null => {
+): { label: string; highlightRanges: Array<[number, number]> } | null => {
   const p = useLower ? pat.cleanPrefix.toLowerCase() : pat.cleanPrefix
   const s = useLower ? pat.cleanSuffix.toLowerCase() : pat.cleanSuffix
   const len = pat.length || 4
@@ -82,24 +82,66 @@ const checkSinglePattern = (
   return null
 }
 
+export const createPatternCounters = (
+  patterns: Array<Pick<CompiledVanityPattern, 'id'>>
+): VanityPerPatternCounters => {
+  const out: VanityPerPatternCounters = {}
+  for (let i = 0; i < patterns.length; i += 1) {
+    out[patterns[i].id || `pat-${i}`] = { tested: 0, hits: 0 }
+  }
+  return out
+}
+
 export const matchAddressAgainstRules = (
-  addrBodyLower: string,
-  patterns: Array<Pick<CompiledVanityPattern, 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'>>,
-  getEip55Body?: () => string
+  addrBodyOrFull: string,
+  patterns: Array<Pick<CompiledVanityPattern, 'id' | 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'>>,
+  getEip55Body?: () => string,
+  counters?: VanityPerPatternCounters
 ): VanityPatternMatchResult | null => {
+  const addrBodyLower = addrBodyOrFull.startsWith('0x') || addrBodyOrFull.startsWith('0X') ? addrBodyOrFull.slice(2).toLowerCase() : addrBodyOrFull
   let cachedEip55: string | null = null
+  const matchedPatternIds: string[] = []
+  const matchedLabels: string[] = []
+  const highlightRanges: Array<[number, number]> = []
+
   for (let i = 0; i < patterns.length; i += 1) {
     const pat = patterns[i]
+    const patId = pat.id || `pat-${i}`
+    if (counters) {
+      if (!counters[patId]) counters[patId] = { tested: 0, hits: 0 }
+      counters[patId].tested += 1
+    }
+
     const lowerHit = checkSinglePattern(addrBodyLower, pat, true)
     if (!lowerHit) continue
-    if (!pat.caseSensitive) return lowerHit
-    if (cachedEip55 === null) {
-      cachedEip55 = getEip55Body ? getEip55Body() : addrBodyLower
+
+    let confirmedHit = lowerHit
+    if (pat.caseSensitive) {
+      if (cachedEip55 === null) {
+        cachedEip55 = getEip55Body ? getEip55Body() : addrBodyLower
+      }
+      const caseHit = checkSinglePattern(cachedEip55, pat, false)
+      if (!caseHit) continue
+      confirmedHit = caseHit
     }
-    const caseHit = checkSinglePattern(cachedEip55, pat, false)
-    if (caseHit) return caseHit
+
+    if (counters) {
+      counters[patId].hits += 1
+    }
+    matchedPatternIds.push(patId)
+    matchedLabels.push(confirmedHit.label)
+    for (const r of confirmedHit.highlightRanges) {
+      highlightRanges.push(r)
+    }
   }
-  return null
+
+  if (matchedPatternIds.length === 0) return null
+  return {
+    label: matchedLabels.join(' + '),
+    matchedPatternIds,
+    matchedLabels,
+    highlightRanges,
+  }
 }
 
 export const scoreCandidatePrefix = (

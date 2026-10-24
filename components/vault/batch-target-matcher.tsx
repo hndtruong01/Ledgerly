@@ -112,11 +112,11 @@ export const BatchTargetMatcher = ({
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 cursor-pointer"
                     >
                       {copiedIdx === m.index ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedIdx === m.index ? 'Copied' : 'Copy Address + Seed'}</span>
+                      <span>{copiedIdx === m.index ? 'Copied' : m.secretType === 'private-key' ? 'Copy Address + Key' : 'Copy Address + Seed'}</span>
                     </button>
                     <button
                       type="button" disabled={isSaved}
-                      onClick={async () => { try { await addWallet({ label: `Matched-${meta?.label ?? m.index}`, chain: 'ethereum', address: m.address, seedPhrase: m.phrase }); setSavedIndices((prev) => new Set(prev).add(m.index)) } catch {} }}
+                      onClick={async () => { try { await addWallet({ label: `Matched-${meta?.label ?? m.index}`, chain: 'ethereum', address: m.address, ...(m.secretType === 'private-key' ? { type: 'key', privateKey: m.phrase, derivationPath: 'key/secp256k1' } : { type: 'seed', seedPhrase: m.phrase }) }); setSavedIndices((prev) => new Set(prev).add(m.index)) } catch {} }}
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold cursor-pointer"
                     >
                       <Save className="w-3.5 h-3.5" /><span>{isSaved ? 'Saved' : 'Save to Wallets'}</span>

@@ -141,9 +141,11 @@ export const mergeRemoteDocsIntoState = (params: {
       const mergedW: Wallet = {
         id: doc.id,
         label: doc.label,
+        ...(existingW?.batchTag ? { batchTag: existingW.batchTag } : {}),
         chain: doc.chain,
         address: doc.address,
         derivationPath: existingW?.derivationPath || DEFAULT_DERIVATION_PATH,
+        type: existingW?.type ?? 'seed',
         createdAt: doc.createdAt,
         hasSecret: hasSec,
         ...(mergedBalance ? { balance: mergedBalance } : {}),

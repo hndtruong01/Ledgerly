@@ -1,8 +1,8 @@
-// components/vault/recovery-options-bar.tsx — Recovery search modes, Load sample dropdown, saved wallet target picker, path presets, index range, and passphrase
+// components/vault/recovery-options-bar.tsx — Recovery search modes, Load sample dropdown, saved wallet target picker, multi-path presets, index range, and passphrase
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle, Eye, EyeOff, FlaskConical, KeyRound, Wallet as WalletIcon } from 'lucide-react'
+import { AlertTriangle, CheckSquare, Eye, EyeOff, FlaskConical, KeyRound, Square, Wallet as WalletIcon } from 'lucide-react'
 import { DERIVATION_PATH_PRESETS, type DerivationPresetId } from '@/lib/derive'
 import type { RecoverySearchMode } from '@/lib/recovery-helpers'
 import { PUBLIC_TEST_VECTOR_BADGE_TEXT, RECOVERY_SAMPLE_FIXTURES, type RecoverySampleId } from '@/lib/recovery-samples'
@@ -13,7 +13,7 @@ interface RecoveryOptionsBarProps {
   targetAddress: string; onChangeTargetAddress: (addr: string) => void
   mode: RecoverySearchMode; onChangeMode: (mode: RecoverySearchMode) => void
   wrongWordPosition: number; onChangeWrongWordPosition: (pos: number) => void
-  presetId: DerivationPresetId; onChangePresetId: (id: DerivationPresetId) => void
+  selectedPresetIds: DerivationPresetId[]; onChangeSelectedPresetIds: (ids: DerivationPresetId[]) => void
   indexFrom: number; indexTo: number; onChangeIndexRange: (from: number, to: number) => void
   passphrase: string; onChangePassphrase: (val: string) => void
   activeSampleId: RecoverySampleId | null; onSelectSample: (sampleId: RecoverySampleId) => void
@@ -23,7 +23,7 @@ interface RecoveryOptionsBarProps {
 export const RecoveryOptionsBar = ({
   wordCount, onChangeWordCount, targetAddress, onChangeTargetAddress,
   mode, onChangeMode, wrongWordPosition, onChangeWrongWordPosition,
-  presetId, onChangePresetId, indexFrom, indexTo, onChangeIndexRange,
+  selectedPresetIds, onChangeSelectedPresetIds, indexFrom, indexTo, onChangeIndexRange,
   passphrase, onChangePassphrase, activeSampleId, onSelectSample, disabled,
 }: RecoveryOptionsBarProps): React.ReactElement => {
   const wallets = useWalletStore((s) => s.wallets)
@@ -38,6 +38,14 @@ export const RecoveryOptionsBar = ({
       .map((t) => ({ id: t.id, label: `${t.label} (Tracked)`, address: t.address })),
   ]
   const selectedSaved = savedTargets.some((t) => t.address.toLowerCase() === targetAddress.trim().toLowerCase()) ? targetAddress.trim() : ''
+
+  const togglePreset = (id: DerivationPresetId): void => {
+    if (selectedPresetIds.includes(id)) {
+      if (selectedPresetIds.length > 1) onChangeSelectedPresetIds(selectedPresetIds.filter((p) => p !== id))
+    } else {
+      onChangeSelectedPresetIds([...selectedPresetIds, id])
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -67,7 +75,7 @@ export const RecoveryOptionsBar = ({
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
         <div className="md:col-span-5 space-y-1.5">
-          <label className="block text-xs font-medium text-slate-300">Expected Target EVM Address</label>
+          <label className="block text-xs font-medium text-slate-300">Expected Target EVM Address (Address-Match Only)</label>
           <input
             type="text" disabled={disabled} value={targetAddress} onChange={(e) => onChangeTargetAddress(e.target.value)} placeholder="0x..."
             className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
@@ -131,13 +139,33 @@ export const RecoveryOptionsBar = ({
         </div>
 
         <div className="md:col-span-4 space-y-1.5">
-          <label className="block text-xs font-medium text-slate-300">Derivation Path Preset</label>
-          <select
-            disabled={disabled} value={presetId} onChange={(e) => onChangePresetId(e.target.value as DerivationPresetId)}
-            className="w-full px-2.5 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
-          >
-            {DERIVATION_PATH_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-          </select>
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-medium text-slate-300">Derivation Path Presets ({selectedPresetIds.length})</label>
+            <button
+              type="button" disabled={disabled}
+              onClick={() => onChangeSelectedPresetIds(selectedPresetIds.length === DERIVATION_PATH_PRESETS.length ? ['metamask'] : DERIVATION_PATH_PRESETS.map((p) => p.id))}
+              className="text-[11px] font-mono text-sky-400 hover:text-sky-300 cursor-pointer"
+            >
+              {selectedPresetIds.length === DERIVATION_PATH_PRESETS.length ? 'Only MetaMask' : 'Select All 3'}
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {DERIVATION_PATH_PRESETS.map((p) => {
+              const active = selectedPresetIds.includes(p.id)
+              const shortName = p.id === 'metamask' ? 'MetaMask' : p.id === 'ledger-live' ? 'Ledger Live' : 'Legacy'
+              return (
+                <button
+                  key={p.id} type="button" disabled={disabled} onClick={() => togglePreset(p.id)} title={p.label}
+                  className={`flex-1 inline-flex items-center justify-center gap-1 px-2 py-2 text-xs font-mono rounded-md border transition-colors cursor-pointer ${
+                    active ? 'bg-sky-950/80 border-sky-500/70 text-sky-200 font-semibold' : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {active ? <CheckSquare className="w-3 h-3 text-sky-400 shrink-0" /> : <Square className="w-3 h-3 text-slate-600 shrink-0" />}
+                  <span className="truncate">{shortName}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         <div className="md:col-span-2 space-y-1.5">

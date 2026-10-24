@@ -1,4 +1,4 @@
-// components/vault/batch-generator-row.tsx — Memoized row for batch generated wallets with fixed seed column, match badge, and row-attached 15s Reveal panel
+// components/vault/batch-generator-row.tsx — Memoized row for batch generated wallets with Type column, masked secret, and 15s Reveal panel
 'use client'
 
 import React from 'react'
@@ -44,9 +44,10 @@ export const BatchResultRow = React.memo(function BatchResultRow({
 }: BatchResultRowProps): React.ReactElement {
   const isFunded = hasPositiveBalance(balance)
   const isMatched = Boolean(item.matchedTarget)
+  const isRawKey = item.secretType === 'private-key'
   const status: ShortBalanceStatus = balance?.status ?? 'Not checked'
   const isStale = Boolean(balance?.isStale)
-  const wordCount = item.phrase.trim().split(/\s+/).length
+  const wordCount = isRawKey ? 0 : item.phrase.trim().split(/\s+/).length
 
   return (
     <>
@@ -78,6 +79,17 @@ export const BatchResultRow = React.memo(function BatchResultRow({
           {!isMatched && isFunded && (
             <span className="ml-1.5 inline-block px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 rounded">
               Funded
+            </span>
+          )}
+        </td>
+        <td className="py-2 px-2.5 w-24 whitespace-nowrap truncate">
+          {isRawKey ? (
+            <span className="inline-block px-2 py-0.5 text-[11px] font-mono rounded bg-violet-950/60 text-violet-300 border border-violet-700/60">
+              Raw Key
+            </span>
+          ) : (
+            <span className="inline-block px-2 py-0.5 text-[11px] font-mono rounded bg-sky-950/60 text-sky-300 border border-sky-700/60">
+              Seed ({wordCount}w)
             </span>
           )}
         </td>
@@ -121,7 +133,9 @@ export const BatchResultRow = React.memo(function BatchResultRow({
               <span>Revealed below</span>
             </span>
           ) : (
-            <span className="text-slate-500 select-none">•••• •••• •••• ({wordCount}w)</span>
+            <span className="text-slate-500 select-none">
+              {isRawKey ? '0x•••• •••• •••• (256b)' : `•••• •••• •••• (${wordCount}w)`}
+            </span>
           )}
         </td>
         <td className="py-2 px-3 w-36 text-right whitespace-nowrap">
@@ -133,7 +147,7 @@ export const BatchResultRow = React.memo(function BatchResultRow({
                   ? 'text-amber-200 bg-amber-950/60 border-amber-500/60 hover:bg-amber-900/50'
                   : 'text-slate-300 bg-slate-950 border-slate-800 hover:bg-slate-800'
               }`}
-              title={isRevealed ? 'Hide seed phrase' : 'Reveal seed phrase (15s)'}
+              title={isRevealed ? 'Hide secret' : 'Reveal secret (15s)'}
             >
               {isRevealed ? <EyeOff className="w-3 h-3 text-amber-400" /> : <Eye className="w-3 h-3 text-slate-400" />}
               <span>{isRevealed ? 'Hide' : 'Reveal'}</span>
@@ -150,9 +164,9 @@ export const BatchResultRow = React.memo(function BatchResultRow({
       </tr>
       {isRevealed && (
         <RowSecretRevealPanel
-          colSpan={10}
+          colSpan={11}
           secret={item.phrase}
-          label={`Revealed Seed Phrase · Wallet #${item.index} (In-Memory Only)`}
+          label={`Revealed ${isRawKey ? 'Raw Private Key (256-bit)' : 'Seed Phrase'} · Wallet #${item.index} (In-Memory Only)`}
           onClose={onHideReveal}
         />
       )}

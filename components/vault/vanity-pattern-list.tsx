@@ -5,7 +5,7 @@ import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
 import {
   formatDurationEta, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, MIN_VANITY_WORKERS,
   MAX_VANITY_WORKERS, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
-  type VanityPatternInput, type VanityPatternMode, type VanitySearchConfigValidation,
+  type VanityPatternInput, type VanityPatternMode, type VanityPerPatternCounters, type VanitySearchConfigValidation,
 } from '@/lib/vanity'
 
 interface VanityPatternListProps {
@@ -17,6 +17,7 @@ interface VanityPatternListProps {
   onChangeWorkerCount: (count: number) => void
   validation: VanitySearchConfigValidation
   effectiveSpeed: number
+  patternStats?: VanityPerPatternCounters
   disabled: boolean
 }
 
@@ -32,7 +33,7 @@ const MODE_OPTIONS: Array<{ value: VanityPatternMode; label: string }> = [
 ]
 
 export const VanityPatternList = ({
-  patterns, onChangePattern, onAddPattern, onRemovePattern, workerCount, onChangeWorkerCount, validation, effectiveSpeed, disabled,
+  patterns, onChangePattern, onAddPattern, onRemovePattern, workerCount, onChangeWorkerCount, validation, effectiveSpeed, patternStats = {}, disabled,
 }: VanityPatternListProps): React.ReactElement => {
   const cleanHex = (val: string, keepCase?: boolean): string => {
     const raw = val.replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH)
@@ -67,22 +68,24 @@ export const VanityPatternList = ({
       <div className="space-y-2">
         {patterns.map((pat, index) => {
           const mode: VanityPatternMode = pat.mode ?? 'prefix'
-          const compiled = validation.compiledPatterns.find((c) => c.id === (pat.id || `pat-${index}`))
+          const patId = pat.id || `pat-${index}`
+          const compiled = validation.compiledPatterns.find((c) => c.id === patId)
+          const pStat = patternStats[patId] ?? { tested: 0, hits: 0 }
           const isRepeat = mode === 'repeat-start' || mode === 'repeat-anywhere'
           const isMirrorOrSame = mode === 'mirror' || mode === 'same-ends'
           return (
-            <div key={pat.id || index} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center p-2.5 rounded-md border border-slate-800 bg-slate-950/80">
+            <div key={patId} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center p-2.5 rounded-md border border-slate-800 bg-slate-950/80">
               <div className="md:col-span-3">
                 <select disabled={disabled} value={mode} onChange={(e) => onChangePattern(index, { ...pat, mode: e.target.value as VanityPatternMode })} className="w-full px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
                   {MODE_OPTIONS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select>
               </div>
-              <div className="md:col-span-5 flex flex-wrap items-center gap-2">
+              <div className="md:col-span-4 flex flex-wrap items-center gap-2">
                 {(mode === 'prefix' || mode === 'both' || mode === 'contains') && (
-                  <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder={mode === 'contains' ? 'Substring (e.g. dead)' : 'Prefix (e.g. dead)'} className="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+                  <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder={mode === 'contains' ? 'Substring (e.g. dead)' : 'Prefix (e.g. dead)'} className="flex-1 min-w-[100px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                 )}
                 {(mode === 'suffix' || mode === 'both') && (
-                  <input type="text" disabled={disabled} value={pat.suffix} onChange={(e) => onChangePattern(index, { ...pat, suffix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder="Suffix (e.g. beef)" className="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+                  <input type="text" disabled={disabled} value={pat.suffix} onChange={(e) => onChangePattern(index, { ...pat, suffix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder="Suffix (e.g. beef)" className="flex-1 min-w-[100px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                 )}
                 {isRepeat && (
                   <>
@@ -109,16 +112,19 @@ export const VanityPatternList = ({
                         <input type="number" min={1} max={8} disabled={disabled} value={pat.length ?? 4} onChange={(e) => onChangePattern(index, { ...pat, length: Math.max(1, Math.min(8, Number(e.target.value) || 4)) })} className="w-14 px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                       </label>
                     ) : (
-                      <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive).slice(0, 8) })} placeholder="Fixed prefix (e.g. abcd)" className="flex-1 min-w-[120px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+                      <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive).slice(0, 8) })} placeholder="Fixed prefix (e.g. abcd)" className="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                     )}
                   </>
                 )}
               </div>
-              <div className="md:col-span-4 flex items-center justify-between gap-2">
+              <div className="md:col-span-5 flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
-                  <input type="checkbox" disabled={disabled} checked={Boolean(pat.caseSensitive)} onChange={(e) => onChangePattern(index, { ...pat, caseSensitive: e.target.checked })} /><span>EIP-55 Case</span>
+                  <input type="checkbox" disabled={disabled} checked={Boolean(pat.caseSensitive)} onChange={(e) => onChangePattern(index, { ...pat, caseSensitive: e.target.checked })} /><span>EIP-55</span>
                 </label>
                 <span className="text-[11px] font-mono text-slate-400 tabular-nums">{compiled ? `1 in ${compiled.oddsOneIn.toLocaleString()}` : 'Empty'}</span>
+                <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono tabular-nums text-slate-300" title="Worker-computed per-pattern candidates tested and hits">
+                  Tested: <strong className="text-sky-300">{pStat.tested.toLocaleString()}</strong> · Hits: <strong className={pStat.hits > 0 ? 'text-emerald-400' : 'text-slate-400'}>{pStat.hits}</strong>
+                </span>
                 <button type="button" disabled={disabled || patterns.length <= 1} onClick={() => onRemovePattern(index)} className="p-1 text-slate-400 hover:text-rose-400 disabled:opacity-30 cursor-pointer" aria-label={`Remove pattern ${index + 1}`}>
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
