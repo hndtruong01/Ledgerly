@@ -1,0 +1,200 @@
+// lib/explorer-proxy.ts — Etherscan V2 validation, 3 req/s rate queue, 60s cache, and RPC fallback helpers
+
+import {
+  CHAIN_REGISTRY,
+  executeHardenedRpcCall,
+  fetchNativeBalance,
+  formatDecimalAmount,
+  isPublicEvmAddress,
+  SUPPORTED_CHAINS,
+} from '@/lib/rpc'
+
+export type AllowedExplorerAction = 'balancemulti' | 'txlist' | 'tokentx'
+
+export type ExplorerErrorCode =
+  | 'INVALID_ACTION'
+  | 'INVALID_CHAIN'
+  | 'INVALID_ADDRESS'
+  | 'TOO_MANY_ADDRESSES'
+  | 'RATE_LIMITED'
+  | 'UPSTREAM_ERROR'
+  | 'RPC_FALLBACK_ERROR'
+
+export interface ValidatedExplorerQuery {
+  action: AllowedExplorerAction
+  chainKey: string
+  chainId: number
+  addresses: string[]
+  page: number
+  offset: number
+  sort: 'asc' | 'desc'
+}
+
+export interface ExplorerTransactionItem {
+  hash: string
+  blockNumber: string
+  timeStamp: string
+  from: string
+  to: string
+  value: string
+  formattedValue: string
+  isError: string
+  functionName?: string
+  tokenSymbol?: string
+  tokenDecimal?: string
+  contractAddress?: string
+}
+
+export interface ExplorerProxyResponse {
+  ok: boolean
+  action?: AllowedExplorerAction
+  chainKey?: string
+  chainId?: number
+  source?: 'etherscan-v2' | 'rpc-fallback'
+  cached?: boolean
+  errorCode?: ExplorerErrorCode
+  message?: string
+  result?: unknown
+}
+
+const ALLOWED_ACTIONS = new Set<AllowedExplorerAction>(['balancemulti', 'txlist', 'tokentx'])
+const MAX_BALANCEMULTI_ADDRESSES = 20
+const PLAN_RATE_CALLS_PER_SEC = 3
+const MIN_CALL_SPACING_MS = Math.ceil(1000 / PLAN_RATE_CALLS_PER_SEC)
+const EXPLORER_CACHE_TTL_MS = 60_000
+const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
+
+const KNOWN_TOKEN_MAP: Record<string, { symbol: string; decimals: number }> = {
+  '0xdac17f958d2ee523a2206206994597c13d831ec7': { symbol: 'USDT', decimals: 6 },
+  '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': { symbol: 'USDC', decimals: 6 },
+}
+
+const explorerCache = new Map<string, { expiresAt: number; payload: ExplorerProxyResponse }>()
+const rateQueue: Array<{ run: () => Promise<unknown>; resolve: (v: unknown) => void; reject: (e: unknown) => void }> = []
+let isQueueDraining = false
+let lastUpstreamCallMs = 0
+
+export const enqueueExplorerCall = <T>(run: () => Promise<T>): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    rateQueue.push({ run: run as () => Promise<unknown>, resolve: resolve as (v: unknown) => void, reject })
+    void drainExplorerQueue()
+  })
+
+const drainExplorerQueue = async (): Promise<void> => {
+  if (isQueueDraining) return
+  isQueueDraining = true
+  try {
+    while (rateQueue.length > 0) {
+      const waitMs = Math.max(0, MIN_CALL_SPACING_MS - (Date.now() - lastUpstreamCallMs))
+      if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs))
+      const next = rateQueue.shift()
+      if (!next) break
+      lastUpstreamCallMs = Date.now()
+      try { next.resolve(await next.run()) } catch (err: unknown) { next.reject(err) }
+    }
+  } finally { isQueueDraining = false }
+}
+
+export const resolveExplorerChain = (chainParam: string | null, chainIdParam: string | null): { chainKey: string; chainId: number } | null => {
+  if (chainParam) {
+    const clean = chainParam.trim().toLowerCase()
+    if (CHAIN_REGISTRY[clean]) return { chainKey: clean, chainId: CHAIN_REGISTRY[clean].chainId }
+    const byId = SUPPORTED_CHAINS.find((c) => String(c.chainId) === clean)
+    if (byId) return { chainKey: byId.id, chainId: byId.chainId }
+  }
+  if (chainIdParam) {
+    const num = Number(chainIdParam.trim())
+    const found = SUPPORTED_CHAINS.find((c) => c.chainId === num)
+    if (found) return { chainKey: found.id, chainId: found.chainId }
+  }
+  return null
+}
+
+export const validateExplorerParams = (searchParams: URLSearchParams): { ok: true; data: ValidatedExplorerQuery } | { ok: false; status: number; errorCode: ExplorerErrorCode; message: string } => {
+  const actionRaw = (searchParams.get('action') ?? '').trim() as AllowedExplorerAction
+  if (!ALLOWED_ACTIONS.has(actionRaw)) {
+    return { ok: false, status: 400, errorCode: 'INVALID_ACTION', message: 'Allowlisted actions only: balancemulti, txlist, tokentx' }
+  }
+  const chainInfo = resolveExplorerChain(searchParams.get('chain'), searchParams.get('chainid'))
+  if (!chainInfo) {
+    return { ok: false, status: 400, errorCode: 'INVALID_CHAIN', message: 'Invalid or unsupported chain / chainid' }
+  }
+  const addressRaw = (searchParams.get('address') ?? '').trim()
+  if (!addressRaw) {
+    return { ok: false, status: 400, errorCode: 'INVALID_ADDRESS', message: 'Missing address parameter' }
+  }
+  const addresses = addressRaw.split(',').map((a) => a.trim()).filter(Boolean)
+  if (actionRaw === 'balancemulti' && addresses.length > MAX_BALANCEMULTI_ADDRESSES) {
+    return { ok: false, status: 400, errorCode: 'TOO_MANY_ADDRESSES', message: `Max ${MAX_BALANCEMULTI_ADDRESSES} addresses allowed for balancemulti` }
+  }
+  if (actionRaw !== 'balancemulti' && addresses.length !== 1) {
+    return { ok: false, status: 400, errorCode: 'INVALID_ADDRESS', message: `${actionRaw} requires a single EVM address` }
+  }
+  if (addresses.length === 0 || addresses.some((a) => !isPublicEvmAddress(a))) {
+    return { ok: false, status: 400, errorCode: 'INVALID_ADDRESS', message: 'One or more addresses failed 0x40-hex validation' }
+  }
+  const page = Math.max(1, Math.min(100, Number(searchParams.get('page') ?? '1') || 1))
+  const offset = Math.max(1, Math.min(100, Number(searchParams.get('offset') ?? '25') || 25))
+  const sortRaw = (searchParams.get('sort') ?? 'desc').trim().toLowerCase()
+  const sort: 'asc' | 'desc' = sortRaw === 'asc' ? 'asc' : 'desc'
+
+  return { ok: true, data: { action: actionRaw, chainKey: chainInfo.chainKey, chainId: chainInfo.chainId, addresses, page, offset, sort } }
+}
+
+export const getCachedExplorerResult = (key: string): ExplorerProxyResponse | null => {
+  const hit = explorerCache.get(key)
+  if (!hit) return null
+  if (Date.now() > hit.expiresAt) { explorerCache.delete(key); return null }
+  return { ...hit.payload, cached: true }
+}
+
+export const setCachedExplorerResult = (key: string, payload: ExplorerProxyResponse): void => {
+  explorerCache.set(key, { expiresAt: Date.now() + EXPLORER_CACHE_TTL_MS, payload })
+}
+
+export const executeRpcFallbackForAction = async (q: ValidatedExplorerQuery): Promise<unknown> => {
+  if (q.action === 'balancemulti') {
+    return Promise.all(
+      q.addresses.map(async (account) => {
+        const res = await fetchNativeBalance({ address: account, chain: q.chainKey })
+        return { account, balance: res.rawWei, formatted: res.formatted, blockNumber: res.blockNumber ?? null, endpoint: res.endpointUsed ?? res.rpcUrl }
+      })
+    )
+  }
+  const targetAddr = q.addresses[0].toLowerCase()
+  const paddedTopic = `0x000000000000000000000000${targetAddr.slice(2)}`
+  const blockCall = await executeHardenedRpcCall({ chain: q.chainKey, method: 'eth_blockNumber', rpcParams: [] })
+  const latestBlock = Number(BigInt(blockCall.resultHex))
+  const fromBlockHex = `0x${Math.max(0, latestBlock - 1000).toString(16)}`
+  const rpcUrl = blockCall.endpointUsed
+
+  const fetchLogsByTopic = async (topics: Array<string | null>): Promise<Array<{ transactionHash: string; blockNumber: string; address: string; data: string; topics: string[] }>> => {
+    const res = await fetch(rpcUrl, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_getLogs', params: [{ fromBlock: fromBlockHex, toBlock: 'latest', topics }] }),
+    })
+    const json = (await res.json()) as { result?: Array<{ transactionHash: string; blockNumber: string; address: string; data: string; topics: string[] }> }
+    return Array.isArray(json.result) ? json.result : []
+  }
+
+  const [sentLogs, recvLogs] = await Promise.all([
+    fetchLogsByTopic([ERC20_TRANSFER_TOPIC, paddedTopic]).catch(() => []),
+    fetchLogsByTopic([ERC20_TRANSFER_TOPIC, null, paddedTopic]).catch(() => []),
+  ])
+  const merged = [...sentLogs, ...recvLogs].slice(0, q.offset)
+  const nowSec = Math.floor(Date.now() / 1000)
+
+  return merged.map((log): ExplorerTransactionItem => {
+    const blockNum = Number(BigInt(log.blockNumber || '0x0'))
+    const approxTime = String(Math.max(0, nowSec - Math.max(0, latestBlock - blockNum) * 12))
+    const from = log.topics[1] ? `0x${log.topics[1].slice(26)}` : targetAddr
+    const to = log.topics[2] ? `0x${log.topics[2].slice(26)}` : targetAddr
+    const rawVal = log.data && log.data !== '0x' ? BigInt(log.data) : BigInt(0)
+    const tokMeta = KNOWN_TOKEN_MAP[log.address.toLowerCase()] ?? { symbol: 'ERC20', decimals: 18 }
+    return {
+      hash: log.transactionHash, blockNumber: String(blockNum), timeStamp: approxTime, from, to,
+      value: rawVal.toString(10), formattedValue: formatDecimalAmount(rawVal, tokMeta.decimals), isError: '0',
+      tokenSymbol: tokMeta.symbol, tokenDecimal: String(tokMeta.decimals), contractAddress: log.address,
+    }
+  })
+}

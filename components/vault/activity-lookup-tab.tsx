@@ -1,0 +1,159 @@
+// components/vault/activity-lookup-tab.tsx — Address Lookup tab showing balance, contract/EOA type (eth_getCode), first/last tx time, last 25 txs/tokentx, and Add to Wallets
+'use client'
+
+import { useState } from 'react'
+import { ArrowRight, CheckCircle2, Clock, Code2, Coins, Plus, Search, Wallet as WalletIcon } from 'lucide-react'
+import { type AddressLookupReport, inspectAddressOnChain } from '@/lib/activity-rpc'
+import { getAllChains } from '@/lib/rpc'
+import { selectCustomChains, selectRpcUrls, selectTokens, selectWallets, useWalletStore } from '@/store/wallets'
+
+export const ActivityLookupTab = (): React.ReactElement => {
+  const wallets = useWalletStore(selectWallets)
+  const customChains = useWalletStore(selectCustomChains)
+  const rpcUrls = useWalletStore(selectRpcUrls)
+  const tokens = useWalletStore(selectTokens)
+  const addWallet = useWalletStore((s) => s.addWallet)
+
+  const [addressInput, setAddressInput] = useState<string>('')
+  const [chain, setChain] = useState<string>('ethereum')
+  const [isLoading, setIsLoading] = useState<boolean>(false)
+  const [error, setError] = useState<string | null>(null)
+  const [report, setReport] = useState<AddressLookupReport | null>(null)
+  const [addedMsg, setAddedMsg] = useState<string | null>(null)
+  const [activeSubTab, setActiveSubTab] = useState<'txlist' | 'tokentx'>('txlist')
+
+  const allChains = getAllChains(customChains)
+  const alreadySaved = Boolean(
+    report && wallets.some((w) => w.chain.toLowerCase() === report.chain.toLowerCase() && w.address.toLowerCase() === report.address.toLowerCase())
+  )
+
+  const handleLookup = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault()
+    if (!addressInput.trim() || isLoading) return
+    setIsLoading(true); setError(null); setAddedMsg(null)
+    try {
+      const res = await inspectAddressOnChain({ address: addressInput.trim(), chain, userRpcMap: rpcUrls, tokens })
+      setReport(res)
+      if (res.transactions.length === 0 && res.tokenTransfers.length > 0) setActiveSubTab('tokentx')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Lookup failed')
+    } finally { setIsLoading(false) }
+  }
+
+  const handleAddToWallets = async (): Promise<void> => {
+    if (!report || alreadySaved) return
+    try {
+      await addWallet({
+        label: `${report.isContract ? 'Contract' : 'Watch'} ${report.address.slice(0, 6)}`,
+        chain: report.chain, address: report.address, derivationPath: 'watch:Lookup',
+        balance: report.balanceSnapshot,
+      })
+      setAddedMsg('Added to Wallets & synced to /api/addresses')
+    } catch (err: unknown) {
+      setAddedMsg(err instanceof Error ? err.message : 'Could not add to Wallets')
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <form onSubmit={(e) => void handleLookup(e)} className="flex flex-wrap items-center gap-3 p-4 rounded-lg border border-slate-800 bg-slate-900/60">
+        <select value={chain} onChange={(e) => setChain(e.target.value)} className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100">
+          {allChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
+        </select>
+        <input
+          type="text" value={addressInput} onChange={(e) => setAddressInput(e.target.value)}
+          placeholder="Paste any 0x EVM address (wallet or contract)..." spellCheck={false}
+          className="flex-1 min-w-[240px] px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+        />
+        <button type="submit" disabled={isLoading || !addressInput.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
+          <Search className="w-3.5 h-3.5" /><span>{isLoading ? 'Inspecting...' : 'Lookup Address'}</span>
+        </button>
+      </form>
+
+      {error && <div className="p-3 rounded-md border border-rose-500/40 bg-rose-950/30 text-xs text-rose-300 font-mono">{error}</div>}
+
+      {report && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg border border-slate-800 bg-slate-950/80">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-mono text-xs sm:text-sm font-semibold text-sky-400 break-all">{report.address}</span>
+                <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-slate-900 border border-slate-700 text-slate-300">{report.explorerSource}</span>
+              </div>
+              <p className="text-[11px] font-mono text-slate-400">Endpoint: {report.endpointUsed} {report.blockNumber ? `· Block #${report.blockNumber}` : ''}</p>
+            </div>
+            <div className="flex items-center gap-2">
+              {addedMsg && <span className="text-xs text-emerald-400 font-mono">{addedMsg}</span>}
+              <button
+                type="button" disabled={alreadySaved} onClick={() => void handleAddToWallets()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 rounded-md cursor-pointer"
+              >
+                {alreadySaved ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                <span>{alreadySaved ? 'In Wallets' : 'Add to Wallets'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="p-4 rounded-lg border border-slate-800 bg-slate-900/60 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-slate-400"><span>On-Chain Balance</span><Coins className="w-4 h-4 text-emerald-400" /></div>
+              <div className="text-lg font-bold font-mono text-emerald-300 tabular-nums">{report.nativeFormatted} {report.symbol}</div>
+              <div className="text-xs font-mono text-slate-300 tabular-nums">USDT: {report.usdtFormatted} · USDC: {report.usdcFormatted}</div>
+            </div>
+
+            <div className="p-4 rounded-lg border border-slate-800 bg-slate-900/60 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-slate-400"><span>Type (eth_getCode)</span>{report.isContract ? <Code2 className="w-4 h-4 text-violet-400" /> : <WalletIcon className="w-4 h-4 text-sky-400" />}</div>
+              <div className="text-lg font-bold font-mono text-slate-100">{report.isContract ? 'Smart Contract' : 'EOA Wallet'}</div>
+              <div className="text-xs font-mono text-slate-400">{report.isContract ? `Bytecode: ${report.bytecodeBytes} bytes` : 'No contract bytecode (0x)'} · Nonce: {report.txNonce}</div>
+            </div>
+
+            <div className="p-4 rounded-lg border border-slate-800 bg-slate-900/60 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-slate-400"><span>First &amp; Last Tx Time</span><Clock className="w-4 h-4 text-amber-400" /></div>
+              <div className="text-xs font-mono text-slate-200">First: <span className="text-sky-300">{report.firstTxTime ? new Date(report.firstTxTime).toLocaleString() : 'None in window'}</span></div>
+              <div className="text-xs font-mono text-slate-200">Last: <span className="text-emerald-300">{report.lastTxTime ? new Date(report.lastTxTime).toLocaleString() : 'None in window'}</span></div>
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-slate-800 bg-slate-950 overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 bg-slate-900/70">
+              <div className="inline-flex p-0.5 rounded bg-slate-950 border border-slate-800 text-xs">
+                <button type="button" onClick={() => setActiveSubTab('txlist')} className={`px-3 py-1 rounded font-medium cursor-pointer ${activeSubTab === 'txlist' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>Last 25 Transactions ({report.transactions.length})</button>
+                <button type="button" onClick={() => setActiveSubTab('tokentx')} className={`px-3 py-1 rounded font-medium cursor-pointer ${activeSubTab === 'tokentx' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>Last 25 Token Transfers ({report.tokenTransfers.length})</button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs font-mono border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 bg-slate-950">
+                    <th className="py-2.5 px-3">Tx Hash</th><th className="py-2.5 px-3">Block</th><th className="py-2.5 px-3">Time</th><th className="py-2.5 px-3">From → To</th><th className="py-2.5 px-3 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80">
+                  {(activeSubTab === 'txlist' ? report.transactions : report.tokenTransfers).map((tx, idx) => (
+                    <tr key={`${tx.hash}-${idx}`} className="hover:bg-slate-900/60">
+                      <td className="py-2 px-3 text-sky-400">{tx.hash.slice(0, 10)}…{tx.hash.slice(-6)}</td>
+                      <td className="py-2 px-3 text-slate-300">#{tx.blockNumber}</td>
+                      <td className="py-2 px-3 text-slate-400">{Number(tx.timeStamp) > 0 ? new Date(Number(tx.timeStamp) * 1000).toLocaleTimeString() : '—'}</td>
+                      <td className="py-2 px-3 text-slate-300">
+                        <span>{tx.from.slice(0, 6)}…{tx.from.slice(-4)}</span>
+                        <ArrowRight className="inline w-3 h-3 mx-1 text-slate-500" />
+                        <span>{tx.to ? `${tx.to.slice(0, 6)}…${tx.to.slice(-4)}` : 'Contract'}</span>
+                      </td>
+                      <td className="py-2 px-3 text-right font-semibold text-emerald-300 tabular-nums">
+                        {tx.formattedValue} {tx.tokenSymbol ?? report.symbol}
+                      </td>
+                    </tr>
+                  ))}
+                  {(activeSubTab === 'txlist' ? report.transactions : report.tokenTransfers).length === 0 && (
+                    <tr><td colSpan={5} className="py-6 text-center text-slate-500">No {activeSubTab === 'txlist' ? 'transactions' : 'token transfers'} returned for this address window.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

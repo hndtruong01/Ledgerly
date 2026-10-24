@@ -22,6 +22,7 @@ export const Header = (): React.ReactElement => {
   const navItems: Array<{ label: string; href: string; active: boolean }> = [
     { label: 'Home', href: '/', active: pathname === '/' },
     { label: 'Wallets', href: '/wallets', active: pathname.startsWith('/wallets') },
+    { label: 'Activity', href: '/activity', active: pathname.startsWith('/activity') },
     { label: 'Wordlist', href: '/wordlist', active: pathname.startsWith('/wordlist') },
     { label: 'Recover', href: '/recover', active: pathname.startsWith('/recover') },
     { label: 'Vanity', href: '/vanity', active: pathname.startsWith('/vanity') },
