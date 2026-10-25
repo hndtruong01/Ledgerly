@@ -1,4 +1,4 @@
-// components/vault/vanity-results-list.tsx — Discovered Matches table reading chains from registry with per-row chain selector and Check all chains popover
+// components/vault/vanity-results-list.tsx — Discovered Matches table with registry chains, per-row chain selector, Check all chains, and sync status
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -11,15 +11,24 @@ import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
 import { patchRemoteAddress } from '@/lib/sync'
+import type { MatchSyncStatus } from '@/lib/autostart-manager'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
 
 export interface VanityMatchEntry {
-  id: string; address: string; privateKey: `0x${string}`; matchedPattern: string
-  highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number
+  id: string
+  address: string
+  privateKey: `0x${string}`
+  matchedPattern: string
+  highlightRanges: Array<[number, number]>
+  attempts: number
+  elapsedMs: number
+  syncStatus?: MatchSyncStatus
 }
 
 interface VanityResultsListProps {
-  results: VanityMatchEntry[]; isGeneratorRunning?: boolean; onClearResults: () => void
+  results: VanityMatchEntry[]
+  isGeneratorRunning?: boolean
+  onClearResults: () => void
 }
 
 const MAX_CHECK_PER_CLICK = 20
@@ -120,7 +129,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
     try {
       for (let i = 0; i < picked.length; i += 1) {
         const item = picked[i], snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
-        if (!item.privateKey?.trim()) throw new Error('Refusing to save vanity match: Private key is missing (never saving a Watch record)')
+        if (!item.privateKey?.trim()) throw new Error('Refusing to save vanity match: Private key is missing')
         const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, batchId, i + 1)
         const created = await addWallet({
           label: canonicalLabel, labelPrefix: cleanPrefix, batchId, index: i + 1, batchTag: cleanPrefix,
@@ -132,7 +141,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
           void patchRemoteAddress({ id: created.id, tracked: true }).catch(() => {})
         }
       }
-      setStatusNote(addToWatchlist ? `Saved ${picked.length} to batch ${batchId} & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s) to batch ${batchId}`)
+      setStatusNote(addToWatchlist ? `Saved ${picked.length} & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s)`)
     } catch (err: unknown) {
       setStatusNote(err instanceof Error ? err.message : 'Failed to save vanity wallet')
     }

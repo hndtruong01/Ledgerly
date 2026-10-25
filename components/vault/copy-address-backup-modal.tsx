@@ -1,7 +1,7 @@
 // components/vault/copy-address-backup-modal.tsx — Notice modal opened on Copy address ("Back up this secret before sending funds") with Export backup and Verified restore tick
 'use client'
 
-import { AlertTriangle, CheckCircle2, Copy, Download, ShieldCheck, X } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Copy, Download, Info, ShieldCheck, X } from 'lucide-react'
 import type { UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 
 interface CopyAddressBackupModalProps {
@@ -51,6 +51,15 @@ export const CopyAddressBackupModal = ({
             <Copy className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="truncate">Address copied: {row.address}</span>
           </div>
+
+          {row.chainFamily === 'evm' && (
+            <div className="flex items-start gap-2 p-2.5 rounded border border-sky-500/40 bg-sky-950/40 text-sky-200">
+              <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+              <span className="font-medium leading-relaxed">
+                Same address works on all EVM chains; confirm the network before sending.
+              </span>
+            </div>
+          )}
 
           <div className="p-3 rounded-md bg-slate-950 border border-slate-800 space-y-1.5">
             <div className="flex items-center justify-between gap-2">

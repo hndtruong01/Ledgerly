@@ -4,15 +4,12 @@ import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, ty
 import type { SavedVanityPreset } from '@/lib/vanity-presets'
 
 export const WARN_URL_LENGTH = 1500
-const KNOWN_PARAMS = new Set(['p', 'w', 'stop', 'n', 't', 'max', 'preset'])
+const KNOWN_PARAMS = new Set(['p', 'w', 'stop', 'n', 't', 'max', 'preset', 'autostart', 'delay', 'save'])
 type UrlPatternMode = 'prefix' | 'suffix' | 'contains' | 'both'
 const ALLOWED_URL_MODES = new Set<UrlPatternMode>(['prefix', 'suffix', 'contains', 'both'])
 
 export const VANITY_URL_DEFAULTS = {
-  stopMode: 'matches' as VanityStopMode,
-  targetMatches: 5,
-  maxRunMinutes: 10,
-  maxAttemptsCap: 50_000_000,
+  stopMode: 'matches' as VanityStopMode, targetMatches: 5, maxRunMinutes: 10, maxAttemptsCap: 50_000_000,
 }
 
 export interface VanityShareableState {
@@ -136,44 +133,34 @@ export const parseVanitySearchParams = (
     }
   }
 
-  // 3. Workers (w=1..8), Stop mode (stop=matches|time|manual), Target matches (n=1..50), Max minutes (t=1..1440), Max attempts (max)
-  const rawW = searchParams.get('w')
+  // 3. Workers (w), Stop mode (stop), Target matches (n), Max minutes (t), Max attempts (max)
+  const rawW = searchParams.get('w'), rawStop = searchParams.get('stop'), rawN = searchParams.get('n'), rawT = searchParams.get('t'), rawMax = searchParams.get('max')
   if (rawW !== null) {
     const num = Number(rawW)
     if (!Number.isFinite(num) || rawW.trim() === '') ignored.push(`w=${rawW}`)
-    else { const c = Math.min(8, Math.max(1, Math.floor(num))); result.workerCount = c; applied.push(`w=${c}${c !== num ? ` (clamped from ${rawW})` : ''}`) }
+    else { const c = Math.min(8, Math.max(1, Math.floor(num))); result.workerCount = c; applied.push(`w=${c}`) }
   }
-
-  const rawStop = searchParams.get('stop')
   if (rawStop !== null) {
     const s = rawStop.trim().toLowerCase()
-    if (s === 'matches') { result.stopMode = 'matches'; applied.push('stop=matches') }
+    if (s === 'matches' || s === 'manual') { result.stopMode = s === 'matches' ? 'matches' : 'manual'; applied.push(`stop=${s}`) }
     else if (s === 'time' || s === 'duration') { result.stopMode = 'duration'; applied.push('stop=time') }
-    else if (s === 'manual') { result.stopMode = 'manual'; applied.push('stop=manual') }
     else ignored.push(`stop=${rawStop}`)
   }
-
-  const rawN = searchParams.get('n')
   if (rawN !== null) {
     const num = Number(rawN)
     if (!Number.isFinite(num) || rawN.trim() === '') ignored.push(`n=${rawN}`)
-    else { const c = Math.min(50, Math.max(1, Math.floor(num))); result.targetMatches = c; applied.push(`n=${c}${c !== num ? ` (clamped from ${rawN})` : ''}`) }
+    else { const c = Math.min(50, Math.max(1, Math.floor(num))); result.targetMatches = c; applied.push(`n=${c}`) }
   }
-
-  const rawT = searchParams.get('t')
   if (rawT !== null) {
     const num = Number(rawT)
     if (!Number.isFinite(num) || rawT.trim() === '') ignored.push(`t=${rawT}`)
-    else { const c = Math.min(1440, Math.max(1, Math.floor(num))); result.maxRunMinutes = c; applied.push(`t=${c}m${c !== num ? ` (clamped from ${rawT})` : ''}`) }
+    else { const c = Math.min(1440, Math.max(1, Math.floor(num))); result.maxRunMinutes = c; applied.push(`t=${c}m`) }
   }
-
-  const rawMax = searchParams.get('max')
   if (rawMax !== null) {
     const num = Number(rawMax)
     if (!Number.isFinite(num) || num <= 0 || rawMax.trim() === '') ignored.push(`max=${rawMax}`)
-    else { const c = Math.min(1_000_000_000, Math.max(10_000, Math.floor(num))); result.maxAttemptsCap = c; applied.push(`max=${c.toLocaleString()}${c !== num ? ' (clamped)' : ''}`) }
+    else { const c = Math.min(1_000_000_000, Math.max(10_000, Math.floor(num))); result.maxAttemptsCap = c; applied.push(`max=${c.toLocaleString()}`) }
   }
-
   return result
 }
 

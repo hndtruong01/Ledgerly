@@ -15,6 +15,7 @@ import { LEDGERLY_STORAGE_KEY, ledgerlyLocalStorage } from '@/lib/storage'
 import { buildSafeAddressPostBody, deleteRemoteAddress, fetchRemoteAddresses, fetchRemoteSettings, patchRemoteAddress, postRemoteAddress, putRemoteSettings } from '@/lib/sync'
 import { createVaultVerifier, decryptSecret, encryptSecret, verifyMasterPassword } from '@/lib/vault'
 import { applyLocalBalanceSnapshot, createWalletEntityId, DEFAULT_PRELOADED_TOKENS, inferBitcoinAddressType, inferChainFamily, mergePerChainBalancesMap, mergeRemoteDocsIntoState, migrateWalletChainSlug, syncOfflineBalanceSnapshotsToRemote } from '@/lib/wallet-store-helpers'
+import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
 import type { ChainConfig, ChainFamily, ChainRpcMap, CreateWalletInput, EncryptedSecretRecord, Erc20TokenConfig, PersistedWalletRecord, RemoteAddressDto, SoftDeletedWalletBatch, TrackedAddress, VaultBackupPayload, Wallet, WalletBatchRecord, WalletSecretPayload, WalletStoreState, WalletType } from '@/types/wallet'
 
 export { DEFAULT_PRELOADED_TOKENS }
@@ -77,17 +78,19 @@ const toPublicWallet = (wallet: Partial<Wallet> & Pick<Wallet, 'id' | 'label' | 
   const canonicalChain = migrateWalletChainSlug({ ...wallet, chainFamily })
   const addressType = inferBitcoinAddressType({ ...wallet, chain: canonicalChain, chainFamily })
   const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType)
-  const balances = wallet.balance
-    ? mergePerChainBalancesMap(wallet.balances, canonicalChain, wallet.balance, wallet.balance, canonicalChain)
-    : wallet.balances
+  const chains = wallet.chains && wallet.chains.length > 0 ? mergeChainsList(wallet.chains, undefined, canonicalChain) : chainFamily === 'evm' ? getAllEvmChainSlugs() : [canonicalChain]
+  const balances = wallet.balances ?? (wallet.balance ? { [canonicalChain]: wallet.balance } : {})
   return {
     id: wallet.id, label: wallet.label, ...(wallet.batchId ? { batchId: wallet.batchId } : {}), ...(wallet.batchTag ? { batchTag: wallet.batchTag } : {}),
-    chain: canonicalChain, chainFamily, ...(addressType ? { addressType } : {}),
+    chain: canonicalChain, chains, chainFamily, ...(addressType ? { addressType } : {}),
     address: wallet.address, derivationPath: wallet.derivationPath || defaultPath,
     type: wType, createdAt: wallet.createdAt, hasSecret: hasEncrypted || inMemorySecretMap.has(wallet.id),
     exportedAt: wallet.exportedAt ?? null, verifiedRestore: Boolean(wallet.verifiedRestore),
+    ...(wallet.notes ? { notes: wallet.notes } : {}),
+    ...(wallet.tags && wallet.tags.length > 0 ? { tags: wallet.tags } : {}),
+    ...(wallet.chainTypes && Object.keys(wallet.chainTypes).length > 0 ? { chainTypes: wallet.chainTypes } : {}),
     ...(wallet.balance !== undefined ? { balance: wallet.balance } : {}),
-    ...(balances ? { balances } : {}),
+    ...(Object.keys(balances).length > 0 ? { balances } : {}),
   }
 }
 
@@ -146,9 +149,10 @@ export const useWalletStore = create<WalletStoreState>()(
         const effectiveChain = migrateWalletChainSlug({ chain: input.chain, chainFamily, address: input.address })
         const cleanAddress = input.address.trim()
         const addressType = inferBitcoinAddressType({ chainFamily, chain: effectiveChain, address: cleanAddress, addressType: input.addressType })
-        if (get().wallets.some((w) => w.chain.toLowerCase() === effectiveChain && w.address.toLowerCase() === cleanAddress.toLowerCase())) throw new Error(`Address ${cleanAddress.slice(0, 8)}… already exists on ${effectiveChain}`)
-        const id = input.id?.trim() || createWalletEntityId('wlt'), wType: WalletType = inferWalletType(input)
+        const familyKey = getFamilyAddressKey(chainFamily, cleanAddress)
+        const wType: WalletType = inferWalletType(input)
         let canonicalSecret = rawSecret
+
         if (wType === 'key') {
           if (chainFamily === 'bitcoin') {
             if (isValidWif(rawSecret)) canonicalSecret = rawSecret
@@ -168,14 +172,60 @@ export const useWalletStore = create<WalletStoreState>()(
           const cleanPhrase = normalizeMnemonic(rawSecret); if (!validate(cleanPhrase)) throw new Error('Refusing to save: mnemonic phrase failed BIP-39 validation')
           canonicalSecret = cleanPhrase
         }
+
+        const existingW = get().wallets.find((w) => getFamilyAddressKey(w.chainFamily ?? inferChainFamily(w), w.address) === familyKey)
+
+        if (existingW) {
+          const mergedChains = mergeChainsList(existingW.chains, input.chains, effectiveChain)
+          const mergedBalances = mergeBalancesMaps(existingW.balances, input.balances, existingW.balance, existingW.chain, input.balance, effectiveChain)
+          const mergedNotes = mergeNotes(existingW.notes, input.notes)
+          const mergedTags = mergeTags(existingW.tags, input.tags)
+          const encryptedRecord: EncryptedSecretRecord = await encryptSecret(canonicalSecret, activeMasterPassword)
+          inMemorySecretMap.set(existingW.id, buildSecretPayload(existingW.id, canonicalSecret, wType, chainFamily))
+
+          const updated: Wallet = {
+            ...existingW,
+            label: input.label || existingW.label,
+            chains: mergedChains,
+            balances: mergedBalances,
+            hasSecret: true,
+            ...(mergedNotes ? { notes: mergedNotes } : {}),
+            ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
+          }
+          set((state) => ({
+            wallets: state.wallets.map((w) => (w.id === existingW.id ? updated : w)),
+            encryptedSecrets: { ...state.encryptedSecrets, [existingW.id]: encryptedRecord },
+          }))
+          void postRemoteAddress({ id: updated.id, label: updated.label, chain: updated.chain, address: updated.address, tracked: false, balance: updated.balance ?? null }).catch(() => {})
+          return updated
+        }
+
+        const id = input.id?.trim() || createWalletEntityId('wlt')
         const encryptedRecord: EncryptedSecretRecord = await encryptSecret(canonicalSecret, activeMasterPassword)
         inMemorySecretMap.set(id, buildSecretPayload(id, canonicalSecret, wType, chainFamily))
         const nowIso = new Date().toISOString()
         const canonical = ensureCanonicalWalletLabel({ label: input.label, labelPrefix: input.labelPrefix, batchId: input.batchId, batchTag: input.batchTag, index: input.index, existingCount: get().wallets.length })
         const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType)
-        const newWallet: Wallet = toPublicWallet({ id, label: canonical.label, batchId: canonical.batchId, batchTag: canonical.batchName, chain: effectiveChain, chainFamily, ...(addressType ? { addressType } : {}), address: cleanAddress, derivationPath: input.derivationPath?.trim() || defaultPath, type: wType, createdAt: nowIso, hasSecret: true, exportedAt: null, verifiedRestore: false, ...(input.balance ? { balance: input.balance } : {}), ...(input.balances ? { balances: input.balances } : {}) }, true)
-        const postBody = buildSafeAddressPostBody({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null })
-        set((state) => ({ wallets: [newWallet, ...state.wallets], batches: upsertBatchRecord(state.batches, { batchId: canonical.batchId, batchName: canonical.batchName, secretType: wType, chainFamily, addressType, createdAt: nowIso, countDelta: 1 }), encryptedSecrets: { ...state.encryptedSecrets, [id]: encryptedRecord }, lastPostBodyLog: postBody }))
+        const initialChains = chainFamily === 'evm' ? (input.chains?.length ? mergeChainsList(input.chains, undefined, effectiveChain) : getAllEvmChainSlugs()) : [effectiveChain]
+        const initialBalances = mergeBalancesMaps(input.balances, undefined, input.balance, effectiveChain)
+
+        const newWallet: Wallet = toPublicWallet({
+          id, label: canonical.label, batchId: canonical.batchId, batchTag: canonical.batchName,
+          chain: effectiveChain, chains: initialChains, chainFamily, ...(addressType ? { addressType } : {}),
+          address: cleanAddress, derivationPath: input.derivationPath?.trim() || defaultPath, type: wType, createdAt: nowIso,
+          hasSecret: true, exportedAt: null, verifiedRestore: false, ...(input.notes ? { notes: input.notes } : {}),
+          ...(input.tags ? { tags: input.tags } : {}), ...(input.balance ? { balance: input.balance } : {}),
+          balances: initialBalances,
+        }, true)
+
+        set((state) => ({
+          wallets: [newWallet, ...state.wallets],
+          trackedAddresses: state.trackedAddresses.filter((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) !== familyKey),
+          batches: upsertBatchRecord(state.batches, { batchId: canonical.batchId, batchName: canonical.batchName, secretType: wType, chainFamily, addressType, createdAt: nowIso, countDelta: 1 }),
+          encryptedSecrets: { ...state.encryptedSecrets, [id]: encryptedRecord },
+          lastPostBodyLog: buildSafeAddressPostBody({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null }),
+        }))
+
         try { await postRemoteAddress({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
         catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Write-through failed' }) }
         return newWallet
@@ -186,10 +236,28 @@ export const useWalletStore = create<WalletStoreState>()(
         const chainFamily = inferChainFamily({ chainFamily: rawFamily, chain, address: cleanAddr })
         const cleanChain = migrateWalletChainSlug({ chain, chainFamily, address: cleanAddr })
         const addressType = inferBitcoinAddressType({ chainFamily, chain: cleanChain, address: cleanAddr, addressType: rawAddrType })
-        const existing = get().trackedAddresses.find((t) => t.chain.toLowerCase() === cleanChain && t.address.toLowerCase() === cleanAddr.toLowerCase())
-        if (existing) return existing
+        const familyKey = getFamilyAddressKey(chainFamily, cleanAddr)
+
+        const existingT = get().trackedAddresses.find((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) === familyKey)
+        if (existingT) {
+          const mergedChains = mergeChainsList(existingT.chains, undefined, cleanChain)
+          const mergedBalances = mergeBalancesMaps(existingT.balances, undefined, balance, cleanChain)
+          const mergedTags = mergeTags(existingT.tags, tags)
+          const mergedNote = mergeNotes(existingT.note, note)
+          const updatedT: TrackedAddress = { ...existingT, chains: mergedChains, balances: mergedBalances, ...(mergedTags.length ? { tags: mergedTags } : {}), ...(mergedNote ? { note: mergedNote } : {}) }
+          set((state) => ({ trackedAddresses: state.trackedAddresses.map((t) => (t.id === existingT.id ? updatedT : t)) }))
+          return updatedT
+        }
+
         const watchPath = `watch:${(batchTag ?? 'Watch').trim() || 'Watch'}`
-        const nextT: TrackedAddress = { id: createWalletEntityId('trk'), label: label.trim() || `Watch ${cleanAddr.slice(0, 6)}`, chain: cleanChain, chainFamily, ...(addressType ? { addressType } : {}), address: cleanAddr, type: 'watch', derivationPath: watchPath, ...(sourceWalletId ? { sourceWalletId } : {}), tracked: track, createdAt: new Date().toISOString(), ...(tags?.length ? { tags } : {}), ...(note ? { note } : {}), ...(contractType ? { contractType } : {}), ...(seenIn?.length ? { seenIn } : {}), ...(balance ? { balance, balances: { [cleanChain]: balance } } : {}) }
+        const initialChains = chainFamily === 'evm' ? getAllEvmChainSlugs() : [cleanChain]
+        const nextT: TrackedAddress = {
+          id: createWalletEntityId('trk'), label: label.trim() || `Watch ${cleanAddr.slice(0, 6)}`, chain: cleanChain, chains: initialChains,
+          chainFamily, ...(addressType ? { addressType } : {}), address: cleanAddr, type: 'watch', derivationPath: watchPath,
+          ...(sourceWalletId ? { sourceWalletId } : {}), tracked: track, createdAt: new Date().toISOString(),
+          ...(tags?.length ? { tags } : {}), ...(note ? { note } : {}), ...(contractType ? { contractType } : {}),
+          ...(seenIn?.length ? { seenIn } : {}), ...(balance ? { balance, balances: { [cleanChain]: balance } } : {}),
+        }
         set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }) }))
         try { await postRemoteAddress({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
         catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline watch save' }) }
@@ -228,6 +296,15 @@ export const useWalletStore = create<WalletStoreState>()(
           const dto = await patchRemoteAddress({ id: targetId || createWalletEntityId('wlt'), chain: cleanChain, address: address.trim(), ...(targetLabel ? { label: targetLabel } : {}), balance })
           recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }); return dto
         } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline balance cached' }); return null }
+      },
+
+      setWalletChainType: ({ address, chainFamily, chain, contractType }): void => {
+        const familyKey = getFamilyAddressKey(chainFamily, address)
+        const cleanChain = normalizeChainSlug(chain, undefined, address)
+        set((state) => ({
+          wallets: state.wallets.map((w) => (getFamilyAddressKey(w.chainFamily, w.address) === familyKey ? { ...w, chainTypes: { ...(w.chainTypes ?? {}), [cleanChain]: contractType } } : w)),
+          trackedAddresses: state.trackedAddresses.map((t) => (getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) === familyKey ? { ...t, chainTypes: { ...(t.chainTypes ?? {}), [cleanChain]: contractType } } : t)),
+        }))
       },
 
       removeWallet: (id: string): void => {
@@ -318,12 +395,14 @@ export const useWalletStore = create<WalletStoreState>()(
       partialize: (state) => ({ wallets: state.wallets.map((w): PersistedWalletRecord => ({ ...w, chain: migrateWalletChainSlug(w), chainFamily: inferChainFamily(w), type: inferWalletType(w), hasSecret: Boolean(state.encryptedSecrets[w.id]), encryptedSecret: state.encryptedSecrets[w.id] ?? null })), trackedAddresses: state.trackedAddresses.map((t) => ({ ...t, chain: migrateWalletChainSlug(t), chainFamily: inferChainFamily(t) })), batches: state.batches.map((b) => ({ ...b, chainFamily: b.chainFamily ?? 'evm' })), customChains: state.customChains, tokens: state.tokens, encryptedSecrets: state.encryptedSecrets, vaultVerifier: state.vaultVerifier, hasUploadedInitialLocal: state.hasUploadedInitialLocal, lastPostBodyLog: state.lastPostBodyLog, rpcUrls: state.rpcUrls }),
       merge: (persisted, current) => {
         const typed = persisted as Partial<WalletStoreState> | undefined, enc = { ...(typed?.encryptedSecrets ?? {}) }
-        const hydratedWallets = (typed?.wallets ?? []).map((w) => toPublicWallet(w, Boolean(enc[w.id])))
-        const hydratedTracked = (typed?.trackedAddresses ?? []).map((t) => {
+        const rawWallets = (typed?.wallets ?? []).map((w) => toPublicWallet(w, Boolean(enc[w.id])))
+        const rawTracked = (typed?.trackedAddresses ?? []).map((t) => {
           const cf = inferChainFamily(t), chainSlug = migrateWalletChainSlug({ ...t, chainFamily: cf }), at = inferBitcoinAddressType({ ...t, chain: chainSlug, chainFamily: cf })
           const balances = t.balance ? mergePerChainBalancesMap(t.balances, chainSlug, t.balance, t.balance, chainSlug) : t.balances
           return { ...t, chain: chainSlug, chainFamily: cf, ...(at ? { addressType: at } : {}), ...(balances ? { balances } : {}) }
         })
+        const hydratedWallets = migrateWalletsList(rawWallets).merged
+        const hydratedTracked = migrateTrackedAddressesList(rawTracked).merged
         const hydratedBatches = (typed?.batches ?? []).map((b) => ({ ...b, chainFamily: b.chainFamily ?? 'evm' }))
         if (typeof window !== 'undefined' && !typed?.vaultVerifier) {
           void Promise.all(Object.entries(enc).map(async ([wId, rec]) => { try { const plain = await decryptSecret(rec, DEFAULT_VAULT_PASSWORD); const hw = hydratedWallets.find((x) => x.id === wId); inMemorySecretMap.set(wId, buildSecretPayload(wId, plain, hw?.type, hw?.chainFamily)) } catch {} }))

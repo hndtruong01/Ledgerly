@@ -7,6 +7,7 @@ import { isValidTronAddress } from '@/lib/chains/tron'
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
 import { patchRemoteAddress, postRemoteAddress } from '@/lib/sync'
 import { HARDCODED_CHAIN_TOKENS } from '@/lib/token-metadata'
+import { getFamilyAddressKey, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
 import type {
   BitcoinAddressType,
   ChainFamily,
@@ -230,61 +231,71 @@ export const mergeRemoteDocsIntoState = (params: {
 }): { nextWallets: Wallet[]; nextTracked: TrackedAddress[] } => {
   const { remoteDocs, wallets, trackedAddresses, encryptedSecrets, hasInMemorySecret } = params
   const localMap = new Map(wallets.map((w) => [w.id, w]))
-  const localByAddr = new Map(wallets.map((w) => [`${migrateWalletChainSlug(w)}:${w.address.trim().toLowerCase()}`, w]))
-  const trackedByAddr = new Map(trackedAddresses.map((t) => [`${migrateWalletChainSlug(t)}:${t.address.trim().toLowerCase()}`, t]))
+  const localByFamilyAddr = new Map(
+    wallets.map((w) => [getFamilyAddressKey(w.chainFamily ?? inferChainFamily(w), w.address), w])
+  )
+  const trackedByFamilyAddr = new Map(
+    trackedAddresses.map((t) => [getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address), t])
+  )
   const nextWallets: Wallet[] = [...wallets]
   const nextTracked: TrackedAddress[] = []
   const seenRemoteKeys = new Set<string>()
 
   for (const doc of remoteDocs) {
-    const chainSlug = normalizeChainSlug(doc.chain, undefined, doc.address)
-    const addrKey = `${chainSlug}:${doc.address.trim().toLowerCase()}`
-    if (seenRemoteKeys.has(addrKey) && !doc.balance) continue
-    seenRemoteKeys.add(addrKey)
+    const chainSlug = normalizeChainSlug(doc.chain, doc.chainFamily, doc.address)
+    const chainFamily = doc.chainFamily ?? inferChainFamily({ chain: chainSlug, address: doc.address })
+    const familyKey = getFamilyAddressKey(chainFamily, doc.address)
+    if (seenRemoteKeys.has(familyKey) && !doc.balance) continue
+    seenRemoteKeys.add(familyKey)
 
-    const existingW = localMap.get(doc.id) ?? localByAddr.get(addrKey)
-    const existingT = trackedByAddr.get(addrKey)
+    const existingW = localMap.get(doc.id) ?? localByFamilyAddr.get(familyKey)
+    const existingT = trackedByFamilyAddr.get(familyKey)
     const mergedBalance = pickNewerBalanceSnapshot(existingW?.balance ?? existingT?.balance, doc.balance)
-    const chainFamily = inferChainFamily({ chainFamily: existingW?.chainFamily ?? existingT?.chainFamily, chain: chainSlug, address: doc.address })
     const addressType = inferBitcoinAddressType({ chainFamily, chain: chainSlug, address: doc.address, addressType: existingW?.addressType ?? existingT?.addressType })
 
     if (existingW || encryptedSecrets[doc.id]) {
       const targetId = existingW?.id ?? doc.id
       const idx = nextWallets.findIndex((w) => w.id === targetId)
       const hasSec = Boolean(encryptedSecrets[targetId]) || hasInMemorySecret(targetId)
+      const mergedChains = mergeChainsList(existingW?.chains, doc.chains, chainSlug)
       const balances = mergedBalance
         ? mergePerChainBalancesMap(existingW?.balances, chainSlug, mergedBalance, existingW?.balance, existingW?.chain)
         : existingW?.balances
+      const chainTypes = mergeChainTypesMaps(existingW?.chainTypes, doc.chainTypes, doc.contractType, chainSlug)
       const mergedW: Wallet = {
         id: targetId, label: doc.label || existingW?.label || 'Wallet',
         ...(existingW?.batchId ? { batchId: existingW.batchId } : {}), ...(existingW?.batchTag ? { batchTag: existingW.batchTag } : {}),
-        chain: chainSlug, chainFamily, ...(addressType ? { addressType } : {}), address: doc.address,
+        chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}), address: doc.address,
         derivationPath: existingW?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH),
         type: existingW?.type ?? 'seed', createdAt: doc.createdAt, hasSecret: hasSec,
         ...(existingW?.exportedAt !== undefined ? { exportedAt: existingW.exportedAt } : {}),
         ...(existingW?.verifiedRestore !== undefined ? { verifiedRestore: existingW.verifiedRestore } : {}),
+        ...(existingW?.notes || doc.note ? { notes: mergeNotes(existingW?.notes, doc.note) } : {}),
+        ...(existingW?.tags || doc.tags ? { tags: mergeTags(existingW?.tags, doc.tags) } : {}),
+        ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
         ...(mergedBalance ? { balance: mergedBalance } : {}),
         ...(balances ? { balances } : {}),
       }
       if (idx >= 0) nextWallets[idx] = mergedW
       else nextWallets.push(mergedW)
     } else {
-      const tIdx = nextTracked.findIndex((t) => `${migrateWalletChainSlug(t)}:${t.address.trim().toLowerCase()}` === addrKey)
+      const tIdx = nextTracked.findIndex((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) === familyKey)
       const mergedSeenIn = mergeSeenInList(existingT?.seenIn, doc.seenIn)
-      const mergedTags = mergeTagList(existingT?.tags, doc.tags)
-      const mergedNote = doc.note ?? existingT?.note
-      const mergedContractType = doc.contractType ?? existingT?.contractType
+      const mergedTags = mergeTags(existingT?.tags, doc.tags)
+      const mergedNote = mergeNotes(existingT?.note, doc.note)
       const defaultPath = mergedSeenIn.length > 0 ? 'watch:ActivityFeed' : 'watch:Watch'
+      const mergedChains = mergeChainsList(existingT?.chains, doc.chains, chainSlug)
       const balances = mergedBalance
         ? mergePerChainBalancesMap(existingT?.balances, chainSlug, mergedBalance, existingT?.balance, existingT?.chain)
         : existingT?.balances
+      const chainTypes = mergeChainTypesMaps(existingT?.chainTypes, doc.chainTypes, existingT?.contractType, existingT?.chain, doc.contractType, chainSlug)
       const trackedEntry: TrackedAddress = {
-        id: doc.id, label: doc.label, chain: chainSlug, chainFamily, ...(addressType ? { addressType } : {}),
+        id: doc.id, label: doc.label, chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}),
         address: doc.address, type: 'watch', derivationPath: existingT?.derivationPath ?? defaultPath,
         tracked: doc.tracked, createdAt: doc.createdAt,
         ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
-        ...(mergedContractType ? { contractType: mergedContractType } : {}),
+        ...(Object.keys(chainTypes).length > 0 ? { chainTypes, contractType: chainTypes[chainSlug] ?? existingT?.contractType ?? doc.contractType } : {}),
         ...(mergedSeenIn.length > 0 ? { seenIn: mergedSeenIn } : {}),
         ...(mergedBalance ? { balance: mergedBalance } : {}),
         ...(balances ? { balances } : {}),

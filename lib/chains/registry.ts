@@ -280,6 +280,8 @@ export const normalizeChainSlug = (
   return clean || 'ethereum'
 }
 
+export const normalizeChainId = normalizeChainSlug
+
 export const toCustomRegistryEntry = (c: ChainConfig): ChainRegistryEntry => {
   const explorerUrl = (c.explorerUrl ?? 'https://etherscan.io').trim()
   const urls = c.rpcUrls?.length ? c.rpcUrls : [c.defaultRpcUrl]
@@ -320,3 +322,5 @@ export const getChainRegistryEntry = (
   if (foundCustom) return toCustomRegistryEntry(foundCustom)
   return UNIFIED_CHAIN_REGISTRY.ethereum
 }
+
+export const EVM_REGISTRY_CHAINS = getEvmRegistryChains()

@@ -3,6 +3,7 @@
 import { Collection, Db, MongoClient } from 'mongodb'
 import type {
   ChainConfig,
+  ChainFamily,
   ChainRpcMap,
   Erc20TokenConfig,
   PersistedBalanceSnapshot,
@@ -13,6 +14,8 @@ export interface WalletAddressDocument {
   id: string
   label: string
   chain: string
+  chains?: string[]
+  chainFamily?: ChainFamily
   address: string
   addressLower: string
   type?: 'watch' | 'seed' | 'key'
@@ -21,8 +24,10 @@ export interface WalletAddressDocument {
   tags?: string[]
   note?: string
   contractType?: 'EOA' | 'Contract'
+  chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]
   balance?: PersistedBalanceSnapshot | null
+  balances?: Record<string, PersistedBalanceSnapshot>
 }
 
 export interface RateLimitDocument {

@@ -152,3 +152,46 @@ export const getEffectiveChainTokens = (chain: string, configuredTokens: Erc20To
   }
   return Array.from(byAddr.values())
 }
+
+export const fetchErc20TokenMetadata = async (params: {
+  contractAddress: string
+  chain: string
+  rpcUrl: string
+}): Promise<Erc20TokenConfig> => {
+  const cleanAddr = params.contractAddress.trim()
+  const rpcUrl = params.rpcUrl.trim()
+  const res = await fetch(rpcUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify([
+      { jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: cleanAddr, data: '0x95d89b41' }, 'latest'] },
+      { jsonrpc: '2.0', id: 2, method: 'eth_call', params: [{ to: cleanAddr, data: '0x313ce567' }, 'latest'] },
+    ]),
+  })
+  if (!res.ok) throw new Error(`RPC HTTP ${res.status}`)
+  const items = await res.json()
+  const symItem = Array.isArray(items) ? items.find((x: { id: number }) => x.id === 1) : null
+  const decItem = Array.isArray(items) ? items.find((x: { id: number }) => x.id === 2) : null
+  let symbol = 'TOKEN'
+  if (symItem?.result) {
+    const raw = symItem.result.replace(/^0x/, '')
+    if (raw.length >= 128) {
+      const len = parseInt(raw.slice(64, 128), 16)
+      const hexStr = raw.slice(128, 128 + len * 2)
+      symbol = Buffer.from(hexStr, 'hex').toString('utf8').replace(/\0/g, '').trim() || 'TOKEN'
+    } else if (raw.length > 0) {
+      symbol = Buffer.from(raw, 'hex').toString('utf8').replace(/\0/g, '').trim() || 'TOKEN'
+    }
+  }
+  let decimals = 18
+  if (decItem?.result) {
+    try { decimals = Number(BigInt(decItem.result)) || 18 } catch {}
+  }
+  return {
+    id: `tok_${symbol.toLowerCase()}_${params.chain}`,
+    chain: params.chain,
+    contractAddress: cleanAddr,
+    symbol,
+    decimals,
+  }
+}

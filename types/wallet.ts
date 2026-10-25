@@ -32,6 +32,7 @@ export interface PersistedBalanceSnapshot {
   eth: PersistedTokenAmount
   usdt: PersistedTokenAmount
   usdc: PersistedTokenAmount
+  chain?: string
   symbol?: string
   status: PersistedBalanceStatus
   endpoint: string
@@ -93,6 +94,7 @@ export interface Wallet {
   batchId?: string
   batchTag?: string
   chain: string
+  chains?: string[]
   chainFamily: ChainFamily
   addressType?: BitcoinAddressType
   address: string
@@ -102,6 +104,9 @@ export interface Wallet {
   hasSecret: boolean
   exportedAt?: string | null
   verifiedRestore?: boolean
+  notes?: string
+  tags?: string[]
+  chainTypes?: Record<string, 'EOA' | 'Contract'>
   balance?: PersistedBalanceSnapshot | null
   balances?: Record<string, PersistedBalanceSnapshot>
 }
@@ -126,6 +131,7 @@ export interface TrackedAddress {
   id: string
   label: string
   chain: string
+  chains?: string[]
   chainFamily?: ChainFamily
   addressType?: BitcoinAddressType
   address: string
@@ -138,6 +144,7 @@ export interface TrackedAddress {
   tags?: string[]
   note?: string
   contractType?: 'EOA' | 'Contract'
+  chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]
   balance?: PersistedBalanceSnapshot | null
   balances?: Record<string, PersistedBalanceSnapshot>
@@ -147,6 +154,8 @@ export interface RemoteAddressDto {
   id: string
   label: string
   chain: string
+  chains?: string[]
+  chainFamily?: ChainFamily
   address: string
   type?: 'watch' | 'seed' | 'key'
   tracked: boolean
@@ -154,6 +163,7 @@ export interface RemoteAddressDto {
   tags?: string[]
   note?: string
   contractType?: 'EOA' | 'Contract'
+  chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]
   balance?: PersistedBalanceSnapshot | null
   balances?: Record<string, PersistedBalanceSnapshot>
@@ -193,6 +203,7 @@ export interface CreateWalletInput {
   index?: number
   batchTag?: string
   chain: string
+  chains?: string[]
   chainFamily?: ChainFamily
   addressType?: BitcoinAddressType
   address: string
@@ -204,6 +215,9 @@ export interface CreateWalletInput {
   wif?: string
   isAutoSave?: boolean
   autoSaveEnabled?: boolean
+  notes?: string
+  tags?: string[]
+  chainTypes?: Record<string, 'EOA' | 'Contract'>
   balance?: PersistedBalanceSnapshot | null
   balances?: Record<string, PersistedBalanceSnapshot>
 }
@@ -216,6 +230,54 @@ export interface DerivedWalletPreview {
 }
 
 export type BalanceStatus = 'idle' | 'loading' | 'success' | 'error'
+export type ShortBalanceStatus = 'Not checked' | 'OK' | 'Rate limited' | 'Offline'
+
+export interface RowBalanceState {
+  eth: string | null
+  usdt: string | null
+  usdc: string | null
+  symbol?: string
+  status: ShortBalanceStatus
+  isRefreshing?: boolean
+  retryTime?: string | null
+  errorTooltip: string | null
+  updatedAt: string | null
+  isStale: boolean
+  endpointUsed: string | null
+  blockNumber: number | null
+  snapshot?: PersistedBalanceSnapshot
+}
+
+export interface UnifiedWalletRow {
+  rowKey: string
+  walletId: string | null
+  trackedId: string | null
+  label: string
+  batchId: string | null
+  batchTag: string
+  address: string
+  chain: string
+  chains?: string[]
+  chainFamily: ChainFamily
+  addressType?: BitcoinAddressType
+  chainTypes?: Record<string, 'EOA' | 'Contract'>
+  notes?: string
+  tags?: string[]
+  derivationPath: string
+  walletType: 'seed' | 'key' | 'watch'
+  secretState: SecretStorageState
+  hasSecret: boolean
+  isSeedWallet: boolean
+  isTracked: boolean
+  createdAt: string
+  exportedAt: string | null
+  verifiedRestore: boolean
+  persistedBalance?: PersistedBalanceSnapshot | null
+  persistedBalances?: Record<string, PersistedBalanceSnapshot>
+}
+
+export const hasPositiveBalance = (b?: RowBalanceState): boolean =>
+  Boolean(b && ((parseFloat(b.eth || '0') || 0) > 0 || (parseFloat(b.usdt || '0') || 0) > 0 || (parseFloat(b.usdc || '0') || 0) > 0))
 
 export interface AddressChainBalanceRow {
   rowKey: string
@@ -320,6 +382,12 @@ export interface WalletStoreState {
     label?: string
     balance: PersistedBalanceSnapshot
   }) => Promise<RemoteAddressDto | null>
+  setWalletChainType: (params: {
+    address: string
+    chainFamily: ChainFamily
+    chain: string
+    contractType: 'EOA' | 'Contract'
+  }) => void
   removeWallet: (id: string) => void
   softDeleteBulk: (walletIds: string[], trackedIds: string[]) => SoftDeletedWalletBatch
   restoreSoftDeletedBulk: (snapshot: SoftDeletedWalletBatch) => Promise<void>

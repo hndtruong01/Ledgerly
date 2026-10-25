@@ -1,6 +1,7 @@
 // app/settings/page.tsx — Settings page for RPC URLs, custom EVM chains, ERC-20 tokens, and encrypted backups
 import { RpcConfigPanel } from '@/components/vault/rpc-config-panel'
 import { TokenManagerPanel } from '@/components/vault/token-manager-panel'
+import { AutomationSettingsPanel } from '@/components/vault/automation-settings-panel'
 import { BackupPanel } from '@/components/vault/backup-panel'
 
 const SettingsPage = (): React.ReactElement => {
@@ -17,6 +18,7 @@ const SettingsPage = (): React.ReactElement => {
         </p>
       </div>
 
+      <AutomationSettingsPanel />
       <RpcConfigPanel />
       <TokenManagerPanel />
       <BackupPanel />

@@ -11,23 +11,11 @@ import { getChainRegistryEntry } from '@/lib/chains/registry'
 import type { BitcoinAddressType, ChainConfig, ChainFamily } from '@/types/wallet'
 
 export interface BatchResultRowProps {
-  item: GeneratedWalletResult
-  chainFamily?: ChainFamily
-  addressType?: BitcoinAddressType
-  defaultChain: string
-  evmChains: ChainConfig[]
-  chainSymbol: string
-  balance?: RowBalanceState
-  chainBalancesMap?: Record<string, RowBalanceState>
-  showBalance: boolean
-  isSelected: boolean
-  isSaved: boolean
-  isRevealed: boolean
-  isGeneratorRunning?: boolean
-  hourlyRemaining: number
-  onToggleSelect: (index: number) => void
-  onToggleReveal: (index: number) => void
-  onHideReveal: () => void
+  item: GeneratedWalletResult; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
+  defaultChain: string; evmChains: ChainConfig[]; chainSymbol: string; balance?: RowBalanceState
+  chainBalancesMap?: Record<string, RowBalanceState>; showBalance: boolean; isSelected: boolean
+  isSaved: boolean; isRevealed: boolean; isGeneratorRunning?: boolean; hourlyRemaining: number
+  onToggleSelect: (index: number) => void; onToggleReveal: (index: number) => void; onHideReveal: () => void
   onCheckRow: (item: GeneratedWalletResult, targetChain?: string) => void
   onCheckAllChains: (item: GeneratedWalletResult) => void
   onCopyAddress: (address: string, index: number) => void
@@ -38,18 +26,10 @@ export interface BatchResultRowProps {
 
 const formatBalanceCell = (balance: RowBalanceState | undefined, symbol: string, isBitcoin: boolean): { dotClass: string; nativeText: string; tooltip: string } => {
   const zeroFmt = isBitcoin ? '0.00000000' : '0.0000'
-  if (!balance || (balance.status === 'Not checked' && balance.eth === null)) {
-    return {
-      dotClass: 'bg-slate-500',
-      nativeText: `— ${symbol}`,
-      tooltip: `${symbol}: — | Endpoint: Not checked | Last checked: Never`,
-    }
-  }
+  if (!balance || (balance.status === 'Not checked' && balance.eth === null)) return { dotClass: 'bg-slate-500', nativeText: `— ${symbol}`, tooltip: `${symbol}: — | Endpoint: Not checked | Last checked: Never` }
   const ethNum = parseFloat(balance.eth || '0') || 0, usdtNum = parseFloat(balance.usdt || '0') || 0, usdcNum = parseFloat(balance.usdc || '0') || 0
   const funded = ethNum > 0 || usdtNum > 0 || usdcNum > 0, isError = balance.status === 'Rate limited' || balance.status === 'Offline'
-  const checkedTime = balance.updatedAt ? new Date(balance.updatedAt).toLocaleTimeString() : 'Never'
-  const errSegment = isError && balance.errorTooltip ? ` | Error: ${balance.errorTooltip}` : ''
-  const tooltip = `${symbol}: ${balance.eth ?? zeroFmt} | Endpoint: ${balance.endpointUsed ?? 'N/A'}${errSegment} | Last checked: ${checkedTime}`
+  const tooltip = `${symbol}: ${balance.eth ?? zeroFmt} | Endpoint: ${balance.endpointUsed ?? 'N/A'}${isError && balance.errorTooltip ? ` | Error: ${balance.errorTooltip}` : ''} | Last checked: ${balance.updatedAt ? new Date(balance.updatedAt).toLocaleTimeString() : 'Never'}`
   const nativeText = balance.eth !== null ? `${balance.eth} ${symbol}` : `Err ${symbol}`
   if (isError) return { dotClass: 'bg-rose-500', nativeText, tooltip }
   if (balance.isStale) return { dotClass: 'bg-amber-400', nativeText, tooltip }
@@ -115,12 +95,24 @@ export const BatchResultRow = React.memo(function BatchResultRow({
             <button type="button" onClick={handleCopyAddrClick} aria-label={`Copy address ${item.address}`} title="Copy address" className="p-1 text-slate-400 hover:text-slate-100 rounded hover:bg-slate-800 shrink-0 cursor-pointer">
               {addrCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             </button>
-            {isSaved && (
+            {item.syncStatus === 'Saved' ? (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-950/60 text-[10px] font-sans font-semibold text-emerald-300 shrink-0">
+                <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" /><span>Saved</span>
+              </span>
+            ) : item.syncStatus === 'Pending' ? (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-sky-500/40 bg-sky-950/60 text-[10px] font-sans font-semibold text-sky-300 shrink-0">
+                <RefreshCw className="w-2.5 h-2.5 text-sky-400 animate-spin shrink-0" /><span>Pending</span>
+              </span>
+            ) : item.syncStatus === 'Local only' ? (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-950/60 text-[10px] font-sans font-semibold text-amber-300 shrink-0">
+                <span>Local only</span>
+              </span>
+            ) : isSaved ? (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-950/60 text-[10px] font-sans font-semibold text-emerald-300 shrink-0">
                 <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" /><span>Saved</span>
                 <Link href="/wallets" className="underline text-sky-300 hover:text-sky-200 ml-0.5">Wallets</Link>
               </span>
-            )}
+            ) : null}
           </div>
         </td>
 

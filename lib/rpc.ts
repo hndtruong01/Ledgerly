@@ -18,15 +18,15 @@ import {
   recordEndpoint429, recordEndpointSuccess, recordRpcHttpRequest, REQUEST_SPACING_MS, type RpcNetworkLogEntry,
   setCachedWalletBalance, setSessionCachedChainId, WATCHLIST_COOLDOWN_MS,
 } from '@/lib/rpc-queue'
-import { MULTICALL3_ADDRESS } from '@/lib/token-metadata'
+import { fetchErc20TokenMetadata, getEffectiveChainTokens, MULTICALL3_ADDRESS } from '@/lib/token-metadata'
 import type { AddressChainBalanceRow, ChainConfig, ChainConnectivityResult, ChainRpcMap, Erc20TokenConfig, FetchBalanceResult, TokenBalanceEntry } from '@/types/wallet'
 
 export {
   BALANCE_CACHE_TTL_MS, BITCOIN_ESPLORA_ENDPOINTS, type CachedWalletBalance, type ChainCooldownStatus, CHAIN_REGISTRY,
   checkEndpointsCooldown, clearAllRpcCooldowns, clearRpcNetworkLogs, consumeAddressCheckQuota, consumeHourlyChecks,
   dedupeAddressCheck, DEFAULT_CHAIN_RPC_URLS, DEFAULT_RPC_TIMEOUT_MS, enqueueBalanceRequest, fetchBitcoinEsploraBalance,
-  formatSatsToBtc8, getActiveCooldownCount, getAllCachedBalancesSnapshot, getAllChains, getCachedWalletBalance,
-  getChainRpcUrls, getDefaultRpcUrls, getHourlyChecksRemaining, getRpcNetworkLogs, getSessionCachedChainId,
+  fetchErc20TokenMetadata, formatSatsToBtc8, getActiveCooldownCount, getAllCachedBalancesSnapshot, getAllChains, getCachedWalletBalance,
+  getChainRpcUrls, getDefaultRpcUrls, getEffectiveChainTokens, getHourlyChecksRemaining, getRpcNetworkLogs, getSessionCachedChainId,
   getWatchlistCooldownRemainingSec, HOURLY_CHECK_CAP, INITIAL_429_COOLDOWN_MS, isAddressCheckInFlight, isBitcoinChain,
   isEndpointCoolingDown, isValidRpcUrl, markWatchlistRefreshStarted, MAX_429_COOLDOWN_MS, MAX_CONCURRENT_REQUESTS,
   mergeAllStoredRpcMapWithDefaults, mergeRpcUrlsWithDefaults, recordEndpoint429, recordEndpointSuccess, recordRpcHttpRequest,
@@ -132,6 +132,24 @@ export const fetchNativeBalance = async (params: {
   return { rawWei: wei.toString(10), formatted: formatDecimalAmount(wei, entry.decimals ?? 18), symbol: params.symbol ?? entry.symbol, rpcUrl: endpointUsed, endpointUsed, blockNumber, latencyMs, fetchedAt: new Date().toISOString() }
 }
 
+export const checkAddressContractTypeOnChain = async (params: {
+  address: string
+  chain: string
+  userRpcMap?: ChainRpcMap
+}): Promise<'EOA' | 'Contract'> => {
+  const cleanAddr = params.address.trim()
+  if (!isPublicEvmAddress(cleanAddr)) return 'EOA'
+  try {
+    const { resultHex } = await executeHardenedRpcCall({
+      chain: params.chain, method: 'eth_getCode', rpcParams: [cleanAddr, 'latest'], userRpcMap: params.userRpcMap,
+    })
+    const body = resultHex.replace(/^0x/, '')
+    return body.length > 0 && !/^0+$/.test(body) ? 'Contract' : 'EOA'
+  } catch {
+    return 'EOA'
+  }
+}
+
 export const checkAllEvmChainsForAddress = async (params: { address: string; rpcMap?: ChainRpcMap; customChains?: ChainConfig[] }): Promise<AllChainsCheckRow[]> => {
   const evmChains = getEvmRegistryChains(params.customChains)
   consumeHourlyChecks(evmChains.length)
@@ -178,6 +196,11 @@ export const fetchMulticall3TokenBalances = async (params: { walletAddress: stri
     } else out[tok.symbol.toUpperCase()] = { raw: '0', formatted: '0.0000' }
   })
   return out
+}
+
+export const fetchErc20BalanceDetails = async (params: { walletAddress: string; token: Erc20TokenConfig; chain?: string }): Promise<{ raw: string; formatted: string }> => {
+  const map = await fetchMulticall3TokenBalances({ walletAddress: params.walletAddress, chain: params.chain ?? params.token.chain, tokens: [params.token] })
+  return map[params.token.symbol.toUpperCase()] ?? { raw: '0', formatted: '0.0000' }
 }
 
 export const fetchMultiAddressBalances = async (params: { targets: Array<{ id: string; label: string; address: string; chain?: string }>; chains: string[]; rpcUrls: ChainRpcMap; customChains: ChainConfig[]; tokens: Erc20TokenConfig[] }): Promise<AddressChainBalanceRow[]> => {

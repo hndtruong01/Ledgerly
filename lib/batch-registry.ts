@@ -1,7 +1,6 @@
 // lib/batch-registry.ts — Canonical "<prefix>-<batchId>-<index>" label formatter, Batches registry helpers (carrying chainFamily & addressType), and Watch-only batch cleanup
 
-import { hasPositiveBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
-import type { BitcoinAddressType, ChainFamily, WalletBatchRecord, WalletType } from '@/types/wallet'
+import { hasPositiveBalance, type BitcoinAddressType, type ChainFamily, type RowBalanceState, type UnifiedWalletRow, type WalletBatchRecord, type WalletType } from '@/types/wallet'
 
 const sanitizeToken = (raw: string, fallback: string): string => {
   const cleaned = raw.trim().replace(/[-_\s]+$/g, '').replace(/\s+/g, '-')

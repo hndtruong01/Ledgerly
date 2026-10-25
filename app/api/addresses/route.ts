@@ -1,7 +1,10 @@
-// app/api/addresses/route.ts — Public CRUD API for wallet_addresses collection with seenIn, tags, note, and balance snapshot persistence
+// app/api/addresses/route.ts — Public CRUD API for wallet_addresses collection with family-based uniqueness and multi-chain merging
 import { NextRequest, NextResponse } from 'next/server'
-import { createAddressSchema, hasForbiddenSecretField, mergeAddressTags, mergePersistedBalanceSnapshot, mergeSeenInEntries, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
+import { createAddressSchema, hasForbiddenSecretField, mergeSeenInEntries, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
+import { getAllEvmChainSlugs, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
+import { inferChainFamily } from '@/lib/wallet-store-helpers'
+import type { ChainFamily } from '@/types/wallet'
 
 export async function GET(): Promise<NextResponse> {
   try {
@@ -22,27 +25,45 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     const col = await getWalletAddressesCollection()
     const chainClean = parsed.data.chain.trim().toLowerCase()
-    const addressLower = parsed.data.address.trim().toLowerCase()
-    const duplicate = await col.findOne({ chain: chainClean, addressLower })
+    const family: ChainFamily = parsed.data.chainFamily ?? inferChainFamily({ chain: chainClean, address: parsed.data.address })
+    const addressLower = family === 'evm' ? parsed.data.address.trim().toLowerCase() : parsed.data.address.trim()
+    const duplicate = await col.findOne({ $or: [{ id: parsed.data.id?.trim() }, { chainFamily: family, addressLower }, { chain: chainClean, addressLower }] })
+
     if (duplicate) {
-      const dupUpdates: Partial<WalletAddressDocument> = {}
-      if (parsed.data.balance) dupUpdates.balance = mergePersistedBalanceSnapshot(duplicate.balance, parsed.data.balance)
-      if (parsed.data.seenIn) dupUpdates.seenIn = mergeSeenInEntries(duplicate.seenIn, parsed.data.seenIn)
-      if (parsed.data.tags) dupUpdates.tags = mergeAddressTags(duplicate.tags, parsed.data.tags)
-      if (parsed.data.note !== undefined) dupUpdates.note = parsed.data.note.trim()
-      if (parsed.data.contractType) dupUpdates.contractType = parsed.data.contractType
-      if (Object.keys(dupUpdates).length > 0) await col.updateOne({ id: duplicate.id }, { $set: dupUpdates })
-      return NextResponse.json({ error: 'Duplicate EVM address for this chain' }, { status: 409 })
+      const mergedChains = mergeChainsList(duplicate.chains, parsed.data.chains, chainClean)
+      const mergedBalances = mergeBalancesMaps(duplicate.balances, parsed.data.balances, duplicate.balance, duplicate.chain, parsed.data.balance, chainClean)
+      const mergedChainTypes = mergeChainTypesMaps(duplicate.chainTypes, parsed.data.chainTypes)
+      const mergedTags = mergeTags(duplicate.tags, parsed.data.tags)
+      const mergedNote = mergeNotes(duplicate.note, parsed.data.note)
+      const mergedSeenIn = parsed.data.seenIn ? mergeSeenInEntries(duplicate.seenIn, parsed.data.seenIn) : duplicate.seenIn
+
+      const updates: Partial<WalletAddressDocument> = {
+        chains: mergedChains,
+        chainFamily: family,
+        balances: mergedBalances,
+        ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),
+        ...(mergedTags.length ? { tags: mergedTags } : {}),
+        ...(mergedNote ? { note: mergedNote } : {}),
+        ...(mergedSeenIn?.length ? { seenIn: mergedSeenIn } : {}),
+        ...(parsed.data.balance ? { balance: parsed.data.balance } : {}),
+      }
+      await col.updateOne({ id: duplicate.id }, { $set: updates })
+      const updated = await col.findOne({ id: duplicate.id }, { projection: { _id: 0 } })
+      return NextResponse.json({ address: toPublicDto(updated ?? { ...duplicate, ...updates }) }, { status: 200 })
     }
+
+    const initialChains = parsed.data.chains?.length ? parsed.data.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
     const doc: WalletAddressDocument = {
       id: parsed.data.id ?? crypto.randomUUID(), label: parsed.data.label.trim(), chain: chainClean,
-      address: parsed.data.address.trim(), addressLower, ...(parsed.data.type ? { type: parsed.data.type } : {}),
-      tracked: parsed.data.tracked, createdAt: new Date().toISOString(),
-      ...(parsed.data.tags ? { tags: mergeAddressTags([], parsed.data.tags) } : {}),
+      chains: initialChains, chainFamily: family, address: parsed.data.address.trim(), addressLower,
+      ...(parsed.data.type ? { type: parsed.data.type } : {}), tracked: parsed.data.tracked, createdAt: new Date().toISOString(),
+      ...(parsed.data.tags ? { tags: mergeTags([], parsed.data.tags) } : {}),
       ...(parsed.data.note ? { note: parsed.data.note.trim() } : {}),
       ...(parsed.data.contractType ? { contractType: parsed.data.contractType } : {}),
+      ...(parsed.data.chainTypes ? { chainTypes: parsed.data.chainTypes } : {}),
       ...(parsed.data.seenIn ? { seenIn: mergeSeenInEntries([], parsed.data.seenIn) } : {}),
-      ...(parsed.data.balance ? { balance: mergePersistedBalanceSnapshot(null, parsed.data.balance) } : {}),
+      ...(parsed.data.balance ? { balance: parsed.data.balance, balances: { [chainClean]: parsed.data.balance } } : {}),
+      ...(parsed.data.balances ? { balances: parsed.data.balances } : {}),
     }
     await col.insertOne(doc)
     return NextResponse.json({ address: toPublicDto(doc) }, { status: 201 })
@@ -61,36 +82,48 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     const col = await getWalletAddressesCollection()
     const chainClean = (parsed.data.chain ?? 'ethereum').trim().toLowerCase()
     const addressTrimmed = parsed.data.address?.trim()
-    const addressLower = addressTrimmed?.toLowerCase()
+    const family = parsed.data.chainFamily ?? (addressTrimmed ? inferChainFamily({ chain: chainClean, address: addressTrimmed }) : 'evm')
+    const addressLower = addressTrimmed ? (family === 'evm' ? addressTrimmed.toLowerCase() : addressTrimmed) : undefined
 
     let existing = parsed.data.id ? await col.findOne({ id: parsed.data.id.trim() }) : null
-    if (!existing && addressLower) existing = await col.findOne({ chain: chainClean, addressLower })
+    if (!existing && addressLower) existing = await col.findOne({ $or: [{ chainFamily: family, addressLower }, { chain: chainClean, addressLower }] })
 
     if (!existing) {
       if (!addressTrimmed || !addressLower) return NextResponse.json({ error: 'Address not found and no address provided for upsert' }, { status: 404 })
+      const initialChains = parsed.data.chains?.length ? parsed.data.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
       const newDoc: WalletAddressDocument = {
         id: parsed.data.id?.trim() || crypto.randomUUID(), label: parsed.data.label?.trim() || `Wallet ${addressTrimmed.slice(0, 6)}`,
-        chain: chainClean, address: addressTrimmed, addressLower, ...(parsed.data.type ? { type: parsed.data.type } : {}),
-        tracked: parsed.data.tracked ?? false, createdAt: new Date().toISOString(),
-        ...(parsed.data.tags ? { tags: mergeAddressTags([], parsed.data.tags) } : {}),
+        chain: chainClean, chains: initialChains, chainFamily: family, address: addressTrimmed, addressLower,
+        ...(parsed.data.type ? { type: parsed.data.type } : {}), tracked: parsed.data.tracked ?? false, createdAt: new Date().toISOString(),
+        ...(parsed.data.tags ? { tags: mergeTags([], parsed.data.tags) } : {}),
         ...(parsed.data.note ? { note: parsed.data.note.trim() } : {}),
         ...(parsed.data.contractType ? { contractType: parsed.data.contractType } : {}),
+        ...(parsed.data.chainTypes ? { chainTypes: parsed.data.chainTypes } : {}),
         ...(parsed.data.seenIn ? { seenIn: mergeSeenInEntries([], parsed.data.seenIn) } : {}),
-        ...(parsed.data.balance ? { balance: mergePersistedBalanceSnapshot(null, parsed.data.balance) } : {}),
+        ...(parsed.data.balance ? { balance: parsed.data.balance, balances: { [chainClean]: parsed.data.balance } } : {}),
+        ...(parsed.data.balances ? { balances: parsed.data.balances } : {}),
       }
       await col.insertOne(newDoc)
       return NextResponse.json({ address: toPublicDto(newDoc), upserted: true })
     }
 
-    const updateFields: Partial<WalletAddressDocument> = {}
-    if (parsed.data.label !== undefined) updateFields.label = parsed.data.label.trim()
-    if (parsed.data.type !== undefined) updateFields.type = parsed.data.type
-    if (parsed.data.tracked !== undefined) updateFields.tracked = parsed.data.tracked
-    if (parsed.data.tags !== undefined) updateFields.tags = mergeAddressTags(existing.tags, parsed.data.tags)
-    if (parsed.data.note !== undefined) updateFields.note = parsed.data.note.trim()
-    if (parsed.data.contractType !== undefined) updateFields.contractType = parsed.data.contractType
-    if (parsed.data.seenIn !== undefined) updateFields.seenIn = mergeSeenInEntries(existing.seenIn, parsed.data.seenIn)
-    if (parsed.data.balance !== undefined) updateFields.balance = mergePersistedBalanceSnapshot(existing.balance, parsed.data.balance)
+    const mergedChains = mergeChainsList(existing.chains, parsed.data.chains, chainClean)
+    const mergedBalances = mergeBalancesMaps(existing.balances, parsed.data.balances, existing.balance, existing.chain, parsed.data.balance, chainClean)
+    const mergedChainTypes = mergeChainTypesMaps(existing.chainTypes, parsed.data.chainTypes)
+    const updateFields: Partial<WalletAddressDocument> = {
+      chains: mergedChains,
+      chainFamily: family,
+      balances: mergedBalances,
+      ...(parsed.data.label !== undefined ? { label: parsed.data.label.trim() } : {}),
+      ...(parsed.data.type !== undefined ? { type: parsed.data.type } : {}),
+      ...(parsed.data.tracked !== undefined ? { tracked: parsed.data.tracked } : {}),
+      ...(parsed.data.tags !== undefined ? { tags: mergeTags(existing.tags, parsed.data.tags) } : {}),
+      ...(parsed.data.note !== undefined ? { note: parsed.data.note.trim() } : {}),
+      ...(parsed.data.contractType !== undefined ? { contractType: parsed.data.contractType } : {}),
+      ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),
+      ...(parsed.data.seenIn !== undefined ? { seenIn: mergeSeenInEntries(existing.seenIn, parsed.data.seenIn) } : {}),
+      ...(parsed.data.balance !== undefined ? { balance: parsed.data.balance } : {}),
+    }
 
     const updated = await col.findOneAndUpdate({ id: existing.id }, { $set: updateFields }, { returnDocument: 'after', projection: { _id: 0 } })
     if (!updated) return NextResponse.json({ error: 'Address not found' }, { status: 404 })
@@ -112,4 +145,3 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Delete failed' }, { status: 500 })
   }
 }
-
