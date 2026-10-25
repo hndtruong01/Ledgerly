@@ -1,7 +1,7 @@
 // components/vault/vault-list-toolbar.tsx — Search, Chain/Type/Secret-state/Batch/Balance filters, Import WIF & Key buttons, Include tokens toggle, and bulk actions
 'use client'
 
-import { CheckSquare, ChevronLeft, ChevronRight, Clock, KeyRound, Layers, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { CheckSquare, ChevronLeft, ChevronRight, Clock, CloudUpload, KeyRound, Layers, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { BalanceFilterStatus, BalanceSortField, SecretStateFilter, WalletTypeFilter } from '@/components/vault/wallet-balance-types'
 
 export interface ChainFilterOption {
@@ -42,6 +42,7 @@ interface VaultListToolbarProps {
   onOpenAddAddress: () => void
   onOpenImportKey: () => void
   onOpenImportWif: () => void
+  onOpenUploadSecrets?: () => void
 }
 
 const formatCooldown = (sec: number): string => {
@@ -57,7 +58,7 @@ export const VaultListToolbar = ({
   typeFilter, onTypeFilterChange, secretStateFilter, onSecretStateFilterChange,
   batchFilter, batchTags, onBatchFilterChange, statusFilter, onStatusFilterChange, sortBy, onSortChange,
   onSelectAllMatching, onSelectBatch, onClearSelection, onOpenDeleteSelected,
-  onCheckSelected, onOpenAddAddress, onOpenImportKey, onOpenImportWif,
+  onCheckSelected, onOpenAddAddress, onOpenImportKey, onOpenImportWif, onOpenUploadSecrets,
 }: VaultListToolbarProps): React.ReactElement => {
   const targetBatchLabel = batchFilter !== 'all' ? batchFilter : batchTags[0] ?? null
   const isBitcoinOnlyFilter = chainFilter === 'bitcoin'
@@ -104,6 +105,17 @@ export const VaultListToolbar = ({
             <Layers className="w-3.5 h-3.5 text-sky-400" />
             <span>Select batch{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span>
           </button>
+          {onOpenUploadSecrets && (
+            <button
+              type="button"
+              onClick={onOpenUploadSecrets}
+              title="Upload locally stored secrets to MongoDB with server-side address verification"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900/70 border border-emerald-500/40 rounded-md cursor-pointer"
+            >
+              <CloudUpload className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Upload local secrets</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenImportWif}

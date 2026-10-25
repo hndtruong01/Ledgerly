@@ -8,6 +8,7 @@ import { BulkDeleteDialog, BulkDeleteUndoToast } from '@/components/vault/bulk-d
 import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popover'
 import { CopyAddressBackupModal } from '@/components/vault/copy-address-backup-modal'
 import { ImportPrivateKeyDialog, type ImportKeyDialogMode } from '@/components/vault/import-private-key-dialog'
+import { UploadSecretsDialog } from '@/components/vault/upload-secrets-dialog'
 import { type ChainFilterOption, VaultListPagination, VaultListToolbar } from '@/components/vault/vault-list-toolbar'
 import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, classifyWalletBalance, fetchAddressBalanceQueued, hasPositiveBalance, persistedSnapshotToRowBalance, type RowBalanceState, type SecretStateFilter, type UnifiedWalletRow, type WalletTypeFilter } from '@/components/vault/wallet-balance-types'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
@@ -50,6 +51,7 @@ export const VaultList = (): React.ReactElement => {
   const [watchlistSummary, setWatchlistSummary] = useState<WatchlistRefreshSummary | null>(null)
   const [cooldownSec, setCooldownSec] = useState<number>(() => getWatchlistCooldownRemainingSec())
   const [addDialogOpen, setAddDialogOpen] = useState<boolean>(false), [importKeyOpen, setImportKeyOpen] = useState<boolean>(false)
+  const [uploadSecretsOpen, setUploadSecretsOpen] = useState<boolean>(false)
   const [importKeyMode, setImportKeyMode] = useState<ImportKeyDialogMode>('evm'), [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false)
   const [undoState, setUndoState] = useState<{ snapshot: SoftDeletedWalletBatch; count: number; secondsLeft: number } | null>(null)
   const cancelWatchlistRef = useRef<boolean>(false)
@@ -231,6 +233,7 @@ export const VaultList = (): React.ReactElement => {
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg">
       <AddWatchAddressDialog open={addDialogOpen} onClose={() => setAddDialogOpen(false)} />
       <ImportPrivateKeyDialog open={importKeyOpen} initialMode={importKeyMode} onClose={() => setImportKeyOpen(false)} />
+      <UploadSecretsDialog open={uploadSecretsOpen} onClose={() => setUploadSecretsOpen(false)} />
       <CopyAddressBackupModal row={copyNoticeRow} onClose={() => setCopyNoticeRowKey(null)} onExportBackup={handleExportVaultBackup} onToggleVerifiedRestore={setWalletVerifiedRestore} />
       {checkAllChainsRow && (
         <CheckAllChainsPopover
@@ -275,6 +278,7 @@ export const VaultList = (): React.ReactElement => {
         onOpenAddAddress={() => setAddDialogOpen(true)}
         onOpenImportKey={() => { setImportKeyMode('evm'); setImportKeyOpen(true) }}
         onOpenImportWif={() => { setImportKeyMode('wif'); setImportKeyOpen(true) }}
+        onOpenUploadSecrets={() => setUploadSecretsOpen(true)}
       />
       <div className="px-4 py-1.5 bg-slate-950/80 border-b border-slate-800 flex items-center justify-between text-[11px] font-mono text-slate-400">
         <span>Group checks: max {MAX_REFRESH_BATCH} rows on one chain per click</span>

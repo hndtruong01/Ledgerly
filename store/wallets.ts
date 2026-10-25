@@ -13,6 +13,7 @@ import { getDefaultRpcUrls, mergeAllStoredRpcMapWithDefaults } from '@/lib/rpc'
 import { isValidSecp256k1Scalar } from '@/lib/secp256k1-key'
 import { LEDGERLY_STORAGE_KEY, ledgerlyLocalStorage } from '@/lib/storage'
 import { buildSafeAddressPostBody, deleteRemoteAddress, fetchRemoteAddresses, fetchRemoteSettings, patchRemoteAddress, postRemoteAddress, putRemoteSettings } from '@/lib/sync'
+import { postRemoteSecret } from '@/lib/secret-client'
 import { createVaultVerifier, decryptSecret, encryptSecret, verifyMasterPassword } from '@/lib/vault'
 import { applyLocalBalanceSnapshot, createWalletEntityId, DEFAULT_PRELOADED_TOKENS, inferBitcoinAddressType, inferChainFamily, mergePerChainBalancesMap, mergeRemoteDocsIntoState, migrateWalletChainSlug, syncOfflineBalanceSnapshotsToRemote } from '@/lib/wallet-store-helpers'
 import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
@@ -197,6 +198,7 @@ export const useWalletStore = create<WalletStoreState>()(
             encryptedSecrets: { ...state.encryptedSecrets, [existingW.id]: encryptedRecord },
           }))
           void postRemoteAddress({ id: updated.id, label: updated.label, chain: updated.chain, address: updated.address, tracked: false, balance: updated.balance ?? null }).catch(() => {})
+          void postRemoteSecret({ walletId: existingW.id, type: wType === 'key' ? (chainFamily === 'bitcoin' && isValidWif(canonicalSecret) ? 'wif' : 'key') : 'seed', secret: canonicalSecret, expectedAddress: cleanAddress, chainFamily, addressType, derivationPath: input.derivationPath?.trim() || defaultPath }).catch(() => {})
           return updated
         }
 
@@ -226,8 +228,12 @@ export const useWalletStore = create<WalletStoreState>()(
           lastPostBodyLog: buildSafeAddressPostBody({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null }),
         }))
 
-        try { await postRemoteAddress({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
-        catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Write-through failed' }) }
+        try {
+          await postRemoteAddress({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null })
+          void postRemoteSecret({ walletId: newWallet.id, type: wType === 'key' ? (chainFamily === 'bitcoin' && isValidWif(canonicalSecret) ? 'wif' : 'key') : 'seed', secret: canonicalSecret, expectedAddress: cleanAddress, chainFamily, addressType, derivationPath: input.derivationPath?.trim() || defaultPath }).catch(() => {})
+          recordLastSyncAt()
+          set({ syncStatus: 'online', syncError: null })
+        } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Write-through failed' }) }
         return newWallet
       },
 
@@ -387,6 +393,15 @@ export const useWalletStore = create<WalletStoreState>()(
 
       revealSecret: (id: string): WalletSecretPayload | null => { if (!get().isUnlocked) return null; const entry = inMemorySecretMap.get(id); return entry ? { ...entry } : null },
       clearSecrets: (): void => { inMemorySecretMap.clear() },
+      removeLocalSecrets: (walletIds: string[]): void => {
+        const idSet = new Set(walletIds)
+        for (const id of idSet) inMemorySecretMap.delete(id)
+        set((state) => {
+          const nextEnc = { ...state.encryptedSecrets }
+          for (const id of idSet) delete nextEnc[id]
+          return { encryptedSecrets: nextEnc }
+        })
+      },
       setRpcUrl: (chain: string, url: string): void => { const slug = normalizeChainSlug(chain), nextRpcUrls = { ...get().rpcUrls, [slug]: url.trim() }; set({ rpcUrls: nextRpcUrls }); void putRemoteSettings({ customChains: get().customChains, rpcUrls: nextRpcUrls, tokens: get().tokens }).catch(() => set({ syncStatus: 'offline' })) },
       resetRpcUrls: (): void => { const defaults = getDefaultRpcUrls(); set({ rpcUrls: defaults }); void putRemoteSettings({ customChains: get().customChains, rpcUrls: defaults, tokens: get().tokens }).catch(() => set({ syncStatus: 'offline' })) },
     }),
@@ -419,3 +434,15 @@ export const selectBatches = (state: WalletStoreState): WalletBatchRecord[] => s
 export const selectCustomChains = (state: WalletStoreState): ChainConfig[] => state.customChains
 export const selectTokens = (state: WalletStoreState): Erc20TokenConfig[] => state.tokens
 export const selectRpcUrls = (state: WalletStoreState): ChainRpcMap => state.rpcUrls
+
+export const getLocalSecretForWallet = async (walletId: string): Promise<string | null> => {
+  const inMem = inMemorySecretMap.get(walletId)
+  if (inMem?.secret) return inMem.secret
+  const enc = useWalletStore.getState().encryptedSecrets[walletId]
+  if (!enc) return null
+  try {
+    return await decryptSecret(enc, activeMasterPassword || DEFAULT_VAULT_PASSWORD)
+  } catch {
+    return null
+  }
+}

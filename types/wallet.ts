@@ -409,6 +409,7 @@ export interface WalletStoreState {
   importBackup: (payload: VaultBackupPayload, mode: 'merge' | 'replace', masterPassword: string) => Promise<void>
   revealSecret: (id: string) => WalletSecretPayload | null
   clearSecrets: () => void
+  removeLocalSecrets: (walletIds: string[]) => void
   setRpcUrl: (chain: string, url: string) => void
   resetRpcUrls: () => void
 }

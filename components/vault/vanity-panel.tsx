@@ -14,6 +14,7 @@ import { VanitySafeguardsBar } from '@/components/vault/vanity-safeguards-bar'
 import { VanityStatsCard } from '@/components/vault/vanity-stats-card'
 import { VanityWordToHex } from '@/components/vault/vanity-word-to-hex'
 import { acquireWakeLock, AutoSaveQueueManager, parseAutostartQueryParams, readAllowLinkAutostart, readStoredPref, VANITY_AUTO_SAVE_KEY, writeStoredPref, type MatchSyncStatus } from '@/lib/autostart-manager'
+import { postRemoteSecret } from '@/lib/secret-client'
 import { postRemoteAddress } from '@/lib/sync'
 import { compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, verifyAndFormatMatch, type VanityPatternInput, type VanityPerPatternCounters, type VanityStopMode, type VanityStopReason } from '@/lib/vanity'
 import { createVanityWorkerPool, runVanityBenchmark } from '@/lib/vanity-pool'
@@ -146,8 +147,16 @@ export const VanityPanel = (): React.ReactElement => {
             void (async () => {
               try {
                 await useWalletStore.getState().addWallet({ label: `Vanity-${matchedPattern}`, labelPrefix: 'Vanity', batchId: baseRun.id, index: seenMatchesRef.current.size, batchTag: 'Vanity', chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey })
-                try { await postRemoteAddress({ id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', address: verified, type: 'key', tracked: false }); setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Saved' } : r)) }
-                catch { autoSaveQueueRef.current.enqueueRetry({ id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', address: verified }); setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Pending' } : r)) }
+                try {
+                  await Promise.all([
+                    postRemoteAddress({ id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', address: verified, type: 'key', tracked: false }),
+                    postRemoteSecret({ walletId: matchId, type: 'key', secret: privateKey, expectedAddress: verified, chainFamily: 'evm', derivationPath: 'vanity/secp256k1' }),
+                  ])
+                  setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Saved' } : r))
+                } catch {
+                  autoSaveQueueRef.current.enqueueRetry({ id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', address: verified })
+                  setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Pending' } : r))
+                }
               } catch { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Local only' } : r)) }
             })()
           }

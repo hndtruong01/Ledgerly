@@ -13,9 +13,10 @@ import { acquireWakeLock, AutoSaveQueueManager, parseWordlistQueryParams, readAl
 import { retainRollingBufferWithPinned } from '@/lib/batch-export'
 import type { BatchGeneratorCommand, BatchGeneratorEvent, BatchRunMode, BatchSecretType, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
-import { BITCOIN_DEFAULT_PATHS, type BitcoinAddressType } from '@/lib/btc'
+import { BITCOIN_DEFAULT_PATHS, isValidWif, type BitcoinAddressType } from '@/lib/btc'
 import { analyzeCustomWordPool, computeCustomPoolEntropyBits, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { RAW_PRIVATE_KEY_ENTROPY_BITS } from '@/lib/secp256k1-key'
+import { postRemoteSecret } from '@/lib/secret-client'
 import { postRemoteAddress } from '@/lib/sync'
 import { readStoredBooleanPref, WORDLIST_SHOW_SEEDS_STORAGE_KEY, writeStoredBooleanPref } from '@/lib/wordlist-ticker'
 import { useWalletStore } from '@/store/wallets'
@@ -130,8 +131,23 @@ export const BatchGeneratorSection = (): React.ReactElement => {
                   try {
                     await useWalletStore.getState().addWallet({ label: formatCanonicalWalletLabel(pfx, batchIdRef.current, item.index), labelPrefix: pfx, batchId: batchIdRef.current, index: item.index, batchTag: pfx, chain: fam === 'evm' ? 'ethereum' : fam, chainFamily: fam, ...(fam === 'bitcoin' ? { addressType: addrT } : {}), address: item.address, derivationPath: item.derivationPath ?? (fam === 'bitcoin' ? (isKey ? `wif/${addrT}` : BITCOIN_DEFAULT_PATHS[addrT].replace('{index}', '0')) : fam === 'solana' ? 'key/ed25519' : fam === 'tron' ? 'key/tron-secp256k1' : 'key/secp256k1'), type: isKey ? 'key' : 'seed', ...(isKey ? (fam === 'bitcoin' ? { wif: item.phrase } : { privateKey: item.phrase }) : { seedPhrase: item.phrase }), isAutoSave: true })
                     setSavedCount((c) => c + 1)
-                    try { await postRemoteAddress({ id: wId, label: formatCanonicalWalletLabel(pfx, batchIdRef.current, item.index), chain: fam === 'evm' ? 'ethereum' : fam, address: item.address, type: isKey ? 'key' : 'seed', tracked: false }); setResults((prev) => prev.map((r) => r.index === item.index ? { ...r, syncStatus: 'Saved' } : r)) }
-                    catch { autoSaveQueueRef.current.enqueueRetry({ id: wId, label: formatCanonicalWalletLabel(pfx, batchIdRef.current, item.index), chain: fam === 'evm' ? 'ethereum' : fam, address: item.address }); setResults((prev) => prev.map((r) => r.index === item.index ? { ...r, syncStatus: 'Pending' } : r)) }
+                    try {
+                      await Promise.all([
+                        postRemoteAddress({ id: wId, label: formatCanonicalWalletLabel(pfx, batchIdRef.current, item.index), chain: fam === 'evm' ? 'ethereum' : fam, address: item.address, type: isKey ? 'key' : 'seed', tracked: false }),
+                        postRemoteSecret({
+                          walletId: wId,
+                          type: isKey ? (fam === 'bitcoin' && isValidWif(item.phrase) ? 'wif' : 'key') : 'seed',
+                          secret: item.phrase,
+                          expectedAddress: item.address,
+                          chainFamily: fam,
+                          addressType: fam === 'bitcoin' ? addrT : undefined,
+                        }),
+                      ])
+                      setResults((prev) => prev.map((r) => r.index === item.index ? { ...r, syncStatus: 'Saved' } : r))
+                    } catch {
+                      autoSaveQueueRef.current.enqueueRetry({ id: wId, label: formatCanonicalWalletLabel(pfx, batchIdRef.current, item.index), chain: fam === 'evm' ? 'ethereum' : fam, address: item.address })
+                      setResults((prev) => prev.map((r) => r.index === item.index ? { ...r, syncStatus: 'Pending' } : r))
+                    }
                   } catch { setResults((prev) => prev.map((r) => r.index === item.index ? { ...r, syncStatus: 'Local only' } : r)) }
                 })()
               }
