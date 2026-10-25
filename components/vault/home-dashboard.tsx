@@ -11,7 +11,8 @@ import { HomeMarketCard } from '@/components/vault/home-market-card'
 import { buildUnifiedRows } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { buildBackupJson, getLastBackupDateIso } from '@/lib/backup'
-import { getAllCachedBalancesSnapshot, getAllChains, getChainRpcUrls, getDefaultRpcUrls, isEndpointCoolingDown, resolveChainConfig } from '@/lib/rpc'
+import { getAllRegistryChains, getChainRegistryEntry } from '@/lib/chains/registry'
+import { getAllCachedBalancesSnapshot, getAllChains, getChainRpcUrls, getDefaultRpcUrls, isEndpointCoolingDown } from '@/lib/rpc'
 import { loadVanityHistory, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { LAST_SYNC_STORAGE_KEY, selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -51,11 +52,12 @@ export const HomeDashboard = (): React.ReactElement => {
   const unifiedRows = useMemo(() => buildUnifiedRows(wallets, trackedAddresses), [wallets, trackedAddresses])
 
   const myNativeSymbols = useMemo(() => {
-    const syms = new Set<string>(['ETH'])
-    for (const c of getAllChains(customChains)) syms.add(c.symbol.toUpperCase())
+    const syms = new Set<string>()
+    for (const c of getAllRegistryChains(customChains)) {
+      syms.add(c.symbol.toUpperCase())
+    }
     for (const r of unifiedRows) {
-      if (r.chain.toLowerCase() === 'bitcoin') syms.add('BTC')
-      else syms.add(resolveChainConfig(r.chain, customChains).symbol.toUpperCase())
+      syms.add(getChainRegistryEntry(r.chain, customChains).symbol.toUpperCase())
     }
     return Array.from(syms)
   }, [customChains, unifiedRows])

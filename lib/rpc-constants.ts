@@ -1,68 +1,57 @@
-// lib/rpc-constants.ts — Multi-chain registry, default RPC URLs, and stored list merging
+// lib/rpc-constants.ts — Registry-backed RPC URL lists, default RPC map, and custom URL merging
+
+import {
+  getChainRegistryEntry,
+  getEvmRegistryChains,
+  normalizeChainSlug,
+  SEEDED_EVM_RPC_URLS,
+  UNIFIED_CHAIN_REGISTRY,
+} from '@/lib/chains/registry'
 import type { ChainConfig, ChainRpcMap } from '@/types/wallet'
 
 export const DEFAULT_RPC_TIMEOUT_MS = 8000
 
 export const DEFAULT_CHAIN_RPC_URLS: Record<string, string[]> = {
-  ethereum: [
-    'https://ethereum-rpc.publicnode.com',
-    'https://eth.drpc.org',
-  ],
-  bnb: [
-    'https://bsc-dataseed.binance.org',
-    'https://bsc-dataseed1.defibit.io',
-    'https://binance.llamarpc.com',
-  ],
-  polygon: [
-    'https://polygon-rpc.com',
-    'https://polygon-bor-rpc.publicnode.com',
-    'https://polygon.llamarpc.com',
-  ],
-  arbitrum: [
-    'https://arb1.arbitrum.io/rpc',
-    'https://arbitrum-one-rpc.publicnode.com',
-    'https://arbitrum.llamarpc.com',
-  ],
-  base: [
-    'https://mainnet.base.org',
-    'https://base-rpc.publicnode.com',
-    'https://base.llamarpc.com',
-  ],
+  ...SEEDED_EVM_RPC_URLS,
+  bitcoin: [...UNIFIED_CHAIN_REGISTRY.bitcoin.rpcUrls],
+  solana: [...UNIFIED_CHAIN_REGISTRY.solana.rpcUrls],
+  tron: [...UNIFIED_CHAIN_REGISTRY.tron.rpcUrls],
 }
 
-export const CHAIN_REGISTRY: Record<string, ChainConfig> = {
-  ethereum: { id: 'ethereum', name: 'Ethereum', chainId: 1, symbol: 'ETH', defaultRpcUrl: DEFAULT_CHAIN_RPC_URLS.ethereum[0] },
-  bnb: { id: 'bnb', name: 'BNB Chain', chainId: 56, symbol: 'BNB', defaultRpcUrl: DEFAULT_CHAIN_RPC_URLS.bnb[0] },
-  polygon: { id: 'polygon', name: 'Polygon', chainId: 137, symbol: 'POL', defaultRpcUrl: DEFAULT_CHAIN_RPC_URLS.polygon[0] },
-  arbitrum: { id: 'arbitrum', name: 'Arbitrum', chainId: 42161, symbol: 'ETH', defaultRpcUrl: DEFAULT_CHAIN_RPC_URLS.arbitrum[0] },
-  base: { id: 'base', name: 'Base', chainId: 8453, symbol: 'ETH', defaultRpcUrl: DEFAULT_CHAIN_RPC_URLS.base[0] },
-}
+export const CHAIN_REGISTRY: Record<string, ChainConfig> = Object.fromEntries(
+  Object.values(UNIFIED_CHAIN_REGISTRY)
+    .filter((entry) => entry.family === 'evm')
+    .map((entry) => [
+      entry.id,
+      {
+        id: entry.id,
+        name: entry.name,
+        family: entry.family,
+        chainId: entry.chainId,
+        symbol: entry.symbol,
+        decimals: entry.decimals,
+        defaultRpcUrl: entry.defaultRpcUrl,
+        rpcUrls: entry.rpcUrls,
+        explorerUrl: entry.explorerUrl,
+        color: entry.color,
+      },
+    ])
+)
 
 export const SUPPORTED_CHAINS: ChainConfig[] = Object.values(CHAIN_REGISTRY)
 
-export const getAllChains = (customChains: ChainConfig[] = []): ChainConfig[] => [
-  ...SUPPORTED_CHAINS,
-  ...customChains,
-]
+export const getAllChains = (customChains: ChainConfig[] = []): ChainConfig[] =>
+  getEvmRegistryChains(customChains)
 
 export const resolveChainConfig = (
   chainIdKey: string,
   customChains: ChainConfig[] = []
-): ChainConfig => {
-  return (
-    CHAIN_REGISTRY[chainIdKey] ??
-    customChains.find((c) => c.id === chainIdKey) ??
-    CHAIN_REGISTRY.ethereum
-  )
-}
+): ChainConfig => getChainRegistryEntry(chainIdKey, customChains)
 
-export const getDefaultRpcUrls = (): ChainRpcMap => ({
-  ethereum: DEFAULT_CHAIN_RPC_URLS.ethereum.join('\n'),
-  bnb: DEFAULT_CHAIN_RPC_URLS.bnb.join('\n'),
-  polygon: DEFAULT_CHAIN_RPC_URLS.polygon.join('\n'),
-  arbitrum: DEFAULT_CHAIN_RPC_URLS.arbitrum.join('\n'),
-  base: DEFAULT_CHAIN_RPC_URLS.base.join('\n'),
-})
+export const getDefaultRpcUrls = (): ChainRpcMap =>
+  Object.fromEntries(
+    Object.entries(SEEDED_EVM_RPC_URLS).map(([slug, urls]) => [slug, urls.join('\n')])
+  )
 
 export const isValidRpcUrl = (url: string): boolean => {
   try {
@@ -73,21 +62,24 @@ export const isValidRpcUrl = (url: string): boolean => {
   }
 }
 
-const REJECTED_ETH_ENDPOINTS = new Set([
+const REJECTED_RPC_ENDPOINTS = new Set([
   'https://rpc.flashbots.net',
   'https://eth.merkle.io',
   'https://endpoints.omniatech.io/v1/eth/mainnet/public',
   'https://cloudflare-eth.com',
   'https://eth.llamarpc.com',
   'https://rpc.ankr.com/eth',
+  'https://polygon-rpc.com',
 ])
 
 export const mergeRpcUrlsWithDefaults = (
   chainKey: string,
-  storedUrlsRaw?: string | string[]
+  storedUrlsRaw?: string | string[],
+  customChains: ChainConfig[] = []
 ): string[] => {
-  const defaults = DEFAULT_CHAIN_RPC_URLS[chainKey] ?? [
-    resolveChainConfig(chainKey).defaultRpcUrl,
+  const slug = normalizeChainSlug(chainKey)
+  const defaults = DEFAULT_CHAIN_RPC_URLS[slug] ?? [
+    resolveChainConfig(slug, customChains).defaultRpcUrl,
   ]
   if (!storedUrlsRaw) return [...defaults]
   const parsed = Array.isArray(storedUrlsRaw)
@@ -96,11 +88,12 @@ export const mergeRpcUrlsWithDefaults = (
 
   const cleanList = parsed
     .map((u) => u.trim())
-    .filter((u) => isValidRpcUrl(u) && !REJECTED_ETH_ENDPOINTS.has(u.replace(/\/+$/, '')))
+    .filter((u) => isValidRpcUrl(u) && !REJECTED_RPC_ENDPOINTS.has(u.replace(/\/+$/, '')))
 
   const seen = new Set(cleanList.map((u) => u.replace(/\/+$/, '').toLowerCase()))
   const merged = [...cleanList]
   for (const def of defaults) {
+    if (!def) continue
     const norm = def.replace(/\/+$/, '').toLowerCase()
     if (!seen.has(norm)) {
       seen.add(norm)
@@ -111,23 +104,27 @@ export const mergeRpcUrlsWithDefaults = (
 }
 
 export const mergeAllStoredRpcMapWithDefaults = (
-  storedMap?: Partial<ChainRpcMap>
+  storedMap?: Partial<ChainRpcMap>,
+  customChains: ChainConfig[] = []
 ): ChainRpcMap => {
   const result: ChainRpcMap = getDefaultRpcUrls()
   const allKeys = new Set([
-    ...Object.keys(DEFAULT_CHAIN_RPC_URLS),
+    ...Object.keys(SEEDED_EVM_RPC_URLS),
     ...Object.keys(storedMap ?? {}),
   ])
-  for (const key of allKeys) {
-    const stored = storedMap?.[key]
-    result[key] = mergeRpcUrlsWithDefaults(key, stored).join('\n')
+  for (const rawKey of allKeys) {
+    const slug = normalizeChainSlug(rawKey)
+    const stored = storedMap?.[slug] ?? storedMap?.[rawKey]
+    result[slug] = mergeRpcUrlsWithDefaults(slug, stored, customChains).join('\n')
   }
   return result
 }
 
 export const getChainRpcUrls = (
   chainKey: string,
-  userRpcMap?: ChainRpcMap
+  userRpcMap?: ChainRpcMap,
+  customChains: ChainConfig[] = []
 ): string[] => {
-  return mergeRpcUrlsWithDefaults(chainKey, userRpcMap?.[chainKey])
+  const slug = normalizeChainSlug(chainKey)
+  return mergeRpcUrlsWithDefaults(slug, userRpcMap?.[slug] ?? userRpcMap?.[chainKey], customChains)
 }

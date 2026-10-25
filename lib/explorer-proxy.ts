@@ -1,15 +1,14 @@
-// lib/explorer-proxy.ts — Etherscan V2 validation, 3 req/s rate queue, 60s cache, and RPC fallback helpers
+// lib/explorer-proxy.ts — Etherscan V2 chain coverage, validation, 3 req/s rate queue, 60s cache, and RPC-only fallback
 
+import { EVM_REGISTRY_CHAINS, getChainRegistryEntry, normalizeChainId } from '@/lib/chains/registry'
 import {
-  CHAIN_REGISTRY,
   executeHardenedRpcCall,
   fetchNativeBalance,
   formatDecimalAmount,
   isPublicEvmAddress,
-  SUPPORTED_CHAINS,
 } from '@/lib/rpc'
 
-export type AllowedExplorerAction = 'balancemulti' | 'txlist' | 'txlistinternal' | 'tokentx'
+export type AllowedExplorerAction = 'balancemulti' | 'txlist' | 'txlistinternal' | 'tokentx' | 'coverage'
 
 export type ExplorerErrorCode =
   | 'INVALID_ACTION'
@@ -19,6 +18,16 @@ export type ExplorerErrorCode =
   | 'RATE_LIMITED'
   | 'UPSTREAM_ERROR'
   | 'RPC_FALLBACK_ERROR'
+
+export interface ExplorerChainCoverageItem {
+  id: string
+  name: string
+  chainId: number
+  v2Supported: boolean
+  freeTierSupported: boolean
+  mode: 'Etherscan V2' | 'RPC-only'
+  note: string
+}
 
 export interface ValidatedExplorerQuery {
   action: AllowedExplorerAction
@@ -54,17 +63,23 @@ export interface ExplorerProxyResponse {
   action?: AllowedExplorerAction
   chainKey?: string
   chainId?: number
-  source?: 'etherscan-v2' | 'rpc-fallback'
+  source?: 'etherscan-v2' | 'rpc-fallback' | 'rpc-only'
+  coveredByKey?: boolean
+  coverageMode?: 'Etherscan V2' | 'RPC-only'
+  coverageNote?: string
+  supportedChains?: ExplorerChainCoverageItem[]
   cached?: boolean
   errorCode?: ExplorerErrorCode
   message?: string
   result?: unknown
 }
 
-const ALLOWED_ACTIONS = new Set<AllowedExplorerAction>(['balancemulti', 'txlist', 'txlistinternal', 'tokentx'])
+export const ETHERSCAN_V2_FREE_TIER_CHAIN_IDS = new Set<number>([1, 137, 42161, 10, 43114])
+export const ETHERSCAN_V2_PAID_TIER_CHAIN_IDS = new Set<number>([56, 8453])
+
+const ALLOWED_ACTIONS = new Set<AllowedExplorerAction>(['balancemulti', 'txlist', 'txlistinternal', 'tokentx', 'coverage'])
 const MAX_BALANCEMULTI_ADDRESSES = 20
-const PLAN_RATE_CALLS_PER_SEC = 3
-const MIN_CALL_SPACING_MS = Math.ceil(1000 / PLAN_RATE_CALLS_PER_SEC)
+const MIN_CALL_SPACING_MS = Math.ceil(1000 / 3)
 const EXPLORER_CACHE_TTL_MS = 60_000
 const ERC20_TRANSFER_TOPIC = '0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef'
 
@@ -77,6 +92,51 @@ const explorerCache = new Map<string, { expiresAt: number; payload: ExplorerProx
 const rateQueue: Array<{ run: () => Promise<unknown>; resolve: (v: unknown) => void; reject: (e: unknown) => void }> = []
 let isQueueDraining = false
 let lastUpstreamCallMs = 0
+
+export const getExplorerChainCoverage = (chainIdOrSlug: string | number, hasApiKey = true): ExplorerChainCoverageItem => {
+  const entry =
+    typeof chainIdOrSlug === 'number'
+      ? EVM_REGISTRY_CHAINS.find((c) => c.chainId === chainIdOrSlug) ?? getChainRegistryEntry('ethereum')
+      : getChainRegistryEntry(normalizeChainId(chainIdOrSlug))
+  const cid = entry.chainId ?? 0
+  if (entry.family !== 'evm' || cid <= 0) {
+    return { id: entry.id, name: entry.name, chainId: cid, v2Supported: false, freeTierSupported: false, mode: 'RPC-only', note: 'Non-EVM chain (RPC-only)' }
+  }
+  if (ETHERSCAN_V2_FREE_TIER_CHAIN_IDS.has(cid)) {
+    return {
+      id: entry.id,
+      name: entry.name,
+      chainId: cid,
+      v2Supported: true,
+      freeTierSupported: true,
+      mode: hasApiKey ? 'Etherscan V2' : 'RPC-only',
+      note: hasApiKey ? `Covered by Etherscan V2 (chainid=${cid})` : `No ETHERSCAN_API_KEY configured; using RPC-only fallback`,
+    }
+  }
+  if (ETHERSCAN_V2_PAID_TIER_CHAIN_IDS.has(cid)) {
+    return {
+      id: entry.id,
+      name: entry.name,
+      chainId: cid,
+      v2Supported: true,
+      freeTierSupported: false,
+      mode: 'RPC-only',
+      note: `Etherscan V2 requires paid API plan for ${entry.name} (chainid=${cid}); operating in RPC-only mode`,
+    }
+  }
+  return {
+    id: entry.id,
+    name: entry.name,
+    chainId: cid,
+    v2Supported: false,
+    freeTierSupported: false,
+    mode: 'RPC-only',
+    note: `Custom EVM chain (chainid=${cid}) not covered by Etherscan V2; operating in RPC-only mode`,
+  }
+}
+
+export const listAllExplorerChainCoverage = (hasApiKey = true): ExplorerChainCoverageItem[] =>
+  EVM_REGISTRY_CHAINS.map((c) => getExplorerChainCoverage(c.id, hasApiKey))
 
 export const enqueueExplorerCall = <T>(run: () => Promise<T>): Promise<T> =>
   new Promise<T>((resolve, reject) => {
@@ -101,15 +161,18 @@ const drainExplorerQueue = async (): Promise<void> => {
 
 export const resolveExplorerChain = (chainParam: string | null, chainIdParam: string | null): { chainKey: string; chainId: number } | null => {
   if (chainParam) {
-    const clean = chainParam.trim().toLowerCase()
-    if (CHAIN_REGISTRY[clean]) return { chainKey: clean, chainId: CHAIN_REGISTRY[clean].chainId }
-    const byId = SUPPORTED_CHAINS.find((c) => String(c.chainId) === clean)
-    if (byId) return { chainKey: byId.id, chainId: byId.chainId }
+    const clean = normalizeChainId(chainParam)
+    const entry = getChainRegistryEntry(clean)
+    if (entry.family === 'evm' && entry.chainId) return { chainKey: entry.id, chainId: entry.chainId }
+    const byNum = EVM_REGISTRY_CHAINS.find((c) => String(c.chainId) === chainParam.trim())
+    if (byNum && byNum.chainId) return { chainKey: byNum.id, chainId: byNum.chainId }
   }
   if (chainIdParam) {
     const num = Number(chainIdParam.trim())
-    const found = SUPPORTED_CHAINS.find((c) => c.chainId === num)
-    if (found) return { chainKey: found.id, chainId: found.chainId }
+    if (Number.isInteger(num) && num > 0) {
+      const found = EVM_REGISTRY_CHAINS.find((c) => c.chainId === num)
+      return { chainKey: found?.id ?? `evm-${num}`, chainId: num }
+    }
   }
   return null
 }
@@ -117,11 +180,15 @@ export const resolveExplorerChain = (chainParam: string | null, chainIdParam: st
 export const validateExplorerParams = (searchParams: URLSearchParams): { ok: true; data: ValidatedExplorerQuery } | { ok: false; status: number; errorCode: ExplorerErrorCode; message: string } => {
   const actionRaw = (searchParams.get('action') ?? '').trim() as AllowedExplorerAction
   if (!ALLOWED_ACTIONS.has(actionRaw)) {
-    return { ok: false, status: 400, errorCode: 'INVALID_ACTION', message: 'Allowlisted actions only: balancemulti, txlist, txlistinternal, tokentx' }
+    return { ok: false, status: 400, errorCode: 'INVALID_ACTION', message: 'Allowlisted actions only: balancemulti, txlist, txlistinternal, tokentx, coverage' }
+  }
+  if (actionRaw === 'coverage') {
+    const chainInfo = resolveExplorerChain(searchParams.get('chain') ?? 'ethereum', searchParams.get('chainid')) ?? { chainKey: 'ethereum', chainId: 1 }
+    return { ok: true, data: { action: 'coverage', chainKey: chainInfo.chainKey, chainId: chainInfo.chainId, addresses: [], page: 1, offset: 50, sort: 'desc' } }
   }
   const chainInfo = resolveExplorerChain(searchParams.get('chain'), searchParams.get('chainid'))
   if (!chainInfo) {
-    return { ok: false, status: 400, errorCode: 'INVALID_CHAIN', message: 'Invalid or unsupported chain / chainid' }
+    return { ok: false, status: 400, errorCode: 'INVALID_CHAIN', message: 'Invalid or unsupported EVM chain / chainid' }
   }
   const addressRaw = (searchParams.get('address') ?? '').trim()
   if (!addressRaw) {
@@ -139,8 +206,7 @@ export const validateExplorerParams = (searchParams: URLSearchParams): { ok: tru
   }
   const page = Math.max(1, Math.min(100, Number(searchParams.get('page') ?? '1') || 1))
   const offset = Math.max(1, Math.min(200, Number(searchParams.get('offset') ?? '50') || 50))
-  const sortRaw = (searchParams.get('sort') ?? 'desc').trim().toLowerCase()
-  const sort: 'asc' | 'desc' = sortRaw === 'asc' ? 'asc' : 'desc'
+  const sort: 'asc' | 'desc' = (searchParams.get('sort') ?? 'desc').trim().toLowerCase() === 'asc' ? 'asc' : 'desc'
 
   return { ok: true, data: { action: actionRaw, chainKey: chainInfo.chainKey, chainId: chainInfo.chainId, addresses, page, offset, sort } }
 }
@@ -165,9 +231,7 @@ export const executeRpcFallbackForAction = async (q: ValidatedExplorerQuery): Pr
       })
     )
   }
-  if (q.action === 'txlistinternal') {
-    return []
-  }
+  if (q.action === 'txlistinternal') return []
   const targetAddr = q.addresses[0].toLowerCase()
   const paddedTopic = `0x000000000000000000000000${targetAddr.slice(2)}`
   const blockCall = await executeHardenedRpcCall({ chain: q.chainKey, method: 'eth_blockNumber', rpcParams: [] })

@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Clock, Code2, Coins, Plus, Search, Wallet as WalletIcon } from 'lucide-react'
 import { type AddressLookupReport, inspectAddressOnChain } from '@/lib/activity-rpc'
-import { getAllChains } from '@/lib/rpc'
+import { getEvmRegistryChains } from '@/lib/chains/registry'
+import { ETHERSCAN_V2_FREE_TIER_CHAIN_IDS } from '@/lib/explorer-proxy'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectWallets, useWalletStore } from '@/store/wallets'
 
 interface ActivityLookupTabProps {
@@ -32,7 +33,7 @@ export const ActivityLookupTab = ({
   const [addedMsg, setAddedMsg] = useState<string | null>(null)
   const [activeSubTab, setActiveSubTab] = useState<'txlist' | 'tokentx'>('txlist')
 
-  const allChains = getAllChains(customChains)
+  const allChains = getEvmRegistryChains(customChains)
   const alreadySaved = Boolean(
     report && wallets.some((w) => w.chain.toLowerCase() === report.chain.toLowerCase() && w.address.toLowerCase() === report.address.toLowerCase())
   )
@@ -82,8 +83,11 @@ export const ActivityLookupTab = ({
   return (
     <div className="space-y-5">
       <form onSubmit={(e) => void handleLookup(e)} className="flex flex-wrap items-center gap-3 p-4 rounded-lg border border-slate-800 bg-slate-900/60">
-        <select value={chain} onChange={(e) => setChain(e.target.value)} className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100">
-          {allChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
+        <select value={chain} onChange={(e) => setChain(e.target.value)} className="px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100">
+          {allChains.map((c) => {
+            const v2 = Boolean(c.chainId && ETHERSCAN_V2_FREE_TIER_CHAIN_IDS.has(c.chainId))
+            return <option key={c.id} value={c.id}>{c.name} ({c.symbol} · #{c.chainId} · {v2 ? 'Etherscan V2' : 'RPC-only'})</option>
+          })}
         </select>
         <input
           type="text" value={addressInput} onChange={(e) => setAddressInput(e.target.value)}
@@ -105,7 +109,9 @@ export const ActivityLookupTab = ({
                 <span className="font-mono text-xs sm:text-sm font-semibold text-sky-400 break-all">{report.address}</span>
                 <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-slate-900 border border-slate-700 text-slate-300">{report.explorerSource}</span>
               </div>
-              <p className="text-[11px] font-mono text-slate-400">Endpoint: {report.endpointUsed} {report.blockNumber ? `· Block #${report.blockNumber}` : ''}</p>
+              <p className="text-[11px] font-mono text-slate-400">
+                Endpoint: {report.endpointUsed} {report.blockNumber ? `· Block #${report.blockNumber}` : ''} · {report.coverageNote}
+              </p>
             </div>
             <div className="flex items-center gap-2">
               {addedMsg && <span className="text-xs text-emerald-400 font-mono">{addedMsg}</span>}

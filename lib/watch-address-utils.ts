@@ -1,6 +1,7 @@
 // lib/watch-address-utils.ts — Checksum-aware EVM & Bitcoin (p2wpkh, p2tr, p2sh-p2wpkh, p2pkh) watch address validation and bulk/CSV parser
 import { getAddress } from 'viem'
 import { BITCOIN_ADDRESS_TYPE_LABELS, type BitcoinAddressType, detectBitcoinAddressType } from '@/lib/btc'
+import { getChainRegistryEntry, normalizeChainId } from '@/lib/chains/registry'
 import type { ChainFamily } from '@/types/wallet'
 
 export const MAX_BULK_WATCH_LINES = 200
@@ -85,11 +86,23 @@ export const validateWatchEvmAddress = (
   existingKeysLower: ReadonlySet<string>
 ): WatchAddressValidationResult => {
   const trimmed = rawAddress.trim()
+  const normChain = normalizeChainId(chain)
+  const regEntry = getChainRegistryEntry(normChain)
   if (!trimmed) {
-    return { status: 'invalid', normalizedAddress: null, chainFamily: 'evm', checksumDetail: 'invalid', reason: 'Empty address' }
+    return { status: 'invalid', normalizedAddress: null, chainFamily: regEntry.family, checksumDetail: 'invalid', reason: 'Empty address' }
   }
-  if (chain.trim().toLowerCase() === 'bitcoin' || chain.trim().toLowerCase() === 'btc') {
+  if (regEntry.family === 'bitcoin') {
     return validateWatchBitcoinAddress(trimmed, existingKeysLower)
+  }
+  if (regEntry.family === 'solana' || regEntry.family === 'tron') {
+    if (!regEntry.validateAddress(trimmed)) {
+      return { status: 'invalid', normalizedAddress: null, chainFamily: regEntry.family, checksumDetail: 'invalid', reason: `Invalid ${regEntry.name} address` }
+    }
+    const lookupKey = `${regEntry.id}:${trimmed.toLowerCase()}`
+    if (existingKeysLower.has(lookupKey)) {
+      return { status: 'duplicate', normalizedAddress: trimmed, chainFamily: regEntry.family, checksumDetail: 'verified-eip55', reason: `Duplicate ${regEntry.name} address` }
+    }
+    return { status: 'valid', normalizedAddress: trimmed, chainFamily: regEntry.family, checksumDetail: 'verified-eip55', reason: `Valid ${regEntry.name} Base58 address` }
   }
   if (!HEX_40_REGEX.test(trimmed)) {
     return {

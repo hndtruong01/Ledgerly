@@ -1,6 +1,8 @@
-// lib/batch-generator-worker.ts — Dedicated Web Worker for offline EVM or Bitcoin (BIP-44/49/84/86 & WIF) batch generation
+// lib/batch-generator-worker.ts — Dedicated Web Worker for offline EVM, Bitcoin, Solana (SLIP-0010 ed25519), and Tron (BIP-44 0x41 Base58Check) batch generation
 import { generate, validate } from '@/lib/bip39'
 import { addressFromPrivateKeyBytes, type BitcoinAddressType, BITCOIN_DEFAULT_PATHS, deriveBitcoinFromMnemonic, hexToBytes } from '@/lib/btc'
+import { deriveSolanaFromMnemonic, SOLANA_DEFAULT_PATH, solanaAccountFromSeedBytes } from '@/lib/chains/solana'
+import { deriveTronFromMnemonic, TRON_DEFAULT_PATH, tronAccountFromPrivateKeyHex } from '@/lib/chains/tron'
 import { samplePhraseFromCustomPool, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { derive } from '@/lib/derive'
 import { type BatchSecretType, drawRandomSecp256k1PrivateKey } from '@/lib/secp256k1-key'
@@ -152,16 +154,35 @@ const runBatchStep = (): void => {
 
     try {
       if (activeSecretType === 'private-key') {
-        const drawn = drawRandomSecp256k1PrivateKey()
-        stepAttempts += drawn.attempts; totalAttempts += drawn.attempts
-        let outAddress = drawn.address
-        let outSecret = drawn.privateKey
+        let outAddress = ''
+        let outSecret = ''
         let derivationPath = 'key/secp256k1'
-        if (activeChainFamily === 'bitcoin') {
-          const btcKey = addressFromPrivateKeyBytes(hexToBytes(drawn.privateKey), activeAddressType)
-          outAddress = btcKey.address
-          outSecret = btcKey.wif
-          derivationPath = `wif/${activeAddressType}`
+        let keyAttempts = 1
+        if (activeChainFamily === 'solana') {
+          const seed32 = new Uint8Array(32)
+          crypto.getRandomValues(seed32)
+          const solKey = solanaAccountFromSeedBytes(seed32, 'key/ed25519')
+          outAddress = solKey.address
+          outSecret = solKey.secretKeyBase58
+          derivationPath = 'key/ed25519'
+          stepAttempts += 1; totalAttempts += 1
+        } else {
+          const drawn = drawRandomSecp256k1PrivateKey()
+          keyAttempts = drawn.attempts
+          stepAttempts += drawn.attempts; totalAttempts += drawn.attempts
+          outAddress = drawn.address
+          outSecret = drawn.privateKey
+          if (activeChainFamily === 'bitcoin') {
+            const btcKey = addressFromPrivateKeyBytes(hexToBytes(drawn.privateKey), activeAddressType)
+            outAddress = btcKey.address
+            outSecret = btcKey.wif
+            derivationPath = `wif/${activeAddressType}`
+          } else if (activeChainFamily === 'tron') {
+            const trxKey = tronAccountFromPrivateKeyHex(drawn.privateKey, 'key/tron-secp256k1')
+            outAddress = trxKey.address
+            outSecret = trxKey.privateKeyHex
+            derivationPath = 'key/tron-secp256k1'
+          }
         }
         const isMatch = activeTargetSet.has(outAddress.toLowerCase())
         if (isMatch) foundTargetInStep = true
@@ -170,7 +191,7 @@ const runBatchStep = (): void => {
           index: currentCount, address: outAddress, phrase: outSecret,
           secretType: 'private-key', chainFamily: activeChainFamily,
           ...(activeChainFamily === 'bitcoin' ? { addressType: activeAddressType } : {}),
-          derivationPath, attempts: drawn.attempts, ...(isMatch ? { matchedTarget: true } : {}),
+          derivationPath, attempts: keyAttempts, ...(isMatch ? { matchedTarget: true } : {}),
         })
         maybeEmitSample(performance.now(), currentCount, outAddress, 'valid', outSecret)
       } else {
@@ -189,6 +210,14 @@ const runBatchStep = (): void => {
           })
           address = btcDerived.address
           derivationPath = btcDerived.derivationPath
+        } else if (activeChainFamily === 'solana') {
+          const solDerived = deriveSolanaFromMnemonic(phrase, { path: SOLANA_DEFAULT_PATH })
+          address = solDerived.address
+          derivationPath = solDerived.derivationPath
+        } else if (activeChainFamily === 'tron') {
+          const trxDerived = deriveTronFromMnemonic(phrase, { path: TRON_DEFAULT_PATH })
+          address = trxDerived.address
+          derivationPath = trxDerived.derivationPath
         } else {
           address = derive(phrase, "m/44'/60'/0'/0/0")
         }

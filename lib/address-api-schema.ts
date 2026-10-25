@@ -1,9 +1,11 @@
-// lib/address-api-schema.ts — Validation schemas, secret guard, and balance snapshot merger for /api/addresses
+// lib/address-api-schema.ts — Validation schemas, secret guard, seenIn merger (capped at 20), and balance snapshot merger for /api/addresses
 
 import { z } from 'zod'
 import { isValidBitcoinAddress } from '@/lib/btc'
 import type { WalletAddressDocument } from '@/lib/db/mongo'
-import type { PersistedBalanceSnapshot, PersistedBalanceStatus, RemoteAddressDto } from '@/types/wallet'
+import type { PersistedBalanceSnapshot, PersistedBalanceStatus, RemoteAddressDto, SeenInEntry } from '@/types/wallet'
+
+export const MAX_SEEN_IN_ENTRIES = 20
 
 const FORBIDDEN_SECRET_KEYS = [
   'secret',
@@ -58,13 +60,32 @@ export const balanceSnapshotSchema = z
   })
   .strict()
 
+export const seenInEntrySchema = z
+  .object({
+    hash: z.string().min(1).max(100),
+    block: z.number().int().nonnegative(),
+    time: z.string().min(1).max(64),
+    value: z.string().max(120),
+    symbol: z.string().min(1).max(32),
+    direction: z.enum(['In', 'Out']),
+    counterparty: z.string().max(120),
+    gasPrice: z.string().max(64),
+    source: z.literal('Activity').default('Activity'),
+  })
+  .strict()
+
 export const createAddressSchema = z
   .object({
     id: z.string().min(1).optional(),
     label: z.string().min(1).max(120),
     chain: z.string().min(1).max(60),
     address: z.string().refine(isValidPublicChainAddress, 'Invalid EVM or Bitcoin address format'),
+    type: z.enum(['watch', 'seed', 'key']).optional(),
     tracked: z.boolean().default(true),
+    tags: z.array(z.string().max(40)).max(20).optional(),
+    note: z.string().max(500).optional(),
+    contractType: z.enum(['EOA', 'Contract']).optional(),
+    seenIn: z.array(seenInEntrySchema).max(MAX_SEEN_IN_ENTRIES).optional(),
     balance: balanceSnapshotSchema.nullable().optional(),
   })
   .strict()
@@ -75,13 +96,54 @@ export const updateAddressSchema = z
     chain: z.string().min(1).max(60).optional(),
     address: z.string().refine(isValidPublicChainAddress, 'Invalid EVM or Bitcoin address format').optional(),
     label: z.string().min(1).max(120).optional(),
+    type: z.enum(['watch', 'seed', 'key']).optional(),
     tracked: z.boolean().optional(),
+    tags: z.array(z.string().max(40)).max(20).optional(),
+    note: z.string().max(500).optional(),
+    contractType: z.enum(['EOA', 'Contract']).optional(),
+    seenIn: z.array(seenInEntrySchema).max(MAX_SEEN_IN_ENTRIES).optional(),
     balance: balanceSnapshotSchema.optional(),
   })
   .strict()
   .refine((data) => Boolean(data.id?.trim() || data.address?.trim()), {
     message: 'Either id or address must be provided in PATCH payload',
   })
+
+export const mergeSeenInEntries = (
+  existing: SeenInEntry[] | undefined,
+  incoming: SeenInEntry[] | undefined
+): SeenInEntry[] => {
+  const combined = [...(incoming ?? []), ...(existing ?? [])]
+  const seen = new Set<string>()
+  const out: SeenInEntry[] = []
+  for (const item of combined) {
+    const key = `${item.hash.trim().toLowerCase()}:${item.direction}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push({
+      hash: item.hash.trim(),
+      block: Number(item.block) || 0,
+      time: item.time,
+      value: item.value,
+      symbol: item.symbol,
+      direction: item.direction,
+      counterparty: item.counterparty.trim(),
+      gasPrice: item.gasPrice,
+      source: 'Activity',
+    })
+    if (out.length >= MAX_SEEN_IN_ENTRIES) break
+  }
+  return out
+}
+
+export const mergeAddressTags = (existing?: string[], incoming?: string[]): string[] => {
+  const s = new Set<string>()
+  for (const t of [...(existing ?? []), ...(incoming ?? [])]) {
+    const clean = t.trim()
+    if (clean) s.add(clean)
+  }
+  return Array.from(s).slice(0, 20)
+}
 
 export const hasForbiddenSecretField = (obj: unknown): boolean => {
   if (!obj || typeof obj !== 'object') return false
@@ -137,7 +199,13 @@ export const toPublicDto = (doc: WalletAddressDocument): RemoteAddressDto => ({
   label: doc.label,
   chain: doc.chain,
   address: doc.address,
+  ...(doc.type ? { type: doc.type } : {}),
   tracked: doc.tracked,
   createdAt: doc.createdAt,
+  ...(doc.tags && doc.tags.length > 0 ? { tags: doc.tags } : {}),
+  ...(doc.note ? { note: doc.note } : {}),
+  ...(doc.contractType ? { contractType: doc.contractType } : {}),
+  ...(doc.seenIn && doc.seenIn.length > 0 ? { seenIn: doc.seenIn } : {}),
   ...(doc.balance ? { balance: doc.balance } : {}),
 })
+

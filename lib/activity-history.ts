@@ -43,7 +43,8 @@ export interface AddressHistorySnapshot {
   fetchedAtMs: number
   pagesLoaded: number
   hasMore: boolean
-  source: 'etherscan-v2' | 'rpc-fallback'
+  source: 'etherscan-v2' | 'rpc-fallback' | 'rpc-only'
+  coverageNote?: string
   items: MergedHistoryItem[]
 }
 
@@ -186,7 +187,8 @@ export const fetchAddressFullHistory = async (params: {
   forceRefresh?: boolean
 }): Promise<AddressHistorySnapshot> => {
   const cleanAddr = params.address.trim()
-  const cleanChain = params.chain.trim().toLowerCase()
+  const chainMeta = resolveChainConfig(params.chain)
+  const cleanChain = chainMeta.id
   const page = params.page ?? 1
   const key = makeCacheKey(cleanChain, cleanAddr)
   const existing = inMemoryHistoryCache.get(key)
@@ -201,8 +203,7 @@ export const fetchAddressFullHistory = async (params: {
     }
   }
 
-  const chainMeta = resolveChainConfig(cleanChain)
-  const qBase = `chain=${encodeURIComponent(cleanChain)}&address=${encodeURIComponent(cleanAddr)}&page=${page}&offset=${HISTORY_PAGE_SIZE}&sort=desc`
+  const qBase = `chain=${encodeURIComponent(cleanChain)}&chainid=${chainMeta.chainId}&address=${encodeURIComponent(cleanAddr)}&page=${page}&offset=${HISTORY_PAGE_SIZE}&sort=desc`
 
   const [normalRes, internalRes, tokenRes] = await Promise.all([
     fetch(`/api/explorer?action=txlist&${qBase}`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
@@ -245,7 +246,8 @@ export const fetchAddressFullHistory = async (params: {
     fetchedAtMs: page === 1 ? Date.now() : (existing?.fetchedAtMs ?? Date.now()),
     pagesLoaded: page,
     hasMore,
-    source: normalRes.source ?? tokenRes.source ?? 'rpc-fallback',
+    source: normalRes.source ?? tokenRes.source ?? 'rpc-only',
+    coverageNote: normalRes.coverageNote ?? tokenRes.coverageNote,
     items: deduped,
   }
 

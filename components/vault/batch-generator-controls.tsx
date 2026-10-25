@@ -1,9 +1,11 @@
-// components/vault/batch-generator-controls.tsx — Responsive grid controls for batch generation with Chain Family (EVM | Bitcoin) and Bitcoin address type selector
+// components/vault/batch-generator-controls.tsx — Responsive grid controls for batch generation reading Chain Families (EVM, Bitcoin, Solana, Tron) from the registry
 'use client'
 
 import { Infinity as InfinityIcon, KeyRound, Play, ShieldCheck, Square } from 'lucide-react'
 import type { BatchRunMode, BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
 import { BITCOIN_ADDRESS_TYPE_LABELS, BITCOIN_DEFAULT_PATHS, type BitcoinAddressType } from '@/lib/btc'
+import { SOLANA_DEFAULT_PATH } from '@/lib/chains/solana'
+import { TRON_DEFAULT_PATH } from '@/lib/chains/tron'
 import type { ChainFamily, MnemonicWordCount } from '@/types/wallet'
 
 export type BatchGeneratorStatus = 'Idle' | 'Running' | 'Done' | 'Stopped'
@@ -60,22 +62,27 @@ export const BatchGeneratorControls = ({
   const isRunning = status === 'Running'
   const activeDerivationPreview =
     chainFamily === 'bitcoin'
-      ? secretType === 'private-key'
-        ? `WIF (${addressType})`
-        : BITCOIN_DEFAULT_PATHS[addressType].replace('{index}', '0')
-      : secretType === 'private-key'
-        ? 'key/secp256k1'
-        : "m/44'/60'/0'/0/0"
+      ? secretType === 'private-key' ? `WIF (${addressType})` : BITCOIN_DEFAULT_PATHS[addressType].replace('{index}', '0')
+      : chainFamily === 'solana'
+        ? secretType === 'private-key' ? 'key/ed25519 (Base58)' : SOLANA_DEFAULT_PATH
+        : chainFamily === 'tron'
+          ? secretType === 'private-key' ? 'key/tron-secp256k1' : TRON_DEFAULT_PATH
+          : secretType === 'private-key' ? 'key/secp256k1' : "m/44'/60'/0'/0/0"
+
+  const rawKeyLabel =
+    chainFamily === 'bitcoin' ? 'WIF key' : chainFamily === 'solana' ? 'Base58 keypair' : 'Raw private key'
 
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-1.5">Chain Family</label>
-          <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+          <label className="block text-xs font-medium text-slate-300 mb-1.5">Chain Family (Registry)</label>
+          <div className="grid grid-cols-4 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {([
-              { id: 'evm', label: 'EVM (0x…)' },
-              { id: 'bitcoin', label: 'Bitcoin (BTC)' },
+              { id: 'evm', label: 'EVM' },
+              { id: 'bitcoin', label: 'BTC' },
+              { id: 'solana', label: 'SOL' },
+              { id: 'tron', label: 'TRX' },
             ] as const).map((item) => (
               <button
                 key={item.id} type="button" disabled={isRunning} onClick={() => setChainFamily(item.id)}
@@ -111,9 +118,11 @@ export const BatchGeneratorControls = ({
             </>
           ) : (
             <>
-              <label className="block text-xs font-medium text-slate-300 mb-1.5">EVM Address Format &amp; Path</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">Address Format &amp; Derivation Path</label>
               <div className="h-9 px-3 flex items-center justify-between rounded-md border border-slate-800 bg-slate-950 text-xs font-mono text-slate-300">
-                <span>EIP-55 Checksummed (0x…)</span>
+                <span>
+                  {chainFamily === 'solana' ? 'Ed25519 Base58' : chainFamily === 'tron' ? '0x41 Base58Check (T…)' : 'EIP-55 (0x…)'}
+                </span>
                 <span className="text-sky-400">{activeDerivationPreview}</span>
               </div>
             </>
@@ -125,7 +134,7 @@ export const BatchGeneratorControls = ({
           <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {([
               { id: 'seed', label: 'Seed phrase' },
-              { id: 'private-key', label: chainFamily === 'bitcoin' ? 'WIF key' : 'Raw private key' },
+              { id: 'private-key', label: rawKeyLabel },
             ] as const).map((item) => (
               <button
                 key={item.id} type="button" disabled={isRunning} onClick={() => setSecretType(item.id)}
@@ -164,7 +173,7 @@ export const BatchGeneratorControls = ({
               <div className="h-9 px-3 flex items-center justify-between rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-300">
                 <span className="inline-flex items-center gap-1.5 font-semibold">
                   <KeyRound className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>{chainFamily === 'bitcoin' ? '256-bit WIF (Base58Check)' : 'Effective entropy: 256 bits'}</span>
+                  <span>{chainFamily === 'bitcoin' ? '256-bit WIF' : chainFamily === 'solana' ? 'Ed25519 64B Base58' : '256-bit Hex Key'}</span>
                 </span>
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               </div>

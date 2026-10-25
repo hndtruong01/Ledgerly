@@ -1,11 +1,12 @@
-// components/vault/activity-network-feed-tab.tsx — Full-width Activity transfers feed scanning last N blocks (1, 5, 10, 25; default 5) with Direction, Mine only, value/type/address filters, and Short addresses toggle (<768px)
+// components/vault/activity-network-feed-tab.tsx — Full-width Activity transfers feed scanning last N blocks (1, 5, 10, 25; default 5) using ChainRegistry endpoints and Etherscan V2 / RPC-only coverage badge
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Flame, Radio, RefreshCw } from 'lucide-react'
 import { ActivityTransferRow, type TransferRowDirection } from '@/components/vault/activity-transfer-row'
 import { type ActivityBlockDepth, type ActivityTransferItem, fetchNetworkFeedSnapshot, type NetworkFeedSnapshot } from '@/lib/activity-rpc'
-import { getAllChains } from '@/lib/rpc'
+import { getEvmRegistryChains } from '@/lib/chains/registry'
+import { ETHERSCAN_V2_FREE_TIER_CHAIN_IDS } from '@/lib/explorer-proxy'
 import { selectCustomChains, selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 const POLL_INTERVAL_MS = 12_000
@@ -49,13 +50,12 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: ActivityNetworkFeedT
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  const allChains = useMemo(() => getAllChains(customChains), [customChains])
+  const allChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
+  const selectedChainEntry = useMemo(() => allChains.find((c) => c.id === chain) ?? allChains[0], [allChains, chain])
+  const isV2Covered = Boolean(selectedChainEntry?.chainId && ETHERSCAN_V2_FREE_TIER_CHAIN_IDS.has(selectedChainEntry.chainId))
 
   useEffect(() => {
-    const syncViewport = (): void => {
-      const narrow = window.innerWidth < 768
-      setIsBelow768(narrow)
-    }
+    const syncViewport = (): void => setIsBelow768(window.innerWidth < 768)
     syncViewport()
     window.addEventListener('resize', syncViewport)
     return () => window.removeEventListener('resize', syncViewport)
@@ -133,8 +133,7 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: ActivityNetworkFeedT
   }, [isLive, chain, blockDepth, loadFeed])
 
   const minThreshold = useMemo(() => {
-    const raw = minValuePreset === 'custom' ? customMinValue : minValuePreset
-    const parsed = parseFloat(raw)
+    const parsed = parseFloat(minValuePreset === 'custom' ? customMinValue : minValuePreset)
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
   }, [minValuePreset, customMinValue])
 
@@ -155,82 +154,51 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: ActivityNetworkFeedT
 
   const totalPages = Math.max(1, Math.ceil(filteredTransfers.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages)
-  const pageTransfers = useMemo(
-    () => filteredTransfers.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [filteredTransfers, safePage]
-  )
-
+  const pageTransfers = useMemo(() => filteredTransfers.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filteredTransfers, safePage])
   const formatCountdown = (sec: number): string => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
   const effectiveShortAddresses = isBelow768 && shortAddressesToggle
 
   const handleAddToWatchlist = (address: string): void => {
     if (!trackedAddressSet.has(address.trim().toLowerCase())) {
-      toggleTrackedAddress({
-        address, label: `Feed ${address.slice(0, 6)}`, chain,
-        derivationPath: 'watch:ActivityFeed', derivationIndex: 0, sourceWalletId: 'activity-feed',
-      })
+      toggleTrackedAddress({ address, label: `Feed ${address.slice(0, 6)}`, chain, derivationPath: 'watch:ActivityFeed', derivationIndex: 0, sourceWalletId: 'activity-feed' })
     }
     showToast(`Added ${address.slice(0, 8)}… to Watchlist`)
   }
 
   return (
     <div className="space-y-4 w-full max-w-full overflow-x-hidden">
-      {toastMsg && (
-        <div role="status" className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-md border border-emerald-500/40 bg-slate-950 text-xs font-mono text-emerald-300 shadow-lg">
-          {toastMsg}
-        </div>
-      )}
+      {toastMsg && <div role="status" className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-md border border-emerald-500/40 bg-slate-950 text-xs font-mono text-emerald-300 shadow-lg">{toastMsg}</div>}
 
       <div className="p-3.5 sm:p-4 rounded-lg border border-slate-800 bg-slate-900/60 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2">
-            <select value={chain} onChange={(e) => { setChain(e.target.value); setPage(1) }} aria-label="Select chain" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100">
-              {allChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
+            <select value={chain} onChange={(e) => { setChain(e.target.value); setPage(1) }} aria-label="Select chain" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 font-mono">
+              {allChains.map((c) => {
+                const v2 = Boolean(c.chainId && ETHERSCAN_V2_FREE_TIER_CHAIN_IDS.has(c.chainId))
+                return <option key={c.id} value={c.id}>{c.name} ({c.symbol} · #{c.chainId} · {v2 ? 'Etherscan V2' : 'RPC-only'})</option>
+              })}
             </select>
+            <span className={`px-2 py-1 rounded text-[10px] font-mono border ${isV2Covered ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300' : 'bg-amber-950/60 border-amber-500/40 text-amber-300'}`}>
+              {isV2Covered ? `Etherscan V2 (chainid=${selectedChainEntry?.chainId})` : `RPC-only (chainid=${selectedChainEntry?.chainId})`}
+            </span>
 
             <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-300">
               <span>Blocks:</span>
-              <select
-                value={blockDepth}
-                onChange={(e) => { setBlockDepth(Number(e.target.value) as ActivityBlockDepth); setPage(1) }}
-                aria-label="Scan last N blocks"
-                className="bg-transparent font-mono font-semibold text-sky-400 focus:outline-none cursor-pointer"
-              >
+              <select value={blockDepth} onChange={(e) => { setBlockDepth(Number(e.target.value) as ActivityBlockDepth); setPage(1) }} aria-label="Scan last N blocks" className="bg-transparent font-mono font-semibold text-sky-400 focus:outline-none cursor-pointer">
                 {BLOCK_DEPTH_OPTIONS.map((n) => <option key={n} value={n} className="bg-slate-950 text-slate-100">Last {n}</option>)}
               </select>
             </label>
 
-            <button
-              type="button" disabled={isLoading} onClick={() => void loadFeed(chain, blockDepth)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded-md cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isLoading ? 'animate-spin' : ''}`} />
-              <span>{isLoading ? 'Scanning...' : 'Refresh'}</span>
+            <button type="button" disabled={isLoading} onClick={() => void loadFeed(chain, blockDepth)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded-md cursor-pointer">
+              <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isLoading ? 'animate-spin' : ''}`} /><span>{isLoading ? 'Scanning...' : 'Refresh'}</span>
             </button>
 
-            <button
-              type="button" onClick={() => setIsLive((prev) => !prev)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border cursor-pointer ${
-                isLive ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'
-              }`}
-            >
-              <Radio className={`w-3.5 h-3.5 ${isLive ? 'text-emerald-400 animate-pulse' : 'text-slate-500'}`} />
-              <span>{isLive ? `Live ON (12s · ${formatCountdown(secondsRemaining)})` : 'Live Poll (12s · 5m cap)'}</span>
+            <button type="button" onClick={() => setIsLive((prev) => !prev)} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border cursor-pointer ${isLive ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'}`}>
+              <Radio className={`w-3.5 h-3.5 ${isLive ? 'text-emerald-400 animate-pulse' : 'text-slate-500'}`} /><span>{isLive ? `Live ON (12s · ${formatCountdown(secondsRemaining)})` : 'Live Poll (12s · 5m cap)'}</span>
             </button>
 
-            <label
-              title="Short addresses is ON only below 768 px; above 768 px full 42-char addresses always display on two lines"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-md border select-none ${
-                isBelow768 ? 'bg-slate-950 border-slate-700 text-slate-200 cursor-pointer' : 'bg-slate-950/50 border-slate-800/60 text-slate-500'
-              }`}
-            >
-              <input
-                type="checkbox"
-                checked={effectiveShortAddresses}
-                disabled={!isBelow768}
-                onChange={(e) => setShortAddressesToggle(e.target.checked)}
-                className="rounded border-slate-700 bg-slate-900 text-sky-400"
-              />
+            <label title="Short addresses is ON only below 768 px" className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-md border select-none ${isBelow768 ? 'bg-slate-950 border-slate-700 text-slate-200 cursor-pointer' : 'bg-slate-950/50 border-slate-800/60 text-slate-500'}`}>
+              <input type="checkbox" checked={effectiveShortAddresses} disabled={!isBelow768} onChange={(e) => setShortAddressesToggle(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400" />
               <span>Short addresses (&lt;768px)</span>
             </label>
           </div>
@@ -246,33 +214,16 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: ActivityNetworkFeedT
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 pt-2.5 border-t border-slate-800/80">
-          <select
-            value={directionFilter}
-            onChange={(e) => { setDirectionFilter(e.target.value as DirectionFilter); setPage(1) }}
-            aria-label="Direction filter"
-            className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 font-mono"
-          >
-            <option value="all">Direction: All</option>
-            <option value="in">Direction: In</option>
-            <option value="out">Direction: Out</option>
+          <select value={directionFilter} onChange={(e) => { setDirectionFilter(e.target.value as DirectionFilter); setPage(1) }} aria-label="Direction filter" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 font-mono">
+            <option value="all">Direction: All</option><option value="in">Direction: In</option><option value="out">Direction: Out</option>
           </select>
 
           <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 cursor-pointer select-none">
-            <input
-              type="checkbox" checked={mineOnly}
-              onChange={(e) => { setMineOnly(e.target.checked); setPage(1) }}
-              className="rounded border-slate-700 bg-slate-900 text-emerald-400 cursor-pointer"
-            />
-            <span>Mine only</span>
+            <input type="checkbox" checked={mineOnly} onChange={(e) => { setMineOnly(e.target.checked); setPage(1) }} className="rounded border-slate-700 bg-slate-900 text-emerald-400 cursor-pointer" /><span>Mine only</span>
           </label>
 
           <div className="flex items-center gap-1.5">
-            <select
-              value={minValuePreset}
-              onChange={(e) => { setMinValuePreset(e.target.value as MinValuePreset); setPage(1) }}
-              aria-label="Minimum value filter"
-              className="flex-1 px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 font-mono"
-            >
+            <select value={minValuePreset} onChange={(e) => { setMinValuePreset(e.target.value as MinValuePreset); setPage(1) }} aria-label="Minimum value filter" className="flex-1 px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 font-mono">
               <option value="0">Min: Any (0 {snapshot?.symbol ?? 'ETH'})</option>
               <option value="0.1">Min: ≥ 0.1 {snapshot?.symbol ?? 'ETH'}</option>
               <option value="1">Min: ≥ 1 {snapshot?.symbol ?? 'ETH'}</option>
@@ -280,31 +231,14 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: ActivityNetworkFeedT
               <option value="100">Min: ≥ 100 {snapshot?.symbol ?? 'ETH'}</option>
               <option value="custom">Min: Custom…</option>
             </select>
-            {minValuePreset === 'custom' && (
-              <input
-                type="number" min="0" step="any" value={customMinValue}
-                onChange={(e) => { setCustomMinValue(e.target.value); setPage(1) }}
-                placeholder="0.5"
-                className="w-16 px-2 py-1.5 text-xs font-mono bg-slate-950 border border-sky-500/60 rounded-md text-slate-100"
-              />
-            )}
+            {minValuePreset === 'custom' && <input type="number" min="0" step="any" value={customMinValue} onChange={(e) => { setCustomMinValue(e.target.value); setPage(1) }} placeholder="0.5" className="w-16 px-2 py-1.5 text-xs font-mono bg-slate-950 border border-sky-500/60 rounded-md text-slate-100" />}
           </div>
 
           <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 cursor-pointer select-none">
-            <input
-              type="checkbox" checked={hideContractCalls}
-              onChange={(e) => { setHideContractCalls(e.target.checked); setPage(1) }}
-              className="rounded border-slate-700 bg-slate-900 text-sky-400 cursor-pointer"
-            />
-            <span>Hide contract calls</span>
+            <input type="checkbox" checked={hideContractCalls} onChange={(e) => { setHideContractCalls(e.target.checked); setPage(1) }} className="rounded border-slate-700 bg-slate-900 text-sky-400 cursor-pointer" /><span>Hide contract calls</span>
           </label>
 
-          <input
-            type="search" value={addressContains}
-            onChange={(e) => { setAddressContains(e.target.value); setPage(1) }}
-            placeholder="Address contains (0x...)"
-            className="lg:col-span-2 px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
-          />
+          <input type="search" value={addressContains} onChange={(e) => { setAddressContains(e.target.value); setPage(1) }} placeholder="Address contains (0x...)" className="lg:col-span-2 px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500" />
         </div>
       </div>
 
@@ -317,38 +251,25 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: ActivityNetworkFeedT
               <Flame className="w-4 h-4 text-emerald-400 shrink-0" />
               <span>Transfers Across Last {snapshot.scannedBlockCount} Block{snapshot.scannedBlockCount === 1 ? '' : 's'} (Full 42-Char Addresses · Sorted by Value High → Low)</span>
             </div>
-            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-              Showing {filteredTransfers.length} of {snapshot.transfers.length} in-memory txs
-            </span>
+            <span className="font-mono text-[11px] text-slate-400 tabular-nums">Showing {filteredTransfers.length} of {snapshot.transfers.length} in-memory txs</span>
           </div>
 
           <table className="w-full table-fixed text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-[10px] sm:text-xs font-mono text-slate-400 bg-slate-950">
-                <th className="py-2 px-1.5 sm:px-2 w-[8%]">Age</th>
-                <th className="py-2 px-1.5 sm:px-2 w-[13%]">Hash</th>
-                <th className="py-2 px-1.5 sm:px-2 w-[9%]">Direction</th>
-                <th className="py-2 px-1.5 sm:px-2 w-[21%]">From</th>
-                <th className="py-2 px-1.5 sm:px-2 w-[21%]">To</th>
-                <th className="py-2 px-1.5 sm:px-2 w-[10%] text-right">Value</th>
-                <th className="py-2 px-1.5 sm:px-2 w-[10%]">Type</th>
-                <th className="py-2 px-1.5 sm:px-2 w-[8%] text-right">Gas price</th>
+                <th className="py-2 px-1.5 sm:px-2 w-[8%]">Age</th><th className="py-2 px-1.5 sm:px-2 w-[13%]">Hash</th><th className="py-2 px-1.5 sm:px-2 w-[9%]">Direction</th>
+                <th className="py-2 px-1.5 sm:px-2 w-[21%]">From</th><th className="py-2 px-1.5 sm:px-2 w-[21%]">To</th><th className="py-2 px-1.5 sm:px-2 w-[10%] text-right">Value</th>
+                <th className="py-2 px-1.5 sm:px-2 w-[10%]">Type</th><th className="py-2 px-1.5 sm:px-2 w-[8%] text-right">Gas price</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
               {pageTransfers.map((tx) => {
-                const fromNorm = tx.from.trim().toLowerCase()
-                const toNorm = tx.to.trim().toLowerCase()
+                const fromNorm = tx.from.trim().toLowerCase(), toNorm = tx.to.trim().toLowerCase()
                 return (
                   <ActivityTransferRow
-                    key={tx.hash}
-                    tx={tx}
-                    chain={chain}
-                    direction={getRowDirection(tx)}
-                    fromMineLabel={myAddressLabels.get(fromNorm) ?? null}
-                    toMineLabel={toNorm ? (myAddressLabels.get(toNorm) ?? null) : null}
-                    isFromTracked={trackedAddressSet.has(fromNorm)}
-                    isToTracked={Boolean(toNorm && trackedAddressSet.has(toNorm))}
+                    key={tx.hash} tx={tx} chain={chain} direction={getRowDirection(tx)}
+                    fromMineLabel={myAddressLabels.get(fromNorm) ?? null} toMineLabel={toNorm ? (myAddressLabels.get(toNorm) ?? null) : null}
+                    isFromTracked={trackedAddressSet.has(fromNorm)} isToTracked={Boolean(toNorm && trackedAddressSet.has(toNorm))}
                     shortAddressesOnNarrow={effectiveShortAddresses}
                     onCopyText={(txt, lbl) => { void navigator.clipboard.writeText(txt); showToast(`Copied ${lbl}`) }}
                     onAddToWatchlist={(addr) => handleAddToWatchlist(addr)}
@@ -356,33 +277,15 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: ActivityNetworkFeedT
                   />
                 )
               })}
-              {pageTransfers.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-xs font-mono text-slate-500">
-                    No transfers match your current block depth and filter settings.
-                  </td>
-                </tr>
-              )}
+              {pageTransfers.length === 0 && <tr><td colSpan={8} className="py-8 text-center text-xs font-mono text-slate-500">No transfers match your current block depth and filter settings.</td></tr>}
             </tbody>
           </table>
 
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-t border-slate-800 bg-slate-950/80 text-xs text-slate-400 font-mono">
-            <span>
-              Page <strong className="text-slate-200">{safePage}</strong> of <strong className="text-slate-200">{totalPages}</strong> ({PAGE_SIZE}/page)
-            </span>
+            <span>Page <strong className="text-slate-200">{safePage}</strong> of <strong className="text-slate-200">{totalPages}</strong> ({PAGE_SIZE}/page)</span>
             <div className="flex items-center gap-2">
-              <button
-                type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span>
-              </button>
-              <button
-                type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"
-              >
-                <span>Next</span><ChevronRight className="w-3.5 h-3.5" />
-              </button>
+              <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
+              <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
             </div>
           </div>
         </div>

@@ -4,18 +4,9 @@
 import { useMemo, useState } from 'react'
 import { CheckCircle2, FileSpreadsheet, Plus, ShieldCheck, X } from 'lucide-react'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
-import { SUPPORTED_CHAINS } from '@/lib/rpc'
+import { getAllRegistryChains } from '@/lib/chains/registry'
 import { MAX_BULK_WATCH_LINES, parseBulkWatchAddresses, validateWatchEvmAddress } from '@/lib/watch-address-utils'
 import { selectCustomChains, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
-import type { ChainConfig } from '@/types/wallet'
-
-const BITCOIN_CHAIN_OPTION: ChainConfig = {
-  id: 'bitcoin',
-  name: 'Bitcoin',
-  chainId: 0,
-  symbol: 'BTC',
-  defaultRpcUrl: 'https://mempool.space/api',
-}
 
 interface AddWatchAddressDialogProps {
   open: boolean
@@ -39,7 +30,7 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
   const [isSaving, setIsSaving] = useState<boolean>(false)
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
 
-  const allChains = useMemo(() => [BITCOIN_CHAIN_OPTION, ...SUPPORTED_CHAINS, ...customChains], [customChains])
+  const allChains = useMemo(() => getAllRegistryChains(customChains), [customChains])
   const currentTrackedCount = useMemo(() => trackedAddresses.filter((t) => t.tracked).length, [trackedAddresses])
   const isBitcoin = chain === 'bitcoin'
 

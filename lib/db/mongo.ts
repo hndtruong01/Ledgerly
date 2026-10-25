@@ -6,6 +6,7 @@ import type {
   ChainRpcMap,
   Erc20TokenConfig,
   PersistedBalanceSnapshot,
+  SeenInEntry,
 } from '@/types/wallet'
 
 export interface WalletAddressDocument {
@@ -14,8 +15,13 @@ export interface WalletAddressDocument {
   chain: string
   address: string
   addressLower: string
+  type?: 'watch' | 'seed' | 'key'
   tracked: boolean
   createdAt: string
+  tags?: string[]
+  note?: string
+  contractType?: 'EOA' | 'Contract'
+  seenIn?: SeenInEntry[]
   balance?: PersistedBalanceSnapshot | null
 }
 

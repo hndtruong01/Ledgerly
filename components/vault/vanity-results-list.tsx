@@ -1,13 +1,15 @@
-// components/vault/vanity-results-list.tsx — Discovered Matches table with canonical "<prefix>-<batchId>-<index>" save path, secret guard, and balance checks
+// components/vault/vanity-results-list.tsx — Discovered Matches table reading chains from registry with per-row chain selector and Check all chains popover
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, CheckCircle2, PlusCircle, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popover'
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
-import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight, SUPPORTED_CHAINS } from '@/lib/rpc'
+import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
+import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
 import { patchRemoteAddress } from '@/lib/sync'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
 
@@ -29,6 +31,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [revealedId, setRevealedId] = useState<string | null>(null)
+  const [checkAllItem, setCheckAllItem] = useState<VanityMatchEntry | null>(null)
   const [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
   const [chain, setChain] = useState<string>('ethereum')
   const [includeTokens, setIncludeTokens] = useState<boolean>(false)
@@ -39,6 +42,8 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
   const [toolbarHeight, setToolbarHeight] = useState<number>(64)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
 
+  const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
+
   useEffect(() => {
     const el = toolbarRef.current; if (!el) return
     const updateHeight = (): void => { const h = Math.ceil(el.getBoundingClientRect().height); if (h > 0) setToolbarHeight(h) }
@@ -48,7 +53,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
     return () => observer.disconnect()
   }, [results.length, statusNote])
 
-  const rowKeyFor = useCallback((addr: string): string => `${chain.toLowerCase()}:${addr.toLowerCase()}`, [chain])
+  const rowKeyFor = useCallback((addr: string, chainKey: string = chain): string => `${chainKey.toLowerCase()}:${addr.toLowerCase()}`, [chain])
 
   const resolvedBalances = useMemo(() => {
     const next: Record<string, RowBalanceState> = { ...balances }
@@ -74,8 +79,9 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
     return fb - fa
   }), [results, resolvedBalances, rowKeyFor])
 
-  const executeCheckAddress = useCallback(async (item: VanityMatchEntry, bypassCache: boolean): Promise<void> => {
-    const rk = rowKeyFor(item.address)
+  const executeCheckAddress = useCallback(async (item: VanityMatchEntry, bypassCache: boolean, targetChain?: string): Promise<void> => {
+    const checkChain = normalizeChainSlug(targetChain ?? chain)
+    const rk = rowKeyFor(item.address, checkChain)
     setBalances((prev) => ({
       ...prev,
       [rk]: {
@@ -84,15 +90,16 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
         updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null,
       },
     }))
-    const nextState = await fetchAddressBalanceQueued({ address: item.address, chain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
+    const nextState = await fetchAddressBalanceQueued({ address: item.address, chain: checkChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
     setBalances((prev) => ({ ...prev, [rk]: nextState }))
     setRemainingChecks(getHourlyChecksRemaining())
   }, [chain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, includeTokens])
 
-  const handleCheckRow = async (item: VanityMatchEntry): Promise<void> => {
-    if (isGeneratorRunning || isAddressCheckInFlight(chain, item.address)) return
+  const handleCheckRow = async (item: VanityMatchEntry, targetChain?: string): Promise<void> => {
+    const checkChain = normalizeChainSlug(targetChain ?? chain)
+    if (isGeneratorRunning || isAddressCheckInFlight(checkChain, item.address)) return
     if (getHourlyChecksRemaining() <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
-    await executeCheckAddress(item, true)
+    await executeCheckAddress(item, true, checkChain)
   }
 
   const handleCheckSelected = async (): Promise<void> => {
@@ -102,7 +109,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
     const rem = getHourlyChecksRemaining()
     if (rem <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
     setIsCheckingBatch(true)
-    try { await Promise.all(picked.slice(0, rem).map((item) => executeCheckAddress(item, false))) } finally { setIsCheckingBatch(false) }
+    try { await Promise.all(picked.slice(0, rem).map((item) => executeCheckAddress(item, false, chain))) } finally { setIsCheckingBatch(false) }
   }
 
   const handleSaveSelected = async (addToWatchlist: boolean): Promise<void> => {
@@ -139,6 +146,14 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
 
   return (
     <section style={{ ['--vanity-toolbar-h' as string]: `${toolbarHeight}px` }} className="border border-slate-800 bg-slate-900/60 rounded-lg">
+      {checkAllItem && (
+        <CheckAllChainsPopover
+          address={checkAllItem.address}
+          label={`Vanity ${checkAllItem.matchedPattern}`}
+          onClose={() => setCheckAllItem(null)}
+          onCompleted={() => setRemainingChecks(getHourlyChecksRemaining())}
+        />
+      )}
       <div ref={toolbarRef} className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-950 border-b border-slate-700 rounded-t-lg">
         <div className="flex flex-wrap items-center gap-2.5">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -151,13 +166,13 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
         <div className="flex flex-wrap items-center gap-2">
           <input type="text" value={labelPrefix} onChange={(e) => setLabelPrefix(e.target.value)} placeholder="Vanity-" className="w-24 px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
           <select value={chain} onChange={(e) => setChain(e.target.value)} className="px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
-            {SUPPORTED_CHAINS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
           </select>
-          <label title="Default is native only (1 JSON-RPC batch POST). Tick to also query all ERC-20 tokens via 1 Multicall3 aggregate3 eth_call." className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
             <input type="checkbox" checked={includeTokens} onChange={(e) => setIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
             <span>Include tokens</span>
           </label>
-          <button type="button" disabled={isGeneratorRunning || isCheckingBatch || selectedIds.size === 0 || remainingChecks <= 0} onClick={() => void handleCheckSelected()} title={isGeneratorRunning ? 'Disabled while generator is running' : 'Check balances for ticked rows (max 20 per click, 1 quota per address)'} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
+          <button type="button" disabled={isGeneratorRunning || isCheckingBatch || selectedIds.size === 0 || remainingChecks <= 0} onClick={() => void handleCheckSelected()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
             <RefreshCw className={`w-3.5 h-3.5 ${isCheckingBatch ? 'animate-spin' : ''}`} />
             <span>Check selected ({Math.min(selectedIds.size, MAX_CHECK_PER_CLICK)}/{MAX_CHECK_PER_CLICK})</span>
           </button>
@@ -171,21 +186,23 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
           <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
             <tr>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-10"><input type="checkbox" checked={allTopSelected} onChange={() => setSelectedIds(allTopSelected ? new Set() : new Set(top20.map((r) => r.id)))} title="Select up to 20 rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-[260px]">Matched Address &amp; Rule</th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-24">Attempts</th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-20">Time</th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-32">Balance</th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-44">Private Key (In-Memory)</th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-44 text-right">Actions</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-[250px]">Matched Address &amp; Rule</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-20">Attempts</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-16">Time</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-36">Balance</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-36">Private Key</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-3 w-64 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/80">
             {sortedResults.map((item) => (
               <VanityResultTableRow
-                key={item.id} item={item} selected={selectedIds.has(item.id)} isRevealed={revealedId === item.id}
-                balance={resolvedBalances[rowKeyFor(item.address)]} isGeneratorRunning={isGeneratorRunning} remainingChecks={remainingChecks}
+                key={item.id} item={item} defaultChain={chain} evmChains={evmChains} selected={selectedIds.has(item.id)} isRevealed={revealedId === item.id}
+                balance={resolvedBalances[rowKeyFor(item.address)]} chainBalancesMap={resolvedBalances} isGeneratorRunning={isGeneratorRunning} remainingChecks={remainingChecks}
                 onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })}
-                onToggleReveal={(id) => setRevealedId((prev) => (prev === id ? null : id))} onHideReveal={() => setRevealedId(null)} onCheckRow={(m) => void handleCheckRow(m)}
+                onToggleReveal={(id) => setRevealedId((prev) => (prev === id ? null : id))} onHideReveal={() => setRevealedId(null)}
+                onCheckRow={(m, targetChain) => void handleCheckRow(m, targetChain)}
+                onCheckAllChains={(m) => setCheckAllItem(m)}
               />
             ))}
           </tbody>

@@ -1,4 +1,4 @@
-// app/api/explorer/route.ts — Server-side Etherscan V2 proxy with allowlist, 3 req/s queue, 60s cache, and RPC fallback
+// app/api/explorer/route.ts — Server-side Etherscan V2 proxy passing chainid, reporting chain coverage, and falling back to RPC-only
 
 import { NextRequest, NextResponse } from 'next/server'
 import {
@@ -6,6 +6,8 @@ import {
   executeRpcFallbackForAction,
   type ExplorerProxyResponse,
   getCachedExplorerResult,
+  getExplorerChainCoverage,
+  listAllExplorerChainCoverage,
   setCachedExplorerResult,
   validateExplorerParams,
 } from '@/lib/explorer-proxy'
@@ -24,15 +26,33 @@ export async function GET(req: NextRequest): Promise<NextResponse<ExplorerProxyR
   }
 
   const q = validation.data
+  const apiKey = (process.env.ETHERSCAN_API_KEY ?? '').trim()
+  const hasApiKey = apiKey.length > 0
+  const coverage = getExplorerChainCoverage(q.chainId, hasApiKey)
+  const supportedChains = listAllExplorerChainCoverage(hasApiKey)
+
+  if (q.action === 'coverage') {
+    return NextResponse.json({
+      ok: true,
+      action: 'coverage',
+      chainKey: q.chainKey,
+      chainId: q.chainId,
+      source: coverage.mode === 'Etherscan V2' ? 'etherscan-v2' : 'rpc-only',
+      coveredByKey: coverage.mode === 'Etherscan V2',
+      coverageMode: coverage.mode,
+      coverageNote: coverage.note,
+      supportedChains,
+      result: supportedChains,
+    })
+  }
+
   const cacheKey = `${q.action}:${q.chainId}:${q.addresses.map((a) => a.toLowerCase()).join(',')}:${q.page}:${q.offset}:${q.sort}`
   const cached = getCachedExplorerResult(cacheKey)
   if (cached) {
     return NextResponse.json(cached)
   }
 
-  const apiKey = (process.env.ETHERSCAN_API_KEY ?? '').trim()
-
-  if (apiKey.length > 0) {
+  if (hasApiKey && coverage.freeTierSupported) {
     try {
       const upstreamData = await enqueueExplorerCall(async () => {
         const url = new URL(ETHERSCAN_V2_BASE_URL)
@@ -67,8 +87,17 @@ export async function GET(req: NextRequest): Promise<NextResponse<ExplorerProxyR
             : upstreamData.result ?? []
 
         const payload: ExplorerProxyResponse = {
-          ok: true, action: q.action, chainKey: q.chainKey, chainId: q.chainId,
-          source: 'etherscan-v2', cached: false, result: normalizedResult,
+          ok: true,
+          action: q.action,
+          chainKey: q.chainKey,
+          chainId: q.chainId,
+          source: 'etherscan-v2',
+          coveredByKey: true,
+          coverageMode: 'Etherscan V2',
+          coverageNote: coverage.note,
+          supportedChains,
+          cached: false,
+          result: normalizedResult,
         }
         setCachedExplorerResult(cacheKey, payload)
         return NextResponse.json(payload)
@@ -86,8 +115,17 @@ export async function GET(req: NextRequest): Promise<NextResponse<ExplorerProxyR
   try {
     const fallbackResult = await enqueueExplorerCall(() => executeRpcFallbackForAction(q))
     const payload: ExplorerProxyResponse = {
-      ok: true, action: q.action, chainKey: q.chainKey, chainId: q.chainId,
-      source: 'rpc-fallback', cached: false, result: fallbackResult,
+      ok: true,
+      action: q.action,
+      chainKey: q.chainKey,
+      chainId: q.chainId,
+      source: coverage.freeTierSupported ? 'rpc-fallback' : 'rpc-only',
+      coveredByKey: false,
+      coverageMode: 'RPC-only',
+      coverageNote: coverage.note,
+      supportedChains,
+      cached: false,
+      result: fallbackResult,
     }
     setCachedExplorerResult(cacheKey, payload)
     return NextResponse.json(payload)

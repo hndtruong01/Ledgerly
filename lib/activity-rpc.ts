@@ -1,6 +1,7 @@
-// lib/activity-rpc.ts — Hardened RPC helpers for Activity Address Lookup and N-block Transfers Feed
+// lib/activity-rpc.ts — Hardened RPC helpers for Activity Address Lookup and N-block Transfers Feed backed by ChainRegistry
 
-import type { ExplorerProxyResponse, ExplorerTransactionItem } from '@/lib/explorer-proxy'
+import { getChainRegistryEntry } from '@/lib/chains/registry'
+import { type ExplorerProxyResponse, type ExplorerTransactionItem, getExplorerChainCoverage } from '@/lib/explorer-proxy'
 import {
   checkEndpointsCooldown, DEFAULT_RPC_TIMEOUT_MS, enqueueBalanceRequest, executeHardenedRpcCall,
   fetchMulticall3TokenBalances, fetchNativeBalance, formatDecimalAmount, getChainRpcUrls,
@@ -14,7 +15,8 @@ export type ActivityTransferType = 'eth_transfer' | 'contract_call'
 export interface AddressLookupReport {
   address: string; chain: string; symbol: string; nativeFormatted: string; usdtFormatted: string; usdcFormatted: string
   isContract: boolean; bytecodeBytes: number; txNonce: number; firstTxTime: string | null; lastTxTime: string | null
-  endpointUsed: string; blockNumber: number | null; explorerSource: 'etherscan-v2' | 'rpc-fallback'
+  endpointUsed: string; blockNumber: number | null; explorerSource: 'etherscan-v2' | 'rpc-fallback' | 'rpc-only'
+  coverageNote: string
   transactions: ExplorerTransactionItem[]; tokenTransfers: ExplorerTransactionItem[]; balanceSnapshot: PersistedBalanceSnapshot
 }
 
@@ -51,21 +53,14 @@ interface RawRpcBlock {
   number?: string; hash?: string; timestamp?: string; transactions?: Array<string | RawRpcTransaction>
 }
 
-const EXPLORER_BASE_BY_CHAIN: Record<string, string> = {
-  ethereum: 'https://etherscan.io',
-  bsc: 'https://bscscan.com',
-  polygon: 'https://polygonscan.com',
-  arbitrum: 'https://arbiscan.io',
-  optimism: 'https://optimistic.etherscan.io',
-  base: 'https://basescan.org',
-  avalanche: 'https://snowtrace.io',
-}
-
 export const getExplorerTxUrl = (chain: string, hash: string): string =>
-  `${EXPLORER_BASE_BY_CHAIN[chain.toLowerCase()] ?? 'https://etherscan.io'}/tx/${hash}`
+  `${getChainRegistryEntry(chain).explorer.tx}${hash}`
 
 export const getExplorerAddressUrl = (chain: string, address: string): string =>
-  `${EXPLORER_BASE_BY_CHAIN[chain.toLowerCase()] ?? 'https://etherscan.io'}/address/${address}`
+  `${getChainRegistryEntry(chain).explorer.address}${address}`
+
+export const getExplorerBlockUrl = (chain: string, blockNumber: number | string): string =>
+  `${getChainRegistryEntry(chain).explorer.block}${blockNumber}`
 
 export const formatRelativeAge = (timestampSec: number, nowSec = Math.floor(Date.now() / 1000)): string => {
   const diff = Math.max(0, nowSec - timestampSec)
@@ -131,15 +126,16 @@ export const inspectAddressOnChain = async (params: {
   const cleanAddr = params.address.trim()
   if (!isPublicEvmAddress(cleanAddr)) throw new Error('Enter a valid 0x40-hex EVM address')
   const chainMeta = resolveChainConfig(params.chain)
+  const chainParam = `chain=${encodeURIComponent(chainMeta.id)}&chainid=${chainMeta.chainId}`
 
   const [nativeRes, tokenMap, codeRes, nonceRes, txListResp, tokenTxResp, firstTxResp] = await Promise.all([
-    enqueueBalanceRequest(() => fetchNativeBalance({ address: cleanAddr, chain: params.chain, userRpcMap: params.userRpcMap, symbol: chainMeta.symbol })),
-    enqueueBalanceRequest(() => fetchMulticall3TokenBalances({ walletAddress: cleanAddr, chain: params.chain, tokens: params.tokens, userRpcMap: params.userRpcMap })).catch(() => ({} as Record<string, { raw: string; formatted: string }>)),
-    enqueueBalanceRequest(() => executeHardenedRpcCall({ chain: params.chain, method: 'eth_getCode', rpcParams: [cleanAddr, 'latest'], userRpcMap: params.userRpcMap })),
-    enqueueBalanceRequest(() => executeHardenedRpcCall({ chain: params.chain, method: 'eth_getTransactionCount', rpcParams: [cleanAddr, 'latest'], userRpcMap: params.userRpcMap })),
-    fetch(`/api/explorer?action=txlist&chain=${encodeURIComponent(params.chain)}&address=${encodeURIComponent(cleanAddr)}&offset=25&sort=desc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
-    fetch(`/api/explorer?action=tokentx&chain=${encodeURIComponent(params.chain)}&address=${encodeURIComponent(cleanAddr)}&offset=25&sort=desc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
-    fetch(`/api/explorer?action=txlist&chain=${encodeURIComponent(params.chain)}&address=${encodeURIComponent(cleanAddr)}&offset=1&sort=asc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
+    enqueueBalanceRequest(() => fetchNativeBalance({ address: cleanAddr, chain: chainMeta.id, userRpcMap: params.userRpcMap, symbol: chainMeta.symbol })),
+    enqueueBalanceRequest(() => fetchMulticall3TokenBalances({ walletAddress: cleanAddr, chain: chainMeta.id, tokens: params.tokens, userRpcMap: params.userRpcMap })).catch(() => ({} as Record<string, { raw: string; formatted: string }>)),
+    enqueueBalanceRequest(() => executeHardenedRpcCall({ chain: chainMeta.id, method: 'eth_getCode', rpcParams: [cleanAddr, 'latest'], userRpcMap: params.userRpcMap })),
+    enqueueBalanceRequest(() => executeHardenedRpcCall({ chain: chainMeta.id, method: 'eth_getTransactionCount', rpcParams: [cleanAddr, 'latest'], userRpcMap: params.userRpcMap })),
+    fetch(`/api/explorer?action=txlist&${chainParam}&address=${encodeURIComponent(cleanAddr)}&offset=25&sort=desc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
+    fetch(`/api/explorer?action=tokentx&${chainParam}&address=${encodeURIComponent(cleanAddr)}&offset=25&sort=desc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
+    fetch(`/api/explorer?action=txlist&${chainParam}&address=${encodeURIComponent(cleanAddr)}&offset=1&sort=asc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
   ])
 
   const usdtRes = tokenMap.USDT ?? { raw: '0', formatted: '0.0000' }, usdcRes = tokenMap.USDC ?? { raw: '0', formatted: '0.0000' }
@@ -150,17 +146,21 @@ export const inspectAddressOnChain = async (params: {
   const firstTxTime = allTimestamps.length > 0 ? new Date(allTimestamps[0] * 1000).toISOString() : null
   const lastTxTime = allTimestamps.length > 0 ? new Date(allTimestamps[allTimestamps.length - 1] * 1000).toISOString() : null
   const isFunded = (parseFloat(nativeRes.formatted) || 0) > 0 || (parseFloat(usdtRes.formatted) || 0) > 0 || (parseFloat(usdcRes.formatted) || 0) > 0
+  const fallbackCov = getExplorerChainCoverage(chainMeta.id, false)
 
   return {
-    address: cleanAddr, chain: params.chain, symbol: chainMeta.symbol,
+    address: cleanAddr, chain: chainMeta.id, symbol: chainMeta.symbol,
     nativeFormatted: nativeRes.formatted, usdtFormatted: usdtRes.formatted, usdcFormatted: usdcRes.formatted,
     isContract, bytecodeBytes, txNonce, firstTxTime, lastTxTime,
     endpointUsed: nativeRes.endpointUsed ?? nativeRes.rpcUrl, blockNumber: nativeRes.blockNumber ?? null,
-    explorerSource: txListResp.source ?? tokenTxResp.source ?? 'rpc-fallback', transactions, tokenTransfers,
+    explorerSource: txListResp.source ?? tokenTxResp.source ?? 'rpc-only',
+    coverageNote: txListResp.coverageNote ?? fallbackCov.note,
+    transactions, tokenTransfers,
     balanceSnapshot: {
       eth: { raw: nativeRes.rawWei, formatted: nativeRes.formatted }, usdt: { raw: usdtRes.raw, formatted: usdtRes.formatted },
       usdc: { raw: usdcRes.raw, formatted: usdcRes.formatted }, status: isFunded ? 'ok' : 'zero',
       endpoint: nativeRes.endpointUsed ?? nativeRes.rpcUrl, blockNumber: nativeRes.blockNumber ?? null, checkedAt: nativeRes.fetchedAt,
+      chain: chainMeta.id, symbol: chainMeta.symbol,
     },
   }
 }
@@ -173,7 +173,7 @@ export const fetchNetworkFeedSnapshot = async (params: {
   const depth: ActivityBlockDepth = params.blockDepth ?? 5
   const chainMeta = resolveChainConfig(params.chain)
   const headCall = await enqueueBalanceRequest(() =>
-    executeHardenedRpcCall({ chain: params.chain, method: 'eth_blockNumber', rpcParams: [], userRpcMap: params.userRpcMap })
+    executeHardenedRpcCall({ chain: chainMeta.id, method: 'eth_blockNumber', rpcParams: [], userRpcMap: params.userRpcMap })
   )
   const newestNum = Number(BigInt(headCall.resultHex))
   const blockNumbers = Array.from({ length: depth }, (_, idx) => Math.max(0, newestNum - idx))
@@ -181,7 +181,7 @@ export const fetchNetworkFeedSnapshot = async (params: {
   const blockResults = await Promise.all(
     blockNumbers.map((num) =>
       enqueueBalanceRequest(() =>
-        executeHardenedBlockRpc<RawRpcBlock>(params.chain, 'eth_getBlockByNumber', [`0x${num.toString(16)}`, true], params.userRpcMap)
+        executeHardenedBlockRpc<RawRpcBlock>(chainMeta.id, 'eth_getBlockByNumber', [`0x${num.toString(16)}`, true], params.userRpcMap)
       )
     )
   )
@@ -222,15 +222,14 @@ export const fetchNetworkFeedSnapshot = async (params: {
   })
 
   allTransfers.sort((a, b) => {
-    const va = BigInt(a.valueWei)
-    const vb = BigInt(b.valueWei)
+    const va = BigInt(a.valueWei), vb = BigInt(b.valueWei)
     if (vb > va) return 1
     if (vb < va) return -1
     return b.blockNumber - a.blockNumber
   })
 
   return {
-    chain: params.chain,
+    chain: chainMeta.id,
     symbol: chainMeta.symbol,
     endpointUsed,
     fetchedAt: new Date().toISOString(),
