@@ -1,10 +1,11 @@
-// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with autostart, Wake Lock, 50-cap auto-save, and MongoDB sync
+// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with autostart, Wake Lock, 50-cap auto-save, Benchmark panel, and MongoDB sync
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Cloud, CloudOff, History, Play, RefreshCw, RotateCcw, Sparkles, Square } from 'lucide-react'
 import { AutostartCountdownBanner } from '@/components/vault/autostart-countdown-banner'
 import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vault/vanity-activity-log'
+import { VanityBenchmarkPanel } from '@/components/vault/vanity-benchmark-panel'
 import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
 import { VanityLinkBar } from '@/components/vault/vanity-link-bar'
 import { VanityMyPresets } from '@/components/vault/vanity-my-presets'
@@ -18,9 +19,8 @@ import { postRemoteSecret } from '@/lib/secret-client'
 import { postRemoteAddress } from '@/lib/sync'
 import { compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, verifyAndFormatMatch, type VanityPatternInput, type VanityPerPatternCounters, type VanityStopMode, type VanityStopReason } from '@/lib/vanity'
 import { createVanityWorkerPool, runVanityBenchmark } from '@/lib/vanity-pool'
-import { clearInProgressVanityRun, loadVanityHistory, loadVanityPresets, saveInProgressVanityRun, saveVanityHistory, saveVanityPresets, type HexPlacementMode, type SavedVanityPreset, type VanityRunHistoryEntry, type VanitySyncStatus } from '@/lib/vanity-presets'
+import { clearInProgressVanityRun, loadVanityHistory, loadVanityPresets, saveInProgressVanityRun, saveVanityHistory, saveVanityPresets, type SavedVanityPreset, type VanityRunHistoryEntry, type VanitySyncStatus } from '@/lib/vanity-presets'
 import { hydrateAndSyncVanityPersistence, writeThroughClearRuns, writeThroughCreatePreset, writeThroughDeletePreset, writeThroughDeleteRun, writeThroughRecordRun, writeThroughRenamePreset } from '@/lib/vanity-sync'
-import type { VanityUrlParseResult } from '@/lib/vanity-url'
 import { useWalletStore } from '@/store/wallets'
 
 type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
@@ -41,8 +41,7 @@ export const VanityPanel = (): React.ReactElement => {
   const [autoSaveMatches, setAutoSaveMatches] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false
     const q = parseAutostartQueryParams(new URLSearchParams(window.location.search))
-    const allowed = readAllowLinkAutostart()
-    if (allowed && q.save) { writeStoredPref(VANITY_AUTO_SAVE_KEY, true); return true }
+    if (readAllowLinkAutostart() && q.save) { writeStoredPref(VANITY_AUTO_SAVE_KEY, true); return true }
     return readStoredPref(VANITY_AUTO_SAVE_KEY, false)
   })
   const [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false)
@@ -203,17 +202,11 @@ export const VanityPanel = (): React.ReactElement => {
                 <button type="button" disabled={status !== 'running'} onClick={handleStopAll} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-700 rounded-lg hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Square className="w-3.5 h-3.5 text-amber-400" /><span>Stop</span></button>
                 <button type="button" onClick={() => { handleStopAll(); seenMatchesRef.current.clear(); setStopReason(null); setAttempts(0); setElapsedMs(0); setResults([]); setStatus('idle') }} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border border-slate-800 rounded-lg hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /><span>Reset</span></button>
               </div>
-              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-950 text-xs text-slate-300 cursor-pointer select-none">
-                <input type="checkbox" checked={autoSaveMatches} onChange={(e) => handleToggleAutoSave(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400 cursor-pointer" />
-                <span>Save matches automatically</span>
-              </label>
+              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-950 text-xs text-slate-300 cursor-pointer select-none"><input type="checkbox" checked={autoSaveMatches} onChange={(e) => handleToggleAutoSave(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400 cursor-pointer" /><span>Save matches automatically</span></label>
             </div>
           </section>
           <VanityStatsCard probText={probReadout.text} probBarPct={probReadout.barPct} expectedAttempts={expectedAttempts} expectedMatches={expectedMatches} meanSeconds={meanSeconds} medianSeconds={medianSeconds} matchCount={results.length} attempts={attempts} attemptsPerSecond={attemptsPerSecond} effectiveSpeed={effectiveSpeed} stopReason={stopReason} elapsedMs={elapsedMs} autoSavePaused={autoSaveCapped} />
+          <VanityBenchmarkPanel patterns={validation.compiledPatterns} disabled={status === 'running'} />
           <VanityActivityLog lines={logLines} bestMatch={bestMatch} workerAttemptsPerSec={workerSpeed} nearMissCount={nearMissCount} isLogPaused={isLogPaused} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0) }} />
-          <VanityResultsList results={results} isGeneratorRunning={status === 'running'} onClearResults={() => { seenMatchesRef.current.clear(); setResults([]) }} />
-        </>
-      )}
-    </div>
-  )
+          <VanityResultsList results={results} isGeneratorRunning={status === 'running'} onClearResults={() => { seenMatchesRef.current.clear(); setResults([]) }} /></>)}</div>)
 }

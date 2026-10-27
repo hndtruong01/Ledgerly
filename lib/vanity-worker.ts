@@ -1,4 +1,4 @@
-// lib/vanity-worker.ts — Dedicated Web Worker for continuous secp256k1 vanity search, per-pattern counters, and 10/sec candidate sampling
+// lib/vanity-worker.ts — Dedicated Web Worker for batched-affine secp256k1 vanity search with 250ms progress batching
 import {
   createVanityStepper,
   type ActiveWorkerPattern,
@@ -7,8 +7,8 @@ import {
   type VanityWorkerEvent,
 } from '@/lib/vanity'
 
-const BATCH_SIZE = 1024
-const PROGRESS_INTERVAL_MS = 200
+const BATCH_SIZE = 2048
+export const PROGRESS_INTERVAL_MS = 250
 const SAMPLE_INTERVAL_MS = 100
 
 let isRunning = false

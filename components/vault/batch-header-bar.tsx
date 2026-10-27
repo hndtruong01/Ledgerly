@@ -1,10 +1,11 @@
-// components/vault/batch-header-bar.tsx — Header bar, metrics readout, buffer warning, and memory guard for Wordlist batch generator
+// components/vault/batch-header-bar.tsx — Header bar, seeds/sec readout, buffer warning, and memory guard for Wordlist batch generator
 'use client'
 
 import React from 'react'
 import { AlertTriangle, Info } from 'lucide-react'
 import type { BatchGeneratorStatus } from '@/components/vault/batch-generator-controls'
 import type { BitcoinAddressType } from '@/lib/btc'
+import type { BatchSecretType } from '@/lib/secp256k1-key'
 import type { ChainFamily } from '@/types/wallet'
 
 const STATUS_PILL_STYLES: Record<BatchGeneratorStatus, string> = {
@@ -18,6 +19,8 @@ export interface BatchHeaderBarProps {
   status: BatchGeneratorStatus
   chainFamily: ChainFamily
   addressType: BitcoinAddressType
+  secretType?: BatchSecretType
+  speedPerSec?: number
   effectiveEntropyBits: number
   liveCount: number
   attemptsPerValid: number
@@ -32,16 +35,17 @@ export interface BatchHeaderBarProps {
 }
 
 export const BatchHeaderBar = ({
-  status, chainFamily, addressType, effectiveEntropyBits, liveCount,
+  status, chainFamily, addressType, secretType = 'seed', speedPerSec = 0, effectiveEntropyBits, liveCount,
   attemptsPerValid, totalAttempts, savedCount, elapsedMs,
   isContinuousOrDropped, bufferLength, droppedCount, memoryGuardAlert, autoSaveCapped,
 }: BatchHeaderBarProps): React.ReactElement => {
+  const unitLabel = secretType === 'private-key' ? 'keys/s' : 'seeds/s'
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-100">BIP-39 &amp; Key Batch Generator</h2>
-          <p className="text-xs text-slate-400 mt-0.5">Generates checksum-verified mnemonics or keys offline across registry families.</p>
+          <p className="text-xs text-slate-400 mt-0.5">Generates checksum-verified mnemonics (WebCrypto 32x concurrent deriveBits) or raw keys offline.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded border ${STATUS_PILL_STYLES[status]}`}>
@@ -54,6 +58,8 @@ export const BatchHeaderBar = ({
             <span>Entropy: <strong className="text-emerald-400">{effectiveEntropyBits.toFixed(0)}b</strong></span>
             <span className="text-slate-700">|</span>
             <span>Gen: <strong className="text-sky-400">{liveCount.toLocaleString()}</strong></span>
+            <span className="text-slate-700">|</span>
+            <span>Speed: <strong className="text-sky-300">{speedPerSec > 0 ? `${speedPerSec.toLocaleString()} ${unitLabel}` : `0 ${unitLabel}`}</strong></span>
             <span className="text-slate-700">|</span>
             <span>Att/v: <strong className="text-violet-400">{attemptsPerValid > 0 ? attemptsPerValid.toFixed(1) : '—'}</strong> ({totalAttempts.toLocaleString()})</span>
             <span className="text-slate-700">|</span>
