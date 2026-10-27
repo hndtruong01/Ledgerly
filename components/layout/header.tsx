@@ -42,6 +42,7 @@ export const Header = (): React.ReactElement => {
     { label: 'Activity', href: '/activity', active: pathname.startsWith('/activity') },
     { label: 'Approvals', href: '/approvals', active: pathname.startsWith('/approvals') },
     { label: 'Send', href: '/send', active: pathname.startsWith('/send') },
+    { label: 'Safe Wizard', href: '/safe-wallet', active: pathname.startsWith('/safe-wallet') },
     { label: 'Wordlist', href: '/wordlist', active: pathname.startsWith('/wordlist') },
     { label: 'Vanity', href: '/vanity', active: pathname.startsWith('/vanity') },
     { label: 'Settings', href: '/settings', active: pathname.startsWith('/settings') },

@@ -22,6 +22,7 @@ const APP_PAGES: PaletteItem[] = [
   { id: 'page-activity', category: 'Page', title: 'Activity & History', subtitle: 'Incoming/outgoing transfers, Lookalike guard & CSV export', href: '/activity' },
   { id: 'page-approvals', category: 'Page', title: 'Token Approvals', subtitle: 'Inspect ERC-20 allowances & sign approve(spender, 0)', href: '/approvals' },
   { id: 'page-send', category: 'Page', title: 'Send EVM Transaction', subtitle: 'Sign locally with password re-entry & 10s cancel countdown', href: '/send' },
+  { id: 'page-safe-wallet', category: 'Page', title: 'Safe Wallet Wizard', subtitle: 'Air-gapped readiness, dual-engine derivation & cold setup', href: '/safe-wallet' },
   { id: 'page-wordlist', category: 'Page', title: 'Wordlist Batch Generator', subtitle: 'WebCrypto PBKDF2-SHA512 concurrent worker seed generator', href: '/wordlist' },
   { id: 'page-vanity', category: 'Page', title: 'Vanity Address Generator', subtitle: 'Montgomery batch-inversion secp256k1 vanity worker', href: '/vanity' },
   { id: 'page-recover', category: 'Page', title: 'Seed Phrase Recovery', subtitle: 'Reconstruct missing BIP-39 words', href: '/recover' },

@@ -28,23 +28,14 @@ export const createWalletEntityId = (prefix: string): string =>
     : `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
 
 export const inferChainFamily = (item: { chainFamily?: ChainFamily; chain?: string; address?: string }): ChainFamily => {
-  if (
-    item.chainFamily === 'bitcoin' ||
-    item.chainFamily === 'solana' ||
-    item.chainFamily === 'tron' ||
-    item.chainFamily === 'evm'
-  ) {
-    return item.chainFamily
-  }
+  if (item.chainFamily) return item.chainFamily
   const slug = normalizeChainSlug(item.chain, undefined, item.address)
-  if (slug === 'bitcoin') return 'bitcoin'
+  if (slug === 'bitcoin' || slug === 'litecoin' || slug === 'dogecoin' || slug === 'bitcoincash') return 'bitcoin'
   if (slug === 'solana') return 'solana'
   if (slug === 'tron') return 'tron'
-  if (item.address) {
-    if (isValidBitcoinAddress(item.address)) return 'bitcoin'
-    if (isValidTronAddress(item.address)) return 'tron'
-    if (isValidSolanaAddress(item.address)) return 'solana'
-  }
+  if (slug === 'near' || slug === 'aptos' || slug === 'sui' || slug === 'ton' || slug === 'stellar') return 'ed25519'
+  if (slug === 'cosmos') return 'cosmos'
+  if (slug === 'xrp') return 'xrp'
   return 'evm'
 }
 

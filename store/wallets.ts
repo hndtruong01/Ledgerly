@@ -63,12 +63,25 @@ const buildSecretPayload = (id: string, plain: string, explicitType?: WalletType
   return { id, type: 'seed', secret: trimmed, seedPhrase: trimmed }
 }
 
-const defaultDerivationPathForFamily = (chainFamily: ChainFamily, wType: WalletType, addressType?: string): string => {
+const defaultDerivationPathForFamily = (chainFamily: ChainFamily, wType: WalletType, addressType?: string, chain?: string): string => {
   if (chainFamily === 'bitcoin') {
+    if (chain === 'litecoin') return wType === 'key' ? 'wif/litecoin' : "m/84'/2'/0'/0/0"
+    if (chain === 'dogecoin') return wType === 'key' ? 'wif/dogecoin' : "m/44'/3'/0'/0/0"
+    if (chain === 'bitcoincash') return wType === 'key' ? 'wif/bitcoincash' : "m/44'/145'/0'/0/0"
     const at = (addressType ?? 'p2wpkh') as keyof typeof BITCOIN_DEFAULT_PATHS
     return wType === 'key' ? `wif/${at}` : BITCOIN_DEFAULT_PATHS[at].replace('{index}', '0')
   }
   if (chainFamily === 'solana') return wType === 'key' ? 'key/ed25519' : SOLANA_DEFAULT_PATH
+  if (chainFamily === 'ed25519') {
+    if (chain === 'near') return wType === 'key' ? 'key/near' : "m/44'/397'/0'"
+    if (chain === 'aptos') return wType === 'key' ? 'key/aptos' : "m/44'/637'/0'/0'/0'"
+    if (chain === 'sui') return wType === 'key' ? 'key/sui' : "m/44'/784'/0'/0'/0'"
+    if (chain === 'ton') return wType === 'key' ? 'key/ton' : "m/44'/607'/0'"
+    if (chain === 'stellar') return wType === 'key' ? 'key/stellar' : "m/44'/148'/0'"
+    return wType === 'key' ? 'key/ed25519' : "m/44'/397'/0'"
+  }
+  if (chainFamily === 'cosmos') return wType === 'key' ? 'key/cosmos' : "m/44'/118'/0'/0/0"
+  if (chainFamily === 'xrp') return wType === 'key' ? 'key/xrp' : "m/44'/144'/0'/0/0"
   if (chainFamily === 'tron') return wType === 'key' ? 'key/tron-secp256k1' : TRON_DEFAULT_PATH
   return wType === 'key' ? 'key/secp256k1' : DEFAULT_DERIVATION_PATH
 }
@@ -78,7 +91,7 @@ const toPublicWallet = (wallet: Partial<Wallet> & Pick<Wallet, 'id' | 'label' | 
   const chainFamily = inferChainFamily(wallet)
   const canonicalChain = migrateWalletChainSlug({ ...wallet, chainFamily })
   const addressType = inferBitcoinAddressType({ ...wallet, chain: canonicalChain, chainFamily })
-  const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType)
+  const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType, canonicalChain)
   const chains = wallet.chains && wallet.chains.length > 0 ? mergeChainsList(wallet.chains, undefined, canonicalChain) : chainFamily === 'evm' ? getAllEvmChainSlugs() : [canonicalChain]
   const balances = wallet.balances ?? (wallet.balance ? { [canonicalChain]: wallet.balance } : {})
   return {
@@ -187,7 +200,7 @@ export const useWalletStore = create<WalletStoreState>()(
           const mergedTags = mergeTags(existingW.tags, input.tags)
           const encryptedRecord: EncryptedSecretRecord = await encryptSecret(canonicalSecret, activeMasterPassword)
           inMemorySecretMap.set(existingW.id, buildSecretPayload(existingW.id, canonicalSecret, wType, chainFamily))
-          const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType)
+          const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType, effectiveChain)
 
           const updated: Wallet = {
             ...existingW,
@@ -214,7 +227,7 @@ export const useWalletStore = create<WalletStoreState>()(
         inMemorySecretMap.set(id, buildSecretPayload(id, canonicalSecret, wType, chainFamily))
         const nowIso = new Date().toISOString()
         const canonical = ensureCanonicalWalletLabel({ label: input.label, labelPrefix: input.labelPrefix, batchId: input.batchId, batchTag: input.batchTag, index: input.index, existingCount: get().wallets.length })
-        const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType)
+        const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType, effectiveChain)
         const initialChains = chainFamily === 'evm' ? (input.chains?.length ? mergeChainsList(input.chains, undefined, effectiveChain) : getAllEvmChainSlugs()) : [effectiveChain]
         const initialBalances = mergeBalancesMaps(input.balances, undefined, input.balance, effectiveChain)
 

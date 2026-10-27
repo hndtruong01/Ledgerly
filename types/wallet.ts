@@ -3,7 +3,7 @@
 import type { BitcoinAddressType } from '@/lib/btc'
 
 export type { BitcoinAddressType }
-export type ChainFamily = 'evm' | 'bitcoin' | 'solana' | 'tron'
+export type ChainFamily = 'evm' | 'bitcoin' | 'solana' | 'tron' | 'ed25519' | 'cosmos' | 'xrp'
 export type BuiltinChainId =
   | 'ethereum'
   | 'bnb'
@@ -13,8 +13,18 @@ export type BuiltinChainId =
   | 'optimism'
   | 'avalanche'
   | 'bitcoin'
+  | 'litecoin'
+  | 'dogecoin'
+  | 'bitcoincash'
   | 'solana'
+  | 'near'
+  | 'aptos'
+  | 'sui'
+  | 'ton'
+  | 'stellar'
   | 'tron'
+  | 'cosmos'
+  | 'xrp'
 export type SupportedChain = BuiltinChainId | (string & {})
 export type MnemonicWordCount = 12 | 24
 export type ChainRpcMap = Record<string, string>
