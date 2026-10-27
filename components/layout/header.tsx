@@ -37,6 +37,7 @@ export const Header = (): React.ReactElement => {
 
   const navItems: Array<{ label: string; href: string; active: boolean }> = [
     { label: 'Home', href: '/', active: pathname === '/' },
+    { label: 'Markets', href: '/markets', active: pathname.startsWith('/markets') },
     { label: 'Wallets', href: '/wallets', active: pathname.startsWith('/wallets') },
     { label: 'Balances', href: '/balances', active: pathname.startsWith('/balances') },
     { label: 'Activity', href: '/activity', active: pathname.startsWith('/activity') },
@@ -79,7 +80,7 @@ export const Header = (): React.ReactElement => {
 
         {ethTicker && (
           <Link
-            href="/"
+            href="/markets/ETH"
             title="Live ETH/USDT market price"
             className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums hover:border-slate-700"
           >
