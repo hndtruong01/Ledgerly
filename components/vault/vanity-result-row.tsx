@@ -1,11 +1,13 @@
-// components/vault/vanity-result-row.tsx — Single row for Vanity Discovered Matches with per-row chain selector, Check all chains, sync status badge, and 15s Reveal
+// components/vault/vanity-result-row.tsx — Single row for Vanity Discovered Matches with PortalAddressMenu, per-row chain selector, and 15s Reveal
 'use client'
 
-import { useEffect, useState } from 'react'
-import { Check, Copy, Eye, EyeOff, Layers, RefreshCw } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Copy, ExternalLink, Eye, EyeOff, Layers, RefreshCw } from 'lucide-react'
+import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
 import { RowSecretRevealPanel } from '@/components/vault/row-secret-reveal-panel'
 import { classifyWalletBalance, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
+import { getExplorerAddressUrl } from '@/lib/activity-rpc'
 import { getChainRegistryEntry } from '@/lib/chains/registry'
 import type { ChainConfig } from '@/types/wallet'
 
@@ -65,6 +67,37 @@ export const VanityResultTableRow = ({
     catch { setCopiedAddr(false) }
   }
 
+  const menuItems: PortalAddressMenuItem[] = [
+    {
+      id: 'check-all',
+      label: 'Check all chains',
+      icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
+      tone: 'emerald',
+      disabled: isGeneratorRunning || remainingChecks <= 0,
+      onSelect: () => onCheckAllChains(item),
+    },
+    {
+      id: 'copy-addr',
+      label: copiedAddr ? 'Copied address' : 'Copy address',
+      icon: copiedAddr ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />,
+      onSelect: () => void handleCopyAddress(),
+    },
+    {
+      id: 'explorer',
+      label: `Open in ${entry.name} Explorer`,
+      icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
+      tone: 'sky',
+      href: getExplorerAddressUrl(rowChain, item.address, evmChains),
+    },
+    {
+      id: 'reveal',
+      label: isRevealed ? 'Hide Private Key' : 'Reveal Private Key',
+      icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />,
+      tone: 'amber',
+      onSelect: () => onToggleReveal(item.id),
+    },
+  ]
+
   return (
     <>
       <tr className={`transition-colors ${isFunded ? 'bg-emerald-950/30 hover:bg-emerald-950/40' : selected ? 'bg-sky-950/20 hover:bg-slate-900/70' : 'hover:bg-slate-900/70'}`}>
@@ -107,15 +140,10 @@ export const VanityResultTableRow = ({
             <button type="button" disabled={isGeneratorRunning || isChecking || remainingChecks <= 0} onClick={() => onCheckRow(item, rowChain)} title={`Check ${entry.name} (${entry.symbol}) balance`} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
               <RefreshCw className={`w-3 h-3 text-sky-400 ${isChecking ? 'animate-spin' : ''}`} /><span>Check</span>
             </button>
-            <button type="button" disabled={isGeneratorRunning || remainingChecks <= 0} onClick={() => onCheckAllChains(item)} title="Check all enabled EVM chains" className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium text-emerald-300 bg-slate-950 border border-emerald-500/40 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
-              <Layers className="w-3 h-3 text-emerald-400" /><span>All</span>
-            </button>
             <button type="button" onClick={() => void handleCopyAddress()} className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer">
               {copiedAddr ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             </button>
-            <button type="button" onClick={() => onToggleReveal(item.id)} className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded border cursor-pointer ${isRevealed ? 'text-amber-200 bg-amber-950/60 border-amber-500/60 hover:bg-amber-900/50' : 'text-emerald-300 bg-emerald-950/50 border-emerald-700/60 hover:bg-emerald-900/50'}`}>
-              {isRevealed ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}<span>{isRevealed ? 'Hide' : 'Reveal'}</span>
-            </button>
+            <PortalAddressMenu ariaLabel={`Actions for vanity match ${item.address}`} items={menuItems} menuWidth={204} />
           </div>
         </td>
       </tr>

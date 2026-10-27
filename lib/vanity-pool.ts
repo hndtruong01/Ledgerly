@@ -1,4 +1,4 @@
-// lib/vanity-pool.ts — Multi-worker pool manager with exact per-worker and per-pattern sums (attempts, hits, speed, near-misses)
+// lib/vanity-pool.ts — Multi-worker pool manager with exact stop semantics, immediate worker termination, and zero post-stop leakage
 import {
   clampWorkerCount,
   verifyAndFormatMatch,
@@ -78,9 +78,7 @@ export const createVanityWorkerPool = (
   const getTotalNearMisses = (): number => nearMissByWorker.reduce((sum, n) => sum + n, 0)
   const getMergedPatternStats = (): VanityPerPatternCounters => {
     const merged: VanityPerPatternCounters = {}
-    for (const pat of params.patterns) {
-      merged[pat.id] = { tested: 0, hits: 0 }
-    }
+    for (const pat of params.patterns) merged[pat.id] = { tested: 0, hits: 0 }
     for (const wStats of patternStatsByWorker) {
       for (const [patId, entry] of Object.entries(wStats)) {
         if (!merged[patId]) merged[patId] = { tested: 0, hits: 0 }
@@ -112,7 +110,14 @@ export const createVanityWorkerPool = (
   const terminateAll = (): void => {
     active = false
     if (durationTimer) { clearTimeout(durationTimer); durationTimer = null }
-    while (workers.length > 0) workers.pop()?.terminate()
+    while (workers.length > 0) {
+      const w = workers.pop()
+      if (w) {
+        w.onmessage = null
+        w.onerror = null
+        w.terminate()
+      }
+    }
   }
 
   const finishWithReason = (reason: VanityStopReason): void => {
@@ -131,6 +136,7 @@ export const createVanityWorkerPool = (
       if (!active) return
       const ev = e.data
       if (ev.type === 'progress') {
+        if (stopMode === 'matches' && seenAddresses.size >= maxMatches) return
         attemptsByWorker[idx] = ev.attempts
         speedByWorker[idx] = ev.attemptsPerSecond
         nearMissByWorker[idx] = ev.nearMissCount
@@ -140,6 +146,7 @@ export const createVanityWorkerPool = (
         params.onProgress(snap.totalAttempts, snap.totalSpeed, snap.elapsedMs, snap)
         if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('Attempts limit reached')
       } else if (ev.type === 'sample') {
+        if (stopMode === 'matches' && seenAddresses.size >= maxMatches) return
         speedByWorker[idx] = ev.workerAttemptsPerSec
         nearMissByWorker[idx] = ev.nearMissCount
         patternStatsByWorker[idx] = ev.patternStats
@@ -148,22 +155,25 @@ export const createVanityWorkerPool = (
         if (now - lastPoolSampleMs >= POOL_SAMPLE_INTERVAL_MS) {
           lastPoolSampleMs = now
           const snap = getStatsSnapshot()
-          const avgWorkerSpeed = Math.round(snap.totalSpeed / Math.max(1, count))
-          params.onSample?.(ev.sample, avgWorkerSpeed, snap)
+          params.onSample?.(ev.sample, Math.round(snap.totalSpeed / Math.max(1, count)), snap)
         }
       } else if (ev.type === 'found') {
-        attemptsByWorker[idx] = ev.attempts
-        nearMissByWorker[idx] = ev.nearMissCount
-        patternStatsByWorker[idx] = ev.patternStats
-        updateBestMatch(ev.bestMatch)
-        const snap = getStatsSnapshot()
+        if (stopMode === 'matches' && seenAddresses.size >= maxMatches) return
         try {
           const verified = verifyAndFormatMatch(ev.privateKey, ev.address)
           const lower = verified.toLowerCase()
           if (seenAddresses.has(lower)) return
+          attemptsByWorker[idx] = ev.attempts
+          nearMissByWorker[idx] = ev.nearMissCount
+          patternStatsByWorker[idx] = ev.patternStats
+          updateBestMatch(ev.bestMatch)
           seenAddresses.add(lower)
+          const snap = getStatsSnapshot()
           params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, snap.totalAttempts, snap.elapsedMs, snap)
-          if (stopMode === 'matches' && seenAddresses.size >= maxMatches) { finishWithReason('Target matches reached'); return }
+          if (stopMode === 'matches' && seenAddresses.size >= maxMatches) {
+            finishWithReason('Target matches reached')
+            return
+          }
           if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('Attempts limit reached')
         } catch (err: unknown) {
           terminateAll()

@@ -1,4 +1,4 @@
-// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with autostart, Wake Lock, 50-cap auto-save, Benchmark panel, and MongoDB sync
+// components/vault/vanity-panel.tsx — Multi-pattern vanity generator with shared URL state, autostart, Wake Lock, 50-cap auto-save, and MongoDB sync
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -44,8 +44,7 @@ export const VanityPanel = (): React.ReactElement => {
     if (readAllowLinkAutostart() && q.save) { writeStoredPref(VANITY_AUTO_SAVE_KEY, true); return true }
     return readStoredPref(VANITY_AUTO_SAVE_KEY, false)
   })
-  const [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false)
-  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
+  const [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false), [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const [autostartQuery, setAutostartQuery] = useState<{ requested: boolean; delay: number; allowed: boolean }>(() => {
     if (typeof window === 'undefined') return { requested: false, delay: 30, allowed: false }
     const q = parseAutostartQueryParams(new URLSearchParams(window.location.search))
@@ -101,7 +100,7 @@ export const VanityPanel = (): React.ReactElement => {
   const startBlocked = exceeds30d || (exceeds24h && !confirmedOver24h)
   const probReadout = useMemo(() => formatProbabilityReadout(attempts, expectedAttempts), [attempts, expectedAttempts])
   const expectedMatches = attempts / Math.max(1, expectedAttempts)
-  const shareState = useMemo(() => ({ patterns, workerCount, stopMode, targetMatches, maxRunMinutes, maxAttemptsCap }), [patterns, workerCount, stopMode, targetMatches, maxRunMinutes, maxAttemptsCap])
+  const shareState = useMemo(() => ({ patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, autoSaveMatches }), [patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, autoSaveMatches])
 
   const handleCreatePreset = async (preset: SavedVanityPreset): Promise<void> => {
     setPresets((prev) => saveVanityPresets([preset, ...prev.filter((p) => p.id !== preset.id)]))
@@ -135,6 +134,7 @@ export const VanityPanel = (): React.ReactElement => {
         }
       },
       onFound: (address, privateKey, matchedPattern, highlightRanges, total, elapsed) => {
+        if (stopMode === 'matches' && seenMatchesRef.current.size >= targetMatches) return
         const verified = verifyAndFormatMatch(privateKey, address), keyLower = verified.toLowerCase()
         if (seenMatchesRef.current.has(keyLower)) return
         seenMatchesRef.current.add(keyLower); setAttempts(total); setElapsedMs(elapsed)
@@ -150,12 +150,7 @@ export const VanityPanel = (): React.ReactElement => {
                 const prog = await saveWalletsChunkedBulk([
                   { id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: privateKey, derivationPath: 'vanity/secp256k1' },
                 ], setBulkProgress)
-                if (prog.failed === 0) {
-                  setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Saved' } : r))
-                } else {
-                  autoSaveQueueRef.current.enqueueRetry({ id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', address: verified })
-                  setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Pending' } : r))
-                }
+                setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: prog.failed === 0 ? 'Saved' : 'Pending' } : r))
               } catch { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Local only' } : r)) }
             })()
           }
@@ -174,7 +169,7 @@ export const VanityPanel = (): React.ReactElement => {
   return (
     <div className="space-y-5">
       <AutostartCountdownBanner isAutostartRequested={autostartQuery.requested} delaySeconds={autostartQuery.delay} isAllowed={autostartQuery.allowed} isRunning={status === 'running'} onStartNow={handleStart} onCancel={() => setAutostartQuery((p) => ({ ...p, requested: false }))} />
-      <VanityLinkBar shareState={shareState} savedPresets={presets} onApplyParsedUrl={(p) => { if (p.patterns?.length) applyPatternsChange(p.patterns); if (p.workerCount) setWorkerCount(p.workerCount); if (p.stopMode) setStopMode(p.stopMode); if (p.targetMatches) setTargetMatches(p.targetMatches); if (p.maxRunMinutes) setMaxRunMinutes(p.maxRunMinutes); if (p.maxAttemptsCap) setMaxAttemptsCap(p.maxAttemptsCap) }} />
+      <VanityLinkBar shareState={shareState} savedPresets={presets} onApplyParsedUrl={(p) => { if (p.patterns?.length) applyPatternsChange(p.patterns); if (p.workers) setWorkerCount(p.workers); if (p.stop) setStopMode(p.stop); if (p.n) setTargetMatches(p.n); if (p.secs) setTargetSeconds(p.secs); if (p.t) setMaxRunMinutes(p.t); if (p.max !== undefined) setMaxAttemptsCap(p.max) }} />
       <BulkSaveProgressBar progress={bulkProgress} label="Vanity Auto-Save Bulk Sync" />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
         <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1 gap-1">

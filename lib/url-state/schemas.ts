@@ -1,0 +1,199 @@
+// lib/url-state/schemas.ts — Typed Zod schemas and defaults for Vanity, Wordlist, Recover, Wallets, Activity, and Settings URL state
+import { z } from 'zod'
+
+export const URL_STATE_VERSION = 1
+
+export const SECRET_KEY_DENYLIST = [
+  'seed',
+  'key',
+  'phrase',
+  'words',
+  'passphrase',
+  'pass',
+  'mnemonic',
+  'secret',
+  'privatekey',
+  'private_key',
+  'poolwords',
+  'knownwords',
+  'hints',
+  'showseeds',
+  'show-seeds',
+  'snapshot',
+] as const
+
+export type UrlPageId = 'vanity' | 'wordlist' | 'recover' | 'wallets' | 'activity' | 'settings'
+
+export const vanityPatternItemSchema = z.object({
+  id: z.string(),
+  mode: z.enum(['prefix', 'suffix', 'both']),
+  prefix: z.string().regex(/^[0-9a-fA-F]{0,10}$/),
+  suffix: z.string().regex(/^[0-9a-fA-F]{0,10}$/),
+  caseSensitive: z.boolean().optional(),
+})
+
+export const vanityUrlSchema = z.object({
+  v: z.literal(1).default(1),
+  patterns: z.array(vanityPatternItemSchema).min(1).max(5),
+  workers: z.number().int().min(1).max(16),
+  stop: z.enum(['matches', 'duration', 'manual']),
+  n: z.number().int().min(1).max(50),
+  secs: z.number().int().min(1).max(86400),
+  t: z.number().int().min(1).max(1440),
+  max: z.number().int().min(0).max(1_000_000_000),
+  preset: z.string().max(64),
+  save: z.boolean(),
+  autostart: z.boolean(),
+  delay: z.number().int().min(5).max(120),
+})
+export type VanityUrlState = z.infer<typeof vanityUrlSchema>
+
+export const DEFAULT_VANITY_URL_STATE: VanityUrlState = {
+  v: 1,
+  patterns: [
+    { id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' },
+    { id: 'pat-1', mode: 'suffix', prefix: '', suffix: 'beef' },
+  ],
+  workers: 4,
+  stop: 'matches',
+  n: 5,
+  secs: 30,
+  t: 10,
+  max: 50_000_000,
+  preset: '',
+  save: false,
+  autostart: false,
+  delay: 30,
+}
+
+export const wordlistUrlSchema = z.object({
+  v: z.literal(1).default(1),
+  type: z.enum(['seed', 'key']),
+  words: z.union([z.literal(12), z.literal(24)]),
+  mode: z.enum(['qty', 'secs', 'until']),
+  qty: z.number().int().min(1).max(500),
+  secs: z.number().int().min(1).max(300),
+  prefix: z.string().max(24),
+  throttle: z.number().int().min(0).max(2000),
+  source: z.enum(['full', 'pool']),
+  effects: z.boolean(),
+  history: z.boolean(),
+  autosave: z.boolean(),
+  autostart: z.boolean(),
+  delay: z.number().int().min(5).max(120),
+})
+export type WordlistUrlState = z.infer<typeof wordlistUrlSchema>
+
+export const DEFAULT_WORDLIST_URL_STATE: WordlistUrlState = {
+  v: 1,
+  type: 'seed',
+  words: 12,
+  mode: 'qty',
+  qty: 10,
+  secs: 15,
+  prefix: 'Vault',
+  throttle: 0,
+  source: 'full',
+  effects: true,
+  history: true,
+  autosave: false,
+  autostart: false,
+  delay: 30,
+}
+
+export const recoverUrlSchema = z.object({
+  v: z.literal(1).default(1),
+  target: z.string().max(128),
+  mode: z.enum(['missing-words', 'passphrase', 'derivation-scan']),
+  missing: z.number().int().min(1).max(2),
+  preset: z.enum(['ethereum', 'ledger-live', 'legacy-mew', 'bitcoin-bip84', 'solana']),
+  from: z.number().int().min(0).max(999),
+  to: z.number().int().min(1).max(1000),
+})
+export type RecoverUrlState = z.infer<typeof recoverUrlSchema>
+
+export const DEFAULT_RECOVER_URL_STATE: RecoverUrlState = {
+  v: 1,
+  target: '',
+  mode: 'missing-words',
+  missing: 1,
+  preset: 'ethereum',
+  from: 0,
+  to: 20,
+}
+
+export const walletsUrlSchema = z.object({
+  v: z.literal(1).default(1),
+  q: z.string().max(80),
+  batch: z.string().max(64),
+  type: z.enum(['all', 'seed', 'key', 'watch']),
+  chain: z.string().max(32),
+  filter: z.enum(['all', 'funded', 'empty', 'unchecked', 'tracked']),
+  sort: z.enum(['newest', 'oldest', 'label', 'balance']),
+  page: z.number().int().min(1).max(10_000),
+  bal: z.boolean(),
+})
+export type WalletsUrlState = z.infer<typeof walletsUrlSchema>
+
+export const DEFAULT_WALLETS_URL_STATE: WalletsUrlState = {
+  v: 1,
+  q: '',
+  batch: 'all',
+  type: 'all',
+  chain: 'all',
+  filter: 'all',
+  sort: 'newest',
+  page: 1,
+  bal: true,
+}
+
+export const activityUrlSchema = z.object({
+  v: z.literal(1).default(1),
+  chain: z.string().max(32),
+  tab: z.enum(['feed', 'history', 'lookup']),
+  blocks: z.number().int().min(1).max(25),
+  dir: z.enum(['ALL', 'IN', 'OUT', 'SELF']),
+  mine: z.boolean(),
+  min: z.number().min(0).max(1_000_000_000),
+  hideContract: z.boolean(),
+  contains: z.string().max(64),
+  addr: z.string().max(128),
+  autostart: z.boolean(),
+  delay: z.number().int().min(5).max(120),
+})
+export type ActivityUrlState = z.infer<typeof activityUrlSchema>
+
+export const DEFAULT_ACTIVITY_URL_STATE: ActivityUrlState = {
+  v: 1,
+  chain: 'ethereum',
+  tab: 'feed',
+  blocks: 5,
+  dir: 'ALL',
+  mine: false,
+  min: 0,
+  hideContract: false,
+  contains: '',
+  addr: '',
+  autostart: false,
+  delay: 30,
+}
+
+export const settingsUrlSchema = z.object({
+  v: z.literal(1).default(1),
+  tab: z.enum(['chains', 'display', 'data', 'security']),
+})
+export type SettingsUrlState = z.infer<typeof settingsUrlSchema>
+
+export const DEFAULT_SETTINGS_URL_STATE: SettingsUrlState = {
+  v: 1,
+  tab: 'chains',
+}
+
+export const PAGE_URL_SCHEMAS = {
+  vanity: vanityUrlSchema,
+  wordlist: wordlistUrlSchema,
+  recover: recoverUrlSchema,
+  wallets: walletsUrlSchema,
+  activity: activityUrlSchema,
+  settings: settingsUrlSchema,
+} as const

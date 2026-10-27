@@ -1,0 +1,237 @@
+// components/ui/portal-address-menu.tsx — Shared portal-rendered fixed-position address action menu with collision handling and keyboard navigation
+'use client'
+
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { usePathname } from 'next/navigation'
+import { MoreHorizontal } from 'lucide-react'
+import {
+  computePortalMenuPosition,
+  isAnchorOutOfView,
+  type ComputedPortalMenuPosition,
+} from '@/lib/portal-menu-position'
+
+export interface PortalAddressMenuItem {
+  id: string
+  label: string
+  icon?: React.ReactNode
+  href?: string
+  disabled?: boolean
+  tone?: 'default' | 'emerald' | 'sky' | 'amber' | 'rose'
+  dividerBefore?: boolean
+  onSelect?: () => void
+}
+
+interface PortalAddressMenuProps {
+  ariaLabel: string
+  items: PortalAddressMenuItem[]
+  menuWidth?: number
+  triggerContent?: React.ReactNode
+  triggerClassName?: string
+  triggerTitle?: string
+}
+
+const TONE_CLASSES: Record<NonNullable<PortalAddressMenuItem['tone']>, string> = {
+  default: 'text-slate-200 hover:bg-slate-900',
+  emerald: 'text-emerald-300 hover:bg-slate-900 font-medium',
+  sky: 'text-sky-300 hover:bg-slate-900',
+  amber: 'text-amber-300 hover:bg-slate-900',
+  rose: 'text-rose-300 hover:bg-rose-950/40',
+}
+
+export const PortalAddressMenu = ({
+  ariaLabel,
+  items,
+  menuWidth = 208,
+  triggerContent,
+  triggerClassName,
+  triggerTitle,
+}: PortalAddressMenuProps): React.ReactElement => {
+  const pathname = usePathname()
+  const [open, setOpen] = useState<boolean>(false)
+  const [activeIndex, setActiveIndex] = useState<number>(0)
+  const [coords, setCoords] = useState<ComputedPortalMenuPosition | null>(null)
+  const anchorRef = useRef<HTMLButtonElement | null>(null)
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const itemRefs = useRef<Array<HTMLElement | null>>([])
+
+  const closeMenu = useCallback((returnFocus = false): void => {
+    setOpen(false)
+    if (returnFocus) {
+      requestAnimationFrame(() => anchorRef.current?.focus())
+    }
+  }, [])
+
+  const updatePosition = useCallback((): void => {
+    if (!anchorRef.current || typeof window === 'undefined') return
+    const rect = anchorRef.current.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    if (isAnchorOutOfView(rect, vw, vh)) {
+      setOpen(false)
+      return
+    }
+    const measuredHeight = menuRef.current?.scrollHeight || Math.max(120, items.length * 34 + 12)
+    setCoords(computePortalMenuPosition(rect, menuWidth, measuredHeight, vw, vh))
+  }, [items.length, menuWidth])
+
+  // Close on route change
+  useEffect(() => {
+    setOpen(false)
+  }, [pathname])
+
+  useEffect(() => {
+    if (!open) return
+    updatePosition()
+    const raf = requestAnimationFrame(() => {
+      updatePosition()
+      const firstEnabled = items.findIndex((it) => !it.disabled)
+      const targetIdx = firstEnabled >= 0 ? firstEnabled : 0
+      setActiveIndex(targetIdx)
+      itemRefs.current[targetIdx]?.focus()
+    })
+
+    const handleScrollOrResize = (): void => updatePosition()
+    const handleOutside = (e: MouseEvent): void => {
+      const target = e.target as Node
+      if (anchorRef.current?.contains(target) || menuRef.current?.contains(target)) return
+      setOpen(false)
+    }
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        closeMenu(true)
+      }
+    }
+
+    window.addEventListener('scroll', handleScrollOrResize, true)
+    window.addEventListener('resize', handleScrollOrResize)
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      cancelAnimationFrame(raf)
+      window.removeEventListener('scroll', handleScrollOrResize, true)
+      window.removeEventListener('resize', handleScrollOrResize)
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [open, items, updatePosition, closeMenu])
+
+  const handleMenuKeyDown = (e: React.KeyboardEvent<HTMLDivElement>): void => {
+    const enabledIndices = items.map((it, i) => (it.disabled ? -1 : i)).filter((i) => i >= 0)
+    if (enabledIndices.length === 0) return
+    const currentPos = Math.max(0, enabledIndices.indexOf(activeIndex))
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      const nextIdx = enabledIndices[(currentPos + 1) % enabledIndices.length]
+      setActiveIndex(nextIdx)
+      itemRefs.current[nextIdx]?.focus()
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      const prevIdx = enabledIndices[(currentPos - 1 + enabledIndices.length) % enabledIndices.length]
+      setActiveIndex(prevIdx)
+      itemRefs.current[prevIdx]?.focus()
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      const current = items[activeIndex]
+      if (current && !current.disabled) {
+        if (!current.href) {
+          e.preventDefault()
+          current.onSelect?.()
+          closeMenu(true)
+        }
+      }
+    }
+  }
+
+  return (
+    <>
+      <button
+        ref={anchorRef}
+        type="button"
+        aria-label={ariaLabel}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title={triggerTitle}
+        onClick={() => setOpen((prev) => !prev)}
+        className={
+          triggerClassName ??
+          'p-1 text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer'
+        }
+      >
+        {triggerContent ?? <MoreHorizontal className="w-3.5 h-3.5" />}
+      </button>
+
+      {open &&
+        typeof document !== 'undefined' &&
+        coords &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="menu"
+            aria-label={ariaLabel}
+            onKeyDown={handleMenuKeyDown}
+            style={{
+              position: 'fixed',
+              top: `${coords.top}px`,
+              left: `${coords.left}px`,
+              width: `${coords.width}px`,
+              maxHeight: `${coords.maxHeight}px`,
+              zIndex: 9999,
+            }}
+            className="overflow-y-auto rounded-md border border-slate-700 bg-slate-950 py-1 shadow-2xl text-left font-sans text-xs focus:outline-none"
+          >
+            {items.map((item, idx) => {
+              const toneClass = TONE_CLASSES[item.tone ?? 'default']
+              const baseClass = `w-full px-3 py-1.5 flex items-center gap-2 text-left transition-colors focus:bg-slate-800 focus:outline-none ${toneClass} ${
+                item.dividerBefore ? 'border-t border-slate-800/80 mt-0.5 pt-1.5' : ''
+              } ${item.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`
+
+              if (item.href && !item.disabled) {
+                return (
+                  <a
+                    key={item.id}
+                    ref={(el) => { itemRefs.current[idx] = el }}
+                    role="menuitem"
+                    tabIndex={activeIndex === idx ? 0 : -1}
+                    href={item.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      item.onSelect?.()
+                      closeMenu(false)
+                    }}
+                    className={baseClass}
+                  >
+                    {item.icon}
+                    <span className="truncate">{item.label}</span>
+                  </a>
+                )
+              }
+
+              return (
+                <button
+                  key={item.id}
+                  ref={(el) => { itemRefs.current[idx] = el }}
+                  role="menuitem"
+                  type="button"
+                  disabled={item.disabled}
+                  tabIndex={activeIndex === idx ? 0 : -1}
+                  onClick={() => {
+                    if (item.disabled) return
+                    item.onSelect?.()
+                    closeMenu(true)
+                  }}
+                  className={baseClass}
+                >
+                  {item.icon}
+                  <span className="truncate">{item.label}</span>
+                </button>
+              )
+            })}
+          </div>,
+          document.body
+        )}
+    </>
+  )
+}
