@@ -87,6 +87,11 @@ export const toCustomRegistryEntry = (c: ChainConfig): ChainRegistryEntry => {
     validateAddress: isValidEvmAddress,
     color: c.color ?? '#10B981',
     isCustom: true,
+    capabilities: {
+      feed: (c.family ?? 'evm') === 'evm',
+      history: false,
+      lookup: true,
+    },
   }
 }
 

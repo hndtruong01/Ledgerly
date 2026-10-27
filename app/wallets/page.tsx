@@ -1,7 +1,8 @@
-// app/wallets/page.tsx — Wallets management page for BIP-39 generation, import, derivation, and 15s secret reveal
+// app/wallets/page.tsx — Wallets management page with natural-language AI search, BIP-39 generation, derivation, and 15s reveal gate
 import Link from 'next/link'
 import { WalletForm } from '@/components/vault/wallet-form'
 import { VaultList } from '@/components/vault/vault-list'
+import { WalletsNlSearchCard } from '@/components/vault/wallets-nl-search-card'
 
 const WalletsPage = (): React.ReactElement => {
   return (
@@ -27,6 +28,7 @@ const WalletsPage = (): React.ReactElement => {
         </Link>
       </div>
 
+      <WalletsNlSearchCard />
       <WalletForm />
       <VaultList />
     </main>

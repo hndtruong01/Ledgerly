@@ -1,7 +1,7 @@
-// components/vault/wallet-table-row-menu.tsx — Actions menu for wallet table row using shared PortalAddressMenu
+// components/vault/wallet-table-row-menu.tsx — Actions menu for wallet table row with Pre-funding check, Exposure ledger, and PortalAddressMenu
 'use client'
 
-import { Bookmark, BookmarkCheck, Check, Copy, ExternalLink, Eye, EyeOff, GitBranchPlus, Layers, RefreshCw, Trash2 } from 'lucide-react'
+import { Bookmark, BookmarkCheck, Check, Copy, ExternalLink, Eye, EyeOff, GitBranchPlus, History, Layers, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
 import type { ChainConfig, UnifiedWalletRow } from '@/types/wallet'
 
@@ -23,11 +23,14 @@ interface WalletTableRowMenuProps {
   onToggleReveal: () => void
   onToggleTrack: () => void
   onDeleteRow: () => void
+  onPrefundingCheck?: () => void
+  onExposureLedger?: () => void
 }
 
 export const WalletTableRowMenu = ({
   row, isEvm, isChecking, entry, explorerUrl, secretKeyLabel, copied, isRevealed, isWatchlistFull,
   onCheckRow, onCopyAddress, onCheckAllChains, onDeriveNextAddress, onToggleReveal, onToggleTrack, onDeleteRow,
+  onPrefundingCheck, onExposureLedger,
 }: WalletTableRowMenuProps): React.ReactElement => {
   const items: PortalAddressMenuItem[] = [
     ...(isEvm
@@ -37,6 +40,15 @@ export const WalletTableRowMenu = ({
           icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
           tone: 'emerald' as const,
           onSelect: onCheckAllChains,
+        }]
+      : []),
+    ...(onPrefundingCheck
+      ? [{
+          id: 'prefunding-check',
+          label: 'Pre-funding check',
+          icon: <ShieldCheck className="w-3.5 h-3.5 text-cyan-400 shrink-0" />,
+          tone: 'sky' as const,
+          onSelect: onPrefundingCheck,
         }]
       : []),
     {
@@ -68,6 +80,15 @@ export const WalletTableRowMenu = ({
           icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />,
           tone: 'amber' as const,
           onSelect: onToggleReveal,
+        }]
+      : []),
+    ...(onExposureLedger && row.walletId
+      ? [{
+          id: 'exposure-ledger',
+          label: 'Exposure audit ledger',
+          icon: <History className="w-3.5 h-3.5 text-amber-400 shrink-0" />,
+          tone: 'amber' as const,
+          onSelect: onExposureLedger,
         }]
       : []),
     {
@@ -112,7 +133,7 @@ export const WalletTableRowMenu = ({
       <PortalAddressMenu
         ariaLabel={`Actions for ${row.address}`}
         items={items}
-        menuWidth={212}
+        menuWidth={216}
       />
     </div>
   )

@@ -1,294 +1,195 @@
-// components/vault/activity-network-feed-tab.tsx — Full-width Activity transfers feed scanning last N blocks (1, 5, 10, 25; default 5) using ChainRegistry endpoints and Etherscan V2 / RPC-only coverage badge
+// components/vault/activity-network-feed-tab.tsx — Activity network feed scanning last N blocks with type filter, batch resolution, and AI Explain modal
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Flame, Radio, RefreshCw } from 'lucide-react'
-import { ActivityTransferRow, type TransferRowDirection } from '@/components/vault/activity-transfer-row'
-import { type ActivityBlockDepth, type ActivityTransferItem, fetchNetworkFeedSnapshot, type NetworkFeedSnapshot } from '@/lib/activity-rpc'
+import { ChevronLeft, ChevronRight, Loader2, RefreshCw } from 'lucide-react'
+import { ActivityFeedControls, type AddressTypeFilter, type DirectionFilter } from '@/components/vault/activity-feed-controls'
+import { ActivityTransferRow } from '@/components/vault/activity-transfer-row'
+import { AiExplainModal } from '@/components/vault/ai-explain-modal'
+import { fetchBatchAddressTypes, getCachedAddressType } from '@/lib/address-type-cache'
+import { fetchNetworkFeedSnapshot, type ActivityBlockDepth, type ActivityTransferItem, type NetworkFeedSnapshot } from '@/lib/activity-rpc'
 import { getEvmRegistryChains } from '@/lib/chains/registry'
-import { ETHERSCAN_V2_FREE_TIER_CHAIN_IDS } from '@/lib/explorer-proxy'
-import { selectCustomChains, selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+import { getKnownAddressLabel } from '@/lib/known-labels'
+import { selectCustomChains, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 const POLL_INTERVAL_MS = 12_000
-const AUTO_STOP_DURATION_SEC = 300
+const AUTO_STOP_SEC = 300
 const PAGE_SIZE = 25
-const BLOCK_DEPTH_OPTIONS: ActivityBlockDepth[] = [1, 5, 10, 25]
-const MIN_VALUE_PRESETS = ['0', '0.1', '1', '10', '100', 'custom'] as const
-type MinValuePreset = (typeof MIN_VALUE_PRESETS)[number]
-type DirectionFilter = 'all' | 'in' | 'out'
 
-interface ActivityNetworkFeedTabProps {
-  onLookupAddress?: (address: string, chain: string) => void
-}
-
-export const ActivityNetworkFeedTab = ({ onLookupAddress }: ActivityNetworkFeedTabProps): React.ReactElement => {
+export const ActivityNetworkFeedTab = ({ onLookupAddress }: { onLookupAddress?: (addr: string, chain: string) => void }): React.ReactElement => {
   const wallets = useWalletStore(selectWallets)
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
   const customChains = useWalletStore(selectCustomChains)
-  const rpcUrls = useWalletStore(selectRpcUrls)
-  const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
+  const toggleTracked = useWalletStore((s) => s.toggleTrackedAddress)
 
   const [chain, setChain] = useState<string>('ethereum')
-  const [blockDepth, setBlockDepth] = useState<ActivityBlockDepth>(5)
-  const [minValuePreset, setMinValuePreset] = useState<MinValuePreset>('0')
-  const [customMinValue, setCustomMinValue] = useState<string>('0.5')
-  const [directionFilter, setDirectionFilter] = useState<DirectionFilter>('all')
+  const [depth, setDepth] = useState<ActivityBlockDepth>(5)
+  const [direction, setDirection] = useState<DirectionFilter>('all')
+  const [typeFilter, setTypeFilter] = useState<AddressTypeFilter>('all')
   const [mineOnly, setMineOnly] = useState<boolean>(false)
-  const [hideContractCalls, setHideContractCalls] = useState<boolean>(false)
-  const [addressContains, setAddressContains] = useState<string>('')
-  const [isBelow768, setIsBelow768] = useState<boolean>(false)
-  const [shortAddressesToggle, setShortAddressesToggle] = useState<boolean>(true)
+  const [hideCalls, setHideCalls] = useState<boolean>(false)
   const [page, setPage] = useState<number>(1)
-
   const [snapshot, setSnapshot] = useState<NetworkFeedSnapshot | null>(null)
   const [isLoading, setIsLoading] = useState<boolean>(false)
-  const [error, setError] = useState<string | null>(null)
-  const [toastMsg, setToastMsg] = useState<string | null>(null)
+  const [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
   const [isLive, setIsLive] = useState<boolean>(false)
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(AUTO_STOP_DURATION_SEC)
-  const [autoStoppedNotice, setAutoStoppedNotice] = useState<string | null>(null)
-  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const [secRemaining, setSecRemaining] = useState<number>(AUTO_STOP_SEC)
+  const [explainTarget, setExplainTarget] = useState<{ type: 'transaction' | 'address'; item: unknown; title: string } | null>(null)
 
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const allChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
-  const selectedChainEntry = useMemo(() => allChains.find((c) => c.id === chain) ?? allChains[0], [allChains, chain])
-  const isV2Covered = Boolean(selectedChainEntry?.chainId && ETHERSCAN_V2_FREE_TIER_CHAIN_IDS.has(selectedChainEntry.chainId))
+  const currentChain = useMemo(() => allChains.find((c) => c.id === chain) ?? allChains[0], [allChains, chain])
+  const myMap = useMemo(() => new Map([...wallets, ...trackedAddresses].map((w) => [w.address.toLowerCase(), w.label])), [wallets, trackedAddresses])
 
-  useEffect(() => {
-    const syncViewport = (): void => setIsBelow768(window.innerWidth < 768)
-    syncViewport()
-    window.addEventListener('resize', syncViewport)
-    return () => window.removeEventListener('resize', syncViewport)
-  }, [])
-
-  const myAddressLabels = useMemo(() => {
-    const m = new Map<string, string>()
-    for (const t of trackedAddresses) m.set(t.address.trim().toLowerCase(), t.label || 'Watchlist')
-    for (const w of wallets) m.set(w.address.trim().toLowerCase(), w.label || 'Wallet')
-    return m
-  }, [wallets, trackedAddresses])
-
-  const trackedAddressSet = useMemo(
-    () => new Set(trackedAddresses.filter((t) => t.tracked).map((t) => t.address.trim().toLowerCase())),
-    [trackedAddresses]
-  )
-
-  const getRowDirection = useCallback((tx: ActivityTransferItem): TransferRowDirection => {
-    const fromMine = myAddressLabels.has(tx.from.trim().toLowerCase())
-    const toMine = Boolean(tx.to && myAddressLabels.has(tx.to.trim().toLowerCase()))
-    if (fromMine && toMine) return 'SELF'
-    if (toMine) return 'IN'
-    if (fromMine) return 'OUT'
-    return 'EXTERNAL'
-  }, [myAddressLabels])
-
-  const showToast = useCallback((msg: string): void => {
-    setToastMsg(msg)
-    setTimeout(() => setToastMsg(null), 2200)
-  }, [])
-
-  const loadFeed = useCallback(async (targetChain: string, depth: ActivityBlockDepth): Promise<void> => {
-    setIsLoading(true); setError(null)
+  const loadFeed = useCallback(async (): Promise<void> => {
+    setIsLoading(true)
     try {
-      const data = await fetchNetworkFeedSnapshot({ chain: targetChain, blockDepth: depth, userRpcMap: rpcUrls })
-      setSnapshot(data)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Failed to load network feed')
-    } finally { setIsLoading(false) }
-  }, [rpcUrls])
-
-  useEffect(() => { void loadFeed(chain, blockDepth) }, [chain, blockDepth, loadFeed])
-
-  useEffect(() => {
-    const handleVisibilityChange = (): void => {
-      if (document.visibilityState === 'hidden' && isLive) {
-        setIsLive(false)
-        setAutoStoppedNotice('Live polling paused because the tab was hidden.')
-      }
+      const snap = await fetchNetworkFeedSnapshot({ chain, depth })
+      setSnapshot(snap)
+      setPage(1)
+    } finally {
+      setIsLoading(false)
     }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
-  }, [isLive])
+  }, [chain, depth])
+
+  useEffect(() => { void loadFeed() }, [loadFeed])
 
   useEffect(() => {
     if (!isLive) {
-      if (pollTimerRef.current) { clearInterval(pollTimerRef.current); pollTimerRef.current = null }
-      if (countdownTimerRef.current) { clearInterval(countdownTimerRef.current); countdownTimerRef.current = null }
+      if (timerRef.current) clearInterval(timerRef.current)
       return
     }
-    const startedMs = Date.now()
-    setSecondsRemaining(AUTO_STOP_DURATION_SEC); setAutoStoppedNotice(null)
-    pollTimerRef.current = setInterval(() => { void loadFeed(chain, blockDepth) }, POLL_INTERVAL_MS)
-    countdownTimerRef.current = setInterval(() => {
-      const left = AUTO_STOP_DURATION_SEC - Math.floor((Date.now() - startedMs) / 1000)
-      if (left <= 0) {
-        setIsLive(false); setSecondsRemaining(0)
-        setAutoStoppedNotice('Live polling automatically stopped after 5 minutes.')
-      } else { setSecondsRemaining(left) }
-    }, 1000)
-    return () => {
-      if (pollTimerRef.current) { clearInterval(pollTimerRef.current); pollTimerRef.current = null }
-      if (countdownTimerRef.current) { clearInterval(countdownTimerRef.current); countdownTimerRef.current = null }
-    }
-  }, [isLive, chain, blockDepth, loadFeed])
+    setSecRemaining(AUTO_STOP_SEC)
+    timerRef.current = setInterval(() => {
+      setSecRemaining((prev) => {
+        if (prev <= 1) { setIsLive(false); return 0 }
+        return prev - 1
+      })
+      void loadFeed()
+    }, POLL_INTERVAL_MS)
+    return () => { if (timerRef.current) clearInterval(timerRef.current) }
+  }, [isLive, loadFeed])
 
-  const minThreshold = useMemo(() => {
-    const parsed = parseFloat(minValuePreset === 'custom' ? customMinValue : minValuePreset)
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
-  }, [minValuePreset, customMinValue])
-
-  const filteredTransfers = useMemo(() => {
+  const filteredTxs = useMemo(() => {
     if (!snapshot) return []
-    const q = addressContains.trim().toLowerCase()
     return snapshot.transfers.filter((tx) => {
-      const dir = getRowDirection(tx)
-      if (mineOnly && dir === 'EXTERNAL') return false
-      if (directionFilter === 'in' && dir !== 'IN') return false
-      if (directionFilter === 'out' && dir !== 'OUT') return false
-      if (hideContractCalls && tx.txType === 'contract_call') return false
-      if (minThreshold > 0 && tx.valueEthNumeric < minThreshold) return false
-      if (q && !tx.from.toLowerCase().includes(q) && !tx.to.toLowerCase().includes(q)) return false
+      if (hideCalls && tx.txType !== 'eth_transfer') return false
+      const fromMine = myMap.has(tx.from.toLowerCase())
+      const toMine = tx.to ? myMap.has(tx.to.toLowerCase()) : false
+      if (mineOnly && !fromMine && !toMine) return false
+      if (direction === 'in' && !toMine) return false
+      if (direction === 'out' && !fromMine) return false
+      if (typeFilter !== 'all') {
+        const fromType = getCachedAddressType(chain, tx.from)
+        const toType = tx.to ? getCachedAddressType(chain, tx.to) : null
+        const fromKnown = getKnownAddressLabel(tx.from)
+        const toKnown = tx.to ? getKnownAddressLabel(tx.to) : null
+        if (typeFilter === 'eoa' && fromType !== 'eoa' && toType !== 'eoa') return false
+        if (typeFilter === 'contract' && fromType !== 'contract' && toType !== 'contract') return false
+        if (typeFilter === 'labeled' && !fromKnown && !toKnown) return false
+      }
       return true
     })
-  }, [snapshot, getRowDirection, mineOnly, directionFilter, hideContractCalls, minThreshold, addressContains])
+  }, [snapshot, hideCalls, myMap, mineOnly, direction, typeFilter, chain])
 
-  const totalPages = Math.max(1, Math.ceil(filteredTransfers.length / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const pageTransfers = useMemo(() => filteredTransfers.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filteredTransfers, safePage])
-  const formatCountdown = (sec: number): string => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
-  const effectiveShortAddresses = isBelow768 && shortAddressesToggle
+  const totalPages = Math.max(1, Math.ceil(filteredTxs.length / PAGE_SIZE))
+  const pageTxs = useMemo(() => filteredTxs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [filteredTxs, page])
 
-  const handleAddToWatchlist = (address: string): void => {
-    if (!trackedAddressSet.has(address.trim().toLowerCase())) {
-      toggleTrackedAddress({ address, label: `Feed ${address.slice(0, 6)}`, chain, derivationPath: 'watch:ActivityFeed', derivationIndex: 0, sourceWalletId: 'activity-feed' })
+  const handleCheckVisibleTypes = async (): Promise<void> => {
+    setIsCheckingTypes(true)
+    try {
+      const addrs = pageTxs.flatMap((t) => [t.from, ...(t.to ? [t.to] : [])])
+      await fetchBatchAddressTypes(chain, addrs, 25)
+      setSnapshot((s) => (s ? { ...s } : s))
+    } finally {
+      setIsCheckingTypes(false)
     }
-    showToast(`Added ${address.slice(0, 8)}… to Watchlist`)
   }
 
   return (
-    <div className="space-y-4 w-full max-w-full overflow-x-hidden">
-      {toastMsg && <div role="status" className="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-md border border-emerald-500/40 bg-slate-950 text-xs font-mono text-emerald-300 shadow-lg">{toastMsg}</div>}
+    <div className="space-y-4">
+      <ActivityFeedControls
+        chains={allChains}
+        selectedChain={chain}
+        onSelectChain={setChain}
+        currentChainEntry={currentChain}
+        blockDepth={depth}
+        onSelectBlockDepth={setDepth}
+        directionFilter={direction}
+        onSelectDirection={setDirection}
+        typeFilter={typeFilter}
+        onSelectTypeFilter={setTypeFilter}
+        mineOnly={mineOnly}
+        onToggleMineOnly={setMineOnly}
+        hideContractCalls={hideCalls}
+        onToggleHideContractCalls={setHideCalls}
+        isLive={isLive}
+        onToggleLive={() => setIsLive((v) => !v)}
+        secondsRemaining={secRemaining}
+        onCheckVisibleTypes={handleCheckVisibleTypes}
+        isCheckingTypes={isCheckingTypes}
+      />
 
-      <div className="p-3.5 sm:p-4 rounded-lg border border-slate-800 bg-slate-900/60 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <select value={chain} onChange={(e) => { setChain(e.target.value); setPage(1) }} aria-label="Select chain" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 font-mono">
-              {allChains.map((c) => {
-                const v2 = Boolean(c.chainId && ETHERSCAN_V2_FREE_TIER_CHAIN_IDS.has(c.chainId))
-                return <option key={c.id} value={c.id}>{c.name} ({c.symbol} · #{c.chainId} · {v2 ? 'Etherscan V2' : 'RPC-only'})</option>
-              })}
-            </select>
-            <span className={`px-2 py-1 rounded text-[10px] font-mono border ${isV2Covered ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300' : 'bg-amber-950/60 border-amber-500/40 text-amber-300'}`}>
-              {isV2Covered ? `Etherscan V2 (chainid=${selectedChainEntry?.chainId})` : `RPC-only (chainid=${selectedChainEntry?.chainId})`}
-            </span>
-
-            <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-300">
-              <span>Blocks:</span>
-              <select value={blockDepth} onChange={(e) => { setBlockDepth(Number(e.target.value) as ActivityBlockDepth); setPage(1) }} aria-label="Scan last N blocks" className="bg-transparent font-mono font-semibold text-sky-400 focus:outline-none cursor-pointer">
-                {BLOCK_DEPTH_OPTIONS.map((n) => <option key={n} value={n} className="bg-slate-950 text-slate-100">Last {n}</option>)}
-              </select>
-            </label>
-
-            <button type="button" disabled={isLoading} onClick={() => void loadFeed(chain, blockDepth)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded-md cursor-pointer">
-              <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isLoading ? 'animate-spin' : ''}`} /><span>{isLoading ? 'Scanning...' : 'Refresh'}</span>
-            </button>
-
-            <button type="button" onClick={() => setIsLive((prev) => !prev)} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border cursor-pointer ${isLive ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' : 'bg-slate-950 text-slate-300 border-slate-800 hover:bg-slate-800'}`}>
-              <Radio className={`w-3.5 h-3.5 ${isLive ? 'text-emerald-400 animate-pulse' : 'text-slate-500'}`} /><span>{isLive ? `Live ON (12s · ${formatCountdown(secondsRemaining)})` : 'Live Poll (12s · 5m cap)'}</span>
-            </button>
-
-            <label title="Short addresses is ON only below 768 px" className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded-md border select-none ${isBelow768 ? 'bg-slate-950 border-slate-700 text-slate-200 cursor-pointer' : 'bg-slate-950/50 border-slate-800/60 text-slate-500'}`}>
-              <input type="checkbox" checked={effectiveShortAddresses} disabled={!isBelow768} onChange={(e) => setShortAddressesToggle(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400" />
-              <span>Short addresses (&lt;768px)</span>
-            </label>
-          </div>
-
-          <div className="text-[11px] sm:text-xs font-mono text-slate-400 flex flex-wrap items-center gap-2">
-            {autoStoppedNotice && <span className="text-amber-300">{autoStoppedNotice}</span>}
-            {snapshot && (
-              <span className="truncate max-w-full">
-                Endpoint: <strong className="text-slate-200">{snapshot.endpointUsed}</strong> · Head <strong className="text-sky-400">#{snapshot.newestBlockNumber}</strong> · Requests/refresh: <strong className="text-emerald-400">{snapshot.requestCount}</strong>
-              </span>
+      <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
+        <table className="w-full text-left border-collapse min-w-[700px]">
+          <thead>
+            <tr className="border-b border-slate-800 text-[11px] font-semibold text-slate-400 bg-slate-900/80">
+              <th className="py-2.5 px-2">Age</th>
+              <th className="py-2.5 px-2">Tx Hash</th>
+              <th className="py-2.5 px-2">Dir</th>
+              <th className="py-2.5 px-2">From</th>
+              <th className="py-2.5 px-2">To</th>
+              <th className="py-2.5 px-2 text-right">Value</th>
+              <th className="py-2.5 px-2">Type</th>
+              <th className="py-2.5 px-2 text-right">Gwei</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/60">
+            {isLoading && !snapshot ? (
+              <tr><td colSpan={8} className="py-8 text-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-sky-400" />Scanning blocks...</td></tr>
+            ) : pageTxs.length === 0 ? (
+              <tr><td colSpan={8} className="py-8 text-center text-slate-400">No transfers match current filters.</td></tr>
+            ) : (
+              pageTxs.map((tx) => (
+                <ActivityTransferRow
+                  key={`${tx.hash}-${tx.from}-${tx.to}`}
+                  tx={tx}
+                  chain={chain}
+                  direction={myMap.has(tx.from.toLowerCase()) ? (tx.to && myMap.has(tx.to.toLowerCase()) ? 'SELF' : 'OUT') : (tx.to && myMap.has(tx.to.toLowerCase()) ? 'IN' : 'EXTERNAL')}
+                  fromMineLabel={myMap.get(tx.from.toLowerCase()) ?? null}
+                  toMineLabel={tx.to ? myMap.get(tx.to.toLowerCase()) ?? null : null}
+                  isFromTracked={trackedAddresses.some((t) => t.address.toLowerCase() === tx.from.toLowerCase())}
+                  isToTracked={Boolean(tx.to && trackedAddresses.some((t) => t.address.toLowerCase() === tx.to!.toLowerCase()))}
+                  shortAddressesOnNarrow={true}
+                  onCopyText={(txt) => navigator.clipboard.writeText(txt)}
+                  onAddToWatchlist={(addr) => toggleTracked(chain, addr, 'feed')}
+                  onLookupAddress={(addr) => onLookupAddress?.(addr, chain)}
+                  onExplain={setExplainTarget}
+                />
+              ))
             )}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2 pt-2.5 border-t border-slate-800/80">
-          <select value={directionFilter} onChange={(e) => { setDirectionFilter(e.target.value as DirectionFilter); setPage(1) }} aria-label="Direction filter" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 font-mono">
-            <option value="all">Direction: All</option><option value="in">Direction: In</option><option value="out">Direction: Out</option>
-          </select>
-
-          <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 cursor-pointer select-none">
-            <input type="checkbox" checked={mineOnly} onChange={(e) => { setMineOnly(e.target.checked); setPage(1) }} className="rounded border-slate-700 bg-slate-900 text-emerald-400 cursor-pointer" /><span>Mine only</span>
-          </label>
-
-          <div className="flex items-center gap-1.5">
-            <select value={minValuePreset} onChange={(e) => { setMinValuePreset(e.target.value as MinValuePreset); setPage(1) }} aria-label="Minimum value filter" className="flex-1 px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 font-mono">
-              <option value="0">Min: Any (0 {snapshot?.symbol ?? 'ETH'})</option>
-              <option value="0.1">Min: ≥ 0.1 {snapshot?.symbol ?? 'ETH'}</option>
-              <option value="1">Min: ≥ 1 {snapshot?.symbol ?? 'ETH'}</option>
-              <option value="10">Min: ≥ 10 {snapshot?.symbol ?? 'ETH'}</option>
-              <option value="100">Min: ≥ 100 {snapshot?.symbol ?? 'ETH'}</option>
-              <option value="custom">Min: Custom…</option>
-            </select>
-            {minValuePreset === 'custom' && <input type="number" min="0" step="any" value={customMinValue} onChange={(e) => { setCustomMinValue(e.target.value); setPage(1) }} placeholder="0.5" className="w-16 px-2 py-1.5 text-xs font-mono bg-slate-950 border border-sky-500/60 rounded-md text-slate-100" />}
-          </div>
-
-          <label className="inline-flex items-center gap-2 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 cursor-pointer select-none">
-            <input type="checkbox" checked={hideContractCalls} onChange={(e) => { setHideContractCalls(e.target.checked); setPage(1) }} className="rounded border-slate-700 bg-slate-900 text-sky-400 cursor-pointer" /><span>Hide contract calls</span>
-          </label>
-
-          <input type="search" value={addressContains} onChange={(e) => { setAddressContains(e.target.value); setPage(1) }} placeholder="Address contains (0x...)" className="lg:col-span-2 px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500" />
-        </div>
+          </tbody>
+        </table>
       </div>
 
-      {error && <div className="p-3 rounded-md border border-rose-500/40 bg-rose-950/30 text-xs text-rose-300 font-mono">{error}</div>}
-
-      {snapshot && (
-        <div className="rounded-lg border border-slate-800 bg-slate-950 w-full overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-slate-800 bg-slate-900/70 text-xs">
-            <div className="flex items-center gap-2 font-semibold text-slate-100">
-              <Flame className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Transfers Across Last {snapshot.scannedBlockCount} Block{snapshot.scannedBlockCount === 1 ? '' : 's'} (Full 42-Char Addresses · Sorted by Value High → Low)</span>
-            </div>
-            <span className="font-mono text-[11px] text-slate-400 tabular-nums">Showing {filteredTransfers.length} of {snapshot.transfers.length} in-memory txs</span>
-          </div>
-
-          <table className="w-full table-fixed text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-800 text-[10px] sm:text-xs font-mono text-slate-400 bg-slate-950">
-                <th className="py-2 px-1.5 sm:px-2 w-[8%]">Age</th><th className="py-2 px-1.5 sm:px-2 w-[13%]">Hash</th><th className="py-2 px-1.5 sm:px-2 w-[9%]">Direction</th>
-                <th className="py-2 px-1.5 sm:px-2 w-[21%]">From</th><th className="py-2 px-1.5 sm:px-2 w-[21%]">To</th><th className="py-2 px-1.5 sm:px-2 w-[10%] text-right">Value</th>
-                <th className="py-2 px-1.5 sm:px-2 w-[10%]">Type</th><th className="py-2 px-1.5 sm:px-2 w-[8%] text-right">Gas price</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {pageTransfers.map((tx) => {
-                const fromNorm = tx.from.trim().toLowerCase(), toNorm = tx.to.trim().toLowerCase()
-                return (
-                  <ActivityTransferRow
-                    key={tx.hash} tx={tx} chain={chain} direction={getRowDirection(tx)}
-                    fromMineLabel={myAddressLabels.get(fromNorm) ?? null} toMineLabel={toNorm ? (myAddressLabels.get(toNorm) ?? null) : null}
-                    isFromTracked={trackedAddressSet.has(fromNorm)} isToTracked={Boolean(toNorm && trackedAddressSet.has(toNorm))}
-                    shortAddressesOnNarrow={effectiveShortAddresses}
-                    onCopyText={(txt, lbl) => { void navigator.clipboard.writeText(txt); showToast(`Copied ${lbl}`) }}
-                    onAddToWatchlist={(addr) => handleAddToWatchlist(addr)}
-                    onLookupAddress={(addr) => onLookupAddress?.(addr, chain)}
-                  />
-                )
-              })}
-              {pageTransfers.length === 0 && <tr><td colSpan={8} className="py-8 text-center text-xs font-mono text-slate-500">No transfers match your current block depth and filter settings.</td></tr>}
-            </tbody>
-          </table>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-t border-slate-800 bg-slate-950/80 text-xs text-slate-400 font-mono">
-            <span>Page <strong className="text-slate-200">{safePage}</strong> of <strong className="text-slate-200">{totalPages}</strong> ({PAGE_SIZE}/page)</span>
-            <div className="flex items-center gap-2">
-              <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
-              <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
-            </div>
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between text-xs text-slate-400 px-1">
+          <span>Page {page} of {totalPages} ({filteredTxs.length} transfers)</span>
+          <div className="flex items-center gap-1.5">
+            <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1} className="p-1 rounded bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
+            <button type="button" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page === totalPages} className="p-1 rounded bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronRight className="w-4 h-4" /></button>
           </div>
         </div>
+      )}
+
+      {explainTarget && (
+        <AiExplainModal
+          isOpen={true}
+          onClose={() => setExplainTarget(null)}
+          targetType={explainTarget.type}
+          targetData={explainTarget.item}
+          title={explainTarget.title}
+        />
       )}
     </div>
   )
