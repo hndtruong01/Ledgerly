@@ -1,0 +1,133 @@
+// lib/bulk-sync-client.ts — Chunked bulk client (200 items/request) for /api/addresses/bulk and /api/secrets/bulk with progress reporting
+import type { BitcoinAddressType } from '@/lib/btc'
+import { ensureActiveSession } from '@/lib/secret-client'
+import type { ChainFamily } from '@/types/wallet'
+
+export const BULK_CHUNK_SIZE = 200
+
+export interface BulkWalletSaveItem {
+  id: string
+  label: string
+  chain: string
+  family: ChainFamily
+  address: string
+  batchId?: string
+  tracked?: boolean
+  type: 'watch' | 'seed' | 'key'
+  secretType?: 'seed' | 'key' | 'wif'
+  secret?: string
+  addressType?: BitcoinAddressType
+  derivationPath?: string
+  tags?: string[]
+  note?: string
+}
+
+export interface BulkSaveProgress {
+  processed: number
+  total: number
+  succeeded: number
+  failed: number
+  failures: Array<{ address?: string; error: string }>
+}
+
+export const saveWalletsChunkedBulk = async (
+  items: readonly BulkWalletSaveItem[],
+  onProgress?: (progress: BulkSaveProgress) => void
+): Promise<BulkSaveProgress> => {
+  const total = items.length
+  const state: BulkSaveProgress = { processed: 0, total, succeeded: 0, failed: 0, failures: [] }
+  if (total === 0) {
+    onProgress?.(state)
+    return state
+  }
+
+  await ensureActiveSession()
+
+  for (let offset = 0; offset < total; offset += BULK_CHUNK_SIZE) {
+    const chunk = items.slice(offset, offset + BULK_CHUNK_SIZE)
+    const addressPayload = chunk.map((it) => ({
+      id: it.id,
+      label: it.label,
+      chain: it.chain,
+      chainFamily: it.family,
+      address: it.address,
+      batchId: it.batchId,
+      tracked: Boolean(it.tracked),
+      type: it.type,
+      ...(it.tags ? { tags: it.tags } : {}),
+      ...(it.note ? { note: it.note } : {}),
+    }))
+
+    const secretChunk = chunk.filter((it) => Boolean(it.secret && it.secretType))
+    const secretPayload = secretChunk.map((it) => ({
+      walletId: it.id,
+      address: it.address,
+      expectedAddress: it.address,
+      chain: it.chain,
+      family: it.family,
+      chainFamily: it.family,
+      addressType: it.addressType,
+      derivationPath: it.derivationPath,
+      type: it.secretType ?? 'seed',
+      secret: it.secret ?? '',
+    }))
+
+    try {
+      const addrRes = await fetch('/api/addresses/bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ items: addressPayload }),
+      })
+      const addrData = (await addrRes.json()) as {
+        succeededCount?: number
+        failedCount?: number
+        failures?: Array<{ address?: string; error: string }>
+        error?: string
+      }
+
+      if (!addrRes.ok) {
+        state.failed += chunk.length
+        state.failures.push({ error: addrData.error ?? `Address bulk HTTP ${addrRes.status}` })
+      } else {
+        let chunkSucceeded = addrData.succeededCount ?? chunk.length
+        let chunkFailed = addrData.failedCount ?? 0
+        if (addrData.failures?.length) state.failures.push(...addrData.failures)
+
+        if (secretPayload.length > 0) {
+          const secRes = await fetch('/api/secrets/bulk', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ items: secretPayload }),
+          })
+          const secData = (await secRes.json()) as {
+            succeededCount?: number
+            failedCount?: number
+            failures?: Array<{ address?: string; error: string }>
+            error?: string
+          }
+          if (!secRes.ok) {
+            chunkFailed += secretPayload.length
+            chunkSucceeded = Math.max(0, chunkSucceeded - secretPayload.length)
+            state.failures.push({ error: secData.error ?? `Secret bulk HTTP ${secRes.status}` })
+          } else if (secData.failedCount && secData.failedCount > 0) {
+            chunkFailed += secData.failedCount
+            chunkSucceeded = Math.max(0, chunkSucceeded - secData.failedCount)
+            if (secData.failures?.length) state.failures.push(...secData.failures)
+          }
+        }
+        state.succeeded += chunkSucceeded
+        state.failed += chunkFailed
+      }
+    } catch (err: unknown) {
+      state.failed += chunk.length
+      state.failures.push({ error: err instanceof Error ? err.message : 'Network error during bulk save' })
+    }
+
+    state.processed = Math.min(total, offset + chunk.length)
+    onProgress?.({ ...state, failures: [...state.failures] })
+  }
+
+  return state
+}

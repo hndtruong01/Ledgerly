@@ -3,8 +3,11 @@
 
 import { useState } from 'react'
 import { AlertTriangle, Download, Upload } from 'lucide-react'
+import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { downloadVaultBackupFile, parseAndValidateBackup } from '@/lib/backup'
-import { DEFAULT_VAULT_PASSWORD, useWalletStore } from '@/store/wallets'
+import { isValidWif } from '@/lib/btc'
+import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
+import { DEFAULT_VAULT_PASSWORD, getLocalSecretForWallet, useWalletStore } from '@/store/wallets'
 import type { BackupPreviewSummary, VaultBackupPayload } from '@/types/wallet'
 
 export const BackupPanel = (): React.ReactElement => {
@@ -24,6 +27,7 @@ export const BackupPanel = (): React.ReactElement => {
   const [masterPassword, setMasterPassword] = useState<string>('')
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
   const [isRestoring, setIsRestoring] = useState<boolean>(false)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
 
   const isVaultOff = vaultVerifier === null
 
@@ -69,12 +73,27 @@ export const BackupPanel = (): React.ReactElement => {
     if (!preview) return
     const passwordToUse = masterPassword.trim() || (preview.summary.isVaultUnprotected ? DEFAULT_VAULT_PASSWORD : '')
     if (!passwordToUse) return
-    setIsRestoring(true); setFeedback(null)
+    setIsRestoring(true); setFeedback(null); setBulkProgress(null)
     try {
       await importBackup(preview.payload, importMode, passwordToUse)
+      const currentWallets = useWalletStore.getState().wallets
+      const bulkItems: BulkWalletSaveItem[] = []
+      for (const w of currentWallets) {
+        const plain = await getLocalSecretForWallet(w.id)
+        const isWif = w.chainFamily === 'bitcoin' && plain && isValidWif(plain)
+        bulkItems.push({
+          id: w.id, label: w.label, chain: w.chain, family: w.chainFamily, address: w.address,
+          batchId: w.batchId, tracked: false, type: w.type,
+          ...(plain ? { secretType: w.type === 'key' ? (isWif ? 'wif' : 'key') : 'seed', secret: plain } : {}),
+          addressType: w.addressType, derivationPath: w.derivationPath,
+        })
+      }
+      if (bulkItems.length > 0) {
+        await saveWalletsChunkedBulk(bulkItems, setBulkProgress)
+      }
       setFeedback({
         type: 'ok',
-        text: `Backup restored (${importMode.toUpperCase()} mode: ${preview.summary.seedWalletCount} seed, ${preview.summary.keyWalletCount} key wallets).`,
+        text: `Backup restored & synced in chunks (${importMode.toUpperCase()} mode: ${preview.summary.seedWalletCount} seed, ${preview.summary.keyWalletCount} key wallets).`,
       })
       setMasterPassword(''); setPreview(null); setRawImportText('')
     } catch (err: unknown) {
@@ -103,6 +122,8 @@ export const BackupPanel = (): React.ReactElement => {
           <span>Export Backup JSON</span>
         </button>
       </div>
+
+      <BulkSaveProgressBar progress={bulkProgress} label="Import Backup Bulk Sync" />
 
       {isVaultOff && (
         <div role="alert" className="flex items-start gap-2.5 p-3.5 rounded-md border border-rose-500/70 bg-rose-950/50 text-xs text-rose-200">

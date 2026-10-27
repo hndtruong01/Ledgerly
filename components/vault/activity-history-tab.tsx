@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Copy, Download, ExternalLink, History, PlusCircle, RefreshCw } from 'lucide-react'
 import { ActivityCounterpartiesPanel } from '@/components/vault/activity-counterparties-panel'
+import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import {
   type AddressHistorySnapshot,
   buildCounterpartiesRanking,
@@ -350,7 +351,11 @@ export const ActivityHistoryTab = (): React.ReactElement => {
                         <Copy className="w-3 h-3" />
                       </button>
                     </div>
-                    {cpMine && <span className="mt-1 inline-block px-1.5 py-0.5 rounded text-[9px] font-sans font-semibold bg-amber-500/20 text-amber-300">Mine · {cpMine}</span>}
+                    {cpMine ? (
+                      <span className="mt-1 inline-block px-1.5 py-0.5 rounded text-[9px] font-sans font-semibold bg-amber-500/20 text-amber-300">Mine · {cpMine}</span>
+                    ) : (
+                      <div className="mt-1"><LookalikeBadge address={tx.counterparty} /></div>
+                    )}
                   </td>
                   <td className="py-2 px-2 text-right font-semibold text-emerald-300 tabular-nums align-top">
                     {tx.valueFormatted} <span className="text-slate-400 font-normal">{tx.symbol}</span>

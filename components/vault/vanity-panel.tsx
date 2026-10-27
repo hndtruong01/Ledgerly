@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Cloud, CloudOff, History, Play, RefreshCw, RotateCcw, Sparkles, Square } from 'lucide-react'
 import { AutostartCountdownBanner } from '@/components/vault/autostart-countdown-banner'
+import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vault/vanity-activity-log'
 import { VanityBenchmarkPanel } from '@/components/vault/vanity-benchmark-panel'
 import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
@@ -15,8 +16,7 @@ import { VanitySafeguardsBar } from '@/components/vault/vanity-safeguards-bar'
 import { VanityStatsCard } from '@/components/vault/vanity-stats-card'
 import { VanityWordToHex } from '@/components/vault/vanity-word-to-hex'
 import { acquireWakeLock, AutoSaveQueueManager, parseAutostartQueryParams, readAllowLinkAutostart, readStoredPref, VANITY_AUTO_SAVE_KEY, writeStoredPref, type MatchSyncStatus } from '@/lib/autostart-manager'
-import { postRemoteSecret } from '@/lib/secret-client'
-import { postRemoteAddress } from '@/lib/sync'
+import { saveWalletsChunkedBulk, type BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, verifyAndFormatMatch, type VanityPatternInput, type VanityPerPatternCounters, type VanityStopMode, type VanityStopReason } from '@/lib/vanity'
 import { createVanityWorkerPool, runVanityBenchmark } from '@/lib/vanity-pool'
 import { clearInProgressVanityRun, loadVanityHistory, loadVanityPresets, saveInProgressVanityRun, saveVanityHistory, saveVanityPresets, type SavedVanityPreset, type VanityRunHistoryEntry, type VanitySyncStatus } from '@/lib/vanity-presets'
@@ -45,6 +45,7 @@ export const VanityPanel = (): React.ReactElement => {
     return readStoredPref(VANITY_AUTO_SAVE_KEY, false)
   })
   const [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const [autostartQuery, setAutostartQuery] = useState<{ requested: boolean; delay: number; allowed: boolean }>(() => {
     if (typeof window === 'undefined') return { requested: false, delay: 30, allowed: false }
     const q = parseAutostartQueryParams(new URLSearchParams(window.location.search))
@@ -110,7 +111,7 @@ export const VanityPanel = (): React.ReactElement => {
   const handleStart = (): void => {
     if (!validation.valid || startBlocked) return
     handleStopAll(); seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; patternStatsRef.current = {}; autoSaveQueueRef.current.resetRun()
-    setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setResults([]); setLogLines([]); setBestMatch(null); setNearMissCount(0); setPatternStats({}); setAutoSaveCapped(false); setStatus('running')
+    setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setResults([]); setLogLines([]); setBestMatch(null); setNearMissCount(0); setPatternStats({}); setAutoSaveCapped(false); setBulkProgress(null); setStatus('running')
     void acquireWakeLock().then((rel) => { wakeLockReleaseRef.current = rel })
     const baseRun = { id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, timestamp: new Date().toISOString(), patterns: [...patterns], patternSummary: validation.compiledPatterns.map((c) => c.label).join(' | '), mode: Array.from(new Set(validation.compiledPatterns.map((c) => c.mode))).join(', '), workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: 0, durationMs: 0, speed: effectiveSpeed, matchCount: 0 }
     activeRunRef.current = baseRun; saveInProgressVanityRun(baseRun)
@@ -145,14 +146,13 @@ export const VanityPanel = (): React.ReactElement => {
             autoSaveQueueRef.current.markSeen(keyLower); initialSyncStatus = 'Pending'
             void (async () => {
               try {
-                await useWalletStore.getState().addWallet({ label: `Vanity-${matchedPattern}`, labelPrefix: 'Vanity', batchId: baseRun.id, index: seenMatchesRef.current.size, batchTag: 'Vanity', chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey })
-                try {
-                  await Promise.all([
-                    postRemoteAddress({ id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', address: verified, type: 'key', tracked: false }),
-                    postRemoteSecret({ walletId: matchId, type: 'key', secret: privateKey, expectedAddress: verified, chainFamily: 'evm', derivationPath: 'vanity/secp256k1' }),
-                  ])
+                await useWalletStore.getState().addWallet({ id: matchId, label: `Vanity-${matchedPattern}`, labelPrefix: 'Vanity', batchId: baseRun.id, index: seenMatchesRef.current.size, batchTag: 'Vanity', chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey, skipRemoteSync: true })
+                const prog = await saveWalletsChunkedBulk([
+                  { id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: privateKey, derivationPath: 'vanity/secp256k1' },
+                ], setBulkProgress)
+                if (prog.failed === 0) {
                   setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Saved' } : r))
-                } catch {
+                } else {
                   autoSaveQueueRef.current.enqueueRetry({ id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', address: verified })
                   setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Pending' } : r))
                 }
@@ -175,6 +175,7 @@ export const VanityPanel = (): React.ReactElement => {
     <div className="space-y-5">
       <AutostartCountdownBanner isAutostartRequested={autostartQuery.requested} delaySeconds={autostartQuery.delay} isAllowed={autostartQuery.allowed} isRunning={status === 'running'} onStartNow={handleStart} onCancel={() => setAutostartQuery((p) => ({ ...p, requested: false }))} />
       <VanityLinkBar shareState={shareState} savedPresets={presets} onApplyParsedUrl={(p) => { if (p.patterns?.length) applyPatternsChange(p.patterns); if (p.workerCount) setWorkerCount(p.workerCount); if (p.stopMode) setStopMode(p.stopMode); if (p.targetMatches) setTargetMatches(p.targetMatches); if (p.maxRunMinutes) setMaxRunMinutes(p.maxRunMinutes); if (p.maxAttemptsCap) setMaxAttemptsCap(p.maxAttemptsCap) }} />
+      <BulkSaveProgressBar progress={bulkProgress} label="Vanity Auto-Save Bulk Sync" />
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
         <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-1 gap-1">
           <button type="button" onClick={() => setActiveTab('generator')} className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${activeTab === 'generator' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}><Sparkles className="w-3.5 h-3.5 inline mr-1" />Vanity</button>
@@ -200,7 +201,7 @@ export const VanityPanel = (): React.ReactElement => {
               <div className="flex items-center gap-2">
                 <button type="button" disabled={!validation.valid || status === 'running' || isBenchmarking || startBlocked} onClick={handleStart} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 rounded-lg hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start</span></button>
                 <button type="button" disabled={status !== 'running'} onClick={handleStopAll} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-700 rounded-lg hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Square className="w-3.5 h-3.5 text-amber-400" /><span>Stop</span></button>
-                <button type="button" onClick={() => { handleStopAll(); seenMatchesRef.current.clear(); setStopReason(null); setAttempts(0); setElapsedMs(0); setResults([]); setStatus('idle') }} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border border-slate-800 rounded-lg hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /><span>Reset</span></button>
+                <button type="button" onClick={() => { handleStopAll(); seenMatchesRef.current.clear(); setStopReason(null); setAttempts(0); setElapsedMs(0); setResults([]); setBulkProgress(null); setStatus('idle') }} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border border-slate-800 rounded-lg hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /><span>Reset</span></button>
               </div>
               <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-950 text-xs text-slate-300 cursor-pointer select-none"><input type="checkbox" checked={autoSaveMatches} onChange={(e) => handleToggleAutoSave(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400 cursor-pointer" /><span>Save matches automatically</span></label>
             </div>

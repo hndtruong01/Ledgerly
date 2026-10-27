@@ -3,9 +3,11 @@
 
 import { useEffect, useState } from 'react'
 import { KeyRound, Plus, RefreshCw } from 'lucide-react'
+import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { EphemeralSecretReveal } from '@/components/vault/secret-reveal-modal'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { generate, getWordCount, normalizeMnemonic, validate } from '@/lib/bip39'
+import { saveWalletsChunkedBulk, type BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { DEFAULT_DERIVATION_PATH, previewDerivation } from '@/lib/derive'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
 import { useWalletStore } from '@/store/wallets'
@@ -22,6 +24,7 @@ export const WalletForm = (): React.ReactElement => {
   const [chain, setChain] = useState<SupportedChain>('ethereum')
   const [derivationPath, setDerivationPath] = useState<string>(DEFAULT_DERIVATION_PATH)
   const [isSaving, setIsSaving] = useState<boolean>(false)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const [formMessage, setFormMessage] = useState<{ text: string; isError?: boolean } | null>(null)
 
   useEffect(() => {
@@ -55,16 +58,19 @@ export const WalletForm = (): React.ReactElement => {
     const prefix = label.trim().replace(/[-_\s]+$/, '') || (mode === 'import' ? 'Import-Seed' : 'Seed-Vault')
     const batchId = createBatchId()
     const canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1)
-    setIsSaving(true)
+    setIsSaving(true); setBulkProgress(null)
     try {
-      await addWallet({
+      const created = await addWallet({
         label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix,
         chain, address: derivation.address, derivationPath: derivation.derivationPath,
-        type: 'seed', seedPhrase: normalizedPhrase, secret: normalizedPhrase,
+        type: 'seed', seedPhrase: normalizedPhrase, secret: normalizedPhrase, skipRemoteSync: true,
       })
+      await saveWalletsChunkedBulk([
+        { id: created.id, label: created.label, chain, family: 'evm', address: derivation.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: normalizedPhrase, derivationPath: derivation.derivationPath },
+      ], setBulkProgress)
       setLabel('')
       setMnemonic(mode === 'generate' ? generate(wordCount) : '')
-      setFormMessage({ text: `Saved ${canonicalLabel} · Encrypted locally on this device.` })
+      setFormMessage({ text: `Saved ${canonicalLabel} · Encrypted locally & synced via bulk API.` })
       setTimeout(() => setFormMessage(null), 4000)
     } catch (err: unknown) {
       setFormMessage({ text: err instanceof Error ? err.message : 'Failed to save encrypted wallet', isError: true })
@@ -75,6 +81,7 @@ export const WalletForm = (): React.ReactElement => {
 
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-6">
+      <BulkSaveProgressBar progress={bulkProgress} label="Seed Import/Provision Sync" />
       <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-800">
         <div>
           <h2 className="text-lg font-semibold text-slate-100">Provision or Import HD Seed Wallet</h2>

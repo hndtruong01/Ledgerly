@@ -1,10 +1,12 @@
-// components/layout/header.tsx — Top navigation bar with Home, Wallets, Activity, Wordlist, Recover, Vanity, Settings, ETH price chip, and manual Sync
+// components/layout/header.tsx — Top navigation bar with Home, Wallets, Activity, Approvals, Send, Wordlist, Vanity, Settings, Gas chip, Ctrl+K, and Sync
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { CloudOff, RefreshCw, TrendingUp } from 'lucide-react'
+import { CommandPalette } from '@/components/layout/command-palette'
+import { HeaderGasChip } from '@/components/layout/header-gas-chip'
 import { fetchMarketDataClient, formatUsdPrice, subscribeMarketSnapshot } from '@/lib/market-client'
 import { useWalletStore } from '@/store/wallets'
 
@@ -36,15 +38,17 @@ export const Header = (): React.ReactElement => {
   const navItems: Array<{ label: string; href: string; active: boolean }> = [
     { label: 'Home', href: '/', active: pathname === '/' },
     { label: 'Wallets', href: '/wallets', active: pathname.startsWith('/wallets') },
+    { label: 'Balances', href: '/balances', active: pathname.startsWith('/balances') },
     { label: 'Activity', href: '/activity', active: pathname.startsWith('/activity') },
+    { label: 'Approvals', href: '/approvals', active: pathname.startsWith('/approvals') },
+    { label: 'Send', href: '/send', active: pathname.startsWith('/send') },
     { label: 'Wordlist', href: '/wordlist', active: pathname.startsWith('/wordlist') },
-    { label: 'Recover', href: '/recover', active: pathname.startsWith('/recover') },
     { label: 'Vanity', href: '/vanity', active: pathname.startsWith('/vanity') },
     { label: 'Settings', href: '/settings', active: pathname.startsWith('/settings') },
   ]
 
   return (
-    <header className="flex items-center justify-between gap-4 sm:gap-6 px-4 sm:px-6 py-3.5 border-b border-slate-800 bg-slate-950/90 backdrop-blur-sm sticky top-0 z-30">
+    <header className="flex items-center justify-between gap-3 sm:gap-5 px-4 sm:px-6 py-3.5 border-b border-slate-800 bg-slate-950/90 backdrop-blur-sm sticky top-0 z-30">
       <Link
         href="/"
         className="text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0"
@@ -52,7 +56,7 @@ export const Header = (): React.ReactElement => {
         Ledgerly
       </Link>
 
-      <nav className="flex items-center gap-4 sm:gap-6 text-xs sm:text-sm font-medium text-slate-400 overflow-x-auto">
+      <nav className="flex items-center gap-3.5 sm:gap-5 text-xs sm:text-sm font-medium text-slate-400 overflow-x-auto">
         {navItems.map((item) => (
           <Link
             key={item.href}
@@ -68,12 +72,15 @@ export const Header = (): React.ReactElement => {
         ))}
       </nav>
 
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
+        <CommandPalette />
+        <HeaderGasChip />
+
         {ethTicker && (
           <Link
             href="/"
             title="Live ETH/USDT market price"
-            className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums hover:border-slate-700"
+            className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums hover:border-slate-700"
           >
             <TrendingUp className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span className="text-slate-300 font-semibold">ETH</span>
@@ -90,7 +97,7 @@ export const Header = (): React.ReactElement => {
             title={syncError ?? 'API unreachable; using localStorage offline cache'}
           >
             <CloudOff className="w-3.5 h-3.5" />
-            <span>Offline Cache</span>
+            <span>Offline</span>
           </span>
         )}
 

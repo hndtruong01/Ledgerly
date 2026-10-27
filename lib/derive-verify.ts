@@ -32,22 +32,22 @@ export const rederiveAddressFromServerSecret = (
     if (chainFamily === 'bitcoin') {
       if (type === 'seed') {
         const path = derivationPath || (addressType === 'p2tr' ? "m/86'/0'/0'/0/0" : addressType === 'p2pkh' ? "m/44'/0'/0'/0/0" : addressType === 'p2sh-p2wpkh' ? "m/49'/0'/0'/0/0" : "m/84'/0'/0'/0/0")
-        return deriveBitcoinFromMnemonic(cleanSecret, path, addressType).address
+        return deriveBitcoinFromMnemonic(cleanSecret, { addressType, pathTemplate: path }).address
       }
       if (isValidWif(cleanSecret)) {
-        const decoded = decodeWif(cleanSecret)
-        return addressFromPrivateKeyBytes(decoded.privateKey, addressType)
+        const privBytes = decodeWif(cleanSecret)
+        return addressFromPrivateKeyBytes(privBytes, addressType).address
       }
       const cleanHex = cleanSecret.toLowerCase().replace(/^0x/, '')
       if (/^[0-9a-f]{64}$/.test(cleanHex)) {
-        return addressFromPrivateKeyBytes(hexToBytes(cleanHex), addressType)
+        return addressFromPrivateKeyBytes(hexToBytes(cleanHex), addressType).address
       }
       return null
     }
 
     if (chainFamily === 'solana') {
       if (type === 'seed') {
-        return deriveSolanaFromMnemonic(cleanSecret, derivationPath).address
+        return deriveSolanaFromMnemonic(cleanSecret, { path: derivationPath }).address
       }
       if (isValidSolanaSecret(cleanSecret)) {
         return solanaAccountFromSecret(cleanSecret).address
@@ -57,7 +57,7 @@ export const rederiveAddressFromServerSecret = (
 
     if (chainFamily === 'tron') {
       if (type === 'seed') {
-        return deriveTronFromMnemonic(cleanSecret, derivationPath).address
+        return deriveTronFromMnemonic(cleanSecret, { path: derivationPath }).address
       }
       const cleanHex = cleanSecret.toLowerCase().replace(/^0x/, '')
       if (/^[0-9a-f]{64}$/.test(cleanHex)) {

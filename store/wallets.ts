@@ -119,8 +119,12 @@ export const useWalletStore = create<WalletStoreState>()(
 
       uploadLocalAddressesOnce: async (): Promise<void> => {
         const { wallets, trackedAddresses } = get()
-        const allItems = [...wallets.map((w) => ({ id: w.id, label: w.label, chain: w.chain, address: w.address, tracked: false, balance: w.balance ?? null })), ...trackedAddresses.map((t) => ({ id: t.id, label: t.label, chain: t.chain, address: t.address, tracked: t.tracked, balance: t.balance ?? null }))]
-        await Promise.all(allItems.map(async (item) => { const { requestBodyJson } = await postRemoteAddress(item); set({ lastPostBodyLog: requestBodyJson }) })); set({ hasUploadedInitialLocal: true })
+        const allItems = [...wallets.map((w) => ({ id: w.id, label: w.label, chain: w.chain, chainFamily: w.chainFamily, address: w.address, batchId: w.batchId, tracked: false, type: w.type, balance: w.balance ?? null })), ...trackedAddresses.map((t) => ({ id: t.id, label: t.label, chain: t.chain, chainFamily: t.chainFamily, address: t.address, tracked: t.tracked, type: 'watch' as const, balance: t.balance ?? null }))]
+        for (let i = 0; i < allItems.length; i += 200) {
+          const chunk = allItems.slice(i, i + 200)
+          await fetch('/api/addresses/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ items: chunk }) }).catch(() => {})
+        }
+        set({ hasUploadedInitialLocal: true })
       },
 
       syncWithMongo: async (): Promise<void> => {
@@ -183,6 +187,7 @@ export const useWalletStore = create<WalletStoreState>()(
           const mergedTags = mergeTags(existingW.tags, input.tags)
           const encryptedRecord: EncryptedSecretRecord = await encryptSecret(canonicalSecret, activeMasterPassword)
           inMemorySecretMap.set(existingW.id, buildSecretPayload(existingW.id, canonicalSecret, wType, chainFamily))
+          const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType)
 
           const updated: Wallet = {
             ...existingW,
@@ -197,8 +202,10 @@ export const useWalletStore = create<WalletStoreState>()(
             wallets: state.wallets.map((w) => (w.id === existingW.id ? updated : w)),
             encryptedSecrets: { ...state.encryptedSecrets, [existingW.id]: encryptedRecord },
           }))
-          void postRemoteAddress({ id: updated.id, label: updated.label, chain: updated.chain, address: updated.address, tracked: false, balance: updated.balance ?? null }).catch(() => {})
-          void postRemoteSecret({ walletId: existingW.id, type: wType === 'key' ? (chainFamily === 'bitcoin' && isValidWif(canonicalSecret) ? 'wif' : 'key') : 'seed', secret: canonicalSecret, expectedAddress: cleanAddress, chainFamily, addressType, derivationPath: input.derivationPath?.trim() || defaultPath }).catch(() => {})
+          if (!input.skipRemoteSync) {
+            void postRemoteAddress({ id: updated.id, label: updated.label, chain: updated.chain, address: updated.address, tracked: false, balance: updated.balance ?? null }).catch(() => {})
+            void postRemoteSecret({ walletId: existingW.id, type: wType === 'key' ? (chainFamily === 'bitcoin' && isValidWif(canonicalSecret) ? 'wif' : 'key') : 'seed', secret: canonicalSecret, expectedAddress: cleanAddress, chainFamily, addressType, derivationPath: input.derivationPath?.trim() || defaultPath }).catch(() => {})
+          }
           return updated
         }
 
@@ -228,12 +235,14 @@ export const useWalletStore = create<WalletStoreState>()(
           lastPostBodyLog: buildSafeAddressPostBody({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null }),
         }))
 
-        try {
-          await postRemoteAddress({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null })
-          void postRemoteSecret({ walletId: newWallet.id, type: wType === 'key' ? (chainFamily === 'bitcoin' && isValidWif(canonicalSecret) ? 'wif' : 'key') : 'seed', secret: canonicalSecret, expectedAddress: cleanAddress, chainFamily, addressType, derivationPath: input.derivationPath?.trim() || defaultPath }).catch(() => {})
-          recordLastSyncAt()
-          set({ syncStatus: 'online', syncError: null })
-        } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Write-through failed' }) }
+        if (!input.skipRemoteSync) {
+          try {
+            await postRemoteAddress({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, tracked: false, balance: newWallet.balance ?? null })
+            void postRemoteSecret({ walletId: newWallet.id, type: wType === 'key' ? (chainFamily === 'bitcoin' && isValidWif(canonicalSecret) ? 'wif' : 'key') : 'seed', secret: canonicalSecret, expectedAddress: cleanAddress, chainFamily, addressType, derivationPath: input.derivationPath?.trim() || defaultPath }).catch(() => {})
+            recordLastSyncAt()
+            set({ syncStatus: 'online', syncError: null })
+          } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Write-through failed' }) }
+        }
         return newWallet
       },
 

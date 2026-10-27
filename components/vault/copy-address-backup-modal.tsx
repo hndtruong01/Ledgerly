@@ -1,7 +1,10 @@
 // components/vault/copy-address-backup-modal.tsx — Notice modal opened on Copy address ("Back up this secret before sending funds") with Export backup and Verified restore tick
 'use client'
 
-import { AlertTriangle, CheckCircle2, Copy, Download, Info, ShieldCheck, X } from 'lucide-react'
+import { useState } from 'react'
+import { AlertTriangle, CheckCircle2, Copy, Download, Info, QrCode, ShieldCheck, X } from 'lucide-react'
+import { LookalikeBadge } from '@/components/vault/lookalike-badge'
+import { QrCodeDialog } from '@/components/vault/qr-code-dialog'
 import type { UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 
 interface CopyAddressBackupModalProps {
@@ -17,6 +20,7 @@ export const CopyAddressBackupModal = ({
   onExportBackup,
   onToggleVerifiedRestore,
 }: CopyAddressBackupModalProps): React.ReactElement | null => {
+  const [showQr, setShowQr] = useState<boolean>(false)
   if (!row) return null
 
   const isBackedUp = Boolean(row.exportedAt)
@@ -28,6 +32,14 @@ export const CopyAddressBackupModal = ({
       aria-modal="true"
       aria-labelledby="copy-backup-notice-title"
     >
+      {showQr && (
+        <QrCodeDialog
+          address={row.address}
+          label={row.label}
+          chain={row.chain}
+          onClose={() => setShowQr(false)}
+        />
+      )}
       <div className="w-full max-w-md rounded-lg border border-amber-500/60 bg-slate-900 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800 bg-slate-950">
           <div className="flex items-center gap-2">
@@ -47,10 +59,21 @@ export const CopyAddressBackupModal = ({
         </div>
 
         <div className="p-5 space-y-4 text-xs">
-          <div className="flex items-center gap-2 p-2.5 rounded border border-emerald-500/40 bg-emerald-950/25 text-emerald-300 font-mono">
-            <Copy className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span className="truncate">Address copied: {row.address}</span>
+          <div className="flex items-center justify-between gap-2 p-2.5 rounded border border-emerald-500/40 bg-emerald-950/25 text-emerald-300 font-mono">
+            <div className="flex items-center gap-2 min-w-0">
+              <Copy className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span className="truncate">Address copied: {row.address}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowQr(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-700 text-sky-300 hover:bg-slate-800 cursor-pointer shrink-0 font-sans"
+            >
+              <QrCode className="w-3 h-3" />
+              <span>QR</span>
+            </button>
           </div>
+          <LookalikeBadge address={row.address} />
 
           {row.chainFamily === 'evm' && (
             <div className="flex items-start gap-2 p-2.5 rounded border border-sky-500/40 bg-sky-950/40 text-sky-200">

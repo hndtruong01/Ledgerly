@@ -3,14 +3,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, CheckCircle2, PlusCircle, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popover'
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
+import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
-import { patchRemoteAddress } from '@/lib/sync'
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
 
@@ -48,6 +49,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
   const [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false)
   const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining())
   const [statusNote, setStatusNote] = useState<string | null>(null)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const [toolbarHeight, setToolbarHeight] = useState<number>(64)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
 
@@ -126,6 +128,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
     const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Vanity'
     const batchId = createBatchId()
     let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - trackedAddresses.filter((t) => t.tracked).length), trackedAdded = 0
+    const bulkItems: BulkWalletSaveItem[] = []
     try {
       for (let i = 0; i < picked.length; i += 1) {
         const item = picked[i], snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
@@ -133,14 +136,19 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
         const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, batchId, i + 1)
         const created = await addWallet({
           label: canonicalLabel, labelPrefix: cleanPrefix, batchId, index: i + 1, batchTag: cleanPrefix,
-          chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap,
+          chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap, skipRemoteSync: true,
         })
+        let shouldTrack = false
         if (addToWatchlist && slotsLeft > 0) {
-          slotsLeft -= 1; trackedAdded += 1
+          slotsLeft -= 1; trackedAdded += 1; shouldTrack = true
           toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id })
-          void patchRemoteAddress({ id: created.id, tracked: true }).catch(() => {})
         }
+        bulkItems.push({
+          id: created.id, label: created.label, chain, family: 'evm', address: item.address,
+          batchId, tracked: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1',
+        })
       }
+      await saveWalletsChunkedBulk(bulkItems, setBulkProgress)
       setStatusNote(addToWatchlist ? `Saved ${picked.length} & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s)`)
     } catch (err: unknown) {
       setStatusNote(err instanceof Error ? err.message : 'Failed to save vanity wallet')
@@ -155,6 +163,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
 
   return (
     <section style={{ ['--vanity-toolbar-h' as string]: `${toolbarHeight}px` }} className="border border-slate-800 bg-slate-900/60 rounded-lg">
+      {bulkProgress && <div className="p-3 border-b border-slate-800"><BulkSaveProgressBar progress={bulkProgress} label="Vanity Bulk Save" /></div>}
       {checkAllItem && (
         <CheckAllChainsPopover
           address={checkAllItem.address}

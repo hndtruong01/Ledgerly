@@ -5,12 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import { BatchResultRow } from '@/components/vault/batch-generator-row'
 import { BatchGeneratorToolbar, MAX_GENERATE_CHECK_PER_CLICK, type BatchExportAction } from '@/components/vault/batch-generator-toolbar'
+import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popover'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { downloadBatchCsv, downloadBatchTxt, filterBatchItemsByAddress, formatBatchClipboardText } from '@/lib/batch-export'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
-import { BITCOIN_DEFAULT_PATHS, type BitcoinAddressType } from '@/lib/btc'
+import { BITCOIN_DEFAULT_PATHS, isValidWif, type BitcoinAddressType } from '@/lib/btc'
+import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import { getChainRegistryEntry, getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { SOLANA_DEFAULT_PATH } from '@/lib/chains/solana'
 import { TRON_DEFAULT_PATH } from '@/lib/chains/tron'
@@ -43,6 +45,7 @@ export const BatchGeneratorResults = ({
   const [toastState, setToastState] = useState<{ text: string; isError?: boolean } | null>(null), [currentPage, setCurrentPage] = useState<number>(1)
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBalances, setIsCheckingBalances] = useState<boolean>(false)
   const [hourlyRemaining, setHourlyRemaining] = useState<number>(() => getHourlyChecksRemaining()), [toolbarHeight, setToolbarHeight] = useState<number>(88)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
 
   const effectiveChain = chainFamily === 'evm' ? selectedChain : chainFamily
@@ -145,44 +148,55 @@ export const BatchGeneratorResults = ({
     try { await Promise.all(batch.map((item) => checkSingleAddress(item, false, effectiveChain))); setHourlyRemaining(getHourlyChecksRemaining()); showToast(`Checked ${batch.length} address(es) on ${effectiveChainName}`) } finally { setIsCheckingBalances(false) }
   }
 
-  const persistRowToVault = useCallback(async (item: GeneratedWalletResult): Promise<boolean> => {
-    if (isRowSaved(item)) return false
-    const rawSecret = (item.phrase ?? '').trim()
-    if (!rawSecret) throw new Error(`Refusing to save #${item.index}: Secret is missing (never saving a Watch record)`)
+  const persistRowsBulkToVault = useCallback(async (rows: GeneratedWalletResult[]): Promise<{ savedNow: number; skipped: number }> => {
+    const unsaved = rows.filter((item) => !isRowSaved(item))
+    const skipped = rows.length - unsaved.length
+    if (unsaved.length === 0) return { savedNow: 0, skipped }
     const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Batch-Wallet'
-    const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, resolvedBatchId, item.index)
-    const snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
-    const rowFamily = item.chainFamily ?? chainFamily
-    const rowAddrType = rowFamily === 'bitcoin' ? (item.addressType ?? addressType) : undefined
-    const isKey = item.secretType === 'private-key'
-    const defaultPath = rowFamily === 'bitcoin'
-      ? (isKey ? `wif/${rowAddrType ?? 'p2wpkh'}` : BITCOIN_DEFAULT_PATHS[rowAddrType ?? 'p2wpkh'].replace('{index}', '0'))
-      : rowFamily === 'solana' ? (isKey ? 'key/ed25519' : SOLANA_DEFAULT_PATH)
-      : rowFamily === 'tron' ? (isKey ? 'key/tron-secp256k1' : TRON_DEFAULT_PATH)
-      : (isKey ? 'key/secp256k1' : "m/44'/60'/0'/0/0")
-    await addWallet({
-      label: canonicalLabel, labelPrefix: cleanPrefix, batchId: resolvedBatchId, index: item.index, batchTag: cleanPrefix,
-      chain: rowFamily === 'evm' ? selectedChain : rowFamily, chainFamily: rowFamily, ...(rowAddrType ? { addressType: rowAddrType } : {}),
-      address: item.address, derivationPath: item.derivationPath ?? defaultPath,
-      type: isKey ? 'key' : 'seed',
-      ...(isKey ? (rowFamily === 'bitcoin' ? { wif: rawSecret } : { privateKey: rawSecret }) : { seedPhrase: rawSecret }),
-      balance: snap,
-    })
-    setSavedIndices((prev) => new Set(prev).add(item.index))
-    return true
+    const bulkItems: BulkWalletSaveItem[] = []
+    for (const item of unsaved) {
+      const rawSecret = (item.phrase ?? '').trim()
+      if (!rawSecret) throw new Error(`Refusing to save #${item.index}: Secret is missing`)
+      const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, resolvedBatchId, item.index)
+      const snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
+      const rowFamily = item.chainFamily ?? chainFamily
+      const rowAddrType = rowFamily === 'bitcoin' ? (item.addressType ?? addressType) : undefined
+      const isKey = item.secretType === 'private-key'
+      const defaultPath = rowFamily === 'bitcoin'
+        ? (isKey ? `wif/${rowAddrType ?? 'p2wpkh'}` : BITCOIN_DEFAULT_PATHS[rowAddrType ?? 'p2wpkh'].replace('{index}', '0'))
+        : rowFamily === 'solana' ? (isKey ? 'key/ed25519' : SOLANA_DEFAULT_PATH)
+        : rowFamily === 'tron' ? (isKey ? 'key/tron-secp256k1' : TRON_DEFAULT_PATH)
+        : (isKey ? 'key/secp256k1' : "m/44'/60'/0'/0/0")
+      const created = await addWallet({
+        label: canonicalLabel, labelPrefix: cleanPrefix, batchId: resolvedBatchId, index: item.index, batchTag: cleanPrefix,
+        chain: rowFamily === 'evm' ? selectedChain : rowFamily, chainFamily: rowFamily, ...(rowAddrType ? { addressType: rowAddrType } : {}),
+        address: item.address, derivationPath: item.derivationPath ?? defaultPath,
+        type: isKey ? 'key' : 'seed',
+        ...(isKey ? (rowFamily === 'bitcoin' ? { wif: rawSecret } : { privateKey: rawSecret }) : { seedPhrase: rawSecret }),
+        balance: snap, skipRemoteSync: true,
+      })
+      bulkItems.push({
+        id: created.id, label: created.label, chain: created.chain, family: rowFamily, address: created.address,
+        batchId: resolvedBatchId, tracked: false, type: isKey ? 'key' : 'seed',
+        secretType: isKey ? (rowFamily === 'bitcoin' && isValidWif(rawSecret) ? 'wif' : 'key') : 'seed',
+        secret: rawSecret, ...(rowAddrType ? { addressType: rowAddrType } : {}), derivationPath: created.derivationPath,
+      })
+    }
+    setSavedIndices((prev) => { const n = new Set(prev); for (const it of unsaved) n.add(it.index); return n })
+    await saveWalletsChunkedBulk(bulkItems, setBulkProgress)
+    return { savedNow: unsaved.length, skipped }
   }, [addWallet, isRowSaved, labelPrefix, resolvedBatchId, chainFamily, addressType, selectedChain, resolvedBalances, rowKeyFor])
 
   const handleSaveSingleWallet = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
-    try { const ok = await persistRowToVault(item); showToast(ok ? `Saved ${formatCanonicalWalletLabel(labelPrefix, resolvedBatchId, item.index)} to Wallets` : `Wallet #${item.index} is already saved`) }
+    try { const { savedNow } = await persistRowsBulkToVault([item]); showToast(savedNow > 0 ? `Saved ${formatCanonicalWalletLabel(labelPrefix, resolvedBatchId, item.index)} to Wallets` : `Wallet #${item.index} is already saved`) }
     catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving wallet', true) }
-  }, [persistRowToVault, showToast, labelPrefix, resolvedBatchId])
+  }, [persistRowsBulkToVault, showToast, labelPrefix, resolvedBatchId])
 
   const handleSaveSelected = async (): Promise<void> => {
     const selected = visibleItems.filter((i) => selectedIndices.has(i.index)); if (selected.length === 0) return
-    let savedNow = 0, skipped = 0
     try {
-      for (const item of selected) { const ok = await persistRowToVault(item); if (ok) savedNow += 1; else skipped += 1 }
-      showToast(savedNow > 0 ? `Saved ${savedNow} wallet(s) to batch ${resolvedBatchId}${skipped > 0 ? ` (${skipped} already saved skipped)` : ''}` : 'Selected wallet(s) already saved — skipped')
+      const { savedNow, skipped } = await persistRowsBulkToVault(selected)
+      showToast(savedNow > 0 ? `Saved ${savedNow} wallet(s) in chunks to batch ${resolvedBatchId}${skipped > 0 ? ` (${skipped} already saved skipped)` : ''}` : 'Selected wallet(s) already saved — skipped')
     } catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving to vault', true) }
   }
 
@@ -217,6 +231,7 @@ export const BatchGeneratorResults = ({
 
   return (
     <div style={{ ['--wordlist-toolbar-h' as string]: `${toolbarHeight}px` }} className="space-y-3 pt-4 border-t border-slate-800 relative">
+      <BulkSaveProgressBar progress={bulkProgress} label="Wordlist Bulk Save" />
       {checkAllItem && (
         <CheckAllChainsPopover
           address={checkAllItem.address}

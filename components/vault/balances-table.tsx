@@ -1,10 +1,11 @@
-// components/vault/balances-table.tsx — Multi-chain table with Include tokens toggle (default native only), Multicall3 aggregate3, and zero-balance filter
+// components/vault/balances-table.tsx — Multi-chain table with Include tokens toggle, Multicall3 aggregate3, zero-balance filter, and CSV export
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Filter, RefreshCw } from 'lucide-react'
+import { Download, Filter, RefreshCw } from 'lucide-react'
 import { BalanceRow, type TargetEntry } from '@/components/vault/balance-row'
+import { buildBalanceCsvItemsFromRows, exportBalancesToCsv } from '@/lib/csv-export'
 import {
   consumeAddressCheckQuota, dedupeAddressCheck, enqueueBalanceRequest,
   fetchMulticall3TokenBalances, fetchNativeBalance, getAllChains, getEffectiveChainTokens, resolveChainConfig,
@@ -73,9 +74,7 @@ export const BalancesTable = (): React.ReactElement => {
 
     try {
       const rowResult = await dedupeAddressCheck(target.chain, target.address, includeTokens, async () => {
-        if (!consumeAddressCheckQuota(target.chain, target.address)) {
-          throw new Error('Hourly limit of 60 address checks reached')
-        }
+        if (!consumeAddressCheckQuota(target.chain, target.address)) throw new Error('Hourly limit of 60 address checks reached')
         return enqueueBalanceRequest(async () => {
           const nativeResult = await fetchNativeBalance({ address: target.address, chain: target.chain, userRpcMap: rpcUrls, symbol: chainMeta.symbol })
           let tokenResults: TokenBalanceEntry[] = []
@@ -114,12 +113,13 @@ export const BalancesTable = (): React.ReactElement => {
   const refreshAll = useCallback(async (): Promise<void> => {
     if (targets.length === 0 || isRefreshingAll) return
     setIsRefreshingAll(true)
-    try {
-      await Promise.all(targets.map((t) => refreshRow(t)))
-    } finally {
-      setIsRefreshingAll(false)
-    }
+    try { await Promise.all(targets.map((t) => refreshRow(t))) }
+    finally { setIsRefreshingAll(false) }
   }, [targets, isRefreshingAll, refreshRow])
+
+  const handleExportCsv = (): void => {
+    exportBalancesToCsv(buildBalanceCsvItemsFromRows(visibleTargets, rowsState))
+  }
 
   const totalNative = useMemo(() => visibleTargets.reduce((acc, t) => acc + (parseFloat(rowsState[t.rowKey]?.nativeFormatted || '0') || 0), 0), [visibleTargets, rowsState])
 
@@ -144,6 +144,10 @@ export const BalancesTable = (): React.ReactElement => {
             <option value="all">All Chains ({allChains.length})</option>
             {allChains.map((c) => (<option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>))}
           </select>
+          <button type="button" disabled={visibleTargets.length === 0} onClick={handleExportCsv} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 disabled:opacity-40 rounded-md cursor-pointer">
+            <Download className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Export CSV</span>
+          </button>
           <button type="button" disabled={targets.length === 0 || isRefreshingAll} onClick={() => void refreshAll()} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingAll ? 'animate-spin' : ''}`} />
             <span>{isRefreshingAll ? 'Refreshing...' : 'Refresh All'}</span>
@@ -153,9 +157,7 @@ export const BalancesTable = (): React.ReactElement => {
       {visibleTargets.length === 0 ? (
         <div className="p-10 text-center space-y-3">
           <p className="text-sm text-slate-300 font-medium">No wallets match the current filter</p>
-          <div className="flex justify-center gap-3">
-            <Link href="/wallets" className="px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 rounded-md">Add Wallet</Link>
-          </div>
+          <div className="flex justify-center gap-3"><Link href="/wallets" className="px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 rounded-md">Add Wallet</Link></div>
         </div>
       ) : (
         <div className="overflow-x-auto">

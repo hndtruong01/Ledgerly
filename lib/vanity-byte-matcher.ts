@@ -1,7 +1,7 @@
 // lib/vanity-byte-matcher.ts — Precomputed byte/nibble mask matcher on 32-byte Keccak digests (cheapest pattern first)
 import { getAddress } from 'viem'
-import type { ActiveWorkerPattern } from '@/lib/vanity'
-import { matchAddressAgainstRules, type VanityPatternMatchResult, type VanityPerPatternCounters } from '@/lib/vanity-matcher'
+import type { ActiveWorkerPattern, VanityPatternMatchResult, VanityPerPatternCounters } from '@/lib/vanity'
+import { matchAddressAgainstRules } from '@/lib/vanity-matcher'
 
 const HEX_TABLE: string[] = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
 

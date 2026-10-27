@@ -3,6 +3,7 @@
 
 import { useState } from 'react'
 import { Copy, ExternalLink, Eye, Search } from 'lucide-react'
+import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { type ActivityTransferItem, formatRelativeAge, getExplorerAddressUrl, getExplorerTxUrl } from '@/lib/activity-rpc'
 
 export type TransferRowDirection = 'IN' | 'OUT' | 'SELF' | 'EXTERNAL'
@@ -184,10 +185,12 @@ export const ActivityTransferRow = ({
             <Copy className="w-3 h-3" />
           </button>
         </div>
-        {fromMineLabel && (
+        {fromMineLabel ? (
           <span className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-sans font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">
             Mine · {fromMineLabel}
           </span>
+        ) : (
+          <div className="mt-1"><LookalikeBadge address={tx.from} /></div>
         )}
         {renderAddressMenu(tx.from, 'from', isFromTracked)}
       </td>
@@ -213,10 +216,12 @@ export const ActivityTransferRow = ({
                 <Copy className="w-3 h-3" />
               </button>
             </div>
-            {toMineLabel && (
+            {toMineLabel ? (
               <span className="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-sans font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
                 Mine · {toMineLabel}
               </span>
+            ) : (
+              <div className="mt-1"><LookalikeBadge address={tx.to} /></div>
             )}
             {renderAddressMenu(tx.to, 'to', isToTracked)}
           </>

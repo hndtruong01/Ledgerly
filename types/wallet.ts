@@ -215,6 +215,7 @@ export interface CreateWalletInput {
   wif?: string
   isAutoSave?: boolean
   autoSaveEnabled?: boolean
+  skipRemoteSync?: boolean
   notes?: string
   tags?: string[]
   chainTypes?: Record<string, 'EOA' | 'Contract'>

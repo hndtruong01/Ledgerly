@@ -1,13 +1,16 @@
-// components/vault/home-dashboard.tsx — Stored-data-only Home dashboard (no network calls or balance checks on load, no secrets)
+// components/vault/home-dashboard.tsx — Stored-data-only Home dashboard with Overview, Portfolio, Alerts, and Address Book tabs
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, BookmarkCheck, Cloud, CloudOff, Coins, Database, Download, Plus, Sparkles, Wallet as WalletIcon, Wand2 } from 'lucide-react'
+import { AlertTriangle, Bell, BookmarkCheck, BookOpen, Cloud, CloudOff, Coins, Database, Download, LayoutDashboard, PieChart, Plus, Sparkles, Wallet as WalletIcon, Wand2 } from 'lucide-react'
 import { AddWatchAddressDialog } from '@/components/vault/add-watch-address-dialog'
+import { AddressBookPanel } from '@/components/vault/address-book-panel'
+import { AlertsPanel } from '@/components/vault/alerts-panel'
 import { WORDLIST_RUNS_STORAGE_KEY, type WordlistBatchRunSummary } from '@/components/vault/batch-generator-section'
 import { HomeDashboardBottomGrid, type RpcEndpointHealthItem, type WordlistBatchGroupItem } from '@/components/vault/home-dashboard-cards'
 import { HomeMarketCard } from '@/components/vault/home-market-card'
+import { HomePortfolioTab } from '@/components/vault/home-portfolio-tab'
 import { buildUnifiedRows } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { buildBackupJson, getLastBackupDateIso } from '@/lib/backup'
@@ -17,6 +20,7 @@ import { loadVanityHistory, type VanityRunHistoryEntry } from '@/lib/vanity-pres
 import { LAST_SYNC_STORAGE_KEY, selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 const BACKUP_REMINDER_DAYS = 14
+type HomeTabKey = 'overview' | 'portfolio' | 'alerts' | 'address_book'
 
 export const HomeDashboard = (): React.ReactElement => {
   const wallets = useWalletStore(selectWallets)
@@ -28,6 +32,7 @@ export const HomeDashboard = (): React.ReactElement => {
   const encryptedSecrets = useWalletStore((s) => s.encryptedSecrets)
   const syncStatus = useWalletStore((s) => s.syncStatus)
 
+  const [activeTab, setActiveTab] = useState<HomeTabKey>('overview')
   const [addAddressOpen, setAddAddressOpen] = useState<boolean>(false)
   const [lastBackupIso, setLastBackupIso] = useState<string | null>(null)
   const [lastSyncIso, setLastSyncIso] = useState<string | null>(null)
@@ -53,12 +58,8 @@ export const HomeDashboard = (): React.ReactElement => {
 
   const myNativeSymbols = useMemo(() => {
     const syms = new Set<string>()
-    for (const c of getAllRegistryChains(customChains)) {
-      syms.add(c.symbol.toUpperCase())
-    }
-    for (const r of unifiedRows) {
-      syms.add(getChainRegistryEntry(r.chain, customChains).symbol.toUpperCase())
-    }
+    for (const c of getAllRegistryChains(customChains)) syms.add(c.symbol.toUpperCase())
+    for (const r of unifiedRows) syms.add(getChainRegistryEntry(r.chain, customChains).symbol.toUpperCase())
     return Array.from(syms)
   }, [customChains, unifiedRows])
 
@@ -169,54 +170,69 @@ export const HomeDashboard = (): React.ReactElement => {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400"><span>Wallets by Type</span><WalletIcon className="w-4 h-4 text-sky-400" /></div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">{countsByType.total}</div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums">
-            <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">Seed: {countsByType.seed}</span>
-            <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">Key: {countsByType.key}</span>
-            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Watch: {countsByType.watch}</span>
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400"><span>Last-Known Balances</span><span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">Stale</span></div>
-          <div className="text-xl font-bold font-mono tabular-nums text-emerald-300">{storedBalancesSummary.totalNative} ETH</div>
-          <div className="text-[11px] font-mono text-slate-400 tabular-nums space-y-0.5">
-            <div>Funded: <strong className="text-emerald-400">{storedBalancesSummary.fundedCount}</strong> ({storedBalancesSummary.checkedRowCount} checked)</div>
-            <div className="truncate">Checked: {storedBalancesSummary.latestCheckedAt ? new Date(storedBalancesSummary.latestCheckedAt).toLocaleTimeString() : 'Never'}</div>
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400"><span>Watchlist Size</span><BookmarkCheck className="w-4 h-4 text-emerald-400" /></div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">{watchlistCount} <span className="text-sm font-normal text-slate-500">/ {MAX_WATCHLIST_WALLETS}</span></div>
-          <div className="text-[11px] text-slate-400"><Link href="/wallets" className="text-sky-400 hover:text-sky-300 underline underline-offset-2">Manage Watchlist →</Link></div>
-        </div>
-
-        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400"><span>Last Backup Date</span><Coins className="w-4 h-4 text-amber-400" /></div>
-          <div className="text-sm font-bold font-mono tabular-nums text-slate-100 truncate">{backupStatus.label}</div>
-          {backupStatus.isOverdue ? (
-            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-950/60 border border-rose-500/50 text-[11px] text-rose-300"><AlertTriangle className="w-3 h-3 shrink-0" /><span>Reminder: &gt;14d since backup</span></div>
-          ) : (
-            <div className="text-[11px] font-mono text-emerald-400">Backup current (&lt;14 days)</div>
-          )}
-        </div>
-
-        <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-          <div className="flex items-center justify-between text-xs text-slate-400"><span>Storage &amp; Sync Status</span><Database className="w-4 h-4 text-sky-400" /></div>
-          <div className="flex items-center gap-1.5 text-sm font-semibold">
-            {syncStatus === 'online' ? <span className="inline-flex items-center gap-1 text-emerald-400"><Cloud className="w-4 h-4" />MongoDB Online</span> : <span className="inline-flex items-center gap-1 text-amber-300"><CloudOff className="w-4 h-4" />MongoDB Offline</span>}
-          </div>
-          <div className="text-[11px] font-mono text-slate-400 truncate">Last sync: {lastSyncIso ? new Date(lastSyncIso).toLocaleTimeString() : 'Local cache only'}</div>
-        </div>
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+        <button type="button" onClick={() => setActiveTab('overview')} className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${activeTab === 'overview' ? 'bg-sky-400 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'}`}><LayoutDashboard className="w-3.5 h-3.5" /><span>Overview</span></button>
+        <button type="button" onClick={() => setActiveTab('portfolio')} className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${activeTab === 'portfolio' ? 'bg-sky-400 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'}`}><PieChart className="w-3.5 h-3.5" /><span>Portfolio</span></button>
+        <button type="button" onClick={() => setActiveTab('alerts')} className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${activeTab === 'alerts' ? 'bg-sky-400 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'}`}><Bell className="w-3.5 h-3.5" /><span>Alerts</span></button>
+        <button type="button" onClick={() => setActiveTab('address_book')} className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md cursor-pointer ${activeTab === 'address_book' ? 'bg-sky-400 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'}`}><BookOpen className="w-3.5 h-3.5" /><span>Address Book</span></button>
       </div>
 
-      <HomeMarketCard myNativeSymbols={myNativeSymbols} />
+      {activeTab === 'portfolio' && <HomePortfolioTab />}
+      {activeTab === 'alerts' && <AlertsPanel />}
+      {activeTab === 'address_book' && <AddressBookPanel />}
 
-      <HomeDashboardBottomGrid wordlistBatches={wordlistBatches} wordlistRuns={wordlistRuns} vanityRuns={vanityRuns} rpcHealth={rpcHealth} securityChecklist={{ loginOn: hasLoginSession, vaultOn: vaultVerifier !== null, backupExists: Boolean(lastBackupIso), rpcListCustomised: isRpcCustomised }} />
+      {activeTab === 'overview' && (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400"><span>Wallets by Type</span><WalletIcon className="w-4 h-4 text-sky-400" /></div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">{countsByType.total}</div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono tabular-nums">
+                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">Seed: {countsByType.seed}</span>
+                <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">Key: {countsByType.key}</span>
+                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">Watch: {countsByType.watch}</span>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400"><span>Last-Known Balances</span><span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">Stale</span></div>
+              <div className="text-xl font-bold font-mono tabular-nums text-emerald-300">{storedBalancesSummary.totalNative} ETH</div>
+              <div className="text-[11px] font-mono text-slate-400 tabular-nums space-y-0.5">
+                <div>Funded: <strong className="text-emerald-400">{storedBalancesSummary.fundedCount}</strong> ({storedBalancesSummary.checkedRowCount} checked)</div>
+                <div className="truncate">Checked: {storedBalancesSummary.latestCheckedAt ? new Date(storedBalancesSummary.latestCheckedAt).toLocaleTimeString() : 'Never'}</div>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400"><span>Watchlist Size</span><BookmarkCheck className="w-4 h-4 text-emerald-400" /></div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">{watchlistCount} <span className="text-sm font-normal text-slate-500">/ {MAX_WATCHLIST_WALLETS}</span></div>
+              <div className="text-[11px] text-slate-400"><Link href="/wallets" className="text-sky-400 hover:text-sky-300 underline underline-offset-2">Manage Watchlist →</Link></div>
+            </div>
+
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400"><span>Last Backup Date</span><Coins className="w-4 h-4 text-amber-400" /></div>
+              <div className="text-sm font-bold font-mono tabular-nums text-slate-100 truncate">{backupStatus.label}</div>
+              {backupStatus.isOverdue ? (
+                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-950/60 border border-rose-500/50 text-[11px] text-rose-300"><AlertTriangle className="w-3 h-3 shrink-0" /><span>Reminder: &gt;14d since backup</span></div>
+              ) : (
+                <div className="text-[11px] font-mono text-emerald-400">Backup current (&lt;14 days)</div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
+              <div className="flex items-center justify-between text-xs text-slate-400"><span>Storage &amp; Sync Status</span><Database className="w-4 h-4 text-sky-400" /></div>
+              <div className="flex items-center gap-1.5 text-sm font-semibold">
+                {syncStatus === 'online' ? <span className="inline-flex items-center gap-1 text-emerald-400"><Cloud className="w-4 h-4" />MongoDB Online</span> : <span className="inline-flex items-center gap-1 text-amber-300"><CloudOff className="w-4 h-4" />MongoDB Offline</span>}
+              </div>
+              <div className="text-[11px] font-mono text-slate-400 truncate">Last sync: {lastSyncIso ? new Date(lastSyncIso).toLocaleTimeString() : 'Local cache only'}</div>
+            </div>
+          </div>
+
+          <HomeMarketCard myNativeSymbols={myNativeSymbols} />
+
+          <HomeDashboardBottomGrid wordlistBatches={wordlistBatches} wordlistRuns={wordlistRuns} vanityRuns={vanityRuns} rpcHealth={rpcHealth} securityChecklist={{ loginOn: hasLoginSession, vaultOn: vaultVerifier !== null, backupExists: Boolean(lastBackupIso), rpcListCustomised: isRpcCustomised }} />
+        </>
+      )}
     </main>
   )
 }

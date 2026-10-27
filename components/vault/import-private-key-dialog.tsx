@@ -3,8 +3,10 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Plus, ShieldCheck, X } from 'lucide-react'
+import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { addressFromPrivateKeyBytes, BITCOIN_ADDRESS_TYPE_LABELS, type BitcoinAddressType, decodeWif } from '@/lib/btc'
+import { saveWalletsChunkedBulk, type BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
 import { deriveAddressFromPrivateKey, isValidSecp256k1Scalar } from '@/lib/secp256k1-key'
 import { selectCustomChains, selectWallets, useWalletStore } from '@/store/wallets'
@@ -36,6 +38,7 @@ export const ImportPrivateKeyDialog = ({
   const [chain, setChain] = useState<string>('ethereum')
   const [btcAddressType, setBtcAddressType] = useState<BitcoinAddressType>('p2wpkh')
   const [isSaving, setIsSaving] = useState<boolean>(false)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null)
 
   useEffect(() => {
@@ -88,7 +91,7 @@ export const ImportPrivateKeyDialog = ({
   if (!open) return null
 
   const handleClose = (): void => {
-    setPrivateKeyInput(''); setShowKey(false); setLabel(''); setFeedback(null); onClose()
+    setPrivateKeyInput(''); setShowKey(false); setLabel(''); setFeedback(null); setBulkProgress(null); onClose()
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
@@ -97,28 +100,34 @@ export const ImportPrivateKeyDialog = ({
       setFeedback({ type: 'err', text: `Refusing to save: a valid ${mode === 'wif' ? 'Bitcoin WIF key' : '64-hex private key'} is required (never saving a Watch record).` })
       return
     }
-    setIsSaving(true); setFeedback(null)
+    setIsSaving(true); setFeedback(null); setBulkProgress(null)
     try {
       const defaultTag = mode === 'wif' ? 'Import-WIF' : 'Import-Key'
       const prefix = (label.trim() || batchTag.trim() || defaultTag).replace(/[-_\s]+$/, '')
       const batchId = createBatchId()
       const canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1)
       if (mode === 'wif') {
-        await addWallet({
+        const created = await addWallet({
           label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix,
           chain: 'bitcoin', chainFamily: 'bitcoin', addressType: btcAddressType,
           address: validation.derivedAddress, derivationPath: `wif/${btcAddressType}`,
-          type: 'key', wif: validation.canonicalSecret,
+          type: 'key', wif: validation.canonicalSecret, skipRemoteSync: true,
         })
+        await saveWalletsChunkedBulk([
+          { id: created.id, label: created.label, chain: 'bitcoin', family: 'bitcoin', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'wif', secret: validation.canonicalSecret, addressType: btcAddressType, derivationPath: `wif/${btcAddressType}` },
+        ], setBulkProgress)
       } else {
-        await addWallet({
+        const created = await addWallet({
           label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain,
           chainFamily: 'evm', address: validation.derivedAddress, derivationPath: 'key/secp256k1', type: 'key',
-          privateKey: validation.canonicalSecret,
+          privateKey: validation.canonicalSecret, skipRemoteSync: true,
         })
+        await saveWalletsChunkedBulk([
+          { id: created.id, label: created.label, chain, family: 'evm', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'key', secret: validation.canonicalSecret, derivationPath: 'key/secp256k1' },
+        ], setBulkProgress)
       }
       setPrivateKeyInput(''); setShowKey(false); setLabel('')
-      setFeedback({ type: 'ok', text: `Saved ${canonicalLabel} (${validation.derivedAddress.slice(0, 10)}…) and cleared secret input.` })
+      setFeedback({ type: 'ok', text: `Saved ${canonicalLabel} (${validation.derivedAddress.slice(0, 10)}…) via bulk sync.` })
     } catch (err: unknown) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Failed to import key' })
     } finally {
@@ -140,6 +149,7 @@ export const ImportPrivateKeyDialog = ({
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
+          <BulkSaveProgressBar progress={bulkProgress} label="Key Import Sync" />
           <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             <button
               type="button"
