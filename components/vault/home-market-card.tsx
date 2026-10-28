@@ -14,7 +14,11 @@ import {
   type MarketCoinItem,
 } from '@/lib/market-client'
 
-export const HomeMarketCard = (): React.ReactElement => {
+export interface HomeMarketCardProps {
+  myNativeSymbols?: string[]
+}
+
+export const HomeMarketCard = ({ myNativeSymbols = [] }: HomeMarketCardProps = {}): React.ReactElement => {
   const router = useRouter()
   const [snapshot, setSnapshot] = useState<MarketApiResponse | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
@@ -71,7 +75,7 @@ export const HomeMarketCard = (): React.ReactElement => {
         <div className="flex flex-wrap items-center gap-2.5 text-xs">
           {snapshot && (
             <span className="text-slate-400 font-mono text-[11px]">
-              Source: {snapshot.source} · Updated {new Date(snapshot.fetchedAt).toLocaleTimeString()}
+              Source: {snapshot.source} · Updated {new Date(snapshot.updatedAt).toLocaleTimeString()}
             </span>
           )}
           <button

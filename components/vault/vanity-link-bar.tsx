@@ -31,7 +31,7 @@ export const VanityLinkBar = ({
     () => ({
       patterns: shareState.patterns.map((p) => ({
         id: p.id,
-        mode: p.mode ?? 'prefix',
+        mode: p.mode === 'both' ? 'both' : p.mode === 'suffix' ? 'suffix' : 'prefix',
         prefix: p.prefix,
         suffix: p.suffix,
         ...(p.caseSensitive ? { caseSensitive: true } : {}),
@@ -58,7 +58,7 @@ export const VanityLinkBar = ({
           onApplyParsedUrl({
             patterns: matched.patterns.map((p) => ({
               id: p.id,
-              mode: p.mode ?? 'prefix',
+              mode: p.mode === 'both' ? 'both' : p.mode === 'suffix' ? 'suffix' : 'prefix',
               prefix: p.prefix,
               suffix: p.suffix,
               ...(p.caseSensitive ? { caseSensitive: true } : {}),

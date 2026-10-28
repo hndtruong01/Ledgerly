@@ -85,7 +85,7 @@ export const BatchResultRow = React.memo(function BatchResultRow({
       label: `Open in ${entry.name} Explorer`,
       icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
       tone: 'sky',
-      href: getExplorerAddressUrl(activeChainKey, item.address, evmChains),
+      href: getExplorerAddressUrl(activeChainKey, item.address),
     },
     {
       id: 'reveal',

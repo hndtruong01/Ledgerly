@@ -19,7 +19,7 @@ interface Props {
 
 export const SafeWalletComplete = ({ address, mnemonic, onFinishAndWipe }: Props): React.ReactElement => {
   const router = useRouter()
-  const trackAddress = useWalletStore((s) => s.trackAddress)
+  const addWatchAddress = useWalletStore((s) => s.addWatchAddress)
   const addWallet = useWalletStore((s) => s.addWallet)
 
   const [selectedChain, setSelectedChain] = useState<string>('ethereum')
@@ -67,7 +67,7 @@ export const SafeWalletComplete = ({ address, mnemonic, onFinishAndWipe }: Props
             seedPhrase: mnemonic, derivationPath: selectedPath,
           })
         } else {
-          await trackAddress({
+          await addWatchAddress({
             address: activeAddress, label: `Safe Watch ${activeAddress.slice(0, 6)}`, chain: selectedChain, track: false,
           })
         }
