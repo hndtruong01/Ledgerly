@@ -117,3 +117,10 @@ export const getChainRegistryEntry = (
 }
 
 export const EVM_REGISTRY_CHAINS = getEvmRegistryChains()
+
+export const SEEDED_EVM_RPC_URLS: Record<string, string[]> = Object.fromEntries(
+  Object.values(UNIFIED_CHAIN_REGISTRY)
+    .filter((entry) => entry.family === 'evm')
+    .map((entry) => [entry.id, [...entry.rpcUrls]])
+)
+

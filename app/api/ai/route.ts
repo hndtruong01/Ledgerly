@@ -2,7 +2,7 @@
 import { GoogleGenAI } from '@google/genai'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
-import { redactAndAliasPayload } from '@/lib/ai-redactor'
+import { redactAiPayload } from '@/lib/ai-redactor'
 
 const MAX_PAYLOAD_BYTES = 16 * 1024 // 16KB cap
 const MAX_CALLS_PER_HOUR = 10
@@ -13,7 +13,7 @@ const responseCache = new Map<string, { response: unknown; expiresAt: number }>(
 
 const aiRequestSchema = z.object({
   task: z.enum(['explain_tx', 'explain_address', 'summarize_wallet', 'nl_filter', 'weekly_digest']),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
   anonymize: z.boolean().default(true),
 })
 
@@ -61,16 +61,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const { task, payload, anonymize } = parsed.data
 
   // Security redaction layer: pre-flight check
-  const redaction = redactAndAliasPayload(payload, anonymize)
-  if (redaction.rejected) {
-    return NextResponse.json({ error: `Security check rejected payload: ${redaction.rejectReason}` }, { status: 400 })
+  const redaction = redactAiPayload(payload, anonymize)
+  if (!redaction.allowed) {
+    return NextResponse.json({ error: `Security check rejected payload: ${redaction.rejectedReason}` }, { status: 400 })
   }
 
   // Check response cache
-  const cacheKey = `${task}:${JSON.stringify(redaction.cleanPayload)}`
+  const cacheKey = `${task}:${JSON.stringify(redaction.redactedPayload)}`
   const cached = responseCache.get(cacheKey)
   if (cached && now < cached.expiresAt) {
-    return NextResponse.json({ result: cached.response, cached: true, aliases: redaction.aliases })
+    return NextResponse.json({ ok: true, result: cached.response, cached: true, aliases: redaction.addressMap })
   }
 
   const modelId = (process.env.GEMINI_MODEL ?? 'gemini-3.8-flash').trim()
@@ -85,7 +85,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
-    const prompt = `Task: ${task}\nData: ${JSON.stringify(redaction.cleanPayload, null, 2)}`
+    const prompt = `Task: ${task}\nData: ${JSON.stringify(redaction.redactedPayload, null, 2)}`
     const aiResponse = await ai.models.generateContent({
       model: modelId,
       contents: prompt,
@@ -103,10 +103,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     responseCache.set(cacheKey, { response: resultPayload, expiresAt: now + CACHE_TTL_MS })
     return NextResponse.json({
+      ok: true,
       result: resultPayload,
       cached: false,
       modelUsed: modelId,
-      aliases: redaction.aliases,
+      aliases: redaction.addressMap,
     })
   } catch (err: unknown) {
     return NextResponse.json(

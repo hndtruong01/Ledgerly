@@ -302,3 +302,19 @@ export const exportHistoryRowsToCsv = (rows: MergedHistoryItem[]): string => {
   )
   return [header, ...lines].join('\n')
 }
+
+export interface HistoryTransactionItem extends MergedHistoryItem {
+  formattedValue: string
+}
+
+export const fetchAccountTransactions = async (
+  chain: string,
+  address: string
+): Promise<HistoryTransactionItem[]> => {
+  const snap = await fetchAddressFullHistory({ chain, address, page: 1 })
+  return snap.items.map((item) => ({
+    ...item,
+    formattedValue: item.valueFormatted,
+  }))
+}
+

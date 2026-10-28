@@ -17,6 +17,7 @@ export interface ChainPathPreset {
 export interface WalletCompatItem {
   name: string
   verified: boolean
+  notes?: string
 }
 
 export interface ChainCompatibilitySpec {
@@ -24,6 +25,8 @@ export interface ChainCompatibilitySpec {
   name: string
   symbol: string
   family: string
+  isEvm: boolean
+  defaultPath: string
   curve: 'secp256k1' | 'ed25519 (SLIP-0010)'
   addressFormat: string
   presets: ChainPathPreset[]
@@ -33,10 +36,10 @@ export interface ChainCompatibilitySpec {
   officialVectorIndex0: string
 }
 
-export const CHAIN_COMPATIBILITY_SPECS: Record<string, ChainCompatibilitySpec> = {
+export const CHAIN_COMPATIBILITY_SPECS: ChainCompatibilitySpec[] = [
   // Cited: https://eips.ethereum.org/EIPS/eip-55 & https://github.com/bitcoin/bips/blob/master/bip-0044.mediawiki
-  ethereum: {
-    chainId: 'ethereum', name: 'Ethereum & EVM', symbol: 'ETH', family: 'evm', curve: 'secp256k1',
+  {
+    chainId: 'ethereum', name: 'Ethereum & EVM', symbol: 'ETH', family: 'evm', isEvm: true, defaultPath: "m/44'/60'/0'/0/{i}", curve: 'secp256k1',
     addressFormat: '0x + 40 hex (EIP-55 Checksum)', officialDocUrl: 'https://eips.ethereum.org/EIPS/eip-55',
     officialVectorIndex0: '0x9858EfFD232B4033E47d90003D41EC34EcaEda94',
     presets: [
@@ -47,8 +50,8 @@ export const CHAIN_COMPATIBILITY_SPECS: Record<string, ChainCompatibilitySpec> =
     wallets: [{ name: 'MetaMask', verified: true }, { name: 'Rabby', verified: true }, { name: 'Ledger Live', verified: true }, { name: 'Trezor Suite', verified: true }],
   },
   // Cited: https://github.com/bitcoin/bips/blob/master/bip-0084.mediawiki
-  bitcoin: {
-    chainId: 'bitcoin', name: 'Bitcoin', symbol: 'BTC', family: 'bitcoin', curve: 'secp256k1',
+  {
+    chainId: 'bitcoin', name: 'Bitcoin', symbol: 'BTC', family: 'bitcoin', isEvm: false, defaultPath: "m/84'/0'/0'/0/{i}", curve: 'secp256k1',
     addressFormat: 'Bech32 (bc1q) / Taproot (bc1p) / Base58 (1, 3)', officialDocUrl: 'https://github.com/bitcoin/bips/blob/master/bip-0084.mediawiki',
     officialVectorIndex0: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu',
     multiPathWarning: 'Bitcoin uses different derivation prefixes per script type: BIP-84 (bc1q), BIP-86 (bc1p), BIP-49 (3...), and BIP-44 (1...).',
@@ -59,9 +62,9 @@ export const CHAIN_COMPATIBILITY_SPECS: Record<string, ChainCompatibilitySpec> =
     ],
     wallets: [{ name: 'Sparrow Wallet', verified: true }, { name: 'Electrum', verified: true }, { name: 'Ledger Live', verified: true }, { name: 'BlueWallet', verified: false }],
   },
-  // Cited: https://github.com/litecoin-project/litecoin & SLIP-0044 coin type 2
-  litecoin: {
-    chainId: 'litecoin', name: 'Litecoin', symbol: 'LTC', family: 'bitcoin', curve: 'secp256k1',
+  // Cited: https://github.com/satoshilabs/slips/blob/master/slip-0044.md (Coin 2)
+  {
+    chainId: 'litecoin', name: 'Litecoin', symbol: 'LTC', family: 'bitcoin', isEvm: false, defaultPath: "m/84'/2'/0'/0/{i}", curve: 'secp256k1',
     addressFormat: 'Bech32 (ltc1q) / Base58 (L, M)', officialDocUrl: 'https://github.com/satoshilabs/slips/blob/master/slip-0044.md',
     officialVectorIndex0: 'ltc1qjmxnz78nmc8nq77wuxh25n2es7rzm5c2rkk4wh',
     presets: [
@@ -70,25 +73,25 @@ export const CHAIN_COMPATIBILITY_SPECS: Record<string, ChainCompatibilitySpec> =
     ],
     wallets: [{ name: 'Litewallet', verified: true }, { name: 'Ledger Live', verified: true }, { name: 'Trezor Suite', verified: true }, { name: 'Cake Wallet', verified: false }],
   },
-  // Cited: https://github.com/dogecoin/dogecoin & SLIP-0044 coin type 3
-  dogecoin: {
-    chainId: 'dogecoin', name: 'Dogecoin', symbol: 'DOGE', family: 'bitcoin', curve: 'secp256k1',
+  // Cited: https://github.com/dogecoin/dogecoin (Coin 3)
+  {
+    chainId: 'dogecoin', name: 'Dogecoin', symbol: 'DOGE', family: 'bitcoin', isEvm: false, defaultPath: "m/44'/3'/0'/0/{i}", curve: 'secp256k1',
     addressFormat: 'Base58Check P2PKH (D...)', officialDocUrl: 'https://github.com/dogecoin/dogecoin',
     officialVectorIndex0: 'DBus3bamQjgJULBJtYXpEzDWQRwF5iwxgC',
     presets: [{ id: 'doge-bip44', label: 'Standard BIP-44 (D...)', pathTemplate: "m/44'/3'/0'/0/{i}", isDefault: true }],
     wallets: [{ name: 'Dogecoin Core', verified: true }, { name: 'Ledger Live', verified: true }, { name: 'Trust Wallet', verified: true }, { name: 'MyDoge', verified: false }],
   },
-  // Cited: https://documentation.cash/protocol/blockchain/encoding/cashaddr.html & SLIP-0044 coin type 145
-  bitcoincash: {
-    chainId: 'bitcoincash', name: 'Bitcoin Cash', symbol: 'BCH', family: 'bitcoin', curve: 'secp256k1',
+  // Cited: https://documentation.cash/protocol/blockchain/encoding/cashaddr.html (Coin 145)
+  {
+    chainId: 'bitcoincash', name: 'Bitcoin Cash', symbol: 'BCH', family: 'bitcoin', isEvm: false, defaultPath: "m/44'/145'/0'/0/{i}", curve: 'secp256k1',
     addressFormat: 'CashAddr (bitcoincash:q...) / Legacy (1...)', officialDocUrl: 'https://documentation.cash/protocol/blockchain/encoding/cashaddr.html',
     officialVectorIndex0: 'bitcoincash:qqyx49mu0kkn9ftfj6hje6g2wfer34yfnq5tahq3q6',
     presets: [{ id: 'bch-bip44', label: 'Standard BIP-44 (Coin 145)', pathTemplate: "m/44'/145'/0'/0/{i}", isDefault: true }],
     wallets: [{ name: 'Electron Cash', verified: true }, { name: 'Ledger Live', verified: true }, { name: 'Bitcoin.com Wallet', verified: false }],
   },
   // Cited: https://docs.solanalabs.com/cli/wallets/paper#hierarchical-derivation
-  solana: {
-    chainId: 'solana', name: 'Solana', symbol: 'SOL', family: 'solana', curve: 'ed25519 (SLIP-0010)',
+  {
+    chainId: 'solana', name: 'Solana', symbol: 'SOL', family: 'solana', isEvm: false, defaultPath: "m/44'/501'/{i}'/0'", curve: 'ed25519 (SLIP-0010)',
     addressFormat: 'Base58 (32-byte Ed25519 Public Key)', officialDocUrl: 'https://docs.solanalabs.com/cli/wallets/paper#hierarchical-derivation',
     officialVectorIndex0: 'HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk',
     multiPathWarning: 'Solana wallets use multiple derivation paths: Phantom/Backpack default to m/44\'/501\'/0\'/0\', while Ledger/Solflare also support m/44\'/501\'/0\'.',
@@ -99,64 +102,64 @@ export const CHAIN_COMPATIBILITY_SPECS: Record<string, ChainCompatibilitySpec> =
     wallets: [{ name: 'Phantom', verified: true }, { name: 'Solflare', verified: true }, { name: 'Backpack', verified: true }, { name: 'Glow', verified: false }],
   },
   // Cited: https://developers.tron.network/docs/account
-  tron: {
-    chainId: 'tron', name: 'Tron', symbol: 'TRX', family: 'tron', curve: 'secp256k1',
+  {
+    chainId: 'tron', name: 'Tron', symbol: 'TRX', family: 'tron', isEvm: false, defaultPath: "m/44'/195'/0'/0/{i}", curve: 'secp256k1',
     addressFormat: 'Base58Check (0x41 prefix -> T...)', officialDocUrl: 'https://developers.tron.network/docs/account',
     officialVectorIndex0: 'TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH',
     presets: [{ id: 'tron-bip44', label: 'TronLink BIP-44 (Coin 195)', pathTemplate: "m/44'/195'/0'/0/{i}", isDefault: true }],
     wallets: [{ name: 'TronLink', verified: true }, { name: 'Ledger Live', verified: true }, { name: 'Trust Wallet', verified: true }, { name: 'Klever', verified: false }],
   },
   // Cited: https://docs.near.org/concepts/protocol/account-id#implicit-accounts
-  near: {
-    chainId: 'near', name: 'NEAR Protocol', symbol: 'NEAR', family: 'ed25519', curve: 'ed25519 (SLIP-0010)',
+  {
+    chainId: 'near', name: 'NEAR Protocol', symbol: 'NEAR', family: 'ed25519', isEvm: false, defaultPath: "m/44'/397'/{i}'", curve: 'ed25519 (SLIP-0010)',
     addressFormat: '64-char lowercase hex (Implicit Account)', officialDocUrl: 'https://docs.near.org/concepts/protocol/account-id#implicit-accounts',
     officialVectorIndex0: '5510e2b44cae6eb807e3e0e45d579dda058c274abcba15e5cb84636f5d1ee412',
     presets: [{ id: 'near-slip10', label: 'NEAR Standard (Coin 397)', pathTemplate: "m/44'/397'/{i}'", isDefault: true }],
     wallets: [{ name: 'Meteor Wallet', verified: true }, { name: 'MyNearWallet', verified: true }, { name: 'HERE Wallet', verified: false }],
   },
-  // Cited: https://aptos.dev/en/build/guides/aptos-keyless/ & AIP-5
-  aptos: {
-    chainId: 'aptos', name: 'Aptos', symbol: 'APT', family: 'ed25519', curve: 'ed25519 (SLIP-0010)',
+  // Cited: https://aptos.dev/en/network/blockchain/accounts
+  {
+    chainId: 'aptos', name: 'Aptos', symbol: 'APT', family: 'ed25519', isEvm: false, defaultPath: "m/44'/637'/{i}'/0'/0'", curve: 'ed25519 (SLIP-0010)',
     addressFormat: '0x + 64 hex (SHA3-256 Auth Key)', officialDocUrl: 'https://aptos.dev/en/network/blockchain/accounts',
     officialVectorIndex0: '0xeb663b681209e7087d681c5d3eed12aaa8e1915e7c87794542c3f96e94b3d3bf',
     presets: [{ id: 'aptos-aip', label: 'Petra / Aptos Standard (Coin 637)', pathTemplate: "m/44'/637'/{i}'/0'/0'", isDefault: true }],
     wallets: [{ name: 'Petra Wallet', verified: true }, { name: 'Pontem Wallet', verified: true }, { name: 'Martian Wallet', verified: false }],
   },
   // Cited: https://docs.sui.io/concepts/cryptography/transaction-auth/keys-addresses
-  sui: {
-    chainId: 'sui', name: 'Sui', symbol: 'SUI', family: 'ed25519', curve: 'ed25519 (SLIP-0010)',
+  {
+    chainId: 'sui', name: 'Sui', symbol: 'SUI', family: 'ed25519', isEvm: false, defaultPath: "m/44'/784'/{i}'/0'/0'", curve: 'ed25519 (SLIP-0010)',
     addressFormat: '0x + 64 hex (BLAKE2b-256 of 0x00 || pubkey)', officialDocUrl: 'https://docs.sui.io/concepts/cryptography/transaction-auth/keys-addresses',
     officialVectorIndex0: '0x5e93a736d04fbb25737aa40bee40171ef79f65fae833749e3c089fe7cc2161f1',
     presets: [{ id: 'sui-standard', label: 'Sui Wallet SLIP-0010 (Coin 784)', pathTemplate: "m/44'/784'/{i}'/0'/0'", isDefault: true }],
     wallets: [{ name: 'Sui Wallet', verified: true }, { name: 'Suiet', verified: true }, { name: 'Ethos Wallet', verified: false }],
   },
-  // Cited: https://docs.ton.org/v3/guidelines/dapps/ton-connect/overview
-  ton: {
-    chainId: 'ton', name: 'The Open Network', symbol: 'TON', family: 'ed25519', curve: 'ed25519 (SLIP-0010)',
+  // Cited: https://docs.ton.org
+  {
+    chainId: 'ton', name: 'The Open Network', symbol: 'TON', family: 'ed25519', isEvm: false, defaultPath: "m/44'/607'/{i}'", curve: 'ed25519 (SLIP-0010)',
     addressFormat: 'Workchain:Hex (0:64-hex) / Base64url (UQ/EQ)', officialDocUrl: 'https://docs.ton.org',
     officialVectorIndex0: '0:7952e94118f34607c75e23258dd9220d66ccac5a3ee074125c25068e8107bfbf',
     presets: [{ id: 'ton-slip10', label: 'TON SLIP-0010 (Coin 607)', pathTemplate: "m/44'/607'/{i}'", isDefault: true }],
     wallets: [{ name: 'Tonkeeper', verified: true }, { name: 'MyTonWallet', verified: true }, { name: 'Tonhub', verified: false }],
   },
   // Cited: https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0005.md
-  stellar: {
-    chainId: 'stellar', name: 'Stellar', symbol: 'XLM', family: 'ed25519', curve: 'ed25519 (SLIP-0010)',
+  {
+    chainId: 'stellar', name: 'Stellar', symbol: 'XLM', family: 'ed25519', isEvm: false, defaultPath: "m/44'/148'/{i}'", curve: 'ed25519 (SLIP-0010)',
     addressFormat: 'StrKey Base32 (G... Public / S... Secret)', officialDocUrl: 'https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0005.md',
     officialVectorIndex0: 'GB3JDWCQJCWMJ3IILWIGDTQJJC5567PGVEVXSCVPEQOTDN64VJBDQBYX',
     presets: [{ id: 'stellar-sep5', label: 'SEP-0005 Standard (Coin 148)', pathTemplate: "m/44'/148'/{i}'", isDefault: true }],
     wallets: [{ name: 'Freighter', verified: true }, { name: 'Lobstr', verified: true }, { name: 'Solar Wallet', verified: false }],
   },
   // Cited: https://docs.cosmos.network/main/learn/beginner/accounts
-  cosmos: {
-    chainId: 'cosmos', name: 'Cosmos Hub', symbol: 'ATOM', family: 'cosmos', curve: 'secp256k1',
+  {
+    chainId: 'cosmos', name: 'Cosmos Hub', symbol: 'ATOM', family: 'cosmos', isEvm: false, defaultPath: "m/44'/118'/0'/0/{i}", curve: 'secp256k1',
     addressFormat: 'Bech32 (cosmos1...)', officialDocUrl: 'https://docs.cosmos.network/main/learn/beginner/accounts',
     officialVectorIndex0: 'cosmos19rl4cm2hmr8afy4kldpxz3fka4jguq0auqdal4',
     presets: [{ id: 'cosmos-bip44', label: 'Keplr / Cosmos Standard (Coin 118)', pathTemplate: "m/44'/118'/0'/0/{i}", isDefault: true }],
     wallets: [{ name: 'Keplr', verified: true }, { name: 'Leap Wallet', verified: true }, { name: 'Cosmostation', verified: true }],
   },
   // Cited: https://xrpl.org/docs/concepts/accounts/addresses
-  xrp: {
-    chainId: 'xrp', name: 'XRP Ledger', symbol: 'XRP', family: 'xrp', curve: 'secp256k1',
+  {
+    chainId: 'xrp', name: 'XRP Ledger', symbol: 'XRP', family: 'xrp', isEvm: false, defaultPath: "m/44'/144'/0'/0/{i}", curve: 'secp256k1',
     addressFormat: 'Ripple Base58Check (r...)', officialDocUrl: 'https://xrpl.org/docs/concepts/accounts/addresses',
     officialVectorIndex0: 'rHsMGQEkVNJmpGWs8XUBoTBiAAbwxZN5v3',
     multiPathWarning: 'XRP Ledger wallets may use secp256k1 BIP-44 (m/44\'/144\'/0\'/0/0 in Ledger/Xaman) or Ed25519 key pairs.',
@@ -166,16 +169,19 @@ export const CHAIN_COMPATIBILITY_SPECS: Record<string, ChainCompatibilitySpec> =
     ],
     wallets: [{ name: 'Xaman (Xumm)', verified: true }, { name: 'Ledger Live', verified: true }, { name: 'Crossmark', verified: false }],
   },
+]
+
+export const getChainCompatibility = (chainId: string): ChainCompatibilitySpec => {
+  const clean = (chainId || 'ethereum').trim().toLowerCase()
+  return CHAIN_COMPATIBILITY_SPECS.find((c) => c.chainId === clean) ?? CHAIN_COMPATIBILITY_SPECS[0]
 }
 
 export function deriveFirstAddressForCompat(chainId: string, mnemonic: string, presetId?: string): { address: string; path: string } {
-  const spec = CHAIN_COMPATIBILITY_SPECS[chainId] ?? CHAIN_COMPATIBILITY_SPECS.ethereum
+  const spec = getChainCompatibility(chainId)
   const preset = spec.presets.find((p) => p.id === presetId) ?? spec.presets.find((p) => p.isDefault) ?? spec.presets[0]
   const path = preset.pathTemplate.replace('{i}', '0').replace('{index}', '0')
 
-  if (chainId === 'ethereum') {
-    return { address: derive(mnemonic, path), path }
-  }
+  if (chainId === 'ethereum') return { address: derive(mnemonic, path), path }
   if (chainId === 'bitcoin') {
     const addrType = preset.id === 'bip86' ? 'p2tr' : preset.id === 'bip44' ? 'p2pkh' : 'p2wpkh'
     const b = deriveBitcoinFromMnemonic(mnemonic, { addressType: addrType, pathTemplate: preset.pathTemplate.replace('{i}', '{index}'), index: 0 })
@@ -203,6 +209,5 @@ export function deriveFirstAddressForCompat(chainId: string, mnemonic: string, p
   }
   if (chainId === 'cosmos') return deriveCosmosAccount(mnemonic, 0)
   if (chainId === 'xrp') return deriveXrpAccount(mnemonic, 0)
-
   return { address: derive(mnemonic, path), path }
 }

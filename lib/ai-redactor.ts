@@ -4,8 +4,8 @@ import { isPublicEvmAddress } from './rpc'
 export interface RedactionResult {
   allowed: boolean
   rejectedReason?: string
-  redactedPayload?: any
-  addressMap?: Record<string, string> // original -> alias
+  redactedPayload?: Record<string, unknown>
+  addressMap?: Record<string, string>
 }
 
 const HEX_64_REGEX = /(?:0x)?[0-9a-fA-F]{64}/
@@ -25,14 +25,17 @@ const FORBIDDEN_FIELD_NAMES = new Set([
   'wif',
 ])
 
+const isPlainRecord = (val: unknown): val is Record<string, unknown> =>
+  typeof val === 'object' && val !== null && !Array.isArray(val)
+
 export const redactAiPayload = (
-  rawPayload: unknown,
+  rawPayload: Record<string, unknown>,
   anonymize: boolean = true
 ): RedactionResult => {
   const addressMap: Record<string, string> = {}
   let aliasCounter = 1
 
-  const scanAndRedact = (val: any, fieldName = ''): any => {
+  const scanValue = (val: unknown, fieldName = ''): unknown => {
     if (val === null || val === undefined) return val
 
     const cleanField = fieldName.toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -62,13 +65,13 @@ export const redactAiPayload = (
     }
 
     if (Array.isArray(val)) {
-      return val.map((item) => scanAndRedact(item, fieldName))
+      return val.map((item) => scanValue(item, fieldName))
     }
 
-    if (typeof val === 'object') {
-      const result: Record<string, any> = {}
+    if (isPlainRecord(val)) {
+      const result: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(val)) {
-        result[k] = scanAndRedact(v, k)
+        result[k] = scanValue(v, k)
       }
       return result
     }
@@ -77,7 +80,10 @@ export const redactAiPayload = (
   }
 
   try {
-    const redacted = scanAndRedact(rawPayload)
+    const redacted: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(rawPayload)) {
+      redacted[k] = scanValue(v, k)
+    }
     return {
       allowed: true,
       redactedPayload: redacted,

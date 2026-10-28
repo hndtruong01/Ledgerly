@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertCircle, Bot, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
 import { ActivityCapabilityBadges } from '@/components/vault/activity-capability-badges'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
-import { AiExplainModal } from '@/components/vault/ai-explain-modal'
+import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
 import { fetchAccountTransactions, type HistoryTransactionItem } from '@/lib/activity-history'
 import { getAllRegistryChains } from '@/lib/chains/registry'
 import { selectCustomChains, selectWallets, useWalletStore } from '@/store/wallets'
@@ -19,7 +19,7 @@ export const ActivityHistoryTab = (): React.ReactElement => {
   const [historyTxs, setHistoryTxs] = useState<HistoryTransactionItem[]>([])
   const [loading, setLoading] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
-  const [explainTarget, setExplainTarget] = useState<{ type: 'transaction' | 'address' | 'summary'; item: unknown; title: string } | null>(null)
+  const [explainTarget, setExplainTarget] = useState<AiExplainTarget | null>(null)
 
   const allChains = useMemo(() => getAllRegistryChains(customChains), [customChains])
   const chainEntry = useMemo(() => allChains.find((c) => c.id === selectedChain) ?? allChains[0], [allChains, selectedChain])
@@ -105,7 +105,17 @@ export const ActivityHistoryTab = (): React.ReactElement => {
             <span>Refresh</span>
           </button>
           {historyTxs.length > 0 && (
-            <button type="button" onClick={() => setExplainTarget({ type: 'summary', item: { address: selectedAddress, chain: selectedChain, txs: historyTxs.slice(0, 15) }, title: `History Summary for ${selectedAddress.slice(0, 8)}…` })} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30 cursor-pointer">
+            <button
+              type="button"
+              onClick={() =>
+                setExplainTarget({
+                  type: 'history',
+                  title: `History Summary for ${selectedAddress.slice(0, 8)}…`,
+                  payload: { address: selectedAddress, chain: selectedChain, txs: historyTxs.slice(0, 15) },
+                })
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30 cursor-pointer"
+            >
               <Bot className="w-3.5 h-3.5 text-cyan-400" />
               <span>Summarize history</span>
             </button>
@@ -156,7 +166,18 @@ export const ActivityHistoryTab = (): React.ReactElement => {
                   </td>
                   <td className="py-2 px-2 text-xs font-mono text-right text-emerald-300 font-semibold">{tx.formattedValue}</td>
                   <td className="py-2 px-2 text-center">
-                    <button type="button" onClick={() => setExplainTarget({ type: 'transaction', item: tx, title: `Transaction ${tx.hash.slice(0, 8)}…` })} title="Explain transaction with AI" className="p-1 rounded bg-slate-800 text-slate-300 hover:text-cyan-300 cursor-pointer">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExplainTarget({
+                          type: 'tx',
+                          title: `Transaction ${tx.hash.slice(0, 8)}…`,
+                          payload: { hash: tx.hash, from: tx.from, to: tx.to, valueFormatted: tx.formattedValue, methodName: tx.methodName },
+                        })
+                      }
+                      title="Explain transaction with AI"
+                      className="p-1 rounded bg-slate-800 text-slate-300 hover:text-cyan-300 cursor-pointer"
+                    >
                       <Bot className="w-3.5 h-3.5" />
                     </button>
                   </td>
@@ -167,9 +188,7 @@ export const ActivityHistoryTab = (): React.ReactElement => {
         </table>
       </div>
 
-      {explainTarget && (
-        <AiExplainModal isOpen={true} onClose={() => setExplainTarget(null)} targetType={explainTarget.type} targetData={explainTarget.item} title={explainTarget.title} />
-      )}
+      <AiExplainModal target={explainTarget} onClose={() => setExplainTarget(null)} />
     </div>
   )
 }
