@@ -19,12 +19,13 @@ function encodeRippleBase58(payload: Uint8Array): string {
   full.set(payload, 0)
   full.set(checksum, payload.length)
 
-  let num = 0n
-  for (let i = 0; i < full.length; i++) num = (num << 8n) + BigInt(full[i])
+  const zero = BigInt(0), eight = BigInt(8), base58 = BigInt(58)
+  let num = zero
+  for (let i = 0; i < full.length; i++) num = (num << eight) + BigInt(full[i])
   let str = ''
-  while (num > 0n) {
-    str = RIPPLE_ALPHABET[Number(num % 58n)] + str
-    num /= 58n
+  while (num > zero) {
+    str = RIPPLE_ALPHABET[Number(num % base58)] + str
+    num /= base58
   }
   for (let i = 0; i < full.length && full[i] === 0; i++) str = RIPPLE_ALPHABET[0] + str
   return str

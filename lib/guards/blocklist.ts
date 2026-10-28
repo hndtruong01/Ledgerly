@@ -34,7 +34,7 @@ const COMMON_WORDLIST_SHA256 = new Set<string>([
   '0xdffd6021bb2bd5b0af676290809ec3a53191dd81c7f70a4b28688a362182986f', // hello
 ])
 
-const TWO_POW_64 = 0x10000000000000000n
+const TWO_POW_64 = BigInt('0x10000000000000000')
 
 export const isPublicBlockedMnemonic = (phrase: string): boolean => {
   const norm = phrase.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -54,7 +54,7 @@ export const isPublicBlockedKey = (rawKeyHex: string): { blocked: boolean; reaso
 
   try {
     const val = BigInt(prefixed)
-    if (val > 0n && val <= TWO_POW_64) {
+    if (val > BigInt(0) && val <= TWO_POW_64) {
       return { blocked: true, reason: 'Matches weak scalar in range 1 to 2^64' }
     }
   } catch {}

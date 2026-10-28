@@ -87,7 +87,7 @@ export const VanityResultTableRow = ({
       label: `Open in ${entry.name} Explorer`,
       icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
       tone: 'sky',
-      href: getExplorerAddressUrl(rowChain, item.address, evmChains),
+      href: getExplorerAddressUrl(rowChain, item.address),
     },
     {
       id: 'reveal',

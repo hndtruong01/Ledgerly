@@ -151,7 +151,7 @@ export async function fetchEd25519Balance(
       const j = await res.json()
       if (j.error) return { balance: '0.000000', note: 'Unfunded account (min 0.05 NEAR required for storage)', status: 'inactive' }
       const amt = BigInt(j.result?.amount ?? '0')
-      return { balance: (Number(amt / 10n ** 18n) / 1e6).toFixed(6), status: 'ok' }
+      return { balance: (Number(amt / BigInt('1000000000000000000')) / 1e6).toFixed(6), status: 'ok' }
     }
     if (chain === 'aptos') {
       const res = await fetch(`https://fullnode.mainnet.aptoslabs.com/v1/accounts/${clean}/resource/0x1::coin::CoinStore<0x1::aptos_coin::AptosCoin>`, { signal: AbortSignal.timeout(6000) })

@@ -178,7 +178,7 @@ export const runSinglePrefundingCheck = async (
     } else if (nonce > 0 || outgoingCount > 0) {
       grade = 'Used before'
       note = `Address has prior outgoing activity (nonce=${nonce}, outgoing txs=${outgoingCount}).`
-    } else if (balanceWei > 0n || incomingCount > 0) {
+    } else if (balanceWei > BigInt(0) || incomingCount > 0) {
       grade = 'Received only'
       note = 'Address has received incoming funds/transfers but has zero outgoing nonce (does not imply key compromise).'
     }

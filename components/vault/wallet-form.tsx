@@ -48,8 +48,8 @@ export const WalletForm = (): React.ReactElement => {
       return previewDerivation(normalizedPhrase, derivationPath)
     }
     try {
-      const addr = deriveFirstAddressForCompat(chain, normalizedPhrase, derivationPath)
-      return { address: addr, derivationPath, isValid: Boolean(addr), error: null }
+      const derived = deriveFirstAddressForCompat(chain, normalizedPhrase, derivationPath)
+      return { address: derived.address, derivationPath: derived.path, isValid: Boolean(derived.address), error: null }
     } catch (err) {
       return { address: '', derivationPath, isValid: false, error: err instanceof Error ? err.message : 'Derivation failed' }
     }
@@ -77,7 +77,7 @@ export const WalletForm = (): React.ReactElement => {
     const prefix = label.trim().replace(/[-_\s]+$/, '') || (mode === 'import' ? 'Import-Seed' : 'Seed-Vault')
     const batchId = createBatchId()
     const canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1)
-    const family = inferChainFamily(chain)
+    const family = inferChainFamily({ chain })
     setIsSaving(true); setBulkProgress(null)
     try {
       const created = await addWallet({

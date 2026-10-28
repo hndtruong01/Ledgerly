@@ -4,9 +4,9 @@ import { checkRawEntropyTier1 } from '@/lib/guards/entropy-tier1'
 import type { EntropyGuardResult } from '@/lib/guards/types'
 
 // secp256k1 curve order n
-export const SECP256K1_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
+export const SECP256K1_ORDER = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141')
 // Floor: 2^128
-export const TWO_POW_128 = 0x100000000000000000000000000000000n
+export const TWO_POW_128 = BigInt('0x100000000000000000000000000000000')
 
 export const validateRawPrivateKeyBytes = (rawKeyBytes: Uint8Array): EntropyGuardResult => {
   if (rawKeyBytes.length !== 32) {
@@ -46,7 +46,7 @@ export const validateRawPrivateKeyBytes = (rawKeyBytes: Uint8Array): EntropyGuar
   const scalar = BigInt(`0x${hex}`)
 
   // 3. Reject 0
-  if (scalar === 0n) {
+  if (scalar === BigInt(0)) {
     return { accepted: false, reason: 'raw_key_zero', message: 'Private key scalar is zero', isRngFault: true, tier: 1 }
   }
 

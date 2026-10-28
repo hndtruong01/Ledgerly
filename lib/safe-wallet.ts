@@ -107,12 +107,11 @@ export async function performReadinessCheck(): Promise<ReadinessCheckResult> {
 
   const detectedExtensions: string[] = []
   if (typeof window !== 'undefined') {
-    const win = window as Record<string, unknown>
-    if (win.ethereum) detectedExtensions.push('EVM Wallet (window.ethereum)')
-    if (win.solana) detectedExtensions.push('Solana Wallet (window.solana)')
-    if (win.phantom) detectedExtensions.push('Phantom')
-    if (win.coinbaseWalletExtension) detectedExtensions.push('Coinbase Wallet')
-    if (win.__REACT_DEVTOOLS_GLOBAL_HOOK__) detectedExtensions.push('React DevTools')
+    if (Reflect.get(window, 'ethereum')) detectedExtensions.push('EVM Wallet (window.ethereum)')
+    if (Reflect.get(window, 'solana')) detectedExtensions.push('Solana Wallet (window.solana)')
+    if (Reflect.get(window, 'phantom')) detectedExtensions.push('Phantom')
+    if (Reflect.get(window, 'coinbaseWalletExtension')) detectedExtensions.push('Coinbase Wallet')
+    if (Reflect.get(window, '__REACT_DEVTOOLS_GLOBAL_HOOK__')) detectedExtensions.push('React DevTools')
     if (document.documentElement.getAttribute('data-extension-installed')) {
       detectedExtensions.push('Injected Extension Attribute')
     }

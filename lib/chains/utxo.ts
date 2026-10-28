@@ -37,17 +37,19 @@ export const UTXO_NETWORKS: Record<UtxoChain, UtxoNetworkConfig> = {
 // CashAddr base32 polynomial checksum
 const CASHADDR_CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
 function polymod(v: number[]): bigint {
-  let c = 1n
+  const b1 = BigInt(1), b5 = BigInt(5), b35 = BigInt(35), mask = BigInt('0x07ffffffff')
+  const g0 = BigInt('0x98f2bc8e61'), g1 = BigInt('0x79b76d99e2'), g2 = BigInt('0xf33e5fb3c4'), g3 = BigInt('0xae2eabe2a8'), g4 = BigInt('0x1e4f43e470')
+  let c = b1
   for (const d of v) {
-    const c0 = Number(c >> 35n)
-    c = ((c & 0x07ffffffffn) << 5n) ^ BigInt(d)
-    if (c0 & 0x01) c ^= 0x98f2bc8e61n
-    if (c0 & 0x02) c ^= 0x79b76d99e2n
-    if (c0 & 0x04) c ^= 0xf33e5fb3c4n
-    if (c0 & 0x08) c ^= 0xae2eabe2a8n
-    if (c0 & 0x10) c ^= 0x1e4f43e470n
+    const c0 = Number(c >> b35)
+    c = ((c & mask) << b5) ^ BigInt(d)
+    if (c0 & 0x01) c ^= g0
+    if (c0 & 0x02) c ^= g1
+    if (c0 & 0x04) c ^= g2
+    if (c0 & 0x08) c ^= g3
+    if (c0 & 0x10) c ^= g4
   }
-  return c ^ 1n
+  return c ^ b1
 }
 
 export function encodeCashAddr(prefix: string, pubKeyHash20: Uint8Array): string {
@@ -68,9 +70,9 @@ export function encodeCashAddr(prefix: string, pubKeyHash20: Uint8Array): string
   prefix5.push(0)
 
   const chkInput = [...prefix5, ...payload5, 0, 0, 0, 0, 0, 0, 0, 0]
-  const chk = polymod(chkInput)
+  const chk = polymod(chkInput), mask5 = BigInt(0x1f)
   const chk5: number[] = []
-  for (let i = 0; i < 8; i++) chk5.push(Number((chk >> BigInt(5 * (7 - i))) & 0x1fn))
+  for (let i = 0; i < 8; i++) chk5.push(Number((chk >> BigInt(5 * (7 - i))) & mask5))
 
   let res = prefix + ':'
   for (const c of [...payload5, ...chk5]) res += CASHADDR_CHARSET[c]

@@ -31,7 +31,7 @@ export const VanityLinkBar = ({
     () => ({
       patterns: shareState.patterns.map((p) => ({
         id: p.id,
-        mode: p.mode,
+        mode: p.mode ?? 'prefix',
         prefix: p.prefix,
         suffix: p.suffix,
         ...(p.caseSensitive ? { caseSensitive: true } : {}),
@@ -56,7 +56,13 @@ export const VanityLinkBar = ({
         const matched = savedPresets.find((p) => p.name.toLowerCase() === s.preset.toLowerCase())
         if (matched) {
           onApplyParsedUrl({
-            patterns: matched.patterns,
+            patterns: matched.patterns.map((p) => ({
+              id: p.id,
+              mode: p.mode ?? 'prefix',
+              prefix: p.prefix,
+              suffix: p.suffix,
+              ...(p.caseSensitive ? { caseSensitive: true } : {}),
+            })),
             workers: matched.workerCount,
             stop: matched.stopMode,
             n: matched.targetMatches,

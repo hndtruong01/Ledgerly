@@ -35,7 +35,7 @@ export const SafeWalletComplete = ({ address, mnemonic, onFinishAndWipe }: Props
   const isNonEvm = spec ? !spec.isEvm : false
   const activeAddress = useMemo(() => {
     if (selectedChain === 'ethereum' && selectedPath === "m/44'/60'/0'/0/0") return address
-    try { return deriveFirstAddressForCompat(selectedChain, mnemonic, selectedPath) } catch { return address }
+    try { return deriveFirstAddressForCompat(selectedChain, mnemonic, selectedPath).address } catch { return address }
   }, [selectedChain, selectedPath, mnemonic, address])
 
   useEffect(() => {
@@ -59,7 +59,7 @@ export const SafeWalletComplete = ({ address, mnemonic, onFinishAndWipe }: Props
     setSaving(true)
     try {
       if (saveToWallets) {
-        const family = inferChainFamily(selectedChain)
+        const family = inferChainFamily({ chain: selectedChain })
         if (includeSecret) {
           await addWallet({
             label: `Safe Wallet ${activeAddress.slice(0, 6)}`,

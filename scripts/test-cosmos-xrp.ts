@@ -34,15 +34,16 @@ function encodeRippleBase58(payload: Uint8Array): string {
   full.set(checksum, payload.length)
 
   // Custom base58 with Ripple alphabet
-  let num = 0n
+  const zero = BigInt(0), eight = BigInt(8), base58 = BigInt(58)
+  let num = zero
   for (let i = 0; i < full.length; i++) {
-    num = (num << 8n) + BigInt(full[i])
+    num = (num << eight) + BigInt(full[i])
   }
 
   let str = ''
-  while (num > 0n) {
-    const rem = Number(num % 58n)
-    num = num / 58n
+  while (num > zero) {
+    const rem = Number(num % base58)
+    num = num / base58
     str = RIPPLE_ALPHABET[rem] + str
   }
 

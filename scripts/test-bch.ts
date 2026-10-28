@@ -21,17 +21,19 @@ console.log('BCH WIF:', bchWif)
 const ALPHABET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
 
 function polymod(values: number[]): bigint {
-  let c = 1n
+  const b1 = BigInt(1), b5 = BigInt(5), b35 = BigInt(35), mask = BigInt('0x07ffffffff')
+  const g0 = BigInt('0x98f2bc8e61'), g1 = BigInt('0x79b76d99e2'), g2 = BigInt('0xf33e5fb3c4'), g3 = BigInt('0xae2eabe2a8'), g4 = BigInt('0x1e4f43e470')
+  let c = b1
   for (const v of values) {
-    const c0 = Number(c >> 35n)
-    c = ((c & 0x07ffffffffn) << 5n) ^ BigInt(v)
-    if (c0 & 0x01) c ^= 0x98f2bc8e61n
-    if (c0 & 0x02) c ^= 0x79b76d99e2n
-    if (c0 & 0x04) c ^= 0xf33e5fb3c4n
-    if (c0 & 0x08) c ^= 0xae2eabe2a8n
-    if (c0 & 0x10) c ^= 0x1e4f43e470n
+    const c0 = Number(c >> b35)
+    c = ((c & mask) << b5) ^ BigInt(v)
+    if (c0 & 0x01) c ^= g0
+    if (c0 & 0x02) c ^= g1
+    if (c0 & 0x04) c ^= g2
+    if (c0 & 0x08) c ^= g3
+    if (c0 & 0x10) c ^= g4
   }
-  return c ^ 1n
+  return c ^ b1
 }
 
 function prefixToArray(prefix: string): number[] {
@@ -74,11 +76,11 @@ function encodeCashAddress(prefix: string, type: 'P2PKH', hash: Uint8Array): str
   const payload5Bit = convertBits(payload, 8, 5, true)
   const prefixData = [...prefixToArray(prefix), 0]
   const checksumInput = [...prefixData, ...payload5Bit, 0, 0, 0, 0, 0, 0, 0, 0]
-  const checksum = polymod(checksumInput)
+  const checksum = polymod(checksumInput), mask5 = BigInt(0x1f)
 
   const checksum5Bit: number[] = []
   for (let i = 0; i < 8; i++) {
-    checksum5Bit.push(Number((checksum >> BigInt(5 * (7 - i))) & 0x1fn))
+    checksum5Bit.push(Number((checksum >> BigInt(5 * (7 - i))) & mask5))
   }
 
   const combined = [...payload5Bit, ...checksum5Bit]

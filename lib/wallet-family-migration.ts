@@ -127,7 +127,7 @@ export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; count
   }
 
   const merged = Array.from(map.values())
-  const byFamily: Record<ChainFamily, number> = { evm: 0, bitcoin: 0, solana: 0, tron: 0 }
+  const byFamily: Record<ChainFamily, number> = { evm: 0, bitcoin: 0, solana: 0, tron: 0, ed25519: 0, cosmos: 0, xrp: 0 }
   for (const item of merged) byFamily[item.chainFamily] = (byFamily[item.chainFamily] ?? 0) + 1
 
   return {
@@ -181,7 +181,7 @@ export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged
   }
 
   const merged = Array.from(map.values())
-  const byFamily: Record<ChainFamily, number> = { evm: 0, bitcoin: 0, solana: 0, tron: 0 }
+  const byFamily: Record<ChainFamily, number> = { evm: 0, bitcoin: 0, solana: 0, tron: 0, ed25519: 0, cosmos: 0, xrp: 0 }
   for (const item of merged) {
     const fam = item.chainFamily ?? 'evm'
     byFamily[fam] = (byFamily[fam] ?? 0) + 1
