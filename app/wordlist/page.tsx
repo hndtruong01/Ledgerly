@@ -1,4 +1,5 @@
-// app/wordlist/page.tsx — Wordlist & Phrase Tools page with Generate, Inspect, and Directory tabs
+// app/wordlist/page.tsx — Wordlist & Phrase Tools page with Generate, Inspect, and Directory tabs wrapped in Suspense
+import { Suspense } from 'react'
 import { WordlistPanel } from '@/components/vault/wordlist-panel'
 
 const WordlistPage = (): React.ReactElement => {
@@ -13,7 +14,15 @@ const WordlistPage = (): React.ReactElement => {
         </p>
       </div>
 
-      <WordlistPanel />
+      <Suspense
+        fallback={
+          <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-6 text-xs text-slate-400 font-mono">
+            Loading Wordlist workbench...
+          </div>
+        }
+      >
+        <WordlistPanel />
+      </Suspense>
     </main>
   )
 }

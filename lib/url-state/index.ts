@@ -46,8 +46,8 @@ export function useUrlState<K extends UrlPageId>(
 
   const [bannerVisible, setBannerVisible] = useState<boolean>(initialParsed.loadedFromLink)
   const [autostartRequested, setAutostartRequested] = useState<boolean>(() => {
-    const s = initialParsed.state as Record<string, unknown>
-    return Boolean(s.autostart)
+    const s = initialParsed.state
+    return 'autostart' in s ? Boolean(s.autostart) : false
   })
   const [allowAutostart] = useState<boolean>(() =>
     typeof window !== 'undefined' ? readAllowLinkAutostart() : false
@@ -90,8 +90,8 @@ export function useUrlState<K extends UrlPageId>(
   }, [page, queryString])
 
   const delaySeconds = useMemo(() => {
-    const s = initialParsed.state as Record<string, unknown>
-    return typeof s.delay === 'number' ? s.delay : 30
+    const s = initialParsed.state
+    return 'delay' in s && typeof s.delay === 'number' ? s.delay : 30
   }, [initialParsed.state])
 
   const dismissBanner = useCallback(() => setBannerVisible(false), [])

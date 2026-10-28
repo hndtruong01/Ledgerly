@@ -4,6 +4,7 @@
 import { Bot, Copy, ExternalLink, Eye, Search } from 'lucide-react'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
+import type { AiExplainTarget } from '@/components/vault/ai-explain-modal'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { type ActivityTransferItem, formatRelativeAge, getExplorerAddressUrl, getExplorerTxUrl } from '@/lib/activity-rpc'
 
@@ -21,7 +22,7 @@ interface ActivityTransferRowProps {
   onCopyText: (text: string, label: string) => void
   onAddToWatchlist: (address: string) => void
   onLookupAddress: (address: string) => void
-  onExplain?: (target: { type: 'transaction' | 'address'; item: unknown; title: string }) => void
+  onExplain?: (target: AiExplainTarget) => void
 }
 
 const renderAddr = (address: string, short: boolean): React.ReactElement => {
@@ -64,7 +65,21 @@ export const ActivityTransferRow = ({
     { id: 'explorer', label: 'Open in explorer', icon: <ExternalLink className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, href: getExplorerAddressUrl(chain, address) },
     { id: 'watchlist', label: tracked ? 'In watchlist' : 'Add to watchlist', icon: <Eye className="w-3.5 h-3.5 text-amber-400 shrink-0" />, disabled: tracked, onSelect: () => onAddToWatchlist(address) },
     { id: 'lookup', label: 'Look up address', icon: <Search className="w-3.5 h-3.5 text-violet-400 shrink-0" />, onSelect: () => onLookupAddress(address) },
-    ...(onExplain ? [{ id: 'explain', label: 'Explain with AI', icon: <Bot className="w-3.5 h-3.5 text-cyan-400 shrink-0" />, onSelect: () => onExplain({ type: 'address', item: { address, chain }, title: `Address ${address.slice(0, 8)}…` }) }] : []),
+    ...(onExplain
+      ? [
+          {
+            id: 'explain',
+            label: 'Explain with AI',
+            icon: <Bot className="w-3.5 h-3.5 text-cyan-400 shrink-0" />,
+            onSelect: () =>
+              onExplain({
+                type: 'address',
+                title: `Address ${address.slice(0, 8)}…`,
+                payload: { address, chain },
+              }),
+          },
+        ]
+      : []),
   ]
 
   return (
@@ -76,7 +91,30 @@ export const ActivityTransferRow = ({
           <button type="button" onClick={() => onCopyText(tx.hash, 'tx hash')} title="Copy tx hash" className="p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer shrink-0"><Copy className="w-3 h-3" /></button>
           <a href={getExplorerTxUrl(chain, tx.hash)} target="_blank" rel="noopener noreferrer" title="View in explorer" className="p-0.5 text-slate-400 hover:text-sky-300 shrink-0"><ExternalLink className="w-3 h-3" /></a>
           {onExplain && (
-            <button type="button" onClick={() => onExplain({ type: 'transaction', item: tx, title: `Transaction ${tx.hash.slice(0, 10)}…` })} title="Explain transaction with AI" className="p-0.5 text-slate-400 hover:text-cyan-300 cursor-pointer shrink-0"><Bot className="w-3 h-3" /></button>
+            <button
+              type="button"
+              onClick={() =>
+                onExplain({
+                  type: 'tx',
+                  title: `Transaction ${tx.hash.slice(0, 10)}…`,
+                  payload: {
+                    hash: tx.hash,
+                    blockNumber: tx.blockNumber,
+                    from: tx.from,
+                    to: tx.to,
+                    valueWei: tx.valueWei,
+                    valueEthNumeric: tx.valueEthNumeric,
+                    valueFormatted: tx.valueFormatted,
+                    symbol: tx.symbol,
+                    txType: tx.txType,
+                  },
+                })
+              }
+              title="Explain transaction with AI"
+              className="p-0.5 text-slate-400 hover:text-cyan-300 cursor-pointer shrink-0"
+            >
+              <Bot className="w-3 h-3" />
+            </button>
           )}
         </div>
       </td>

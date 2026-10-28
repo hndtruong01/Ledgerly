@@ -2,28 +2,44 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Loader2, RefreshCw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { ActivityFeedControls, type AddressTypeFilter, type DirectionFilter } from '@/components/vault/activity-feed-controls'
 import { ActivityTransferRow } from '@/components/vault/activity-transfer-row'
-import { AiExplainModal } from '@/components/vault/ai-explain-modal'
+import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
 import { fetchBatchAddressTypes, getCachedAddressType } from '@/lib/address-type-cache'
-import { fetchNetworkFeedSnapshot, type ActivityBlockDepth, type ActivityTransferItem, type NetworkFeedSnapshot } from '@/lib/activity-rpc'
+import {
+  fetchNetworkFeedSnapshot,
+  validateActivityBlockDepth,
+  type ActivityBlockDepth,
+  type NetworkFeedSnapshot,
+} from '@/lib/activity-rpc'
 import { getEvmRegistryChains } from '@/lib/chains/registry'
 import { getKnownAddressLabel } from '@/lib/known-labels'
-import { selectCustomChains, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+import {
+  selectCustomChains,
+  selectRpcUrls,
+  selectTrackedAddresses,
+  selectWallets,
+  useWalletStore,
+} from '@/store/wallets'
 
 const POLL_INTERVAL_MS = 12_000
 const AUTO_STOP_SEC = 300
 const PAGE_SIZE = 25
 
-export const ActivityNetworkFeedTab = ({ onLookupAddress }: { onLookupAddress?: (addr: string, chain: string) => void }): React.ReactElement => {
+export const ActivityNetworkFeedTab = ({
+  onLookupAddress,
+}: {
+  onLookupAddress?: (addr: string, chain: string) => void
+}): React.ReactElement => {
   const wallets = useWalletStore(selectWallets)
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
   const customChains = useWalletStore(selectCustomChains)
+  const userRpcMap = useWalletStore(selectRpcUrls)
   const toggleTracked = useWalletStore((s) => s.toggleTrackedAddress)
 
   const [chain, setChain] = useState<string>('ethereum')
-  const [depth, setDepth] = useState<ActivityBlockDepth>(5)
+  const [blockDepth, setBlockDepth] = useState<ActivityBlockDepth>(5)
   const [direction, setDirection] = useState<DirectionFilter>('all')
   const [typeFilter, setTypeFilter] = useState<AddressTypeFilter>('all')
   const [mineOnly, setMineOnly] = useState<boolean>(false)
@@ -34,25 +50,35 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: { onLookupAddress?: 
   const [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
   const [isLive, setIsLive] = useState<boolean>(false)
   const [secRemaining, setSecRemaining] = useState<number>(AUTO_STOP_SEC)
-  const [explainTarget, setExplainTarget] = useState<{ type: 'transaction' | 'address'; item: unknown; title: string } | null>(null)
+  const [explainTarget, setExplainTarget] = useState<AiExplainTarget | null>(null)
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const allChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
   const currentChain = useMemo(() => allChains.find((c) => c.id === chain) ?? allChains[0], [allChains, chain])
-  const myMap = useMemo(() => new Map([...wallets, ...trackedAddresses].map((w) => [w.address.toLowerCase(), w.label])), [wallets, trackedAddresses])
+  const myMap = useMemo(
+    () => new Map([...wallets, ...trackedAddresses].map((w) => [w.address.toLowerCase(), w.label])),
+    [wallets, trackedAddresses]
+  )
 
   const loadFeed = useCallback(async (): Promise<void> => {
     setIsLoading(true)
     try {
-      const snap = await fetchNetworkFeedSnapshot({ chain, depth })
+      const validatedDepth: ActivityBlockDepth = validateActivityBlockDepth(blockDepth)
+      const snap = await fetchNetworkFeedSnapshot({
+        chain,
+        blockDepth: validatedDepth,
+        userRpcMap,
+      })
       setSnapshot(snap)
       setPage(1)
     } finally {
       setIsLoading(false)
     }
-  }, [chain, depth])
+  }, [chain, blockDepth, userRpcMap])
 
-  useEffect(() => { void loadFeed() }, [loadFeed])
+  useEffect(() => {
+    void loadFeed()
+  }, [loadFeed])
 
   useEffect(() => {
     if (!isLive) {
@@ -62,12 +88,17 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: { onLookupAddress?: 
     setSecRemaining(AUTO_STOP_SEC)
     timerRef.current = setInterval(() => {
       setSecRemaining((prev) => {
-        if (prev <= 1) { setIsLive(false); return 0 }
+        if (prev <= 1) {
+          setIsLive(false)
+          return 0
+        }
         return prev - 1
       })
       void loadFeed()
     }, POLL_INTERVAL_MS)
-    return () => { if (timerRef.current) clearInterval(timerRef.current) }
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current)
+    }
   }, [isLive, loadFeed])
 
   const filteredTxs = useMemo(() => {
@@ -113,8 +144,8 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: { onLookupAddress?: 
         selectedChain={chain}
         onSelectChain={setChain}
         currentChainEntry={currentChain}
-        blockDepth={depth}
-        onSelectBlockDepth={setDepth}
+        blockDepth={blockDepth}
+        onSelectBlockDepth={(nextDepth) => setBlockDepth(validateActivityBlockDepth(nextDepth))}
         directionFilter={direction}
         onSelectDirection={setDirection}
         typeFilter={typeFilter}
@@ -126,7 +157,7 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: { onLookupAddress?: 
         isLive={isLive}
         onToggleLive={() => setIsLive((v) => !v)}
         secondsRemaining={secRemaining}
-        onCheckVisibleTypes={handleCheckVisibleTypes}
+        onCheckVisibleTypes={() => void handleCheckVisibleTypes()}
         isCheckingTypes={isCheckingTypes}
       />
 
@@ -161,8 +192,8 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: { onLookupAddress?: 
                   isFromTracked={trackedAddresses.some((t) => t.address.toLowerCase() === tx.from.toLowerCase())}
                   isToTracked={Boolean(tx.to && trackedAddresses.some((t) => t.address.toLowerCase() === tx.to!.toLowerCase()))}
                   shortAddressesOnNarrow={true}
-                  onCopyText={(txt) => navigator.clipboard.writeText(txt)}
-                  onAddToWatchlist={(addr) => toggleTracked(chain, addr, 'feed')}
+                  onCopyText={(txt) => void navigator.clipboard.writeText(txt)}
+                  onAddToWatchlist={(addr) => toggleTracked({ address: addr, chain, label: `Feed ${addr.slice(0, 6)}`, derivationPath: 'watch:Feed' })}
                   onLookupAddress={(addr) => onLookupAddress?.(addr, chain)}
                   onExplain={setExplainTarget}
                 />
@@ -182,15 +213,7 @@ export const ActivityNetworkFeedTab = ({ onLookupAddress }: { onLookupAddress?: 
         </div>
       )}
 
-      {explainTarget && (
-        <AiExplainModal
-          isOpen={true}
-          onClose={() => setExplainTarget(null)}
-          targetType={explainTarget.type}
-          targetData={explainTarget.item}
-          title={explainTarget.title}
-        />
-      )}
+      <AiExplainModal target={explainTarget} onClose={() => setExplainTarget(null)} />
     </div>
   )
 }

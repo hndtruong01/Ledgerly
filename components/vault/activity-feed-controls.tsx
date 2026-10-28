@@ -1,13 +1,23 @@
 // components/vault/activity-feed-controls.tsx — Controls bar for Activity feed: chain selector, block depth, filters, and batch type check
 'use client'
 
-import { ActivityCapabilityBadges } from '@/components/vault/activity-capability-badges'
-import { type ActivityBlockDepth } from '@/lib/activity-rpc'
-import type { ChainRegistryEntry } from '@/lib/chains/registry-data'
 import { CheckCircle2, Filter, Loader2, Play, Square } from 'lucide-react'
+import { ActivityCapabilityBadges } from '@/components/vault/activity-capability-badges'
+import { ACTIVITY_BLOCK_DEPTHS, validateActivityBlockDepth, type ActivityBlockDepth } from '@/lib/activity-rpc'
+import type { ChainRegistryEntry } from '@/lib/chains/registry-data'
 
 export type AddressTypeFilter = 'all' | 'eoa' | 'contract' | 'labeled'
 export type DirectionFilter = 'all' | 'in' | 'out'
+
+export const validateAddressTypeFilter = (value: string): AddressTypeFilter => {
+  if (value === 'all' || value === 'eoa' || value === 'contract' || value === 'labeled') return value
+  return 'all'
+}
+
+export const validateDirectionFilter = (value: string): DirectionFilter => {
+  if (value === 'all' || value === 'in' || value === 'out') return value
+  return 'all'
+}
 
 interface ActivityFeedControlsProps {
   chains: ChainRegistryEntry[]
@@ -101,11 +111,11 @@ export const ActivityFeedControls = ({
       <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800/80 text-xs">
         <div className="flex items-center gap-1.5">
           <span className="text-slate-400">Blocks:</span>
-          {([1, 5, 10, 25] as ActivityBlockDepth[]).map((d) => (
+          {ACTIVITY_BLOCK_DEPTHS.map((d) => (
             <button
               key={d}
               type="button"
-              onClick={() => onSelectBlockDepth(d)}
+              onClick={() => onSelectBlockDepth(validateActivityBlockDepth(d))}
               className={`px-2 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
                 blockDepth === d ? 'bg-sky-400 text-slate-950 font-bold' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
@@ -120,7 +130,7 @@ export const ActivityFeedControls = ({
           <span className="text-slate-400">Type:</span>
           <select
             value={typeFilter}
-            onChange={(e) => onSelectTypeFilter(e.target.value as AddressTypeFilter)}
+            onChange={(e) => onSelectTypeFilter(validateAddressTypeFilter(e.target.value))}
             className="bg-slate-950 border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1"
           >
             <option value="all">All types</option>
@@ -134,7 +144,7 @@ export const ActivityFeedControls = ({
           <span className="text-slate-400">Dir:</span>
           <select
             value={directionFilter}
-            onChange={(e) => onSelectDirection(e.target.value as DirectionFilter)}
+            onChange={(e) => onSelectDirection(validateDirectionFilter(e.target.value))}
             className="bg-slate-950 border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1"
           >
             <option value="all">All directions</option>

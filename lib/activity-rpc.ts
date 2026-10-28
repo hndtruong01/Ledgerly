@@ -10,6 +10,13 @@ import {
 import type { ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot } from '@/types/wallet'
 
 export type ActivityBlockDepth = 1 | 5 | 10 | 25
+export const ACTIVITY_BLOCK_DEPTHS: readonly ActivityBlockDepth[] = [1, 5, 10, 25]
+
+export const validateActivityBlockDepth = (value: number): ActivityBlockDepth => {
+  if (value === 1 || value === 5 || value === 10 || value === 25) return value
+  return 5
+}
+
 export type ActivityTransferType = 'eth_transfer' | 'contract_call'
 
 export interface AddressLookupReport {
@@ -54,13 +61,13 @@ interface RawRpcBlock {
 }
 
 export const getExplorerTxUrl = (chain: string, hash: string): string =>
-  `${getChainRegistryEntry(chain).explorer.tx}${hash}`
+  getChainRegistryEntry(chain).explorer.tx(hash)
 
 export const getExplorerAddressUrl = (chain: string, address: string): string =>
-  `${getChainRegistryEntry(chain).explorer.address}${address}`
+  getChainRegistryEntry(chain).explorer.address(address)
 
 export const getExplorerBlockUrl = (chain: string, blockNumber: number | string): string =>
-  `${getChainRegistryEntry(chain).explorer.block}${blockNumber}`
+  getChainRegistryEntry(chain).explorer.block(blockNumber)
 
 export const formatRelativeAge = (timestampSec: number, nowSec = Math.floor(Date.now() / 1000)): string => {
   const diff = Math.max(0, nowSec - timestampSec)

@@ -5,10 +5,13 @@ export const URL_STATE_VERSION = 1
 
 export const SECRET_KEY_DENYLIST = [
   'seed',
+  'seeds',
   'key',
+  'keys',
   'phrase',
   'words',
   'passphrase',
+  'passphrases',
   'pass',
   'mnemonic',
   'secret',
@@ -19,8 +22,9 @@ export const SECRET_KEY_DENYLIST = [
   'hints',
   'showseeds',
   'show-seeds',
+  'results',
   'snapshot',
-] as const
+]
 
 export type UrlPageId = 'vanity' | 'wordlist' | 'recover' | 'wallets' | 'activity' | 'settings'
 
@@ -28,7 +32,7 @@ export const vanityPatternItemSchema = z.object({
   id: z.string(),
   mode: z.enum(['prefix', 'suffix', 'both']),
   prefix: z.string().regex(/^[0-9a-fA-F]{0,10}$/),
-  suffix: z.string().regex(/^[0-9a-fA-F]{0,10}$/),
+  suffix: z.string().regex(/^[0-9a-fA-F]{1,10}$|^$/),
   caseSensitive: z.boolean().optional(),
 })
 
@@ -68,31 +72,33 @@ export const DEFAULT_VANITY_URL_STATE: VanityUrlState = {
 
 export const wordlistUrlSchema = z.object({
   v: z.literal(1).default(1),
-  type: z.enum(['seed', 'key']),
-  words: z.union([z.literal(12), z.literal(24)]),
-  mode: z.enum(['qty', 'secs', 'until']),
-  qty: z.number().int().min(1).max(500),
-  secs: z.number().int().min(1).max(300),
-  prefix: z.string().max(24),
-  throttle: z.number().int().min(0).max(2000),
-  source: z.enum(['full', 'pool']),
-  effects: z.boolean(),
-  history: z.boolean(),
-  autosave: z.boolean(),
-  autostart: z.boolean(),
-  delay: z.number().int().min(5).max(120),
+  tab: z.enum(['generate', 'inspect', 'directory']).default('generate'),
+  type: z.enum(['seed', 'key']).default('seed'),
+  words: z.union([z.literal(12), z.literal(24)]).default(12),
+  mode: z.enum(['qty', 'secs', 'until']).default('qty'),
+  qty: z.number().int().min(1).max(1000).default(50),
+  secs: z.number().int().min(1).max(60).default(10),
+  prefix: z.string().max(30).default('Batch-Wallet-'),
+  throttle: z.enum(['low', 'medium', 'high']).default('medium'),
+  source: z.enum(['full', 'pool']).default('full'),
+  effects: z.boolean().default(true),
+  history: z.boolean().default(true),
+  autosave: z.boolean().default(false),
+  autostart: z.boolean().default(false),
+  delay: z.number().int().min(5).max(120).default(30),
 })
 export type WordlistUrlState = z.infer<typeof wordlistUrlSchema>
 
 export const DEFAULT_WORDLIST_URL_STATE: WordlistUrlState = {
   v: 1,
+  tab: 'generate',
   type: 'seed',
   words: 12,
   mode: 'qty',
-  qty: 10,
-  secs: 15,
-  prefix: 'Vault',
-  throttle: 0,
+  qty: 50,
+  secs: 10,
+  prefix: 'Batch-Wallet-',
+  throttle: 'medium',
   source: 'full',
   effects: true,
   history: true,
@@ -184,10 +190,7 @@ export const settingsUrlSchema = z.object({
 })
 export type SettingsUrlState = z.infer<typeof settingsUrlSchema>
 
-export const DEFAULT_SETTINGS_URL_STATE: SettingsUrlState = {
-  v: 1,
-  tab: 'chains',
-}
+export const DEFAULT_SETTINGS_URL_STATE: SettingsUrlState = { v: 1, tab: 'chains' }
 
 export const PAGE_URL_SCHEMAS = {
   vanity: vanityUrlSchema,
@@ -196,4 +199,4 @@ export const PAGE_URL_SCHEMAS = {
   wallets: walletsUrlSchema,
   activity: activityUrlSchema,
   settings: settingsUrlSchema,
-} as const
+}

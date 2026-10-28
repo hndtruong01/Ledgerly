@@ -1,4 +1,4 @@
-// components/vault/wordlist-panel.tsx — Three-tab offline BIP-39 workbench (Generate, Inspect, Directory) with in-memory tab persistence
+// components/vault/wordlist-panel.tsx — Three-tab offline BIP-39 workbench (Generate, Inspect, Directory) with URL tab synchronization
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
@@ -7,6 +7,7 @@ import {
   type Bip39LanguageId,
   inspectPhraseDetailed,
 } from '@/lib/bip39'
+import { parseUrlStateForPage } from '@/lib/url-state'
 import { BatchGeneratorSection } from '@/components/vault/batch-generator-section'
 import { PhraseInspectorSection } from '@/components/vault/phrase-inspector-section'
 import { FinalWordHelper } from '@/components/vault/final-word-helper'
@@ -45,7 +46,14 @@ const TABS: ReadonlyArray<{
 ]
 
 export const WordlistPanel = (): React.ReactElement => {
-  const [activeTab, setActiveTab] = useState<WordlistTabId>(() => inMemoryTabState.current)
+  const [activeTab, setActiveTab] = useState<WordlistTabId>(() => {
+    if (typeof window !== 'undefined' && window.location.search) {
+      const parsed = parseUrlStateForPage('wordlist', window.location.search)
+      inMemoryTabState.current = parsed.state.tab
+      return parsed.state.tab
+    }
+    return inMemoryTabState.current
+  })
   const [selectedLanguage, setSelectedLanguage] = useState<Bip39LanguageId>('english')
   const [phraseInput, setPhraseInput] = useState<string>('')
 
@@ -109,16 +117,14 @@ export const WordlistPanel = (): React.ReactElement => {
         </div>
       </div>
 
-      {activeTab === 'generate' && (
-        <div
-          id="panel-generate"
-          role="tabpanel"
-          aria-labelledby="tab-generate"
-          className="space-y-6 focus-visible:outline-none"
-        >
-          <BatchGeneratorSection />
-        </div>
-      )}
+      <div
+        id="panel-generate"
+        role="tabpanel"
+        aria-labelledby="tab-generate"
+        className={activeTab === 'generate' ? 'space-y-6 focus-visible:outline-none' : 'hidden'}
+      >
+        <BatchGeneratorSection activeTab={activeTab} onTabChange={handleSelectTab} />
+      </div>
 
       {activeTab === 'inspect' && (
         <div
@@ -165,4 +171,3 @@ export const WordlistPanel = (): React.ReactElement => {
     </div>
   )
 }
-
