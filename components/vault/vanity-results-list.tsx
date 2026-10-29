@@ -16,20 +16,12 @@ import type { MatchSyncStatus } from '@/lib/autostart-manager'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
 
 export interface VanityMatchEntry {
-  id: string
-  address: string
-  privateKey: `0x${string}`
-  matchedPattern: string
-  highlightRanges: Array<[number, number]>
-  attempts: number
-  elapsedMs: number
-  syncStatus?: MatchSyncStatus
+  id: string; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
+  highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: MatchSyncStatus
 }
 
 interface VanityResultsListProps {
-  results: VanityMatchEntry[]
-  isGeneratorRunning?: boolean
-  onClearResults: () => void
+  results: VanityMatchEntry[]; isGeneratorRunning?: boolean; onClearResults: () => void
 }
 
 const MAX_CHECK_PER_CLICK = 20
@@ -39,20 +31,13 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
   const trackedAddresses = useWalletStore(selectTrackedAddresses), customChains = useWalletStore(selectCustomChains)
   const tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
 
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [revealedId, setRevealedId] = useState<string | null>(null)
-  const [checkAllItem, setCheckAllItem] = useState<VanityMatchEntry | null>(null)
-  const [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
-  const [chain, setChain] = useState<string>('ethereum')
-  const [includeTokens, setIncludeTokens] = useState<boolean>(false)
-  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
-  const [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false)
-  const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining())
-  const [statusNote, setStatusNote] = useState<string | null>(null)
-  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
-  const [toolbarHeight, setToolbarHeight] = useState<number>(64)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()), [revealedId, setRevealedId] = useState<string | null>(null)
+  const [checkAllItem, setCheckAllItem] = useState<VanityMatchEntry | null>(null), [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
+  const [chain, setChain] = useState<string>('ethereum'), [includeTokens, setIncludeTokens] = useState<boolean>(false)
+  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false)
+  const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining()), [statusNote, setStatusNote] = useState<string | null>(null)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [toolbarHeight, setToolbarHeight] = useState<number>(64)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
-
   const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
 
   useEffect(() => {
@@ -84,21 +69,16 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
     return next
   }, [results, balances, chain, rowKeyFor])
 
-  const sortedResults = useMemo(() => [...results].sort((a, b) => {
-    const fa = hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0
-    const fb = hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0
-    return fb - fa
-  }), [results, resolvedBalances, rowKeyFor])
+  const sortedResults = useMemo(() => [...results].sort((a, b) => (hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0) - (hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0)), [results, resolvedBalances, rowKeyFor])
 
   const executeCheckAddress = useCallback(async (item: VanityMatchEntry, bypassCache: boolean, targetChain?: string): Promise<void> => {
-    const checkChain = normalizeChainSlug(targetChain ?? chain)
-    const rk = rowKeyFor(item.address, checkChain)
+    const checkChain = normalizeChainSlug(targetChain ?? chain), rk = rowKeyFor(item.address, checkChain)
     setBalances((prev) => ({
       ...prev,
       [rk]: {
-        eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null,
-        status: prev[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking via hardened RPC queue...',
-        updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null,
+        eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null, status: prev[rk]?.status ?? 'Not checked',
+        isRefreshing: true, errorTooltip: 'Checking via hardened RPC queue...', updatedAt: prev[rk]?.updatedAt ?? null,
+        isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null,
       },
     }))
     const nextState = await fetchAddressBalanceQueued({ address: item.address, chain: checkChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
@@ -133,9 +113,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
       for (let i = 0; i < picked.length; i += 1) {
         const item = picked[i], snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
         if (!item.privateKey?.trim()) throw new Error('Refusing to save vanity match: Private key is missing')
-        const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, batchId, i + 1)
+        const patternBatchTag = (item.matchedLabel?.trim() || item.matchedPattern || cleanPrefix).slice(0, 30)
+        const itemPrefix = item.matchedLabel?.trim() || cleanPrefix
+        const canonicalLabel = formatCanonicalWalletLabel(itemPrefix, batchId, i + 1)
         const created = await addWallet({
-          label: canonicalLabel, labelPrefix: cleanPrefix, batchId, index: i + 1, batchTag: cleanPrefix,
+          label: canonicalLabel, labelPrefix: itemPrefix, batchId, index: i + 1, batchTag: patternBatchTag,
           chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap, skipRemoteSync: true,
         })
         let shouldTrack = false

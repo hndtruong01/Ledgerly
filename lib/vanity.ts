@@ -14,7 +14,7 @@ import {
 import { createPatternCounters, matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
 import {
   compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
-  MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS,
+  MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS,
   WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
   type CompiledVanityPattern, type VanityMatchMode, type VanityPatternCounter,
   type VanityPatternInput, type VanityPatternMatchResult, type VanityPatternMode,
@@ -25,7 +25,7 @@ import {
 export {
   BATCH_INVERSION_SIZE, compileVanityConfig, CONFIRM_EXPECTED_SECONDS, createPatternCounters,
   formatDurationEta, formatProbabilityReadout, matchAddressAgainstRules,
-  MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS,
+  MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS,
   scoreCandidatePrefix, VANITY_RESEED_INTERVAL, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
   type CompiledVanityPattern, type VanityMatchMode, type VanityPatternCounter,
   type VanityPatternInput, type VanityPatternMatchResult, type VanityPatternMode,
@@ -50,7 +50,7 @@ export interface VanityCandidateSample {
 
 export type ActiveWorkerPattern = Pick<
   CompiledVanityPattern,
-  'id' | 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'
+  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'
 >
 
 export type VanityWorkerCommand = { type: 'start'; patterns: ActiveWorkerPattern[] } | { type: 'stop' }
@@ -58,7 +58,7 @@ export type VanityWorkerCommand = { type: 'start'; patterns: ActiveWorkerPattern
 export type VanityWorkerEvent =
   | { type: 'progress'; attempts: number; attemptsPerSecond: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
   | { type: 'sample'; sample: VanityCandidateSample; workerAttemptsPerSec: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
-  | { type: 'found'; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedPatternIds: string[]; highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
+  | { type: 'found'; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string; matchedPatternIds: string[]; highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
   | { type: 'stopped'; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
   | { type: 'error'; message: string }
 
@@ -115,7 +115,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
         cachedCompiled = compileNibblePatterns(patterns)
       }
       const matches: Array<{
-        address: string; privateKey: `0x${string}`; matchedPattern: string
+        address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
         matchedPatternIds: string[]; highlightRanges: Array<[number, number]>; stepIndex: number
       }> = []
       let batchSample: VanityCandidateSample | null = null
@@ -155,6 +155,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
           const verifiedAddress = verifyAndFormatMatch(privateKey, `0x${matched.bodyLower}`)
           matches.push({
             address: verifiedAddress, privateKey, matchedPattern: matched.hit.label,
+            ...(matched.hit.customLabel ? { matchedLabel: matched.hit.customLabel } : {}),
             matchedPatternIds: matched.hit.matchedPatternIds, highlightRanges: matched.hit.highlightRanges, stepIndex: stepsTaken,
           })
           break

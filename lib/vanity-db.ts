@@ -64,6 +64,7 @@ export const sanitizeVanityPatterns = (raw: unknown): VanityPatternInput[] => {
     const caseSensitive = Boolean(item.caseSensitive)
     const rawPre = typeof item.prefix === 'string' ? item.prefix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH) : ''
     const rawSuf = typeof item.suffix === 'string' ? item.suffix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH) : ''
+    const rawLabel = typeof item.label === 'string' ? item.label.trim().slice(0, 30) : ''
     out.push({
       id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `pat-${i}`,
       mode: modeRaw,
@@ -72,6 +73,7 @@ export const sanitizeVanityPatterns = (raw: unknown): VanityPatternInput[] => {
       ...(item.length !== undefined ? { length: clampInt(item.length, 1, 8, 4) } : {}),
       freeChars: Boolean(item.freeChars),
       caseSensitive,
+      ...(rawLabel ? { label: rawLabel } : {}),
     })
   }
   return out
@@ -92,6 +94,7 @@ export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: str
       id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
       ...(p.length !== undefined ? { length: p.length } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
+      ...(p.label ? { label: p.label } : {}),
     })),
     workerCount: clampInt(raw.workerCount, 1, 8, 4),
     stopMode,
@@ -117,7 +120,7 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
       : 'User stop'
   const patternSummary = typeof raw.patternSummary === 'string' && raw.patternSummary.trim()
     ? raw.patternSummary.trim().slice(0, 240)
-    : patterns.map((p) => `${p.mode}:${p.prefix || p.suffix}`).join(' | ').slice(0, 240)
+    : patterns.map((p) => { const r = `${p.mode}:${p.prefix || p.suffix}`; return p.label ? `${p.label} (${r})` : r }).join(' | ').slice(0, 240)
   const mode = typeof raw.mode === 'string' && raw.mode.trim()
     ? raw.mode.trim().slice(0, 120)
     : Array.from(new Set(patterns.map((p) => p.mode ?? 'prefix'))).join(', ')
@@ -129,6 +132,7 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
       id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
       ...(p.length !== undefined ? { length: p.length } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
+      ...(p.label ? { label: p.label } : {}),
     })),
     patternSummary,
     mode,

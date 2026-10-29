@@ -1,106 +1,95 @@
-// components/vault/vanity-pattern-list.tsx — Per-pattern vanity mode builder with EIP-55 toggle, odds, and red warning banner
+// components/vault/vanity-pattern-list.tsx — Per-pattern vanity mode builder (up to 30 patterns) with optional Label, collapse/expand >8 rows, EIP-55 toggle, and odds
 'use client'
 
-import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { AlertTriangle, ChevronDown, ChevronUp, Plus, Tag, Trash2 } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import {
-  formatDurationEta, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, MIN_VANITY_WORKERS,
-  MAX_VANITY_WORKERS, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
+  formatDurationEta, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS,
+  MIN_VANITY_WORKERS, MAX_VANITY_WORKERS, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
   type VanityPatternInput, type VanityPatternMode, type VanityPerPatternCounters, type VanitySearchConfigValidation,
 } from '@/lib/vanity'
 
+const COLLAPSE_THRESHOLD = 8
+
 interface VanityPatternListProps {
-  patterns: VanityPatternInput[]
-  onChangePattern: (index: number, next: VanityPatternInput) => void
-  onAddPattern: () => void
-  onRemovePattern: (index: number) => void
-  workerCount: number
-  onChangeWorkerCount: (count: number) => void
-  validation: VanitySearchConfigValidation
-  effectiveSpeed: number
-  patternStats?: VanityPerPatternCounters
-  disabled: boolean
+  patterns: VanityPatternInput[]; onChangePattern: (index: number, next: VanityPatternInput) => void; onAddPattern: () => void; onRemovePattern: (index: number) => void
+  workerCount: number; onChangeWorkerCount: (count: number) => void; validation: VanitySearchConfigValidation; effectiveSpeed: number; patternStats?: VanityPerPatternCounters; disabled: boolean
 }
 
 const MODE_OPTIONS: Array<{ value: VanityPatternMode; label: string }> = [
-  { value: 'prefix', label: 'Prefix (0x…)' },
-  { value: 'suffix', label: 'Suffix (…end)' },
-  { value: 'both', label: 'Prefix + Suffix' },
-  { value: 'contains', label: 'Contains anywhere' },
-  { value: 'repeat-start', label: 'Repeated run (at start)' },
-  { value: 'repeat-anywhere', label: 'Repeated run (anywhere)' },
-  { value: 'mirror', label: 'Mirror (reversed prefix)' },
-  { value: 'same-ends', label: 'Same prefix & suffix' },
+  { value: 'prefix', label: 'Prefix (0x…)' }, { value: 'suffix', label: 'Suffix (…end)' }, { value: 'both', label: 'Prefix + Suffix' }, { value: 'contains', label: 'Contains anywhere' },
+  { value: 'repeat-start', label: 'Repeated run (at start)' }, { value: 'repeat-anywhere', label: 'Repeated run (anywhere)' }, { value: 'mirror', label: 'Mirror (reversed prefix)' }, { value: 'same-ends', label: 'Same prefix & suffix' },
 ]
 
 export const VanityPatternList = ({
   patterns, onChangePattern, onAddPattern, onRemovePattern, workerCount, onChangeWorkerCount, validation, effectiveSpeed, patternStats = {}, disabled,
 }: VanityPatternListProps): React.ReactElement => {
+  const [isExpanded, setIsExpanded] = useState<boolean>(false)
   const cleanHex = (val: string, keepCase?: boolean): string => {
     const raw = val.replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH)
     return keepCase ? raw : raw.toLowerCase()
   }
-  const meanSeconds = validation.combinedExpectedAttempts / Math.max(1, effectiveSpeed)
-  const medianSeconds = meanSeconds * 0.693
+  const meanSeconds = validation.combinedExpectedAttempts / Math.max(1, effectiveSpeed), medianSeconds = meanSeconds * 0.693
   const showRedWarning = validation.exceedsWarningThreshold || meanSeconds > WARN_EXPECTED_SECONDS
+  const canCollapse = patterns.length > COLLAPSE_THRESHOLD
+  const visiblePatterns = canCollapse && !isExpanded ? patterns.slice(0, COLLAPSE_THRESHOLD) : patterns
+  const hiddenCount = patterns.length - visiblePatterns.length
 
   return (
     <div className="space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="text-xs font-medium text-slate-300">Pattern Rules ({patterns.length}/{MAX_VANITY_PATTERNS}) — Any 1 match counts</span>
-          <p className="text-[11px] text-slate-400">Select mode per pattern. Enable EIP-55 Case to double odds per letter (a–f / A–F).</p>
+          <p className="text-[11px] text-slate-400">Select mode, hex pattern, and optional label (max 30 chars). Enable EIP-55 Case to double odds per letter.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2 text-xs text-slate-300">
             <span>Workers ({MIN_VANITY_WORKERS}–{MAX_VANITY_WORKERS}):</span>
-            <NumberStepperInput
-              ariaLabel="Worker count" min={MIN_VANITY_WORKERS} max={MAX_VANITY_WORKERS} step={1}
-              disabled={disabled} value={workerCount} onChange={onChangeWorkerCount} compact className="w-28"
-            />
+            <NumberStepperInput ariaLabel="Worker count" min={MIN_VANITY_WORKERS} max={MAX_VANITY_WORKERS} step={1} disabled={disabled} value={workerCount} onChange={onChangeWorkerCount} compact className="w-28" />
           </div>
-          <button type="button" disabled={disabled || patterns.length >= MAX_VANITY_PATTERNS} onClick={onAddPattern} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 cursor-pointer">
+          {canCollapse && (
+            <button type="button" onClick={() => setIsExpanded((prev) => !prev)} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer">
+              {isExpanded ? <ChevronUp className="w-3.5 h-3.5 text-sky-400" /> : <ChevronDown className="w-3.5 h-3.5 text-sky-400" />}
+              <span>{isExpanded ? `Collapse (${COLLAPSE_THRESHOLD} of ${patterns.length})` : `Expand all (${patterns.length} patterns)`}</span>
+            </button>
+          )}
+          <button type="button" disabled={disabled || patterns.length >= MAX_VANITY_PATTERNS} onClick={() => { if (patterns.length >= COLLAPSE_THRESHOLD) setIsExpanded(true); onAddPattern() }} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /><span>Add Pattern</span>
           </button>
         </div>
       </div>
 
       <div className="space-y-2">
-        {patterns.map((pat, index) => {
-          const mode: VanityPatternMode = pat.mode ?? 'prefix'
-          const patId = pat.id || `pat-${index}`
-          const compiled = validation.compiledPatterns.find((c) => c.id === patId)
-          const pStat = patternStats[patId] ?? { tested: 0, hits: 0 }
-          const isRepeat = mode === 'repeat-start' || mode === 'repeat-anywhere'
-          const isMirrorOrSame = mode === 'mirror' || mode === 'same-ends'
+        {visiblePatterns.map((pat, index) => {
+          const mode: VanityPatternMode = pat.mode ?? 'prefix', patId = pat.id || `pat-${index}`
+          const compiled = validation.compiledPatterns.find((c) => c.id === patId), pStat = patternStats[patId] ?? { tested: 0, hits: 0 }
+          const isRepeat = mode === 'repeat-start' || mode === 'repeat-anywhere', isMirrorOrSame = mode === 'mirror' || mode === 'same-ends'
           return (
             <div key={patId} className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center p-2.5 rounded-md border border-slate-800 bg-slate-950/80">
-              <div className="md:col-span-3">
+              <div className="md:col-span-2">
                 <select disabled={disabled} value={mode} onChange={(e) => onChangePattern(index, { ...pat, mode: e.target.value as VanityPatternMode })} className="w-full px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
                   {MODE_OPTIONS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select>
               </div>
-              <div className="md:col-span-4 flex flex-wrap items-center gap-2">
+              <div className="md:col-span-5 flex flex-wrap items-center gap-2">
                 {(mode === 'prefix' || mode === 'both' || mode === 'contains') && (
-                  <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder={mode === 'contains' ? 'Substring (e.g. dead)' : 'Prefix (e.g. dead)'} className="flex-1 min-w-[100px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+                  <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder={mode === 'contains' ? 'Substring (e.g. dead)' : 'Prefix (e.g. dead)'} className="flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                 )}
                 {(mode === 'suffix' || mode === 'both') && (
-                  <input type="text" disabled={disabled} value={pat.suffix} onChange={(e) => onChangePattern(index, { ...pat, suffix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder="Suffix (e.g. beef)" className="flex-1 min-w-[100px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+                  <input type="text" disabled={disabled} value={pat.suffix} onChange={(e) => onChangePattern(index, { ...pat, suffix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder="Suffix (e.g. beef)" className="flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                 )}
                 {isRepeat && (
                   <>
                     <div className="flex items-center gap-1.5 text-xs text-slate-300">
-                      <span>Run N (4–8):</span>
-                      <NumberStepperInput
-                        ariaLabel="Repeat run length" min={4} max={8} step={1} disabled={disabled}
-                        value={pat.length ?? 4} onChange={(val) => onChangePattern(index, { ...pat, length: val })} compact className="w-24"
-                      />
+                      <span>Run N:</span>
+                      <NumberStepperInput ariaLabel="Repeat run length" min={4} max={8} step={1} disabled={disabled} value={pat.length ?? 4} onChange={(val) => onChangePattern(index, { ...pat, length: val })} compact className="w-24" />
                     </div>
                     <label className="flex items-center gap-1 text-xs text-slate-300 cursor-pointer">
                       <input type="checkbox" disabled={disabled} checked={Boolean(pat.freeChars)} onChange={(e) => onChangePattern(index, { ...pat, freeChars: e.target.checked })} /><span>Any char</span>
                     </label>
                     {!pat.freeChars && (
-                      <input type="text" maxLength={1} disabled={disabled} value={pat.prefix.slice(0, 1)} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive).slice(0, 1) })} placeholder="Hex char" className="w-20 px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+                      <input type="text" maxLength={1} disabled={disabled} value={pat.prefix.slice(0, 1)} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive).slice(0, 1) })} placeholder="Hex" className="w-16 px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                     )}
                   </>
                 )}
@@ -111,17 +100,18 @@ export const VanityPatternList = ({
                     </label>
                     {pat.freeChars ? (
                       <div className="flex items-center gap-1.5 text-xs text-slate-300">
-                        <span>Len (1–8):</span>
-                        <NumberStepperInput
-                          ariaLabel="Mirror or same-ends length" min={1} max={8} step={1} disabled={disabled}
-                          value={pat.length ?? 4} onChange={(val) => onChangePattern(index, { ...pat, length: val })} compact className="w-24"
-                        />
+                        <span>Len:</span>
+                        <NumberStepperInput ariaLabel="Mirror or same-ends length" min={1} max={8} step={1} disabled={disabled} value={pat.length ?? 4} onChange={(val) => onChangePattern(index, { ...pat, length: val })} compact className="w-24" />
                       </div>
                     ) : (
-                      <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive).slice(0, 8) })} placeholder="Fixed prefix (e.g. abcd)" className="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+                      <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive).slice(0, 8) })} placeholder="Fixed prefix (e.g. abcd)" className="flex-1 min-w-[96px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                     )}
                   </>
                 )}
+                <div className="relative flex-1 min-w-[135px]">
+                  <Tag className="w-3 h-3 text-slate-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input type="text" maxLength={MAX_VANITY_PATTERN_LABEL_LENGTH} disabled={disabled} aria-label={`Pattern ${index + 1} label`} value={pat.label ?? ''} onChange={(e) => onChangePattern(index, { ...pat, label: e.target.value.slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) })} placeholder="e.g. Daily spending" className="w-full pl-6 pr-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-500" />
+                </div>
               </div>
               <div className="md:col-span-5 flex flex-wrap items-center justify-between gap-2">
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
@@ -138,6 +128,11 @@ export const VanityPatternList = ({
             </div>
           )
         })}
+        {canCollapse && (
+          <button type="button" onClick={() => setIsExpanded((prev) => !prev)} className="w-full py-1.5 px-3 text-xs font-medium text-sky-300 bg-slate-950/80 border border-dashed border-slate-700 rounded-md hover:bg-slate-900 flex items-center justify-center gap-1.5 cursor-pointer">
+            {isExpanded ? <><ChevronUp className="w-3.5 h-3.5" /><span>Show fewer patterns (collapse to first {COLLAPSE_THRESHOLD})</span></> : <><ChevronDown className="w-3.5 h-3.5" /><span>Show {hiddenCount} more pattern{hiddenCount === 1 ? '' : 's'} ({patterns.length} total)</span></>}
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border border-slate-800 bg-slate-950/60 text-xs font-mono">
@@ -155,10 +150,7 @@ export const VanityPatternList = ({
       {showRedWarning && (
         <div className="flex items-start gap-2.5 p-3 text-xs text-rose-200 bg-rose-950/40 border border-rose-500/50 rounded-md">
           <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-          <div>
-            <strong className="font-semibold text-rose-300">High Difficulty Warning:</strong>{' '}
-            Pattern exceeds {WARN_VANITY_HEX_LENGTH} effective hex characters ({validation.maxHexChars.toFixed(2)}) or 10 hours expected time ({formatDurationEta(meanSeconds)} mean).
-          </div>
+          <div><strong className="font-semibold text-rose-300">High Difficulty Warning:</strong> Pattern exceeds {WARN_VANITY_HEX_LENGTH} effective hex characters ({validation.maxHexChars.toFixed(2)}) or 10 hours expected time ({formatDurationEta(meanSeconds)} mean).</div>
         </div>
       )}
     </div>

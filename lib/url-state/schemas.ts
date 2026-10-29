@@ -30,15 +30,18 @@ export type UrlPageId = 'vanity' | 'wordlist' | 'recover' | 'wallets' | 'activit
 
 export const vanityPatternItemSchema = z.object({
   id: z.string(),
-  mode: z.enum(['prefix', 'suffix', 'both']),
-  prefix: z.string().regex(/^[0-9a-fA-F]{0,10}$/),
-  suffix: z.string().regex(/^[0-9a-fA-F]{1,10}$|^$/),
+  mode: z.enum(['prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends']),
+  prefix: z.string().regex(/^[0-9a-fA-F]{0,12}$/),
+  suffix: z.string().regex(/^[0-9a-fA-F]{0,12}$/),
+  length: z.number().int().min(1).max(8).optional(),
+  freeChars: z.boolean().optional(),
   caseSensitive: z.boolean().optional(),
+  label: z.string().max(30).optional(),
 })
 
 export const vanityUrlSchema = z.object({
   v: z.literal(1).default(1),
-  patterns: z.array(vanityPatternItemSchema).min(1).max(5),
+  patterns: z.array(vanityPatternItemSchema).min(1).max(30),
   workers: z.number().int().min(1).max(16),
   stop: z.enum(['matches', 'duration', 'manual']),
   n: z.number().int().min(1).max(50),
@@ -56,7 +59,6 @@ export const DEFAULT_VANITY_URL_STATE: VanityUrlState = {
   v: 1,
   patterns: [
     { id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' },
-    { id: 'pat-1', mode: 'suffix', prefix: '', suffix: 'beef' },
   ],
   workers: 4,
   stop: 'matches',

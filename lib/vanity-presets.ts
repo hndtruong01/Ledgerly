@@ -1,5 +1,12 @@
 // lib/vanity-presets.ts — Word-to-Hex helper, My Presets (max 100), Run History (max 200), interrupted-run recovery, and MongoDB write-through sync
-import type { VanityPatternInput, VanityPatternMode, VanityStopMode, VanityStopReason } from '@/lib/vanity-rules'
+import {
+  MAX_VANITY_PATTERN_LABEL_LENGTH,
+  MAX_VANITY_PATTERNS,
+  type VanityPatternInput,
+  type VanityPatternMode,
+  type VanityStopMode,
+  type VanityStopReason,
+} from '@/lib/vanity-rules'
 
 export const MAX_SAVED_PRESETS = 100
 export const MAX_HISTORY_ENTRIES = 200
@@ -84,48 +91,36 @@ export const analyzeWordToHex = (input: string): WordToHexAnalysis => {
 }
 
 export interface SavedVanityPreset {
-  id: string
-  name: string
-  patterns: VanityPatternInput[]
-  workerCount: number
-  stopMode: VanityStopMode
-  targetMatches: number
-  targetSeconds: number
-  maxRunMinutes: number
-  maxAttemptsCap: number
-  updatedAt: string
+  id: string; name: string; patterns: VanityPatternInput[]; workerCount: number; stopMode: VanityStopMode
+  targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; updatedAt: string
 }
 
 export interface VanityRunHistoryEntry {
-  id: string
-  timestamp: string
-  patterns: VanityPatternInput[]
-  patternSummary: string
-  mode: string
-  workerCount: number
-  stopMode: VanityStopMode
-  targetMatches: number
-  targetSeconds: number
-  maxRunMinutes: number
-  maxAttemptsCap: number
-  attempts: number
-  durationMs: number
-  speed: number
-  stopReason: VanityStopReason
-  interrupted?: boolean
-  matchCount: number
+  id: string; timestamp: string; patterns: VanityPatternInput[]; patternSummary: string; mode: string; workerCount: number
+  stopMode: VanityStopMode; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
+  attempts: number; durationMs: number; speed: number; stopReason: VanityStopReason; interrupted?: boolean; matchCount: number
 }
 
+export const formatSinglePatternRule = (p: VanityPatternInput): string => {
+  const mode = p.mode ?? 'prefix'
+  const rawRule = mode === 'both' ? `both:${p.prefix}..${p.suffix}` : mode === 'suffix' ? `suffix:${p.suffix || p.prefix}` : mode === 'contains' ? `contains:${p.prefix || p.suffix}` : mode === 'repeat-start' || mode === 'repeat-anywhere' ? `${mode}:${p.freeChars ? 'any' : p.prefix || 'any'}x${p.length ?? 4}` : mode === 'mirror' || mode === 'same-ends' ? `${mode}:${p.freeChars ? `free(${p.length ?? 4})` : p.prefix}` : `prefix:${p.prefix}`
+  const custom = p.label?.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH)
+  return custom ? `${custom} (${rawRule})` : rawRule
+}
+
+export const formatVanityPatternSummary = (patterns: VanityPatternInput[]): string => patterns.map(formatSinglePatternRule).join(' | ')
+
 export const sanitizePatternListForStorage = (patterns: VanityPatternInput[]): VanityPatternInput[] =>
-  patterns.slice(0, 10).map((p, idx) => ({
-    id: p.id || `pat-${idx}`,
-    mode: (p.mode ?? 'prefix') as VanityPatternMode,
-    prefix: (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
-    suffix: (p.suffix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
-    ...(p.length !== undefined ? { length: p.length } : {}),
-    freeChars: Boolean(p.freeChars),
-    caseSensitive: Boolean(p.caseSensitive),
-  }))
+  patterns.slice(0, MAX_VANITY_PATTERNS).map((p, idx) => {
+    const cleanLabel = typeof p.label === 'string' && p.label.trim() ? p.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : undefined
+    return {
+      id: p.id || `pat-${idx}`, mode: (p.mode ?? 'prefix') as VanityPatternMode,
+      prefix: (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
+      suffix: (p.suffix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
+      ...(p.length !== undefined ? { length: p.length } : {}),
+      freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive), ...(cleanLabel ? { label: cleanLabel } : {}),
+    }
+  })
 
 export const loadVanityPresets = (): SavedVanityPreset[] => {
   if (typeof window === 'undefined') return []

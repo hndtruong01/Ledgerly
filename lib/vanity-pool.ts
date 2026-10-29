@@ -1,41 +1,20 @@
 // lib/vanity-pool.ts — Multi-worker pool manager with exact stop semantics, immediate worker termination, and zero post-stop leakage
 import {
-  clampWorkerCount,
-  verifyAndFormatMatch,
-  type ActiveWorkerPattern,
-  type VanityCandidateSample,
-  type VanityPerPatternCounters,
-  type VanityStopMode,
-  type VanityStopReason,
-  type VanityWorkerCommand,
-  type VanityWorkerEvent,
+  clampWorkerCount, verifyAndFormatMatch, type ActiveWorkerPattern, type VanityCandidateSample,
+  type VanityPerPatternCounters, type VanityStopMode, type VanityStopReason, type VanityWorkerCommand, type VanityWorkerEvent,
 } from '@/lib/vanity'
 
 const POOL_SAMPLE_INTERVAL_MS = 100
 
 export interface VanityPoolStatsSnapshot {
-  totalAttempts: number
-  totalSpeed: number
-  perWorkerAttempts: number[]
-  perWorkerSpeeds: number[]
-  perPatternStats: VanityPerPatternCounters
-  totalNearMisses: number
-  bestMatch: VanityCandidateSample | null
-  elapsedMs: number
+  totalAttempts: number; totalSpeed: number; perWorkerAttempts: number[]; perWorkerSpeeds: number[]
+  perPatternStats: VanityPerPatternCounters; totalNearMisses: number; bestMatch: VanityCandidateSample | null; elapsedMs: number
 }
 
 export interface VanityPoolCallbacks {
   onProgress: (attempts: number, attemptsPerSecond: number, elapsedMs: number, stats?: VanityPoolStatsSnapshot) => void
   onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number, stats: VanityPoolStatsSnapshot) => void
-  onFound: (
-    address: string,
-    privateKey: `0x${string}`,
-    matchedPattern: string,
-    highlightRanges: Array<[number, number]>,
-    attempts: number,
-    elapsedMs: number,
-    stats?: VanityPoolStatsSnapshot
-  ) => void
+  onFound: (address: string, privateKey: `0x${string}`, matchedPattern: string, highlightRanges: Array<[number, number]>, attempts: number, elapsedMs: number, stats?: VanityPoolStatsSnapshot, matchedLabel?: string) => void
   onStopped: (attempts: number, elapsedMs: number, reason: VanityStopReason, stats?: VanityPoolStatsSnapshot) => void
   onError: (message: string) => void
 }
@@ -169,7 +148,7 @@ export const createVanityWorkerPool = (
           updateBestMatch(ev.bestMatch)
           seenAddresses.add(lower)
           const snap = getStatsSnapshot()
-          params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, snap.totalAttempts, snap.elapsedMs, snap)
+          params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, snap.totalAttempts, snap.elapsedMs, snap, ev.matchedLabel)
           if (stopMode === 'matches' && seenAddresses.size >= maxMatches) {
             finishWithReason('Target matches reached')
             return

@@ -59,6 +59,7 @@ const runBatch = (): void => {
         address: m.address,
         privateKey: m.privateKey,
         matchedPattern: m.matchedPattern,
+        ...(m.matchedLabel ? { matchedLabel: m.matchedLabel } : {}),
         matchedPatternIds: m.matchedPatternIds,
         highlightRanges: m.highlightRanges,
         attempts: baseAttempts + m.stepIndex,

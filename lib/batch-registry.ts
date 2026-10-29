@@ -65,7 +65,7 @@ export const ensureCanonicalWalletLabel = (params: {
   return {
     label: formatCanonicalWalletLabel(prefix, batchId, index),
     batchId,
-    batchName: prefix,
+    batchName: (params.batchTag ?? '').trim() || prefix,
     index: Math.max(1, index),
   }
 }

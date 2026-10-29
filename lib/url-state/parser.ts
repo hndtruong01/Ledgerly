@@ -25,19 +25,47 @@ export const validateSchemasAgainstSecretDenylist = (): { ok: boolean; violation
   return { ok: violations.length === 0, violations }
 }
 
-const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => {
-  const chunks = raw.split('|').map((s) => s.trim()).filter(Boolean).slice(0, 5), out: VanityUrlState['patterns'] = []
+const VALID_URL_MODES = new Set(['prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends'])
+
+export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => {
+  const chunks = raw.split(/[|,]/).map((s) => s.trim()).filter(Boolean).slice(0, 30), out: VanityUrlState['patterns'] = []
   for (let i = 0; i < chunks.length; i += 1) {
-    const token = chunks[i], mBoth = /^both:([0-9a-fA-F]{1,10})\.\.([0-9a-fA-F]{1,10})(:cs)?$/i.exec(token), mPre = /^prefix:([0-9a-fA-F]{1,10})(:cs)?$/i.exec(token), mSuf = /^suffix:([0-9a-fA-F]{1,10})(:cs)?$/i.exec(token)
-    if (mBoth) out.push({ id: `pat-${i}`, mode: 'both', prefix: mBoth[1], suffix: mBoth[2], ...(mBoth[3] ? { caseSensitive: true } : {}) })
-    else if (mPre) out.push({ id: `pat-${i}`, mode: 'prefix', prefix: mPre[1], suffix: '', ...(mPre[2] ? { caseSensitive: true } : {}) })
-    else if (mSuf) out.push({ id: `pat-${i}`, mode: 'suffix', prefix: '', suffix: mSuf[1], ...(mSuf[2] ? { caseSensitive: true } : {}) })
+    const parts = chunks[i].split(':')
+    if (parts.length < 2) continue
+    const mode = parts[0].trim().toLowerCase() as VanityUrlState['patterns'][number]['mode']
+    if (!VALID_URL_MODES.has(mode)) continue
+    let body = parts[1].trim(), cs = false, freeChars = false, length: number | undefined, label: string | undefined
+    if (body.endsWith('!')) { cs = true; body = body.slice(0, -1).trim() }
+    for (let j = 2; j < parts.length; j += 1) {
+      const flag = parts[j].trim()
+      if (flag === 'cs' || flag === 'cs!') cs = true
+      else if (flag === 'free') freeChars = true
+      else if (flag.startsWith('len=')) { const n = Number(flag.slice(4)); if (Number.isFinite(n)) length = Math.max(1, Math.min(8, Math.floor(n))) }
+      else if (flag.startsWith('lbl=')) { const rawLbl = flag.slice(4); try { label = decodeURIComponent(rawLbl).trim().slice(0, 30) } catch { label = rawLbl.trim().slice(0, 30) } }
+    }
+    const cleanHex = (h: string): string => (cs ? h.replace(/^0x/i, '') : h.replace(/^0x/i, '').toLowerCase()), extra = { ...(cs ? { caseSensitive: true } : {}), ...(label ? { label } : {}) }
+    if (mode === 'both') {
+      const bParts = body.includes('..') ? body.split('..') : body.split('~')
+      if (bParts.length === 2 && /^[0-9a-fA-F]{1,12}$/.test(cleanHex(bParts[0])) && /^[0-9a-fA-F]{1,12}$/.test(cleanHex(bParts[1]))) out.push({ id: `pat-${out.length}`, mode: 'both', prefix: cleanHex(bParts[0]), suffix: cleanHex(bParts[1]), ...extra })
+    } else if (mode === 'suffix') {
+      if (/^[0-9a-fA-F]{1,12}$/.test(cleanHex(body))) out.push({ id: `pat-${out.length}`, mode: 'suffix', prefix: '', suffix: cleanHex(body), ...extra })
+    } else if (mode === 'repeat-start' || mode === 'repeat-anywhere' || mode === 'mirror' || mode === 'same-ends') {
+      const isFree = freeChars || body === '*' || body === '', pre = isFree ? '' : cleanHex(body)
+      if (isFree || /^[0-9a-fA-F]{1,12}$/.test(pre)) out.push({ id: `pat-${out.length}`, mode, prefix: pre, suffix: '', ...(length !== undefined ? { length } : {}), ...(isFree ? { freeChars: true } : {}), ...extra })
+    } else if (/^[0-9a-fA-F]{1,12}$/.test(cleanHex(body))) out.push({ id: `pat-${out.length}`, mode, prefix: cleanHex(body), suffix: '', ...extra })
   }
   return out
 }
 
-const serializeVanityPatterns = (patterns: VanityUrlState['patterns']): string =>
-  patterns.map((p) => { const cs = p.caseSensitive ? ':cs' : ''; return p.mode === 'both' && p.prefix && p.suffix ? `both:${p.prefix}..${p.suffix}${cs}` : p.mode === 'suffix' && p.suffix ? `suffix:${p.suffix}${cs}` : p.prefix ? `prefix:${p.prefix}${cs}` : '' }).filter(Boolean).join('|')
+export const serializeVanityPatterns = (patterns: VanityUrlState['patterns']): string =>
+  patterns.slice(0, 30).map((p) => {
+    const mode = p.mode || 'prefix', cs = p.caseSensitive ? ':cs' : '', pre = (p.prefix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12), suf = (p.suffix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12)
+    const lbl = p.label?.trim() ? `:lbl=${encodeURIComponent(p.label.trim().slice(0, 30)).replace(/!/g, '%21').replace(/~/g, '%7E')}` : ''
+    if (mode === 'both') return pre && suf ? `both:${pre}..${suf}${cs}${lbl}` : ''
+    if (mode === 'suffix') return (suf || pre) ? `suffix:${suf || pre}${cs}${lbl}` : ''
+    if (mode === 'repeat-start' || mode === 'repeat-anywhere' || mode === 'mirror' || mode === 'same-ends') return `${mode}:${p.freeChars || !pre ? '*' : pre}${p.length !== undefined ? `:len=${Math.max(1, Math.min(8, Math.floor(p.length)))}` : ''}${p.freeChars || !pre ? ':free' : ''}${cs}${lbl}`
+    return (pre || suf) ? `${mode}:${pre || suf}${cs}${lbl}` : ''
+  }).filter(Boolean).join('|')
 
 export function parseUrlStateForPage<K extends UrlPageId>(page: K, searchInput: string | URLSearchParams, options?: { allowLinkAutostart?: boolean }): ParsedUrlStateResult<K>
 export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLSearchParams, options?: { allowLinkAutostart?: boolean }): ParsedUrlStateResult<UrlPageId> {
@@ -50,55 +78,34 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
       else if (!allowedKeys.has(key)) ignored.push(`${key} (unknown key)`)
     }
   }
-  const finish = (state: PageStateMap[UrlPageId]): ParsedUrlStateResult<UrlPageId> => ({
-    state, loadedFromLink: hasAnyParam && (applied.length > 0 || ignored.length > 0), appliedParts: applied, ignoredParts: ignored,
-  })
+  const finish = (state: PageStateMap[UrlPageId]): ParsedUrlStateResult<UrlPageId> => ({ state, loadedFromLink: hasAnyParam && (applied.length > 0 || ignored.length > 0), appliedParts: applied, ignoredParts: ignored })
 
   if (page === 'vanity') {
     checkUnknownAndSecrets(new Set(['v', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay']))
-    const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }
-    const rawP = params.get('patterns') ?? params.get('p')
+    const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }, rawP = params.get('patterns') ?? params.get('p'), rawW = params.get('workers') ?? params.get('w'), rawStop = params.get('stop'), rawPreset = params.get('preset')
     if (rawP !== null) { const parsedP = parseVanityPatterns(rawP); if (parsedP.length > 0) { st.patterns = parsedP; applied.push(`patterns=${parsedP.length}`) } else ignored.push('patterns (invalid)') }
-    const rawW = params.get('workers') ?? params.get('w')
     if (rawW !== null) { const c = clampInt(rawW, 1, 16, st.workers); if (c.valid) { st.workers = c.val; applied.push(`workers=${c.val}`); if (c.clamped) ignored.push(`workers clamped to ${c.val}`) } else ignored.push('workers') }
-    const rawStop = params.get('stop')
     if (rawStop !== null) {
       if (rawStop === 'matches' || rawStop === 'duration' || rawStop === 'manual') { st.stop = rawStop; applied.push(`stop=${rawStop}`) }
       else if (rawStop === 'until') { st.stop = 'manual'; applied.push('stop=manual') } else ignored.push('stop')
     }
     for (const [k, min, max] of [['n', 1, 50], ['secs', 1, 86400], ['t', 1, 1440], ['max', 0, 1_000_000_000], ['delay', 1, 3600]] as const) {
-      const raw = params.get(k)
-      if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(k) }
+      const raw = params.get(k); if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(k) }
     }
-    const rawPreset = params.get('preset')
     if (rawPreset !== null) { st.preset = rawPreset.slice(0, 64); applied.push(`preset=${st.preset}`) }
     for (const bk of ['save', 'autostart'] as const) {
       const b = parseBool(params.get(bk))
-      if (b !== null) {
-        if (bk === 'autostart') st.autostart = b
-        if (b && !allowAuto) ignored.push(`${bk} (requires allowLinkAutostart)`)
-        else { st[bk] = b; applied.push(`${bk}=${b}`) }
-      }
+      if (b !== null) { if (bk === 'autostart') st.autostart = b; if (b && !allowAuto) ignored.push(`${bk} (requires allowLinkAutostart)`); else { st[bk] = b; applied.push(`${bk}=${b}`) } }
     }
     return finish(st)
   }
 
   if (page === 'wordlist') {
     checkUnknownAndSecrets(new Set(['v', 'tab', 'type', 'words', 'mode', 'qty', 'secs', 'prefix', 'throttle', 'source', 'effects', 'history', 'autosave', 'save', 'autostart', 'delay']))
-    const st: WordlistUrlState = { ...DEFAULT_WORDLIST_URL_STATE }
-    const rawTab = params.get('tab')?.trim().toLowerCase() ?? null
+    const st: WordlistUrlState = { ...DEFAULT_WORDLIST_URL_STATE }, rawTab = params.get('tab')?.trim().toLowerCase() ?? null, rawType = params.get('type')?.trim().toLowerCase() ?? null, rawWords = params.get('words')?.trim() ?? null, rawMode = params.get('mode')?.trim().toLowerCase() ?? null
     if (rawTab !== null) { if (rawTab === 'generate' || rawTab === 'inspect' || rawTab === 'directory') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push('tab') }
-    const rawType = params.get('type')?.trim().toLowerCase() ?? null
-    if (rawType !== null) {
-      if (rawType === 'seed' || rawType === 'key') { st.type = rawType; applied.push(`type=${rawType}`) }
-      else if (rawType === 'private-key') { st.type = 'key'; applied.push('type=key') } else ignored.push('type')
-    }
-    const rawWords = params.get('words')?.trim() ?? null
-    if (rawWords !== null) {
-      if (rawWords === '12') { st.words = 12; applied.push('words=12') }
-      else if (rawWords === '24') { st.words = 24; applied.push('words=24') } else ignored.push('words (must be 12 or 24, never seed words)')
-    }
-    const rawMode = params.get('mode')?.trim().toLowerCase() ?? null
+    if (rawType !== null) { if (rawType === 'seed' || rawType === 'key') { st.type = rawType; applied.push(`type=${rawType}`) } else if (rawType === 'private-key') { st.type = 'key'; applied.push('type=key') } else ignored.push('type') }
+    if (rawWords !== null) { if (rawWords === '12') { st.words = 12; applied.push('words=12') } else if (rawWords === '24') { st.words = 24; applied.push('words=24') } else ignored.push('words (must be 12 or 24, never seed words)') }
     if (rawMode !== null) {
       if (rawMode === 'qty' || rawMode === 'secs' || rawMode === 'until') { st.mode = rawMode; applied.push(`mode=${rawMode}`) }
       else if (rawMode === 'quantity') { st.mode = 'qty'; applied.push('mode=qty') }
@@ -106,19 +113,14 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
       else if (rawMode === 'until-stopped') { st.mode = 'until'; applied.push('mode=until') } else ignored.push('mode')
     }
     for (const [k, min, max] of [['qty', 1, 1000], ['secs', 1, 60], ['delay', 1, 3600]] as const) {
-      const raw = params.get(k)
-      if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(k) }
+      const raw = params.get(k); if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(k) }
     }
-    const rawPrefix = params.get('prefix')
+    const rawPrefix = params.get('prefix'), rawThrottle = params.get('throttle')?.trim().toLowerCase() ?? null, rawSource = params.get('source')?.trim().toLowerCase() ?? null, rawAutosave = params.get('autosave') ?? params.get('save'), rawAutostart = params.get('autostart')
     if (rawPrefix !== null) { const sanitized = rawPrefix.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30); if (sanitized.length > 0) { st.prefix = sanitized; applied.push(`prefix=${st.prefix}`) } else ignored.push('prefix') }
-    const rawThrottle = params.get('throttle')?.trim().toLowerCase() ?? null
     if (rawThrottle !== null) { if (rawThrottle === 'low' || rawThrottle === 'medium' || rawThrottle === 'high') { st.throttle = rawThrottle; applied.push(`throttle=${rawThrottle}`) } else ignored.push('throttle') }
-    const rawSource = params.get('source')?.trim().toLowerCase() ?? null
     if (rawSource !== null) { if (rawSource === 'full' || rawSource === 'pool') { st.source = rawSource; applied.push(`source=${rawSource}`) } else ignored.push('source') }
     for (const bk of ['effects', 'history'] as const) { const b = parseBool(params.get(bk)); if (b !== null) { st[bk] = b; applied.push(`${bk}=${b}`) } else if (params.get(bk) !== null) ignored.push(bk) }
-    const rawAutosave = params.get('autosave') ?? params.get('save')
     if (rawAutosave !== null) { const b = parseBool(rawAutosave); if (b !== null) { if (b && !allowAuto) ignored.push('autosave (requires allowLinkAutostart)'); else { st.autosave = b; applied.push(`autosave=${b}`) } } else ignored.push('autosave') }
-    const rawAutostart = params.get('autostart')
     if (rawAutostart !== null) { const b = parseBool(rawAutostart); if (b !== null) { st.autostart = b; if (b && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else applied.push(`autostart=${b}`) } else ignored.push('autostart') }
     return finish(st)
   }
@@ -171,8 +173,8 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
 export function serializeUrlStateForPage<K extends UrlPageId>(page: K, state: Partial<PageStateMap[K]>): string {
   const params = new URLSearchParams()
   if (page === 'vanity') {
-    const s: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, ...state }, defP = serializeVanityPatterns(DEFAULT_VANITY_URL_STATE.patterns), curP = serializeVanityPatterns(s.patterns)
-    if (curP && curP !== defP) params.set('p', curP)
+    const s: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, ...state }, curP = serializeVanityPatterns(s.patterns)
+    if (curP) params.set('p', curP)
     if (s.workers !== DEFAULT_VANITY_URL_STATE.workers) params.set('w', String(s.workers))
     if (s.stop !== DEFAULT_VANITY_URL_STATE.stop) params.set('stop', s.stop)
     for (const k of ['n', 'secs', 't', 'max', 'delay'] as const) if (s[k] !== DEFAULT_VANITY_URL_STATE[k]) params.set(k, String(s[k]))

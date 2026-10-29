@@ -20,13 +20,13 @@ export interface AppSettingsDocument {
 
 export interface VanityPresetDocument {
   id: string; userId: string; name: string
-  patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; freeChars: boolean; caseSensitive: boolean }>
+  patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; freeChars: boolean; caseSensitive: boolean; label?: string }>
   workerCount: number; stopMode: 'matches' | 'duration' | 'manual'; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; updatedAt: string
 }
 
 export interface VanityRunDocument {
   id: string; userId: string; timestamp: string
-  patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; freeChars: boolean; caseSensitive: boolean }>
+  patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; freeChars: boolean; caseSensitive: boolean; label?: string }>
   patternSummary: string; mode: string; workerCount: number; stopMode: 'matches' | 'duration' | 'manual'
   targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
   attempts: number; durationMs: number; speed: number

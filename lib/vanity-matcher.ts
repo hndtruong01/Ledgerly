@@ -82,65 +82,51 @@ const checkSinglePattern = (
   return null
 }
 
-export const createPatternCounters = (
-  patterns: Array<Pick<CompiledVanityPattern, 'id'>>
-): VanityPerPatternCounters => {
+export const createPatternCounters = (patterns: Array<Pick<CompiledVanityPattern, 'id'>>): VanityPerPatternCounters => {
   const out: VanityPerPatternCounters = {}
-  for (let i = 0; i < patterns.length; i += 1) {
-    out[patterns[i].id || `pat-${i}`] = { tested: 0, hits: 0 }
-  }
+  for (let i = 0; i < patterns.length; i += 1) out[patterns[i].id || `pat-${i}`] = { tested: 0, hits: 0 }
   return out
 }
 
 export const matchAddressAgainstRules = (
   addrBodyOrFull: string,
-  patterns: Array<Pick<CompiledVanityPattern, 'id' | 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'>>,
+  patterns: Array<Pick<CompiledVanityPattern, 'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'>>,
   getEip55Body?: () => string,
   counters?: VanityPerPatternCounters
 ): VanityPatternMatchResult | null => {
   const addrBodyLower = addrBodyOrFull.startsWith('0x') || addrBodyOrFull.startsWith('0X') ? addrBodyOrFull.slice(2).toLowerCase() : addrBodyOrFull
-  let cachedEip55: string | null = null
-  const matchedPatternIds: string[] = []
-  const matchedLabels: string[] = []
-  const highlightRanges: Array<[number, number]> = []
+  let cachedEip55: string | null = null, hasCustomLabel = false
+  const matchedPatternIds: string[] = [], matchedLabels: string[] = [], matchedCustomLabels: string[] = [], highlightRanges: Array<[number, number]> = []
 
   for (let i = 0; i < patterns.length; i += 1) {
-    const pat = patterns[i]
-    const patId = pat.id || `pat-${i}`
+    const pat = patterns[i], patId = pat.id || `pat-${i}`
     if (counters) {
       if (!counters[patId]) counters[patId] = { tested: 0, hits: 0 }
       counters[patId].tested += 1
     }
-
     const lowerHit = checkSinglePattern(addrBodyLower, pat, true)
     if (!lowerHit) continue
-
     let confirmedHit = lowerHit
     if (pat.caseSensitive) {
-      if (cachedEip55 === null) {
-        cachedEip55 = getEip55Body ? getEip55Body() : addrBodyLower
-      }
+      if (cachedEip55 === null) cachedEip55 = getEip55Body ? getEip55Body() : addrBodyLower
       const caseHit = checkSinglePattern(cachedEip55, pat, false)
       if (!caseHit) continue
       confirmedHit = caseHit
     }
-
-    if (counters) {
-      counters[patId].hits += 1
-    }
+    if (counters) counters[patId].hits += 1
     matchedPatternIds.push(patId)
     matchedLabels.push(confirmedHit.label)
-    for (const r of confirmedHit.highlightRanges) {
-      highlightRanges.push(r)
-    }
+    const cleanCustom = pat.customLabel?.trim()
+    if (cleanCustom) { hasCustomLabel = true; matchedCustomLabels.push(cleanCustom) }
+    else matchedCustomLabels.push(confirmedHit.label)
+    for (const r of confirmedHit.highlightRanges) highlightRanges.push(r)
   }
 
   if (matchedPatternIds.length === 0) return null
   return {
     label: matchedLabels.join(' + '),
-    matchedPatternIds,
-    matchedLabels,
-    highlightRanges,
+    ...(hasCustomLabel ? { customLabel: matchedCustomLabels.join(' + ') } : {}),
+    matchedPatternIds, matchedLabels, matchedCustomLabels, highlightRanges,
   }
 }
 

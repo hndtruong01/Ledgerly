@@ -3,7 +3,7 @@
 
 import { useState } from 'react'
 import { BookmarkPlus, Check, CloudUpload, Edit3, Link2, Trash2 } from 'lucide-react'
-import { MAX_SAVED_PRESETS, type SavedVanityPreset } from '@/lib/vanity-presets'
+import { formatVanityPatternSummary, MAX_SAVED_PRESETS, type SavedVanityPreset } from '@/lib/vanity-presets'
 import { buildVanityShareUrl } from '@/lib/vanity-url'
 
 interface VanityMyPresetsProps {
@@ -133,7 +133,7 @@ export const VanityMyPresets = ({
                       disabled={disabled}
                       onClick={() => onApplyPreset(pr)}
                       className="font-medium text-sky-300 hover:underline cursor-pointer"
-                      title={`Apply preset (${pr.patterns.length} pattern(s), ${pr.workerCount} workers)`}
+                      title={`Apply preset (${pr.patterns.length} pattern(s), ${pr.workerCount} workers): ${formatVanityPatternSummary(pr.patterns)}`}
                     >
                       {pr.name}
                     </button>

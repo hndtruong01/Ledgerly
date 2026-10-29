@@ -4,64 +4,28 @@ export const WARN_EXPECTED_SECONDS = 36_000 // 10 hours
 export const CONFIRM_EXPECTED_SECONDS = 86_400 // 24 hours
 export const MAX_ALLOWED_EXPECTED_SECONDS = 2_592_000 // 30 days
 export const MAX_VANITY_HEX_LENGTH = 12
-export const MAX_VANITY_PATTERNS = 10
+export const MAX_VANITY_PATTERNS = 30
+export const MAX_VANITY_PATTERN_LABEL_LENGTH = 30
 
-export type VanityPatternMode =
-  | 'prefix'
-  | 'suffix'
-  | 'both'
-  | 'contains'
-  | 'repeat-start'
-  | 'repeat-anywhere'
-  | 'mirror'
-  | 'same-ends'
-
+export type VanityPatternMode = 'prefix' | 'suffix' | 'both' | 'contains' | 'repeat-start' | 'repeat-anywhere' | 'mirror' | 'same-ends'
 export type VanityMatchMode = VanityPatternMode | 'either'
 export type VanityStopMode = 'matches' | 'duration' | 'manual'
-export type VanityStopReason =
-  | 'Target matches reached'
-  | 'Time limit reached'
-  | 'Attempts limit reached'
-  | 'User stop'
-  | 'Interrupted by reload'
+export type VanityStopReason = 'Target matches reached' | 'Time limit reached' | 'Attempts limit reached' | 'User stop' | 'Interrupted by reload'
 
 export interface VanityPatternInput {
-  id: string
-  mode?: VanityPatternMode
-  prefix: string
-  suffix: string
-  length?: number
-  freeChars?: boolean
-  caseSensitive?: boolean
+  id: string; mode?: VanityPatternMode; prefix: string; suffix: string; length?: number; freeChars?: boolean; caseSensitive?: boolean; label?: string
 }
 
 export interface CompiledVanityPattern {
-  id: string
-  mode: VanityPatternMode
-  label: string
-  cleanPrefix: string
-  cleanSuffix: string
-  length: number
-  freeChars: boolean
-  caseSensitive: boolean
-  alphaCount: number
-  effectiveHexChars: number
-  probability: number
-  oddsOneIn: number
+  id: string; mode: VanityPatternMode; label: string; customLabel?: string; cleanPrefix: string; cleanSuffix: string
+  length: number; freeChars: boolean; caseSensitive: boolean; alphaCount: number; effectiveHexChars: number; probability: number; oddsOneIn: number
 }
 
-export interface VanityPatternCounter {
-  tested: number
-  hits: number
-}
-
+export interface VanityPatternCounter { tested: number; hits: number }
 export type VanityPerPatternCounters = Record<string, VanityPatternCounter>
 
 export interface VanityPatternMatchResult {
-  label: string
-  matchedPatternIds: string[]
-  matchedLabels: string[]
-  highlightRanges: Array<[number, number]>
+  label: string; customLabel?: string; matchedPatternIds: string[]; matchedLabels: string[]; matchedCustomLabels?: string[]; highlightRanges: Array<[number, number]>
 }
 
 export interface VanitySearchConfigValidation {
@@ -187,9 +151,13 @@ export const compileVanityConfig = (params: {
         label = `${mode === 'mirror' ? 'Mirror' : 'Same ends'} 0x${p}…${cleanS}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
       }
     }
+    const customLabel = typeof pat.label === 'string' && pat.label.trim()
+      ? pat.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH)
+      : undefined
     if (effHex > maxHexChars) maxHexChars = effHex
     compiled.push({
-      id: pat.id || `pat-${i}`, mode, label, cleanPrefix: cleanP, cleanSuffix: cleanS, length: len,
+      id: pat.id || `pat-${i}`, mode, label, ...(customLabel ? { customLabel } : {}),
+      cleanPrefix: cleanP, cleanSuffix: cleanS, length: len,
       freeChars, caseSensitive, alphaCount: alpha, effectiveHexChars: effHex,
       probability: prob, oddsOneIn: Math.max(1, Math.round(1 / prob)),
     })

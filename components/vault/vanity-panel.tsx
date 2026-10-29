@@ -28,7 +28,7 @@ const DEFAULT_BASELINE_SPEED = 45000
 
 export const VanityPanel = (): React.ReactElement => {
   const [activeTab, setActiveTab] = useState<'generator' | 'history'>('generator')
-  const [patterns, setPatterns] = useState<VanityPatternInput[]>([{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }, { id: 'pat-1', mode: 'suffix', prefix: '', suffix: 'beef' }])
+  const [patterns, setPatterns] = useState<VanityPatternInput[]>([{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }])
   const [workerCount, setWorkerCount] = useState<number>(() => getDefaultWorkerCount())
   const [stopMode, setStopMode] = useState<VanityStopMode>('matches')
   const [targetMatches, setTargetMatches] = useState<number>(5), [targetSeconds, setTargetSeconds] = useState<number>(30), [maxRunMinutes, setMaxRunMinutes] = useState<number>(10), [maxAttemptsCap, setMaxAttemptsCap] = useState<number>(50_000_000)
@@ -118,7 +118,8 @@ export const VanityPanel = (): React.ReactElement => {
     handleStopAll(); seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; patternStatsRef.current = {}; autoSaveQueueRef.current.resetRun()
     setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setResults([]); setLogLines([]); setBestMatch(null); setNearMissCount(0); setPatternStats({}); setAutoSaveCapped(false); setBulkProgress(null); setStatus('running')
     void acquireWakeLock().then((rel) => { wakeLockReleaseRef.current = rel })
-    const baseRun = { id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, timestamp: new Date().toISOString(), patterns: [...patterns], patternSummary: validation.compiledPatterns.map((c) => c.label).join(' | '), mode: Array.from(new Set(validation.compiledPatterns.map((c) => c.mode))).join(', '), workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: 0, durationMs: 0, speed: effectiveSpeed, matchCount: 0 }
+    const summaryText = validation.compiledPatterns.map((c) => (c.customLabel ? `${c.customLabel} (${c.label})` : c.label)).join(' | ')
+    const baseRun = { id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, timestamp: new Date().toISOString(), patterns: [...patterns], patternSummary: summaryText, mode: Array.from(new Set(validation.compiledPatterns.map((c) => c.mode))).join(', '), workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: 0, durationMs: 0, speed: effectiveSpeed, matchCount: 0 }
     activeRunRef.current = baseRun; saveInProgressVanityRun(baseRun)
 
     poolRef.current = createVanityWorkerPool({
@@ -139,12 +140,14 @@ export const VanityPanel = (): React.ReactElement => {
           })
         }
       },
-      onFound: (address, privateKey, matchedPattern, highlightRanges, total, elapsed) => {
+      onFound: (address, privateKey, matchedPattern, highlightRanges, total, elapsed, _stats, matchedLabel) => {
         if (stopMode === 'matches' && seenMatchesRef.current.size >= targetMatches) return
         const verified = verifyAndFormatMatch(privateKey, address), keyLower = verified.toLowerCase()
         if (seenMatchesRef.current.has(keyLower)) return
         seenMatchesRef.current.add(keyLower); setAttempts(total); setElapsedMs(elapsed)
         const matchId = `match-${Date.now()}-${seenMatchesRef.current.size}`
+        const matchBatchTag = (matchedLabel?.trim() || matchedPattern).slice(0, 30)
+        const matchWalletLabel = matchedLabel?.trim() ? `${matchedLabel.trim()}-${seenMatchesRef.current.size}` : `Vanity-${matchedPattern}`
         let initialSyncStatus: MatchSyncStatus | undefined
         if (autoSaveMatchesRef.current) {
           if (autoSaveQueueRef.current.isRunCapped()) setAutoSaveCapped(true)
@@ -152,16 +155,16 @@ export const VanityPanel = (): React.ReactElement => {
             autoSaveQueueRef.current.markSeen(keyLower); initialSyncStatus = 'Pending'
             void (async () => {
               try {
-                await useWalletStore.getState().addWallet({ id: matchId, label: `Vanity-${matchedPattern}`, labelPrefix: 'Vanity', batchId: baseRun.id, index: seenMatchesRef.current.size, batchTag: 'Vanity', chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey, isAutoSave: true, autoSaveEnabled: autoSaveMatchesRef.current, skipRemoteSync: true })
+                await useWalletStore.getState().addWallet({ id: matchId, label: matchWalletLabel, labelPrefix: matchedLabel?.trim() || 'Vanity', batchId: baseRun.id, index: seenMatchesRef.current.size, batchTag: matchBatchTag, chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey, isAutoSave: true, autoSaveEnabled: autoSaveMatchesRef.current, skipRemoteSync: true })
                 const prog = await saveWalletsChunkedBulk([
-                  { id: matchId, label: `Vanity-${matchedPattern}`, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: privateKey, derivationPath: 'vanity/secp256k1' },
+                  { id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: privateKey, derivationPath: 'vanity/secp256k1' },
                 ], setBulkProgress)
                 setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: prog.failed === 0 ? 'Saved' : 'Local only' } : r))
               } catch { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Local only' } : r)) }
             })()
           }
         }
-        setResults((prev) => [{ id: matchId, address: verified, privateKey, matchedPattern, highlightRanges, attempts: total, elapsedMs: elapsed, ...(initialSyncStatus ? { syncStatus: initialSyncStatus } : {}) }, ...prev])
+        setResults((prev) => [{ id: matchId, address: verified, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}), highlightRanges, attempts: total, elapsedMs: elapsed, ...(initialSyncStatus ? { syncStatus: initialSyncStatus } : {}) }, ...prev])
       },
       onStopped: (total, elapsed, reason) => {
         wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; activeRunRef.current = null; clearInProgressVanityRun(); setAttempts(total); setElapsedMs(elapsed); setStopReason(reason); setStatus('stopped')
@@ -198,13 +201,11 @@ export const VanityPanel = (): React.ReactElement => {
             <VanityPatternList patterns={patterns} onChangePattern={(idx, next) => applyPatternsChange((p) => p.map((item, i) => i === idx ? next : item))} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) applyPatternsChange((p) => [...p, { id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => { if (patterns.length > 1) applyPatternsChange((p) => p.filter((_, i) => i !== idx)) }} workerCount={workerCount} onChangeWorkerCount={(c) => { setIsBenchmarking(true); setWorkerCount(c) }} validation={validation} effectiveSpeed={effectiveSpeed} patternStats={patternStats} disabled={status === 'running'} />
             <VanitySafeguardsBar stopMode={stopMode} onChangeStopMode={setStopMode} targetMatches={targetMatches} onChangeTargetMatches={setTargetMatches} targetSeconds={targetSeconds} onChangeTargetSeconds={setTargetSeconds} maxRunMinutes={maxRunMinutes} onChangeMaxRunMinutes={setMaxRunMinutes} maxAttemptsCap={maxAttemptsCap} onChangeMaxAttemptsCap={setMaxAttemptsCap} meanSeconds={meanSeconds} medianSeconds={medianSeconds} confirmedOver24h={confirmedOver24h} onChangeConfirmedOver24h={setConfirmedOver24h} measuredSpeed={effectiveSpeed} isBenchmarking={isBenchmarking} onRunBenchmark={handleRunBenchmark} isRunning={status === 'running'} elapsedMs={elapsedMs} attempts={attempts} />
             {(errorMessage || !validation.valid) && <div className="flex items-center gap-2 p-3 text-xs text-rose-400 bg-rose-950/20 border border-rose-800/60 rounded-md"><AlertCircle className="w-4 h-4 shrink-0" /><span>{errorMessage ?? validation.error}</span></div>}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
-              <div className="flex items-center gap-2">
-                <button type="button" disabled={!validation.valid || status === 'running' || isBenchmarking || startBlocked} onClick={() => handleStart(false)} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 rounded-lg hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start</span></button>
-                <button type="button" disabled={status !== 'running'} onClick={handleStopAll} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-700 rounded-lg hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Square className="w-3.5 h-3.5 text-amber-400" /><span>Stop</span></button>
-                <button type="button" onClick={() => { handleStopAll(); seenMatchesRef.current.clear(); setStopReason(null); setAttempts(0); setElapsedMs(0); setResults([]); setBulkProgress(null); setStatus('idle') }} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border border-slate-800 rounded-lg hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /><span>Reset</span></button>
-              </div>
-              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-950 text-xs text-slate-300 cursor-pointer select-none"><input type="checkbox" checked={autoSaveMatches} onChange={(e) => handleToggleAutoSave(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400 cursor-pointer" /><span>Save matches automatically</span></label>
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
+              <button type="button" disabled={!validation.valid || status === 'running' || isBenchmarking || startBlocked} onClick={() => handleStart(false)} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 rounded-lg hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>{autoSaveMatches ? 'Start & Save' : 'Start'}</span></button>
+              <button type="button" disabled={status !== 'running'} onClick={handleStopAll} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-700 rounded-lg hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Square className="w-3.5 h-3.5 text-amber-400" /><span>Stop</span></button>
+              <button type="button" onClick={() => { handleStopAll(); seenMatchesRef.current.clear(); setStopReason(null); setAttempts(0); setElapsedMs(0); setResults([]); setBulkProgress(null); setStatus('idle') }} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border border-slate-800 rounded-lg hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /><span>Reset</span></button>
+              <label title="When ON, public match records are saved automatically to Wallets (tagged with your pattern label) while private keys stay encrypted locally in your browser vault. When OFF, nothing is saved automatically — use 'Save to Vault' in the results table to manually save selected matches." className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-800 bg-slate-950 text-xs text-slate-300 cursor-pointer select-none"><input type="checkbox" checked={autoSaveMatches} onChange={(e) => handleToggleAutoSave(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400 cursor-pointer" /><span>Save matches automatically</span></label>
             </div>
           </section>
           <VanityStatsCard probText={probReadout.text} probBarPct={probReadout.barPct} expectedAttempts={expectedAttempts} expectedMatches={expectedMatches} meanSeconds={meanSeconds} medianSeconds={medianSeconds} matchCount={results.length} attempts={attempts} attemptsPerSecond={attemptsPerSecond} effectiveSpeed={effectiveSpeed} stopReason={stopReason} elapsedMs={elapsedMs} autoSavePaused={autoSaveCapped} />

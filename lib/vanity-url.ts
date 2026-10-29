@@ -5,8 +5,7 @@ import type { SavedVanityPreset } from '@/lib/vanity-presets'
 
 export const WARN_URL_LENGTH = 1500
 const KNOWN_PARAMS = new Set(['p', 'w', 'stop', 'n', 't', 'max', 'preset', 'autostart', 'delay', 'save'])
-type UrlPatternMode = 'prefix' | 'suffix' | 'contains' | 'both'
-const ALLOWED_URL_MODES = new Set<UrlPatternMode>(['prefix', 'suffix', 'contains', 'both'])
+const VALID_MODES = new Set(['prefix', 'suffix', 'contains', 'both', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends'])
 
 export const VANITY_URL_DEFAULTS = {
   stopMode: 'matches' as VanityStopMode, targetMatches: 5, maxRunMinutes: 10, maxAttemptsCap: 50_000_000,
@@ -59,7 +58,6 @@ export const parseVanitySearchParams = (
 
   const result: VanityUrlParseResult = { hasAnyParam: true, applied, ignored }
 
-  // 1. Preset lookup (applied first so explicit params can override)
   const rawPreset = searchParams.get('preset')
   if (rawPreset !== null) {
     const cleanName = rawPreset.trim()
@@ -73,58 +71,51 @@ export const parseVanitySearchParams = (
       result.maxAttemptsCap = Math.min(1_000_000_000, Math.max(10_000, Math.floor(found.maxAttemptsCap || VANITY_URL_DEFAULTS.maxAttemptsCap)))
       result.presetName = found.name
       applied.push(`preset="${found.name}"`)
-    } else {
-      ignored.push(`preset="${cleanName || '(empty)'}" (not found)`)
-    }
+    } else ignored.push(`preset="${cleanName || '(empty)'}" (not found)`)
   }
 
-  // 2. Patterns: p=mode:hex[!],both:PREFIX~SUFFIX[!] (modes prefix, suffix, contains, both; max 10)
   const rawP = searchParams.get('p')
   if (rawP !== null) {
-    const tokens = rawP.split(',').map((t) => t.trim()).filter(Boolean)
+    const tokens = rawP.split(/[|,]/).map((t) => t.trim()).filter(Boolean)
     if (tokens.length === 0) ignored.push('p=(empty)')
     else {
       const validPatterns: VanityPatternInput[] = []
       tokens.forEach((tok, idx) => {
-        const colonIdx = tok.indexOf(':')
-        if (colonIdx <= 0) { ignored.push(`p[${idx + 1}]="${tok}" (missing mode:hex)`); return }
-        const modeRaw = tok.slice(0, colonIdx).trim().toLowerCase() as UrlPatternMode
-        if (!ALLOWED_URL_MODES.has(modeRaw)) { ignored.push(`p[${idx + 1}]="${tok}" (unsupported mode)`); return }
+        const parts = tok.split(':')
+        if (parts.length < 2) { ignored.push(`p[${idx + 1}]="${tok}" (missing mode:hex)`); return }
+        const modeRaw = parts[0].trim().toLowerCase() as VanityPatternInput['mode']
+        if (!modeRaw || !VALID_MODES.has(modeRaw)) { ignored.push(`p[${idx + 1}]="${tok}" (unsupported mode)`); return }
         if (validPatterns.length >= MAX_VANITY_PATTERNS) { ignored.push(`p[${idx + 1}]="${tok}" (exceeds max ${MAX_VANITY_PATTERNS})`); return }
 
-        const rawBody = tok.slice(colonIdx + 1).trim()
-        const isCase = rawBody.endsWith('!')
-        const core = isCase ? rawBody.slice(0, -1).trim() : rawBody
-
-        if (modeRaw === 'both') {
-          const parts = core.split('~')
-          if (parts.length !== 2) { ignored.push(`p[${idx + 1}]="${tok}" (expected both:PREFIX~SUFFIX)`); return }
-          const preRaw = cleanHex(parts[0])
-          const sufRaw = cleanHex(parts[1])
-          if (!isValidHexToken(preRaw) || !isValidHexToken(sufRaw)) {
-            ignored.push(`p[${idx + 1}]="${tok}" (invalid prefix/suffix hex)`)
-            return
-          }
-          validPatterns.push({
-            id: `url-pat-${validPatterns.length}`,
-            mode: 'both',
-            prefix: isCase ? preRaw : preRaw.toLowerCase(),
-            suffix: isCase ? sufRaw : sufRaw.toLowerCase(),
-            caseSensitive: isCase,
-          })
-          return
+        let core = parts[1].trim(), isCase = false, freeChars = false, length: number | undefined, label: string | undefined
+        if (core.endsWith('!')) { isCase = true; core = core.slice(0, -1).trim() }
+        for (let j = 2; j < parts.length; j += 1) {
+          const flag = parts[j].trim()
+          if (flag === 'cs' || flag === 'cs!') isCase = true
+          else if (flag === 'free') freeChars = true
+          else if (flag.startsWith('len=')) { const n = Number(flag.slice(4)); if (Number.isFinite(n)) length = Math.max(1, Math.min(8, Math.floor(n))) }
+          else if (flag.startsWith('lbl=')) { const rawLbl = flag.slice(4); try { label = decodeURIComponent(rawLbl).trim().slice(0, 30) } catch { label = rawLbl.trim().slice(0, 30) } }
         }
 
+        if (modeRaw === 'both') {
+          const bParts = core.includes('..') ? core.split('..') : core.split('~')
+          if (bParts.length !== 2) { ignored.push(`p[${idx + 1}]="${tok}" (expected both:PREFIX~SUFFIX)`); return }
+          const preRaw = cleanHex(bParts[0]), sufRaw = cleanHex(bParts[1])
+          if (!isValidHexToken(preRaw) || !isValidHexToken(sufRaw)) { ignored.push(`p[${idx + 1}]="${tok}" (invalid prefix/suffix hex)`); return }
+          validPatterns.push({ id: `url-pat-${validPatterns.length}`, mode: 'both', prefix: isCase ? preRaw : preRaw.toLowerCase(), suffix: isCase ? sufRaw : sufRaw.toLowerCase(), caseSensitive: isCase, ...(label ? { label } : {}) })
+          return
+        }
+        if (modeRaw === 'repeat-start' || modeRaw === 'repeat-anywhere' || modeRaw === 'mirror' || modeRaw === 'same-ends') {
+          const isFree = freeChars || core === '*' || core === ''
+          const hexRaw = isFree ? '' : cleanHex(core)
+          if (!isFree && !isValidHexToken(hexRaw)) { ignored.push(`p[${idx + 1}]="${tok}" (invalid hex)`); return }
+          validPatterns.push({ id: `url-pat-${validPatterns.length}`, mode: modeRaw, prefix: isFree ? '' : (isCase ? hexRaw : hexRaw.toLowerCase()), suffix: '', ...(length !== undefined ? { length } : {}), ...(isFree ? { freeChars: true } : {}), caseSensitive: isCase, ...(label ? { label } : {}) })
+          return
+        }
         const hexRaw = cleanHex(core)
         if (!isValidHexToken(hexRaw)) { ignored.push(`p[${idx + 1}]="${tok}" (invalid hex)`); return }
         const normalizedHex = isCase ? hexRaw : hexRaw.toLowerCase()
-        validPatterns.push({
-          id: `url-pat-${validPatterns.length}`,
-          mode: modeRaw,
-          prefix: modeRaw === 'suffix' ? '' : normalizedHex,
-          suffix: modeRaw === 'suffix' ? normalizedHex : '',
-          caseSensitive: isCase,
-        })
+        validPatterns.push({ id: `url-pat-${validPatterns.length}`, mode: modeRaw, prefix: modeRaw === 'suffix' ? '' : normalizedHex, suffix: modeRaw === 'suffix' ? normalizedHex : '', caseSensitive: isCase, ...(label ? { label } : {}) })
       })
       if (validPatterns.length > 0) {
         result.patterns = validPatterns
@@ -133,7 +124,6 @@ export const parseVanitySearchParams = (
     }
   }
 
-  // 3. Workers (w), Stop mode (stop), Target matches (n), Max minutes (t), Max attempts (max)
   const rawW = searchParams.get('w'), rawStop = searchParams.get('stop'), rawN = searchParams.get('n'), rawT = searchParams.get('t'), rawMax = searchParams.get('max')
   if (rawW !== null) {
     const num = Number(rawW)
@@ -167,42 +157,32 @@ export const parseVanitySearchParams = (
 export const buildVanityShareQuery = (state: VanityShareableState): string => {
   const params = new URLSearchParams()
   const serializedPatterns: string[] = []
-
   for (const pat of state.patterns.slice(0, MAX_VANITY_PATTERNS)) {
-    const mode = pat.mode ?? 'prefix'
-    const isCase = Boolean(pat.caseSensitive)
-    const bang = isCase ? '!' : ''
-    const pRaw = cleanHex(pat.prefix)
-    const sRaw = cleanHex(pat.suffix)
-    const p = isCase ? pRaw : pRaw.toLowerCase()
-    const s = isCase ? sRaw : sRaw.toLowerCase()
-    if (mode === 'prefix' && p) serializedPatterns.push(`prefix:${p}${bang}`)
-    else if (mode === 'suffix' && (s || p)) serializedPatterns.push(`suffix:${s || p}${bang}`)
-    else if (mode === 'contains' && (p || s)) serializedPatterns.push(`contains:${p || s}${bang}`)
-    else if (mode === 'both' && p && s) serializedPatterns.push(`both:${p}~${s}${bang}`)
+    const mode = pat.mode ?? 'prefix', isCase = Boolean(pat.caseSensitive), bang = isCase ? '!' : ''
+    const lbl = pat.label?.trim() ? `:lbl=${encodeURIComponent(pat.label.trim().slice(0, 30)).replace(/!/g, '%21').replace(/~/g, '%7E')}` : ''
+    const pRaw = cleanHex(pat.prefix), sRaw = cleanHex(pat.suffix)
+    const p = isCase ? pRaw : pRaw.toLowerCase(), s = isCase ? sRaw : sRaw.toLowerCase()
+    if (mode === 'prefix' && p) serializedPatterns.push(`prefix:${p}${bang}${lbl}`)
+    else if (mode === 'suffix' && (s || p)) serializedPatterns.push(`suffix:${s || p}${bang}${lbl}`)
+    else if (mode === 'contains' && (p || s)) serializedPatterns.push(`contains:${p || s}${bang}${lbl}`)
+    else if (mode === 'both' && p && s) serializedPatterns.push(`both:${p}~${s}${bang}${lbl}`)
+    else if (mode === 'repeat-start' || mode === 'repeat-anywhere' || mode === 'mirror' || mode === 'same-ends') {
+      const lenPart = pat.length !== undefined ? `:len=${Math.max(1, Math.min(8, Math.floor(pat.length)))}` : ''
+      const freePart = pat.freeChars || !p ? ':free' : ''
+      serializedPatterns.push(`${mode}:${pat.freeChars || !p ? '*' : p}${bang}${lenPart}${freePart}${lbl}`)
+    }
   }
-
   if (serializedPatterns.length > 0) params.set('p', serializedPatterns.join(','))
-
-  const defaultW = state.defaultWorkerCount ?? getDefaultWorkerCount()
-  const w = Math.min(8, Math.max(1, Math.floor(state.workerCount)))
+  const defaultW = state.defaultWorkerCount ?? getDefaultWorkerCount(), w = Math.min(8, Math.max(1, Math.floor(state.workerCount)))
   if (w !== defaultW) params.set('w', String(w))
-
-  if (state.stopMode !== VANITY_URL_DEFAULTS.stopMode) {
-    params.set('stop', state.stopMode === 'duration' ? 'time' : state.stopMode)
-  }
-
+  if (state.stopMode !== VANITY_URL_DEFAULTS.stopMode) params.set('stop', state.stopMode === 'duration' ? 'time' : state.stopMode)
   const n = Math.min(50, Math.max(1, Math.floor(state.targetMatches)))
   if (n !== VANITY_URL_DEFAULTS.targetMatches) params.set('n', String(n))
-
   const t = Math.min(1440, Math.max(1, Math.floor(state.maxRunMinutes)))
   if (t !== VANITY_URL_DEFAULTS.maxRunMinutes) params.set('t', String(t))
-
   const max = Math.min(1_000_000_000, Math.max(10_000, Math.floor(state.maxAttemptsCap)))
   if (max !== VANITY_URL_DEFAULTS.maxAttemptsCap) params.set('max', String(max))
-
   if (state.presetName?.trim()) params.set('preset', state.presetName.trim())
-
   return params.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%7E/gi, '~').replace(/%21/gi, '!')
 }
 

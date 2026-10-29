@@ -33,12 +33,15 @@ export const VanityLinkBar = ({
 
   const urlStateInput = useMemo<Partial<VanityUrlState>>(
     () => ({
-      patterns: shareState.patterns.map((p) => ({
-        id: p.id,
-        mode: p.mode === 'both' ? 'both' : p.mode === 'suffix' ? 'suffix' : 'prefix',
+      patterns: shareState.patterns.slice(0, 30).map((p, idx) => ({
+        id: p.id || `pat-${idx}`,
+        mode: p.mode ?? 'prefix',
         prefix: p.prefix,
         suffix: p.suffix,
+        ...(p.length !== undefined ? { length: p.length } : {}),
+        ...(p.freeChars ? { freeChars: true } : {}),
         ...(p.caseSensitive ? { caseSensitive: true } : {}),
+        ...(p.label?.trim() ? { label: p.label.trim().slice(0, 30) } : {}),
       })),
       workers: shareState.workerCount,
       stop: shareState.stopMode,
@@ -60,12 +63,15 @@ export const VanityLinkBar = ({
         const matched = savedPresets.find((p) => p.name.toLowerCase() === s.preset.toLowerCase())
         if (matched) {
           onApplyParsedUrl({
-            patterns: matched.patterns.map((p) => ({
-              id: p.id,
-              mode: p.mode === 'both' ? 'both' : p.mode === 'suffix' ? 'suffix' : 'prefix',
+            patterns: matched.patterns.slice(0, 30).map((p, idx) => ({
+              id: p.id || `pat-${idx}`,
+              mode: p.mode ?? 'prefix',
               prefix: p.prefix,
               suffix: p.suffix,
+              ...(p.length !== undefined ? { length: p.length } : {}),
+              ...(p.freeChars ? { freeChars: true } : {}),
               ...(p.caseSensitive ? { caseSensitive: true } : {}),
+              ...(p.label?.trim() ? { label: p.label.trim().slice(0, 30) } : {}),
             })),
             workers: matched.workerCount,
             stop: matched.stopMode,

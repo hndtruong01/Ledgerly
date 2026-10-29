@@ -117,7 +117,18 @@ export const VanityResultTableRow = ({
               {item.syncStatus === 'Local only' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/40 shrink-0">Local only</span>}
               {isFunded && <span className="px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
             </div>
-            <span className="text-[10px] font-mono text-emerald-400 truncate">{item.matchedPattern}</span>
+            <div className="flex items-center gap-1.5 min-w-0 truncate">
+              {item.matchedLabel ? (
+                <>
+                  <span className="px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-500/40 text-[10px] font-mono font-semibold text-amber-200 shrink-0">
+                    {item.matchedLabel}
+                  </span>
+                  <span className="text-[10px] font-mono text-emerald-400 truncate">({item.matchedPattern})</span>
+                </>
+              ) : (
+                <span className="text-[10px] font-mono text-emerald-400 truncate">{item.matchedPattern}</span>
+              )}
+            </div>
           </div>
         </td>
         <td className="py-2.5 px-3 w-20 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap truncate">{item.attempts.toLocaleString()}</td>
