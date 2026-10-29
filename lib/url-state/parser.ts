@@ -120,7 +120,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
       if (rawStop === 'matches' || rawStop === 'duration' || rawStop === 'manual') { st.stop = rawStop; applied.push(`stop=${rawStop}`) }
       else if (rawStop === 'until') { st.stop = 'manual'; applied.push('stop=manual') } else ignored.push('stop')
     }
-    for (const [k, min, max] of [['n', 1, 50], ['secs', 1, 86400], ['t', 1, 1440], ['max', 0, 1_000_000_000], ['delay', 5, 120]] as const) {
+    for (const [k, min, max] of [['n', 1, 50], ['secs', 1, 86400], ['t', 1, 1440], ['max', 0, 1_000_000_000], ['delay', 1, 3600]] as const) {
       const raw = params.get(k)
       if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(k) }
     }
@@ -128,7 +128,11 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
     if (rawPreset !== null) { st.preset = rawPreset.slice(0, 64); applied.push(`preset=${st.preset}`) }
     for (const bk of ['save', 'autostart'] as const) {
       const b = parseBool(params.get(bk))
-      if (b !== null) { if (b && !allowAuto) ignored.push(`${bk} (requires allowLinkAutostart)`); else { st[bk] = b; applied.push(`${bk}=${b}`) } }
+      if (b !== null) {
+        if (bk === 'autostart') st.autostart = b
+        if (b && !allowAuto) ignored.push(`${bk} (requires allowLinkAutostart)`)
+        else { st[bk] = b; applied.push(`${bk}=${b}`) }
+      }
     }
     return finish(st)
   }
@@ -155,7 +159,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
       else if (rawMode === 'duration') { st.mode = 'secs'; applied.push('mode=secs') }
       else if (rawMode === 'until-stopped') { st.mode = 'until'; applied.push('mode=until') } else ignored.push('mode')
     }
-    for (const [k, min, max] of [['qty', 1, 1000], ['secs', 1, 60], ['delay', 5, 120]] as const) {
+    for (const [k, min, max] of [['qty', 1, 1000], ['secs', 1, 60], ['delay', 1, 3600]] as const) {
       const raw = params.get(k)
       if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(k) }
     }
@@ -169,7 +173,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
     const rawAutosave = params.get('autosave') ?? params.get('save')
     if (rawAutosave !== null) { const b = parseBool(rawAutosave); if (b !== null) { if (b && !allowAuto) ignored.push('autosave (requires allowLinkAutostart)'); else { st.autosave = b; applied.push(`autosave=${b}`) } } else ignored.push('autosave') }
     const rawAutostart = params.get('autostart')
-    if (rawAutostart !== null) { const b = parseBool(rawAutostart); if (b !== null) { if (b && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else { st.autostart = b; applied.push(`autostart=${b}`) } } else ignored.push('autostart') }
+    if (rawAutostart !== null) { const b = parseBool(rawAutostart); if (b !== null) { st.autostart = b; if (b && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else applied.push(`autostart=${b}`) } else ignored.push('autostart') }
     return finish(st)
   }
 
@@ -225,9 +229,9 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
     if (rawMin !== null) { const n = Number(rawMin); if (Number.isFinite(n)) { st.min = Math.max(0, Math.min(1_000_000_000, n)); applied.push(`min=${st.min}`) } else ignored.push('min') }
     for (const [k, maxLen] of [['contains', 64], ['addr', 128]] as const) { const raw = params.get(k); if (raw !== null) { st[k] = raw.slice(0, maxLen); applied.push(`${k}=${st[k]}`) } }
     const bAuto = parseBool(params.get('autostart'))
-    if (bAuto !== null) { if (bAuto && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else { st.autostart = bAuto; applied.push(`autostart=${bAuto}`) } }
+    if (bAuto !== null) { st.autostart = bAuto; if (bAuto && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else applied.push(`autostart=${bAuto}`) }
     const rawDelay = params.get('delay')
-    if (rawDelay !== null) { const c = clampInt(rawDelay, 5, 120, st.delay); if (c.valid) { st.delay = c.val; applied.push(`delay=${c.val}`) } else ignored.push('delay') }
+    if (rawDelay !== null) { const c = clampInt(rawDelay, 1, 3600, st.delay); if (c.valid) { st.delay = c.val; applied.push(`delay=${c.val}`) } else ignored.push('delay') }
     return finish(st)
   }
 

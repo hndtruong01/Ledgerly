@@ -17,11 +17,9 @@ interface PaletteItem {
 
 const APP_PAGES: PaletteItem[] = [
   { id: 'page-home', category: 'Page', title: 'Home & Portfolio Overview', subtitle: 'Valuation, Alerts, Address Book & Market', href: '/' },
+  { id: 'page-markets', category: 'Page', title: 'Markets Hub', subtitle: 'Top 20 spot pairs, candlestick technicals & correlations', href: '/markets' },
   { id: 'page-wallets', category: 'Page', title: 'Wallets & Watchlist', subtitle: 'Manage seeds, keys, watch addresses & batches', href: '/wallets' },
-  { id: 'page-balances', category: 'Page', title: 'Multi-Chain Balances', subtitle: 'Batch JSON-RPC & Multicall3 token balances + CSV export', href: '/balances' },
   { id: 'page-activity', category: 'Page', title: 'Activity & History', subtitle: 'Incoming/outgoing transfers, Lookalike guard & CSV export', href: '/activity' },
-  { id: 'page-approvals', category: 'Page', title: 'Token Approvals', subtitle: 'Inspect ERC-20 allowances & sign approve(spender, 0)', href: '/approvals' },
-  { id: 'page-send', category: 'Page', title: 'Send EVM Transaction', subtitle: 'Sign locally with password re-entry & 10s cancel countdown', href: '/send' },
   { id: 'page-safe-wallet', category: 'Page', title: 'Safe Wallet Wizard', subtitle: 'Air-gapped readiness, dual-engine derivation & cold setup', href: '/safe-wallet' },
   { id: 'page-wordlist', category: 'Page', title: 'Wordlist Batch Generator', subtitle: 'WebCrypto PBKDF2-SHA512 concurrent worker seed generator', href: '/wordlist' },
   { id: 'page-vanity', category: 'Page', title: 'Vanity Address Generator', subtitle: 'Montgomery batch-inversion secp256k1 vanity worker', href: '/vanity' },

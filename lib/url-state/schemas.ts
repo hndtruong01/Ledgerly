@@ -48,7 +48,7 @@ export const vanityUrlSchema = z.object({
   preset: z.string().max(64),
   save: z.boolean(),
   autostart: z.boolean(),
-  delay: z.number().int().min(5).max(120),
+  delay: z.number().int().min(1).max(3600),
 })
 export type VanityUrlState = z.infer<typeof vanityUrlSchema>
 
@@ -85,7 +85,7 @@ export const wordlistUrlSchema = z.object({
   history: z.boolean().default(true),
   autosave: z.boolean().default(false),
   autostart: z.boolean().default(false),
-  delay: z.number().int().min(5).max(120).default(30),
+  delay: z.number().int().min(1).max(3600).default(30),
 })
 export type WordlistUrlState = z.infer<typeof wordlistUrlSchema>
 
@@ -165,7 +165,7 @@ export const activityUrlSchema = z.object({
   contains: z.string().max(64),
   addr: z.string().max(128),
   autostart: z.boolean(),
-  delay: z.number().int().min(5).max(120),
+  delay: z.number().int().min(1).max(3600),
 })
 export type ActivityUrlState = z.infer<typeof activityUrlSchema>
 

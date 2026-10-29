@@ -2,6 +2,7 @@
 'use client'
 
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
+import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import {
   formatDurationEta, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, MIN_VANITY_WORKERS,
   MAX_VANITY_WORKERS, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
@@ -50,16 +51,15 @@ export const VanityPatternList = ({
           <span className="text-xs font-medium text-slate-300">Pattern Rules ({patterns.length}/{MAX_VANITY_PATTERNS}) — Any 1 match counts</span>
           <p className="text-[11px] text-slate-400">Select mode per pattern. Enable EIP-55 Case to double odds per letter (a–f / A–F).</p>
         </div>
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 text-xs text-slate-300">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 text-xs text-slate-300">
             <span>Workers ({MIN_VANITY_WORKERS}–{MAX_VANITY_WORKERS}):</span>
-            <input
-              type="number" min={MIN_VANITY_WORKERS} max={MAX_VANITY_WORKERS} disabled={disabled} value={workerCount}
-              onChange={(e) => onChangeWorkerCount(Math.max(MIN_VANITY_WORKERS, Math.min(MAX_VANITY_WORKERS, Number(e.target.value) || 1)))}
-              className="w-14 px-2 py-1 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100"
+            <NumberStepperInput
+              ariaLabel="Worker count" min={MIN_VANITY_WORKERS} max={MAX_VANITY_WORKERS} step={1}
+              disabled={disabled} value={workerCount} onChange={onChangeWorkerCount} compact className="w-28"
             />
-          </label>
-          <button type="button" disabled={disabled || patterns.length >= MAX_VANITY_PATTERNS} onClick={onAddPattern} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 cursor-pointer">
+          </div>
+          <button type="button" disabled={disabled || patterns.length >= MAX_VANITY_PATTERNS} onClick={onAddPattern} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /><span>Add Pattern</span>
           </button>
         </div>
@@ -89,10 +89,13 @@ export const VanityPatternList = ({
                 )}
                 {isRepeat && (
                   <>
-                    <label className="flex items-center gap-1 text-xs text-slate-300">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-300">
                       <span>Run N (4–8):</span>
-                      <input type="number" min={4} max={8} disabled={disabled} value={pat.length ?? 4} onChange={(e) => onChangePattern(index, { ...pat, length: Math.max(4, Math.min(8, Number(e.target.value) || 4)) })} className="w-14 px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
-                    </label>
+                      <NumberStepperInput
+                        ariaLabel="Repeat run length" min={4} max={8} step={1} disabled={disabled}
+                        value={pat.length ?? 4} onChange={(val) => onChangePattern(index, { ...pat, length: val })} compact className="w-24"
+                      />
+                    </div>
                     <label className="flex items-center gap-1 text-xs text-slate-300 cursor-pointer">
                       <input type="checkbox" disabled={disabled} checked={Boolean(pat.freeChars)} onChange={(e) => onChangePattern(index, { ...pat, freeChars: e.target.checked })} /><span>Any char</span>
                     </label>
@@ -107,10 +110,13 @@ export const VanityPatternList = ({
                       <input type="checkbox" disabled={disabled} checked={Boolean(pat.freeChars)} onChange={(e) => onChangePattern(index, { ...pat, freeChars: e.target.checked })} /><span>Free chars</span>
                     </label>
                     {pat.freeChars ? (
-                      <label className="flex items-center gap-1 text-xs text-slate-300">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-300">
                         <span>Len (1–8):</span>
-                        <input type="number" min={1} max={8} disabled={disabled} value={pat.length ?? 4} onChange={(e) => onChangePattern(index, { ...pat, length: Math.max(1, Math.min(8, Number(e.target.value) || 4)) })} className="w-14 px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
-                      </label>
+                        <NumberStepperInput
+                          ariaLabel="Mirror or same-ends length" min={1} max={8} step={1} disabled={disabled}
+                          value={pat.length ?? 4} onChange={(val) => onChangePattern(index, { ...pat, length: val })} compact className="w-24"
+                        />
+                      </div>
                     ) : (
                       <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive).slice(0, 8) })} placeholder="Fixed prefix (e.g. abcd)" className="flex-1 min-w-[110px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                     )}

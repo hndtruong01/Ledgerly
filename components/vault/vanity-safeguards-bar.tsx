@@ -2,6 +2,7 @@
 'use client'
 
 import { AlertTriangle, Ban, Gauge } from 'lucide-react'
+import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import {
   CONFIRM_EXPECTED_SECONDS,
   formatDurationEta,
@@ -32,6 +33,11 @@ interface VanitySafeguardsBarProps {
   attempts: number
 }
 
+const MATCH_PRESETS = [{ label: '1', value: 1 }, { label: '5', value: 5 }, { label: '10', value: 10 }, { label: '25', value: 25 }, { label: '50', value: 50 }] as const
+const SEC_PRESETS = [{ label: '15s', value: 15 }, { label: '30s', value: 30 }, { label: '60s', value: 60 }, { label: '300s', value: 300 }] as const
+const MIN_PRESETS = [{ label: '5m', value: 5 }, { label: '10m', value: 10 }, { label: '30m', value: 30 }, { label: '60m', value: 60 }] as const
+const ATTEMPT_PRESETS = [{ label: '1M', value: 1_000_000 }, { label: '10M', value: 10_000_000 }, { label: '50M', value: 50_000_000 }, { label: '100M', value: 100_000_000 }] as const
+
 export const VanitySafeguardsBar = ({
   stopMode, onChangeStopMode, targetMatches, onChangeTargetMatches, targetSeconds, onChangeTargetSeconds,
   maxRunMinutes, onChangeMaxRunMinutes, maxAttemptsCap, onChangeMaxAttemptsCap,
@@ -51,12 +57,12 @@ export const VanitySafeguardsBar = ({
     <div className="space-y-3">
       {/* Stop Mode & Hard Stop Limits */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-3.5 rounded-md border border-slate-800 bg-slate-950/70">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <label className="block text-xs font-medium text-slate-300">Stop Mode</label>
           <select
             disabled={isRunning || isBenchmarking} value={stopMode}
             onChange={(e) => onChangeStopMode(e.target.value as VanityStopMode)}
-            className="w-full px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
+            className="w-full h-10 sm:h-9 px-2.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100"
           >
             <option value="matches">After N matches</option>
             <option value="duration">After T seconds</option>
@@ -65,31 +71,29 @@ export const VanitySafeguardsBar = ({
         </div>
 
         {stopMode === 'matches' && (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <label className="block text-xs font-medium text-slate-300">Target Matches (1–50)</label>
-            <input
-              type="number" min={1} max={50} disabled={isRunning || isBenchmarking} value={targetMatches}
-              onChange={(e) => onChangeTargetMatches(Math.max(1, Math.min(50, Number(e.target.value) || 5)))}
-              className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
+            <NumberStepperInput
+              ariaLabel="Target matches" min={1} max={50} step={1} disabled={isRunning || isBenchmarking}
+              value={targetMatches} onChange={onChangeTargetMatches} presets={MATCH_PRESETS}
             />
           </div>
         )}
         {stopMode === 'duration' && (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <label className="block text-xs font-medium text-slate-300">Target Seconds (1–600s)</label>
-            <input
-              type="number" min={1} max={600} disabled={isRunning || isBenchmarking} value={targetSeconds}
-              onChange={(e) => onChangeTargetSeconds(Math.max(1, Math.min(600, Number(e.target.value) || 30)))}
-              className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
+            <NumberStepperInput
+              ariaLabel="Target seconds" min={1} max={600} step={10} disabled={isRunning || isBenchmarking}
+              value={targetSeconds} onChange={onChangeTargetSeconds} presets={SEC_PRESETS}
             />
           </div>
         )}
         {stopMode === 'manual' && (
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <span className="block text-xs font-medium text-slate-300">Benchmark Throughput</span>
             <button
               type="button" disabled={isRunning || isBenchmarking} onClick={onRunBenchmark}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 cursor-pointer"
+              className="w-full h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-2.5 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded-md hover:bg-sky-900/40 disabled:opacity-40 cursor-pointer"
             >
               <Gauge className="w-3.5 h-3.5" />
               <span>{isBenchmarking ? 'Benchmarking (3s)...' : `Re-benchmark (${measuredSpeed.toLocaleString()}/s)`}</span>
@@ -97,31 +101,29 @@ export const VanitySafeguardsBar = ({
           </div>
         )}
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
             <label className="font-medium text-slate-300">Max Run Time (1–1440m)</label>
             <span className="font-mono text-[11px] text-amber-300 tabular-nums">
               Left: {formatDurationEta(remainingSec)}
             </span>
           </div>
-          <input
-            type="number" min={1} max={1440} disabled={isRunning || isBenchmarking} value={maxRunMinutes}
-            onChange={(e) => onChangeMaxRunMinutes(Math.max(1, Math.min(1440, Number(e.target.value) || 10)))}
-            className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
+          <NumberStepperInput
+            ariaLabel="Max run minutes" min={1} max={1440} step={5} disabled={isRunning || isBenchmarking}
+            value={maxRunMinutes} onChange={onChangeMaxRunMinutes} presets={MIN_PRESETS}
           />
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
             <label className="font-medium text-slate-300">Max Attempts Limit</label>
             <span className="font-mono text-[11px] text-amber-300 tabular-nums">
               Left: {remainingAttempts.toLocaleString()}
             </span>
           </div>
-          <input
-            type="number" min={10000} step={100000} disabled={isRunning || isBenchmarking} value={maxAttemptsCap}
-            onChange={(e) => onChangeMaxAttemptsCap(Math.max(10000, Number(e.target.value) || 50_000_000))}
-            className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
+          <NumberStepperInput
+            ariaLabel="Max attempts limit" min={10000} max={1_000_000_000} step={1_000_000} disabled={isRunning || isBenchmarking}
+            value={maxAttemptsCap} onChange={onChangeMaxAttemptsCap} presets={ATTEMPT_PRESETS}
           />
         </div>
       </div>

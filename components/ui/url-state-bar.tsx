@@ -2,7 +2,8 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle, Check, Link2, X } from 'lucide-react'
+import { AlertTriangle, Check, Link2, Timer, X } from 'lucide-react'
+import { writeAllowLinkAutostart } from '@/lib/autostart-manager'
 
 interface LoadedFromLinkBannerProps {
   visible: boolean
@@ -54,13 +55,17 @@ export const LoadedFromLinkBanner = ({
 interface CopyLinkButtonProps {
   shareUrl: string
   label?: string
+  showAutostartCopy?: boolean
 }
 
 export const CopyLinkButton = ({
   shareUrl,
   label = 'Copy link',
+  showAutostartCopy = false,
 }: CopyLinkButtonProps): React.ReactElement => {
   const [copied, setCopied] = useState<boolean>(false)
+  const [copiedAuto, setCopiedAuto] = useState<boolean>(false)
+  const [autoDelay, setAutoDelay] = useState<number>(3)
   const isTooLong = shareUrl.length > 1500
 
   const handleCopy = async (): Promise<void> => {
@@ -70,6 +75,19 @@ export const CopyLinkButton = ({
       setTimeout(() => setCopied(false), 1800)
     } catch {
       setCopied(false)
+    }
+  }
+
+  const handleCopyAutostart = async (): Promise<void> => {
+    try {
+      writeAllowLinkAutostart(true)
+      const sep = shareUrl.includes('?') ? '&' : '?'
+      const urlWithAuto = `${shareUrl}${sep}autostart=1&delay=${autoDelay}`
+      await navigator.clipboard.writeText(urlWithAuto)
+      setCopiedAuto(true)
+      setTimeout(() => setCopiedAuto(false), 1800)
+    } catch {
+      setCopiedAuto(false)
     }
   }
 
@@ -88,6 +106,30 @@ export const CopyLinkButton = ({
         )}
         <span>{copied ? 'Copied link!' : label}</span>
       </button>
+
+      {showAutostartCopy && (
+        <div className="inline-flex items-center rounded-md border border-emerald-700/60 bg-emerald-950/30 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => void handleCopyAutostart()}
+            title="Copy link that auto-starts after countdown without confirmation"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-900/40 transition-colors cursor-pointer"
+          >
+            {copiedAuto ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Timer className="w-3.5 h-3.5 text-emerald-400" />}
+            <span>{copiedAuto ? 'Copied Auto-Start!' : `Copy Auto-Start (${autoDelay}s)`}</span>
+          </button>
+          <select
+            aria-label="Auto-start countdown delay in seconds"
+            value={autoDelay}
+            onChange={(e) => setAutoDelay(Number(e.target.value) || 3)}
+            className="px-1.5 py-1.5 text-[11px] font-mono bg-slate-950/90 border-l border-emerald-700/50 text-emerald-200 focus:outline-none cursor-pointer"
+          >
+            {[1, 3, 5, 10, 30].map((s) => (
+              <option key={s} value={s}>{s}s</option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {isTooLong && (
         <span className="inline-flex items-center gap-1 px-2 py-1 rounded border border-amber-500/40 bg-amber-950/30 text-[11px] text-amber-300">

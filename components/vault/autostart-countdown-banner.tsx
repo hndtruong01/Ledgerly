@@ -1,10 +1,10 @@
-// components/vault/autostart-countdown-banner.tsx — Countdown and permission banner for URL autostart queries
+// components/vault/autostart-countdown-banner.tsx — Countdown and permission banner for URL autostart queries without confirmation prompt
 'use client'
 
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Play, ShieldAlert, X, Timer, EyeOff } from 'lucide-react'
-import { clearAutostartFromUrl } from '@/lib/autostart-manager'
+import { CheckCircle2, EyeOff, Play, ShieldAlert, Timer, X } from 'lucide-react'
+import { clearAutostartFromUrl, writeAllowLinkAutostart } from '@/lib/autostart-manager'
 
 export interface AutostartCountdownBannerProps {
   isAutostartRequested: boolean
@@ -23,13 +23,27 @@ export const AutostartCountdownBanner = ({
   onStartNow,
   onCancel,
 }: AutostartCountdownBannerProps): React.ReactElement | null => {
-  const [secondsRemaining, setSecondsRemaining] = useState<number>(delaySeconds)
+  const [secondsRemaining, setSecondsRemaining] = useState<number>(() => Math.max(1, delaySeconds))
   const [isTabVisible, setIsTabVisible] = useState<boolean>(true)
   const [dismissed, setDismissed] = useState<boolean>(false)
-  const timerRef = useRef<NodeJS.Timeout | null>(null)
+  const [localAllowed, setLocalAllowed] = useState<boolean>(isAllowed)
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const hasStartedRef = useRef<boolean>(false)
+  const onStartNowRef = useRef<() => void>(onStartNow)
+  const onCancelRef = useRef<(() => void) | undefined>(onCancel)
 
   useEffect(() => {
-    setSecondsRemaining(delaySeconds)
+    onStartNowRef.current = onStartNow
+    onCancelRef.current = onCancel
+  }, [onStartNow, onCancel])
+
+  useEffect(() => {
+    setLocalAllowed(isAllowed)
+  }, [isAllowed])
+
+  useEffect(() => {
+    setSecondsRemaining(Math.max(1, delaySeconds))
+    hasStartedRef.current = false
   }, [delaySeconds])
 
   useEffect(() => {
@@ -41,30 +55,35 @@ export const AutostartCountdownBanner = ({
     return () => document.removeEventListener('visibilitychange', handleVisibility)
   }, [])
 
+  const effectiveAllowed = isAllowed || localAllowed
+
   useEffect(() => {
-    if (!isAutostartRequested || !isAllowed || dismissed || isRunning) {
+    if (!isAutostartRequested || !effectiveAllowed || dismissed || isRunning) {
       if (timerRef.current) clearInterval(timerRef.current)
       return
     }
 
     timerRef.current = setInterval(() => {
       if (document.visibilityState !== 'visible') return
-
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          if (timerRef.current) clearInterval(timerRef.current)
-          clearAutostartFromUrl()
-          onStartNow()
-          return 0
-        }
-        return prev - 1
-      })
+      setSecondsRemaining((prev) => (prev <= 1 ? 0 : prev - 1))
     }, 1000)
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current)
     }
-  }, [isAutostartRequested, isAllowed, dismissed, isRunning, onStartNow])
+  }, [isAutostartRequested, effectiveAllowed, dismissed, isRunning])
+
+  useEffect(() => {
+    if (!isAutostartRequested || !effectiveAllowed || dismissed || isRunning) return
+    if (secondsRemaining <= 0 && !hasStartedRef.current) {
+      hasStartedRef.current = true
+      setDismissed(true)
+      if (timerRef.current) clearInterval(timerRef.current)
+      clearAutostartFromUrl()
+      onCancelRef.current?.()
+      onStartNowRef.current()
+    }
+  }, [secondsRemaining, isAutostartRequested, effectiveAllowed, dismissed, isRunning])
 
   if (!isAutostartRequested || dismissed || isRunning) return null
 
@@ -72,59 +91,75 @@ export const AutostartCountdownBanner = ({
     setDismissed(true)
     if (timerRef.current) clearInterval(timerRef.current)
     clearAutostartFromUrl()
-    onCancel?.()
+    onCancelRef.current?.()
   }
 
   const handleImmediateStart = (): void => {
+    hasStartedRef.current = true
     setDismissed(true)
     if (timerRef.current) clearInterval(timerRef.current)
     clearAutostartFromUrl()
-    onStartNow()
+    onCancelRef.current?.()
+    onStartNowRef.current()
   }
 
-  if (!isAllowed) {
+  const handleAllowAndStart = (): void => {
+    writeAllowLinkAutostart(true)
+    setLocalAllowed(true)
+    handleImmediateStart()
+  }
+
+  if (!effectiveAllowed) {
     return (
-      <div className="rounded-lg border border-amber-500/40 bg-amber-950/40 p-4 text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+      <div className="rounded-lg border border-amber-500/40 bg-amber-950/40 p-3.5 sm:p-4 text-amber-200 flex flex-wrap items-center justify-between gap-3 shadow-lg">
         <div className="flex items-center gap-2.5">
           <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0" />
-          <div className="text-sm font-medium">
-            <span>Auto-start blocked: enable in </span>
+          <div className="text-xs sm:text-sm font-medium">
+            <span>Auto-start requested ({delaySeconds}s delay) — allow in </span>
             <Link href="/settings" className="underline font-semibold hover:text-white transition-colors">
               Settings
             </Link>
+            <span> or enable now:</span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={handleCancel}
-          className="text-xs px-2.5 py-1 rounded bg-amber-900/60 hover:bg-amber-800 text-amber-100 transition-colors flex items-center gap-1"
-        >
-          <X className="w-3.5 h-3.5" /> Dismiss
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleAllowAndStart}
+            className="text-xs px-3 py-1.5 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Allow &amp; Start Now</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCancel}
+            className="text-xs px-2.5 py-1.5 rounded-md bg-amber-900/60 hover:bg-amber-800 text-amber-100 transition-colors inline-flex items-center gap-1 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Dismiss</span>
+          </button>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="rounded-lg border border-indigo-500/40 bg-indigo-950/40 p-4 text-indigo-100 flex flex-wrap items-center justify-between gap-3 shadow-lg animate-in fade-in duration-200">
+    <div className="rounded-lg border border-indigo-500/40 bg-indigo-950/40 p-3.5 sm:p-4 text-indigo-100 flex flex-wrap items-center justify-between gap-3 shadow-lg">
       <div className="flex items-center gap-3">
-        <div className="w-8 h-8 rounded-full bg-indigo-600/30 border border-indigo-400/30 flex items-center justify-center shrink-0">
-          <Timer className="w-4 h-4 text-indigo-300 animate-pulse" />
-        </div>
-        <div>
-          <div className="text-sm font-medium flex items-center gap-2">
-            <span>Auto-start scheduled in</span>
-            <span className="font-mono text-base font-bold text-indigo-300">{secondsRemaining}s</span>
-          </div>
-          <div className="text-xs text-indigo-300/80 flex items-center gap-1">
-            {!isTabVisible ? (
-              <span className="text-amber-300 flex items-center gap-1">
-                <EyeOff className="w-3 h-3" /> Paused (tab is hidden)
+        <Timer className="w-5 h-5 text-indigo-400 animate-pulse shrink-0" />
+        <div className="space-y-0.5">
+          <div className="text-xs sm:text-sm font-semibold flex flex-wrap items-center gap-2">
+            <span>Auto-starting in {secondsRemaining}s without confirmation…</span>
+            {!isTabVisible && (
+              <span className="text-xs bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded inline-flex items-center gap-1">
+                <EyeOff className="w-3 h-3" /> Paused (tab hidden)
               </span>
-            ) : (
-              <span>Tab must stay visible. Caps and worker limits apply.</span>
             )}
           </div>
+          <p className="text-[11px] sm:text-xs text-indigo-300/80">
+            Triggered by URL <code className="font-mono">autostart=1&amp;delay={delaySeconds}</code>. Runs automatically when countdown reaches 0s.
+          </p>
         </div>
       </div>
 
@@ -132,16 +167,18 @@ export const AutostartCountdownBanner = ({
         <button
           type="button"
           onClick={handleImmediateStart}
-          className="text-xs font-medium px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white transition-colors flex items-center gap-1.5 shadow-sm"
+          className="text-xs font-semibold px-3 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white transition-colors inline-flex items-center gap-1.5 shadow cursor-pointer"
         >
-          <Play className="w-3.5 h-3.5 fill-current" /> Start now
+          <Play className="w-3.5 h-3.5" />
+          <span>Start Now</span>
         </button>
         <button
           type="button"
           onClick={handleCancel}
-          className="text-xs font-medium px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors flex items-center gap-1"
+          className="text-xs font-medium px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors inline-flex items-center gap-1 cursor-pointer"
         >
-          <X className="w-3.5 h-3.5" /> Cancel
+          <X className="w-3.5 h-3.5" />
+          <span>Cancel</span>
         </button>
       </div>
     </div>

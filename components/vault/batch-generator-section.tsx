@@ -60,8 +60,9 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
   const [targetDuration, setTargetDuration] = useState<number>(() => initUrl.state.secs)
   const [throttle, setThrottle] = useState<BatchThrottle>(() => toThrottleUi(initUrl.state.throttle))
   const [autoSave, setAutoSave] = useState<boolean>(() => {
-    if (initUrl.state.autosave && readAllowLinkAutostart()) { writeStoredPref(WORDLIST_AUTO_SAVE_KEY, true); return true }
-    return readStoredPref(WORDLIST_AUTO_SAVE_KEY, false)
+    const allowedFromLink = Boolean(initUrl.state.autosave && readAllowLinkAutostart())
+    writeStoredPref(WORDLIST_AUTO_SAVE_KEY, allowedFromLink)
+    return allowedFromLink
   })
   const [labelPrefix, setLabelPrefix] = useState<string>(() => initUrl.state.prefix)
   const [activeBatchId, setActiveBatchId] = useState<string>(() => createBatchId()), [sourceMode, setSourceMode] = useState<WordPoolSourceMode>(() => (initUrl.state.source === 'pool' ? 'custom-pool' : 'full-bip39')), [allowRepeats, setAllowRepeats] = useState<boolean>(true)
@@ -87,9 +88,9 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
   const workerRef = useRef<Worker | null>(null), autoSaveRef = useRef<boolean>(autoSave), prefixRef = useRef<string>(labelPrefix), batchIdRef = useRef<string>(activeBatchId)
   const chainFamilyRef = useRef<ChainFamily>(chainFamily), addressTypeRef = useRef<BitcoinAddressType>(addressType), isLogPausedRef = useRef<boolean>(isLogPaused), stopOnMatchRef = useRef<boolean>(stopOnMatch)
   const targetSetRef = useRef<Set<string>>(new Set()), pinnedIndicesRef = useRef<ReadonlySet<number>>(new Set()), ringBufferRef = useRef<BatchActivityLogLine[]>([])
-  const logSeqRef = useRef<number>(0), rafIdRef = useRef<number | null>(null), lastLogFlushMsRef = useRef<number>(0), autoSaveQueueRef = useRef<AutoSaveQueueManager>(new AutoSaveQueueManager()), wakeLockReleaseRef = useRef<(() => void) | null>(null)
+  const logSeqRef = useRef<number>(0), rafIdRef = useRef<number | null>(null), lastLogFlushMsRef = useRef<number>(0), autoSaveQueueRef = useRef<AutoSaveQueueManager>(new AutoSaveQueueManager(1000)), wakeLockReleaseRef = useRef<(() => void) | null>(null)
 
-  const handleSetAutoSave = (val: boolean): void => { setAutoSave(val); writeStoredPref(WORDLIST_AUTO_SAVE_KEY, val) }
+  const handleSetAutoSave = (val: boolean): void => { autoSaveRef.current = val; setAutoSave(val); writeStoredPref(WORDLIST_AUTO_SAVE_KEY, val) }
   const terminateWorkerNow = useCallback((): void => {
     wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null
     if (rafIdRef.current !== null) { cancelAnimationFrame(rafIdRef.current); rafIdRef.current = null }
@@ -144,19 +145,23 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
               if (!autoSaveQueueRef.current.isAddressSeen(addrLower)) {
                 autoSaveQueueRef.current.markSeen(addrLower)
                 const isKey = item.secretType === 'private-key', wId = `wlt-${Date.now()}-${item.index}`, label = formatCanonicalWalletLabel(pfx, batchIdRef.current, item.index)
-                const dPath = item.derivationPath ?? (fam === 'bitcoin' ? (isKey ? `wif/${addrT}` : BITCOIN_DEFAULT_PATHS[addrT].replace('{index}', '0')) : fam === 'solana' ? 'key/ed25519' : fam === 'tron' ? 'key/tron-secp256k1' : 'key/secp256k1')
+                const dPath = item.derivationPath ?? (fam === 'bitcoin' ? (isKey ? `wif/${addrT}` : BITCOIN_DEFAULT_PATHS[addrT].replace('{index}', '0')) : fam === 'solana' ? (isKey ? 'key/ed25519' : "m/44'/501'/0'/0'") : fam === 'tron' ? (isKey ? 'key/tron-secp256k1' : "m/44'/195'/0'/0/0") : (isKey ? 'key/secp256k1' : "m/44'/60'/0'/0/0"))
                 toBulkSave.push({ item, bulkItem: { id: wId, label, chain: fam === 'evm' ? 'ethereum' : fam, family: fam, address: item.address, batchId: batchIdRef.current, tracked: false, type: isKey ? 'key' : 'seed', secretType: isKey ? (fam === 'bitcoin' && isValidWif(item.phrase) ? 'wif' : 'key') : 'seed', secret: item.phrase, ...(fam === 'bitcoin' ? { addressType: addrT } : {}), derivationPath: dPath } })
               }
             }
             if (toBulkSave.length > 0) {
               void (async () => {
                 for (const entry of toBulkSave) {
+                  if (!autoSaveRef.current) break
                   const isKey = entry.item.secretType === 'private-key'
-                  await useWalletStore.getState().addWallet({ id: entry.bulkItem.id, label: entry.bulkItem.label, labelPrefix: pfx, batchId: batchIdRef.current, index: entry.item.index, batchTag: pfx, chain: entry.bulkItem.chain, chainFamily: fam, ...(fam === 'bitcoin' ? { addressType: addrT } : {}), address: entry.item.address, derivationPath: entry.bulkItem.derivationPath, type: isKey ? 'key' : 'seed', ...(isKey ? (fam === 'bitcoin' ? { wif: entry.item.phrase } : { privateKey: entry.item.phrase }) : { seedPhrase: entry.item.phrase }), isAutoSave: true, autoSaveEnabled: true, skipRemoteSync: true }).catch(() => {})
+                  await useWalletStore.getState().addWallet({ id: entry.bulkItem.id, label: entry.bulkItem.label, labelPrefix: pfx, batchId: batchIdRef.current, index: entry.item.index, batchTag: pfx, chain: entry.bulkItem.chain, chainFamily: fam, ...(fam === 'bitcoin' ? { addressType: addrT } : {}), address: entry.item.address, derivationPath: entry.bulkItem.derivationPath, type: isKey ? 'key' : 'seed', ...(isKey ? (fam === 'bitcoin' ? { wif: entry.item.phrase } : { privateKey: entry.item.phrase }) : { seedPhrase: entry.item.phrase }), isAutoSave: true, autoSaveEnabled: autoSaveRef.current, skipRemoteSync: true }).catch(() => {})
                 }
+                if (!autoSaveRef.current) return
+                const idxSet = new Set(toBulkSave.map((x) => x.item.index))
                 setSavedCount((c) => c + toBulkSave.length)
+                setResults((prev) => prev.map((r) => idxSet.has(r.index) ? { ...r, syncStatus: 'Saved' } : r))
                 const prog = await saveWalletsChunkedBulk(toBulkSave.map((x) => x.bulkItem), setBulkProgress)
-                const statusVal: MatchSyncStatus = prog.failed === 0 ? 'Saved' : 'Pending', idxSet = new Set(toBulkSave.map((x) => x.item.index))
+                const statusVal: MatchSyncStatus = prog.failed === 0 ? 'Saved' : 'Local only'
                 setResults((prev) => prev.map((r) => idxSet.has(r.index) ? { ...r, syncStatus: statusVal } : r))
               })()
             }
@@ -171,13 +176,13 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
   }
 
   return (
-    <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-6 space-y-5">
+    <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-3.5 sm:p-6 space-y-5">
       <LoadedFromLinkBanner visible={loadedFromLink} appliedParts={appliedParts} ignoredParts={ignoredParts} onDismiss={dismissBanner} />
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-lg border border-slate-800 bg-slate-950/70 text-xs">
-        <CopyLinkButton shareUrl={shareUrl} label="Copy link" />
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3 sm:px-4 py-2.5 rounded-lg border border-slate-800 bg-slate-950/70 text-xs">
+        <CopyLinkButton shareUrl={shareUrl} label="Copy link" showAutostartCopy />
         <div className="flex items-center gap-4">
           <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer"><input type="checkbox" checked={recordHistory} onChange={(e) => setRecordHistory(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400" /><span>History</span></label>
-          <span className="font-mono text-[11px] text-slate-400 tabular-nums">v=1 · 400ms debounced replaceState</span>
+          <span className="hidden sm:inline font-mono text-[11px] text-slate-400 tabular-nums">v=1 · 400ms debounced replaceState</span>
         </div>
       </div>
       <AutostartCountdownBanner isAutostartRequested={autostart.requested} delaySeconds={autostart.delaySeconds} isAllowed={autostart.allowed} isRunning={status === 'Running'} onStartNow={handleStart} onCancel={autostart.cancel} />

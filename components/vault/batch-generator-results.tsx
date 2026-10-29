@@ -59,10 +59,18 @@ export const BatchGeneratorResults = ({
 
   const storedAddressSet = useMemo(() => {
     const chainNorm = effectiveChain.toLowerCase()
-    return new Set(storedWallets.filter((w) => w.chain.toLowerCase() === chainNorm).map((w) => w.address.toLowerCase()))
-  }, [storedWallets, effectiveChain])
+    return new Set(
+      storedWallets
+        .filter((w) => w.chain.toLowerCase() === chainNorm || (w.chainFamily && w.chainFamily === chainFamily))
+        .map((w) => w.address.toLowerCase()),
+    )
+  }, [storedWallets, effectiveChain, chainFamily])
 
-  const isRowSaved = useCallback((item: GeneratedWalletResult): boolean => savedIndices.has(item.index) || storedAddressSet.has(item.address.toLowerCase()), [savedIndices, storedAddressSet])
+  const isRowSaved = useCallback(
+    (item: GeneratedWalletResult): boolean =>
+      item.syncStatus === 'Saved' || item.syncStatus === 'Local only' || savedIndices.has(item.index) || storedAddressSet.has(item.address.toLowerCase()),
+    [savedIndices, storedAddressSet],
+  )
 
   useEffect(() => { onPinnedIndicesChange?.(selectedIndices) }, [selectedIndices, onPinnedIndicesChange])
   useEffect(() => { if (selectedIndices.size > 0) setPendingExportAction(null) }, [selectedIndices.size])
@@ -261,7 +269,8 @@ export const BatchGeneratorResults = ({
           onSaveSelected={() => void handleSaveSelected()}
           onClear={() => { setBalances({}); setSelectedIndices(new Set()); setDeletedIndices(new Set()); setSavedIndices(new Set()); setPendingExportAction(null); setRevealedIndex(null); onClear() }}
         />
-        <table className="w-full table-fixed text-left text-xs font-mono border-collapse">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[540px] table-fixed text-left text-xs font-mono border-collapse">
           <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 text-slate-400 border-b border-slate-700">
             <tr>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-7 sm:w-9"><input type="checkbox" aria-label="Tick rows on this page" checked={allPageSelected} onChange={toggleSelectPage} title="Select rows on this page" className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" /></th>
@@ -288,6 +297,7 @@ export const BatchGeneratorResults = ({
             ))}
           </tbody>
         </table>
+        </div>
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-t border-slate-800 bg-slate-950 rounded-b-lg text-xs">
           <span className="text-slate-400 font-mono tabular-nums">Showing {sortedItems.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, sortedItems.length)} of {sortedItems.length}</span>
           <div className="flex items-center gap-2">

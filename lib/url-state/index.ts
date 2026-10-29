@@ -49,7 +49,7 @@ export function useUrlState<K extends UrlPageId>(
     const s = initialParsed.state
     return 'autostart' in s ? Boolean(s.autostart) : false
   })
-  const [allowAutostart] = useState<boolean>(() =>
+  const [allowAutostart, setAllowAutostart] = useState<boolean>(() =>
     typeof window !== 'undefined' ? readAllowLinkAutostart() : false
   )
 
@@ -69,7 +69,7 @@ export function useUrlState<K extends UrlPageId>(
 
   // 400ms debounced replaceState preserving window.location.hash and creating zero history entries
   useEffect(() => {
-    if (typeof window === 'undefined') return
+    if (typeof window === 'undefined' || autostartRequested) return
     const timer = window.setTimeout(() => {
       const pathname = window.location.pathname
       const hash = window.location.hash || ''
@@ -80,7 +80,7 @@ export function useUrlState<K extends UrlPageId>(
       }
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [queryString])
+  }, [queryString, autostartRequested])
 
   const shareUrl = useMemo(() => {
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ledgerly.local'

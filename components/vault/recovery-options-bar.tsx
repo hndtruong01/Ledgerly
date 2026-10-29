@@ -3,6 +3,7 @@
 
 import { useState } from 'react'
 import { AlertTriangle, CheckSquare, Eye, EyeOff, FlaskConical, KeyRound, Square, Wallet as WalletIcon } from 'lucide-react'
+import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { DERIVATION_PATH_PRESETS, type DerivationPresetId } from '@/lib/derive'
 import type { RecoverySearchMode } from '@/lib/recovery-helpers'
 import { PUBLIC_TEST_VECTOR_BADGE_TEXT, RECOVERY_SAMPLE_FIXTURES, type RecoverySampleId } from '@/lib/recovery-samples'
@@ -170,17 +171,16 @@ export const RecoveryOptionsBar = ({
 
         <div className="md:col-span-2 space-y-1.5">
           <label className="block text-xs font-medium text-slate-300">Index Range (0–{maxIdx})</label>
-          <div className="flex items-center gap-1">
-            <input
-              type="number" min={0} max={maxIdx} disabled={disabled} value={indexFrom}
-              onChange={(e) => { const from = Math.max(0, Math.min(maxIdx, Number(e.target.value) || 0)); onChangeIndexRange(from, Math.max(from, Math.min(maxIdx, indexTo))) }}
-              className="w-full px-2 py-2 text-xs font-mono text-center bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+          <div className="grid grid-cols-2 gap-1.5">
+            <NumberStepperInput
+              ariaLabel="Index range from" min={0} max={maxIdx} step={1} disabled={disabled}
+              value={indexFrom} compact
+              onChange={(from) => onChangeIndexRange(from, Math.max(from, Math.min(maxIdx, indexTo)))}
             />
-            <span className="text-xs text-slate-500">–</span>
-            <input
-              type="number" min={0} max={maxIdx} disabled={disabled} value={indexTo}
-              onChange={(e) => { const to = Math.max(0, Math.min(maxIdx, Number(e.target.value) || 0)); onChangeIndexRange(Math.min(indexFrom, to), to) }}
-              className="w-full px-2 py-2 text-xs font-mono text-center bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+            <NumberStepperInput
+              ariaLabel="Index range to" min={0} max={maxIdx} step={1} disabled={disabled}
+              value={indexTo} compact
+              onChange={(to) => onChangeIndexRange(Math.min(indexFrom, to), to)}
             />
           </div>
         </div>

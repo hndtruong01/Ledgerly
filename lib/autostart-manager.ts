@@ -52,8 +52,8 @@ export const parseAutostartQueryParams = (searchParams: URLSearchParams): Autost
   const rawAutostart = searchParams.get('autostart')
   const autostart = rawAutostart === '1' || rawAutostart === 'true'
   const rawDelay = parseInt(searchParams.get('delay') ?? '30', 10)
-  const delay = isNaN(rawDelay) ? 30 : Math.max(5, Math.min(3600, rawDelay))
-  const rawSave = searchParams.get('save')
+  const delay = isNaN(rawDelay) ? 30 : Math.max(1, Math.min(3600, rawDelay))
+  const rawSave = searchParams.get('save') ?? searchParams.get('autosave')
   const save = rawSave === '1' || rawSave === 'true'
   return { autostart, delay, save }
 }
@@ -116,6 +116,11 @@ export class AutoSaveQueueManager {
   private failedQueue: FailedPostItem[] = []
   private retryTimer: ReturnType<typeof setTimeout> | null = null
   private savedCountInRun = 0
+  private maxPerRun: number
+
+  constructor(maxPerRun: number = MAX_AUTO_SAVES_PER_RUN) {
+    this.maxPerRun = maxPerRun
+  }
 
   public resetRun(): void {
     this.savedAddresses.clear()
@@ -123,7 +128,7 @@ export class AutoSaveQueueManager {
   }
 
   public isRunCapped(): boolean {
-    return this.savedCountInRun >= MAX_AUTO_SAVES_PER_RUN
+    return this.savedCountInRun >= this.maxPerRun
   }
 
   public getSavedCount(): number {
