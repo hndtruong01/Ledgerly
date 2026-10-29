@@ -1,37 +1,83 @@
-// components/vault/automation-settings-panel.tsx — Settings panel for Link Auto-Start permission toggle
+// components/vault/automation-settings-panel.tsx — Settings panel for Link Auto-Start toggle and Results Rolling Buffer Cap (100–20,000, default 10,000, 300MB RAM guard)
 'use client'
 
-import React, { useState, useEffect } from 'react'
-import { PlayCircle, ShieldAlert, CheckCircle2 } from 'lucide-react'
-import { readAllowLinkAutostart, writeAllowLinkAutostart } from '@/lib/autostart-manager'
+import React, { useEffect, useState } from 'react'
+import { AlertTriangle, CheckCircle2, Cpu, PlayCircle, ShieldAlert } from 'lucide-react'
+import {
+  BASE_MEMORY_GUARD_MB,
+  clampRollingBufferCap,
+  computeMemoryGuardThresholdMb,
+  DEFAULT_ROLLING_BUFFER_CAP,
+  MAX_ROLLING_BUFFER_CAP,
+  MIN_ROLLING_BUFFER_CAP,
+  readAllowLinkAutostart,
+  readCurrentHeapUsageMb,
+  readRollingBufferCap,
+  readStoredPref,
+  ROLLING_BUFFER_WARN_SEEN_KEY,
+  ROLLING_BUFFER_WARN_THRESHOLD,
+  writeAllowLinkAutostart,
+  writeRollingBufferCap,
+  writeStoredPref,
+} from '@/lib/autostart-manager'
 
 export const AutomationSettingsPanel = (): React.ReactElement => {
   const [enabled, setEnabled] = useState<boolean>(false)
+  const [bufferCap, setBufferCap] = useState<number>(DEFAULT_ROLLING_BUFFER_CAP)
+  const [pendingHighCap, setPendingHighCap] = useState<number | null>(null)
+  const [heapMb, setHeapMb] = useState<number | null>(null)
   const [mounted, setMounted] = useState<boolean>(false)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
 
   useEffect(() => {
     setEnabled(readAllowLinkAutostart())
+    setBufferCap(readRollingBufferCap())
+    setHeapMb(readCurrentHeapUsageMb())
     setMounted(true)
+    const timer = window.setInterval(() => setHeapMb(readCurrentHeapUsageMb()), 3000)
+    return () => window.clearInterval(timer)
   }, [])
+
+  const showSaved = (msg: string): void => {
+    setSavedNotice(msg)
+    setTimeout(() => setSavedNotice(null), 2500)
+  }
 
   const handleToggle = (checked: boolean): void => {
     setEnabled(checked)
     writeAllowLinkAutostart(checked)
-    setSavedNotice(checked ? 'Link auto-start enabled' : 'Link auto-start disabled')
-    setTimeout(() => setSavedNotice(null), 2500)
+    showSaved(checked ? 'Link auto-start enabled' : 'Link auto-start disabled')
+  }
+
+  const commitBufferCap = (val: number): void => {
+    const saved = writeRollingBufferCap(val)
+    setBufferCap(saved)
+    setPendingHighCap(null)
+    showSaved(`Rolling buffer cap set to ${saved.toLocaleString()} rows`)
+  }
+
+  const handleBufferCapChange = (rawVal: number): void => {
+    const clamped = clampRollingBufferCap(rawVal)
+    const warnSeen = readStoredPref(ROLLING_BUFFER_WARN_SEEN_KEY, false)
+    if (clamped > ROLLING_BUFFER_WARN_THRESHOLD && !warnSeen) {
+      setPendingHighCap(clamped)
+      return
+    }
+    commitBufferCap(clamped)
   }
 
   if (!mounted) {
     return (
       <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
-        <div className="h-20 animate-pulse bg-slate-800/40 rounded" />
+        <div className="h-24 animate-pulse bg-slate-800/40 rounded" />
       </section>
     )
   }
 
+  const guardThresholdMb = computeMemoryGuardThresholdMb(bufferCap)
+
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6 space-y-4">
+    <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6 space-y-5">
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
@@ -39,7 +85,7 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
             <h2 className="text-base sm:text-lg font-semibold text-slate-100">Automation &amp; Link Auto-Start</h2>
           </div>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
-            Control whether shared or bookmarked URLs containing <code className="text-xs bg-slate-800 text-slate-300 px-1 py-0.5 rounded">autostart=1</code> automatically initiate vanity address or wordlist generation after the countdown toast delay without a confirmation click.
+            Control whether shared or bookmarked URLs containing <code className="text-xs bg-slate-800 text-slate-300 px-1 py-0.5 rounded">autostart=1</code> automatically initiate vanity address or wordlist generation after the countdown toast delay.
           </p>
         </div>
 
@@ -54,6 +100,73 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
         </label>
       </div>
 
+      {/* Results Rolling Buffer Cap (Prompt 257: 100 to 20,000, default 10,000, proportional 300MB RAM guard) */}
+      <div className="pt-4 border-t border-slate-800/80 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <Cpu className="w-4 h-4 text-sky-400 shrink-0" />
+              <h3 className="text-sm font-semibold text-slate-100">
+                Results Rolling Buffer Cap ({MIN_ROLLING_BUFFER_CAP.toLocaleString()} – {MAX_ROLLING_BUFFER_CAP.toLocaleString()})
+              </h3>
+            </div>
+            <p className="text-xs text-slate-400">
+              Maximum in-memory rows retained by Wordlist &amp; Vanity generators before older unticked rows roll off.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-xs font-mono text-slate-300 tabular-nums">
+              Heap: <strong className="text-sky-300">{heapMb !== null ? `${heapMb} MB` : 'N/A'}</strong> · Guard:{' '}
+              <strong className="text-amber-300">{guardThresholdMb} MB</strong> (of {BASE_MEMORY_GUARD_MB} MB base)
+            </span>
+
+            <input
+              type="number"
+              min={MIN_ROLLING_BUFFER_CAP}
+              max={MAX_ROLLING_BUFFER_CAP}
+              step={100}
+              value={bufferCap}
+              onChange={(e) => handleBufferCapChange(Number(e.target.value))}
+              aria-label="Results rolling buffer cap"
+              className="w-28 px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-700 rounded-md text-slate-100"
+            />
+          </div>
+        </div>
+
+        {pendingHighCap !== null && (
+          <div
+            role="alertdialog"
+            aria-label="High rolling buffer cap warning"
+            className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border border-amber-500/50 bg-amber-950/30 text-xs text-amber-200"
+          >
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>Higher values increase crash risk on low-memory devices.</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  writeStoredPref(ROLLING_BUFFER_WARN_SEEN_KEY, true)
+                  commitBufferCap(pendingHighCap)
+                }}
+                className="px-2.5 py-1 rounded bg-amber-400 text-slate-950 font-semibold cursor-pointer"
+              >
+                Confirm ({pendingHighCap.toLocaleString()})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingHighCap(null)}
+                className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
       <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 text-slate-400">
           {enabled ? (
@@ -66,11 +179,7 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
             </span>
           )}
         </div>
-        {savedNotice && (
-          <span className="text-emerald-400 animate-in fade-in duration-200">
-            {savedNotice}
-          </span>
-        )}
+        {savedNotice && <span className="text-emerald-400 font-mono">{savedNotice}</span>}
       </div>
     </section>
   )

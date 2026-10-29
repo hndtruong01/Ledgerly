@@ -4,29 +4,13 @@ import { z } from 'zod'
 export const URL_STATE_VERSION = 1
 
 export const SECRET_KEY_DENYLIST = [
-  'seed',
-  'seeds',
-  'key',
-  'keys',
-  'phrase',
-  'words',
-  'passphrase',
-  'passphrases',
-  'pass',
-  'mnemonic',
-  'secret',
-  'privatekey',
-  'private_key',
-  'poolwords',
-  'knownwords',
-  'hints',
-  'showseeds',
-  'show-seeds',
-  'results',
-  'snapshot',
+  'seed', 'seeds', 'key', 'keys', 'phrase', 'words', 'passphrase', 'passphrases',
+  'pass', 'mnemonic', 'secret', 'privatekey', 'private_key', 'poolwords',
+  'knownwords', 'hints', 'showseeds', 'show-seeds', 'results', 'snapshot',
 ]
 
 export type UrlPageId = 'vanity' | 'wordlist' | 'recover' | 'wallets' | 'activity' | 'settings'
+export type WalletsTabId = 'my-wallets' | 'create-import' | 'batches' | 'compatibility'
 
 export const vanityPatternItemSchema = z.object({
   id: z.string(),
@@ -57,19 +41,9 @@ export type VanityUrlState = z.infer<typeof vanityUrlSchema>
 
 export const DEFAULT_VANITY_URL_STATE: VanityUrlState = {
   v: 1,
-  patterns: [
-    { id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' },
-  ],
-  workers: 4,
-  stop: 'matches',
-  n: 5,
-  secs: 30,
-  t: 10,
-  max: 50_000_000,
-  preset: '',
-  save: false,
-  autostart: false,
-  delay: 30,
+  patterns: [{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }],
+  workers: 4, stop: 'matches', n: 5, secs: 30, t: 10, max: 50_000_000,
+  preset: '', save: false, autostart: false, delay: 30,
 }
 
 export const wordlistUrlSchema = z.object({
@@ -92,21 +66,9 @@ export const wordlistUrlSchema = z.object({
 export type WordlistUrlState = z.infer<typeof wordlistUrlSchema>
 
 export const DEFAULT_WORDLIST_URL_STATE: WordlistUrlState = {
-  v: 1,
-  tab: 'generate',
-  type: 'seed',
-  words: 12,
-  mode: 'qty',
-  qty: 50,
-  secs: 10,
-  prefix: 'Batch-Wallet-',
-  throttle: 'medium',
-  source: 'full',
-  effects: true,
-  history: true,
-  autosave: false,
-  autostart: false,
-  delay: 30,
+  v: 1, tab: 'generate', type: 'seed', words: 12, mode: 'qty', qty: 50, secs: 10,
+  prefix: 'Batch-Wallet-', throttle: 'medium', source: 'full', effects: true,
+  history: true, autosave: false, autostart: false, delay: 30,
 }
 
 export const recoverUrlSchema = z.object({
@@ -121,17 +83,12 @@ export const recoverUrlSchema = z.object({
 export type RecoverUrlState = z.infer<typeof recoverUrlSchema>
 
 export const DEFAULT_RECOVER_URL_STATE: RecoverUrlState = {
-  v: 1,
-  target: '',
-  mode: 'missing-words',
-  missing: 1,
-  preset: 'ethereum',
-  from: 0,
-  to: 20,
+  v: 1, target: '', mode: 'missing-words', missing: 1, preset: 'ethereum', from: 0, to: 20,
 }
 
 export const walletsUrlSchema = z.object({
   v: z.literal(1).default(1),
+  tab: z.enum(['my-wallets', 'create-import', 'batches', 'compatibility']).default('my-wallets'),
   q: z.string().max(80),
   batch: z.string().max(64),
   type: z.enum(['all', 'seed', 'key', 'watch', 'eoa', 'contract', 'btc-address', 'unknown']),
@@ -145,6 +102,7 @@ export type WalletsUrlState = z.infer<typeof walletsUrlSchema>
 
 export const DEFAULT_WALLETS_URL_STATE: WalletsUrlState = {
   v: 1,
+  tab: 'my-wallets',
   q: '',
   batch: 'all',
   type: 'all',
@@ -172,18 +130,8 @@ export const activityUrlSchema = z.object({
 export type ActivityUrlState = z.infer<typeof activityUrlSchema>
 
 export const DEFAULT_ACTIVITY_URL_STATE: ActivityUrlState = {
-  v: 1,
-  chain: 'ethereum',
-  tab: 'feed',
-  blocks: 5,
-  dir: 'ALL',
-  mine: false,
-  min: 0,
-  hideContract: false,
-  contains: '',
-  addr: '',
-  autostart: false,
-  delay: 30,
+  v: 1, chain: 'ethereum', tab: 'feed', blocks: 5, dir: 'ALL', mine: false,
+  min: 0, hideContract: false, contains: '', addr: '', autostart: false, delay: 30,
 }
 
 export const settingsUrlSchema = z.object({

@@ -180,9 +180,9 @@ export async function classify(
 export async function classifyBatch(
   addresses: string[],
   chain: string,
-  options?: number | { max?: number; userRpcMap?: ChainRpcMap }
+  options?: { max?: number; userRpcMap?: ChainRpcMap }
 ): Promise<Record<string, AddressClassification>> {
-  const maxVal = typeof options === 'number' ? options : options?.max ?? 25, userRpcMap = typeof options === 'object' ? options?.userRpcMap : undefined
+  const maxVal = options?.max ?? 25, userRpcMap = options?.userRpcMap
   const unique = Array.from(new Set(addresses.map((a) => a.trim()).filter(Boolean))).slice(0, Math.max(1, Math.min(25, maxVal)))
   const out: Record<string, AddressClassification> = {}
   await Promise.all(unique.map(async (addr) => { try { out[addr.toLowerCase()] = await classify(addr, chain, { userRpcMap }) } catch {} }))

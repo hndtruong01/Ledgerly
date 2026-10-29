@@ -1,10 +1,10 @@
-// lib/vanity-stage-bench.ts — 5-second 1-worker per-stage Vanity benchmark (Baseline, Byte-Matcher, and Batched Affine Inversion)
+// lib/vanity-stage-bench.ts — 5-second 1-worker per-stage Vanity benchmark (Baseline, Byte-Matcher, and Batched Affine Inversion with reusable Keccak-256)
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { keccak_256 } from '@noble/hashes/sha3'
 import { getAddress } from 'viem'
 import {
-  type AffinePoint, BATCH_INVERSION_SIZE, computeAnchorPointForBase, generateBaseScalar256,
-  stepAffineBatch256, VANITY_RESEED_INTERVAL, writeFieldElementBytes32,
+  type AffinePoint, BATCH_INVERSION_SIZE, computeAnchorPointForBase, createReusableKeccak256Pub64Hasher,
+  generateBaseScalar256, stepAffineBatch256, VANITY_RESEED_INTERVAL, writeFieldElementBytes32,
 } from '@/lib/vanity-batch-affine'
 import { checkDigestSinglePattern, compileNibblePatterns, digestToAddressLowerBody, scoreDigestNibblePrefix } from '@/lib/vanity-byte-matcher'
 import { createPatternCounters, matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
@@ -97,18 +97,21 @@ export const runStageBenchmarkSync = (
     return buildReport(mode, performance.now() - start, attempts, totals)
   }
 
+  const keccakHasher = createReusableKeccak256Pub64Hasher()
+
   if (mode === 'byte-nibble-hotloop') {
     const G = secp256k1.ProjectivePoint.BASE
     const buf = new Uint8Array(32)
     let currentPoint = G, stepsSinceReseed = VANITY_RESEED_INTERVAL
-    const rawBatch: Uint8Array[] = new Array(64), digests: Uint8Array[] = new Array(64)
+    const rawBatch: Uint8Array[] = new Array(64)
+    const digests: Uint8Array[] = Array.from({ length: 64 }, () => new Uint8Array(32))
     while (performance.now() - start < durationMs) {
       const t0 = performance.now()
       if (stepsSinceReseed >= VANITY_RESEED_INTERVAL) { globalThis.crypto.getRandomValues(buf); currentPoint = secp256k1.ProjectivePoint.fromPrivateKey(buf); stepsSinceReseed = 0 }
       const t1 = performance.now()
       for (let i = 0; i < 64; i += 1) { currentPoint = currentPoint.add(G); rawBatch[i] = currentPoint.toRawBytes(false).subarray(1) }
       const t2 = performance.now()
-      for (let i = 0; i < 64; i += 1) digests[i] = keccak_256(rawBatch[i])
+      for (let i = 0; i < 64; i += 1) keccakHasher.hashPub64Into(rawBatch[i], digests[i])
       const t3 = performance.now()
       const hitIndices: number[] = []
       for (let i = 0; i < 64; i += 1) {
@@ -131,17 +134,22 @@ export const runStageBenchmarkSync = (
   const denoms = new Array<bigint>(BATCH_INVERSION_SIZE).fill(BigInt(0))
   const batchX = new Array<bigint>(BATCH_INVERSION_SIZE).fill(BigInt(0))
   const batchY = new Array<bigint>(BATCH_INVERSION_SIZE).fill(BigInt(0))
-  const pub64 = new Uint8Array(64), digests: Uint8Array[] = new Array(BATCH_INVERSION_SIZE)
+  const pubBatch: Uint8Array[] = Array.from({ length: BATCH_INVERSION_SIZE }, () => new Uint8Array(64))
+  const digests: Uint8Array[] = Array.from({ length: BATCH_INVERSION_SIZE }, () => new Uint8Array(32))
 
   while (performance.now() - start < durationMs) {
     const t0 = performance.now()
     if (stepsSinceReseed >= VANITY_RESEED_INTERVAL) { baseScalar = generateBaseScalar256(); anchor = computeAnchorPointForBase(baseScalar, 0); stepsSinceReseed = 0 }
     const t1 = performance.now()
     anchor = stepAffineBatch256(anchor, denoms, batchX, batchY)
+    for (let i = 0; i < BATCH_INVERSION_SIZE; i += 1) {
+      const pub64 = pubBatch[i]
+      writeFieldElementBytes32(pub64, 0, batchX[i])
+      writeFieldElementBytes32(pub64, 32, batchY[i])
+    }
     const t2 = performance.now()
     for (let i = 0; i < BATCH_INVERSION_SIZE; i += 1) {
-      writeFieldElementBytes32(pub64, 0, batchX[i]); writeFieldElementBytes32(pub64, 32, batchY[i])
-      digests[i] = keccak_256(pub64)
+      keccakHasher.hashPub64Into(pubBatch[i], digests[i])
     }
     const t3 = performance.now()
     const hitIndices: number[] = []

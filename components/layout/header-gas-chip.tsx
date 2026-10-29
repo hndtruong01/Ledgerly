@@ -9,7 +9,7 @@ import { selectRpcUrls, useWalletStore } from '@/store/wallets'
 
 const GAS_POLL_INTERVAL_MS = 30_000
 
-export const HeaderGasChip = (): React.ReactElement => {
+export const HeaderGasChip = ({ visible = true }: { visible?: boolean }): React.ReactElement | null => {
   const rpcUrls = useWalletStore(selectRpcUrls)
   const [gwei, setGwei] = useState<string | null>(null)
 
@@ -51,10 +51,12 @@ export const HeaderGasChip = (): React.ReactElement => {
     }
   }, [pollGasPrice])
 
+  if (!visible) return null
+
   return (
     <div
       title="Ethereum Mainnet gas price (polled every 30s while visible)"
-      className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums text-slate-300"
+      className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums text-slate-300 shrink-0 whitespace-nowrap"
     >
       <Fuel className="w-3.5 h-3.5 text-amber-400 shrink-0" />
       <span>{gwei ? `${gwei} Gwei` : '— Gwei'}</span>

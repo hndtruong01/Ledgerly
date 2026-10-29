@@ -4,31 +4,24 @@ import { getAlertRulesCollection } from '@/lib/db/alerts-db'
 import { getWalletAddressesCollection } from '@/lib/db/mongo'
 
 export interface WeeklyDigestResult {
-  sent: boolean
   source: 'ai-synthesized' | 'template-fallback'
   messageText: string
-  error?: string
 }
 
-export const generateAndSendWeeklyDigest = async (userIdFilter?: string): Promise<WeeklyDigestResult> => {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim()
-  const chatId = process.env.TELEGRAM_CHAT_ID?.trim()
-  if (!token || !chatId) {
-    return { sent: false, source: 'template-fallback', messageText: '', error: 'Telegram credentials not configured' }
-  }
-
+export const generateWeeklyDigest = async (userIdFilter?: string): Promise<WeeklyDigestResult> => {
   const addrCol = await getWalletAddressesCollection()
   const rulesCol = await getAlertRulesCollection()
 
   const userQuery = userIdFilter ? { userId: userIdFilter } : {}
-  const wallets = await addrCol.find(userQuery).limit(100).toArray()
-  const rules = await rulesCol.find(userQuery).limit(50).toArray()
+  const [wallets, rules] = await Promise.all([
+    addrCol.find(userQuery).limit(100).toArray(),
+    rulesCol.find(userQuery).limit(50).toArray(),
+  ])
 
   const totalWallets = wallets.length
   const enabledAlerts = rules.filter((r) => r.enabled).length
   const now = new Date()
 
-  // Aggregate numbers with stable aliasing
   const aggregatedStats = {
     totalTrackedWallets: totalWallets,
     activeAlertRules: enabledAlerts,
@@ -50,19 +43,17 @@ export const generateAndSendWeeklyDigest = async (userIdFilter?: string): Promis
         apiKey: geminiKey,
         httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
       })
-      const prompt = `Viết một bản tóm tắt tuần ngắn gọn (Weekly Digest) bằng tiếng Việt cho người dùng ví tiền mã hóa Ledgerly dựa trên số liệu sau:\n${JSON.stringify(aggregatedStats, null, 2)}\nKhông nêu thông tin cá nhân. Định dạng Markdown thân thiện với Telegram.`
+      const prompt = `Viết một bản tóm tắt tuần ngắn gọn (Weekly Digest) bằng tiếng Việt cho người dùng ví tiền mã hóa Ledgerly dựa trên số liệu sau:\n${JSON.stringify(aggregatedStats, null, 2)}\nKhông nêu thông tin cá nhân.`
 
       const res = await ai.models.generateContent({
-        model: process.env.GEMINI_MODEL ?? 'gemini-3.8-flash',
+        model: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash',
         contents: prompt,
       })
       if (res.text) {
         digestBody = res.text.trim()
         source = 'ai-synthesized'
       }
-    } catch {
-      // Fallback to template
-    }
+    } catch {}
   }
 
   if (!digestBody) {
@@ -75,17 +66,5 @@ export const generateAndSendWeeklyDigest = async (userIdFilter?: string): Promis
     ].join('\n')
   }
 
-  try {
-    const tgRes = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text: digestBody, parse_mode: 'Markdown', disable_web_page_preview: true }),
-    })
-    if (!tgRes.ok) {
-      return { sent: false, source, messageText: digestBody, error: `Telegram HTTP ${tgRes.status}` }
-    }
-    return { sent: true, source, messageText: digestBody }
-  } catch (err: unknown) {
-    return { sent: false, source, messageText: digestBody, error: err instanceof Error ? err.message : 'Telegram send failed' }
-  }
+  return { source, messageText: digestBody }
 }

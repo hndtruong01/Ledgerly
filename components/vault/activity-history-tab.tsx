@@ -9,10 +9,10 @@ import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-expl
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { fetchAccountTransactions, type HistoryTransactionItem } from '@/lib/activity-history'
 import { getAllRegistryChains } from '@/lib/chains/registry'
-import { selectCustomChains, selectWallets, useWalletStore } from '@/store/wallets'
+import { selectCustomChains, selectRpcUrls, selectWallets, useWalletStore } from '@/store/wallets'
 
 export const ActivityHistoryTab = (): React.ReactElement => {
-  const wallets = useWalletStore(selectWallets), customChains = useWalletStore(selectCustomChains)
+  const wallets = useWalletStore(selectWallets), customChains = useWalletStore(selectCustomChains), rpcUrls = useWalletStore(selectRpcUrls)
 
   const [selectedChain, setSelectedChain] = useState<string>('ethereum'), [selectedAddress, setSelectedAddress] = useState<string>('')
   const [historyTxs, setHistoryTxs] = useState<HistoryTransactionItem[]>([]), [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all')
@@ -60,7 +60,7 @@ export const ActivityHistoryTab = (): React.ReactElement => {
     setCheckingTypes(true)
     try {
       const addrs = visibleTxs.slice(0, 25).flatMap((tx) => [tx.from, ...(tx.to ? [tx.to] : [])])
-      await classifyBatch(addrs, selectedChain, 25)
+      await classifyBatch(addrs, selectedChain, { max: 25, userRpcMap: rpcUrls })
     } finally { setCheckingTypes(false) }
   }
 

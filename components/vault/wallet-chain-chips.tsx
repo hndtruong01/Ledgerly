@@ -1,10 +1,10 @@
-// components/vault/wallet-chain-chips.tsx — Chain chips colored by registry, active chain selection, and per-chain EOA/Contract/Address type check
+// components/vault/wallet-chain-chips.tsx — Chain chips colored by registry, deduplicated & canonically sorted, active chain selection, and per-chain EOA/Contract/Address type check
 'use client'
 
-import { useEffect, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle, HelpCircle, Loader2 } from 'lucide-react'
 import { getCachedAddressClassification, subscribeAddressTypes } from '@/lib/address-type'
-import { getChainRegistryEntry } from '@/lib/chains/registry'
+import { getChainBadgeLabel, getChainRegistryEntry, normalizeChainSlug, sortAndDedupeChainSlugs } from '@/lib/chains/registry'
 import type { ChainConfig, UnifiedWalletRow } from '@/types/wallet'
 
 interface WalletChainChipsProps {
@@ -14,6 +14,16 @@ interface WalletChainChipsProps {
   isCheckingType: boolean
   onSelectChain: (chainId: string) => void
   onCheckType: (chainId: string) => void
+}
+
+export const getUniqueSortedRowChains = (row: Pick<UnifiedWalletRow, 'chain' | 'chains' | 'persistedBalances' | 'chainTypes'>): string[] => {
+  const deduped = sortAndDedupeChainSlugs([
+    ...(row.chains ?? []),
+    row.chain,
+    ...Object.keys(row.persistedBalances ?? {}),
+    ...Object.keys(row.chainTypes ?? {}),
+  ])
+  return deduped.length > 0 ? deduped : [normalizeChainSlug(row.chain)]
 }
 
 export const WalletChainChips = ({
@@ -29,10 +39,11 @@ export const WalletChainChips = ({
 
   const isEvm = row.chainFamily === 'evm'
   const isBitcoin = row.chainFamily === 'bitcoin'
-  const chains = row.chains && row.chains.length > 0 ? row.chains : [row.chain]
+  const chains = useMemo(() => getUniqueSortedRowChains(row), [row])
+  const normalizedActiveChain = normalizeChainSlug(activeChain)
 
-  const cachedActive = getCachedAddressClassification(row.address, activeChain)
-  const storedType = row.chainTypes?.[activeChain]
+  const cachedActive = getCachedAddressClassification(row.address, normalizedActiveChain)
+  const storedType = row.chainTypes?.[normalizedActiveChain]
   const activeDisplay =
     cachedActive?.displayLabel ??
     (storedType ? storedType : null)
@@ -47,19 +58,22 @@ export const WalletChainChips = ({
       <div className="flex items-center gap-1 flex-wrap">
         {chains.map((chainId) => {
           const entry = getChainRegistryEntry(chainId, evmChains)
-          const isSelected = chainId === activeChain
+          const badgeLabel = getChainBadgeLabel(chainId, evmChains)
+          const isSelected = chainId === normalizedActiveChain
           const cached = getCachedAddressClassification(row.address, chainId)
           const chainType = cached?.displayLabel ?? row.chainTypes?.[chainId]
           return (
             <button
               key={chainId}
               type="button"
+              data-testid="wallet-chain-badge"
+              data-chain-id={chainId}
               onClick={() => onSelectChain(chainId)}
               title={`Switch to ${entry.name} (${entry.symbol})${chainType ? ` · Type: ${chainType}` : ''}`}
-              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium transition-all cursor-pointer ${
+              className={`wallets-btn-press inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium transition-colors cursor-pointer ${
                 isSelected
                   ? 'bg-slate-800 text-slate-100 shadow-xs ring-1 ring-slate-600'
-                  : 'bg-slate-950/80 text-slate-400 hover:text-slate-200 hover:bg-slate-900 border border-slate-850'
+                  : 'bg-slate-950/80 text-slate-400 hover:text-slate-200 hover:bg-slate-900 border border-slate-800'
               }`}
               style={{
                 borderColor: isSelected ? entry.color : undefined,
@@ -68,7 +82,7 @@ export const WalletChainChips = ({
               }}
             >
               <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
-              <span className="truncate max-w-[55px]">{entry.symbol}</span>
+              <span className="truncate max-w-[55px]">{badgeLabel}</span>
               {chainType && (
                 <span
                   className={`text-[8px] px-1 py-0.1 font-bold rounded ${
@@ -92,13 +106,13 @@ export const WalletChainChips = ({
           <button
             type="button"
             disabled={isCheckingType}
-            onClick={() => onCheckType(activeChain)}
+            onClick={() => onCheckType(normalizedActiveChain)}
             title={
               isBitcoin
-                ? `Check ${activeChain} address type & multisig script via Esplora`
-                : `Run eth_getCode on ${activeChain} to verify EOA vs Contract (EIP-1167 / ERC-4337 / Safe)`
+                ? `Check ${normalizedActiveChain} address type & multisig script via Esplora`
+                : `Run eth_getCode on ${normalizedActiveChain} to verify EOA vs Contract (EIP-1167 / ERC-4337 / Safe)`
             }
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 hover:text-sky-300 hover:border-slate-700 disabled:opacity-50 cursor-pointer"
+            className="wallets-btn-press inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 hover:text-sky-300 hover:border-slate-700 disabled:opacity-50 cursor-pointer"
           >
             {isCheckingType ? (
               <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-400" />

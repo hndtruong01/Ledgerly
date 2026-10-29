@@ -1,11 +1,11 @@
-// lib/vanity.ts — Multi-worker secp256k1 batched-affine vanity generator with byte/nibble mask matching and viem verification
+// lib/vanity.ts — Multi-worker secp256k1 batched-affine vanity generator with reusable zero-allocation Keccak-256, byte/nibble mask matching, and viem verification
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { keccak_256 } from '@noble/hashes/sha3'
 import { getAddress } from 'viem'
 import { privateKeyToAddress } from 'viem/accounts'
 import {
-  type AffinePoint, BATCH_INVERSION_SIZE, computeAnchorPointForBase, generateBaseScalar256,
-  scalarToBytes32, stepAffineBatch256, VANITY_RESEED_INTERVAL, writeFieldElementBytes32,
+  type AffinePoint, BATCH_INVERSION_SIZE, computeAnchorPointForBase, createReusableKeccak256Pub64Hasher,
+  generateBaseScalar256, scalarToBytes32, stepAffineBatch256, VANITY_RESEED_INTERVAL, writeFieldElementBytes32,
 } from '@/lib/vanity-batch-affine'
 import {
   type CompiledNibblePattern, compileNibblePatterns, digestToAddressLowerBody,
@@ -92,6 +92,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
   const batchX = new Array<bigint>(BATCH_INVERSION_SIZE).fill(ZERO)
   const batchY = new Array<bigint>(BATCH_INVERSION_SIZE).fill(ZERO)
   const pub64 = new Uint8Array(64)
+  const keccakHasher = createReusableKeccak256Pub64Hasher()
   let bufIndex = BATCH_INVERSION_SIZE
 
   const reseed = (): void => {
@@ -133,7 +134,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
 
         writeFieldElementBytes32(pub64, 0, batchX[ptIdx])
         writeFieldElementBytes32(pub64, 32, batchY[ptIdx])
-        const digest = keccak_256(pub64)
+        const digest = keccakHasher.hashPub64View(pub64)
 
         if (onCandidatePublicAddress) onCandidatePublicAddress(getAddress(`0x${digestToAddressLowerBody(digest)}`))
 

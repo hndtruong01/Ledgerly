@@ -88,7 +88,7 @@ export const ActivityNetworkFeedTab = ({
     setIsCheckingTypes(true)
     try {
       const addrs = pageTxs.flatMap((t) => [t.from, ...(t.to ? [t.to] : [])])
-      await classifyBatch(addrs, chain, 25)
+      await classifyBatch(addrs, chain, { max: 25, userRpcMap })
     } finally { setIsCheckingTypes(false) }
   }
 

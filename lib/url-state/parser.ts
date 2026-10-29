@@ -138,8 +138,12 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
   }
 
   if (page === 'wallets') {
-    checkUnknownAndSecrets(new Set(['v', 'q', 'batch', 'type', 'chain', 'filter', 'sort', 'page', 'bal']))
-    const st: WalletsUrlState = { ...DEFAULT_WALLETS_URL_STATE }, rawType = params.get('type'), rawFilter = params.get('filter'), rawSort = params.get('sort'), rawPage = params.get('page'), rawBal = parseBool(params.get('bal'))
+    checkUnknownAndSecrets(new Set(['v', 'tab', 'q', 'batch', 'type', 'chain', 'filter', 'sort', 'page', 'bal']))
+    const st: WalletsUrlState = { ...DEFAULT_WALLETS_URL_STATE }, rawTab = params.get('tab')?.trim().toLowerCase() ?? null, rawType = params.get('type'), rawFilter = params.get('filter'), rawSort = params.get('sort'), rawPage = params.get('page'), rawBal = parseBool(params.get('bal'))
+    if (rawTab !== null) {
+      if (rawTab === 'my-wallets' || rawTab === 'create-import' || rawTab === 'batches' || rawTab === 'compatibility') { st.tab = rawTab; applied.push(`tab=${rawTab}`) }
+      else ignored.push('tab')
+    }
     for (const [k, maxLen] of [['q', 80], ['batch', 64], ['chain', 32]] as const) { const raw = params.get(k); if (raw !== null) { st[k] = raw.slice(0, maxLen); applied.push(`${k}=${st[k]}`) } }
     if (rawType !== null) { if (rawType === 'all' || rawType === 'seed' || rawType === 'key' || rawType === 'watch' || rawType === 'eoa' || rawType === 'contract' || rawType === 'btc-address' || rawType === 'unknown') { st.type = rawType; applied.push(`type=${rawType}`) } else ignored.push('type') }
     if (rawFilter !== null) { if (rawFilter === 'all' || rawFilter === 'funded' || rawFilter === 'empty' || rawFilter === 'zero' || rawFilter === 'unchecked' || rawFilter === 'not-checked' || rawFilter === 'errors' || rawFilter === 'tracked') { st.filter = rawFilter; applied.push(`filter=${rawFilter}`) } else ignored.push('filter') }

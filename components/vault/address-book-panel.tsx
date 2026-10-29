@@ -12,7 +12,7 @@ import {
 } from '@/lib/address-book'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { isValidBitcoinAddress } from '@/lib/btc'
-import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+import { selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 const resolveEntryChain = (entry: AddressBookEntry): string => {
   if (isValidBitcoinAddress(entry.address)) return 'bitcoin'
@@ -21,7 +21,7 @@ const resolveEntryChain = (entry: AddressBookEntry): string => {
 }
 
 export const AddressBookPanel = (): React.ReactElement => {
-  const wallets = useWalletStore(selectWallets), tracked = useWalletStore(selectTrackedAddresses)
+  const wallets = useWalletStore(selectWallets), tracked = useWalletStore(selectTrackedAddresses), rpcUrls = useWalletStore(selectRpcUrls)
 
   const [entries, setEntries] = useState<AddressBookEntry[]>(() => getCachedAddressBook())
   const [address, setAddress] = useState<string>(''), [label, setLabel] = useState<string>('')
@@ -52,7 +52,7 @@ export const AddressBookPanel = (): React.ReactElement => {
         const c = resolveEntryChain(e)
         byChain.set(c, [...(byChain.get(c) ?? []), e.address])
       }
-      for (const [c, addrs] of byChain.entries()) await classifyBatch(addrs, c, 25)
+      for (const [c, addrs] of byChain.entries()) await classifyBatch(addrs, c, { max: 25, userRpcMap: rpcUrls })
     } finally { setCheckingTypes(false) }
   }
 

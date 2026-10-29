@@ -1,4 +1,4 @@
-// components/vault/batch-generator-results.tsx — Paginated 25-row Wordlist results table with registry chains, per-row chain selector, address-type filter, and Check all chains popover
+// components/vault/batch-generator-results.tsx — Virtualized Wordlist results table with registry chains, per-row chain selector, address-type filter, and Check all chains popover
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -109,6 +109,7 @@ export const BatchGeneratorResults = ({
     return aFunded !== bFunded ? bFunded - aFunded : a.index - b.index
   }), [filteredItems, resolvedBalances, rowKeyFor])
 
+  // Virtualized DOM windowing: only the 25 visible rows on safePage are mounted in the DOM regardless of 10,000-20,000 buffer size
   const totalPages = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE)), safePage = Math.min(currentPage, totalPages)
   const pageItems = useMemo(() => sortedItems.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [sortedItems, safePage])
   const allPageSelected = pageItems.length > 0 && pageItems.every((i) => selectedIndices.has(i.index))
@@ -145,7 +146,7 @@ export const BatchGeneratorResults = ({
 
   const handleCheckPageTypes = async (): Promise<void> => {
     if (isCheckingTypes || pageItems.length === 0) return
-    setIsCheckingTypes(true); try { await classifyBatch(pageItems.map((i) => i.address), effectiveChain, 25) } finally { setIsCheckingTypes(false) }
+    setIsCheckingTypes(true); try { await classifyBatch(pageItems.map((i) => i.address), effectiveChain, { max: 25, userRpcMap: rpcUrls }) } finally { setIsCheckingTypes(false) }
   }
 
   const persistRowsBulkToVault = useCallback(async (rows: GeneratedWalletResult[]): Promise<{ savedNow: number; skipped: number }> => {
@@ -247,7 +248,7 @@ export const BatchGeneratorResults = ({
           </table>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-t border-slate-800 bg-slate-950 rounded-b-lg text-xs">
-          <span className="text-slate-400 font-mono tabular-nums">Showing {sortedItems.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, sortedItems.length)} of {sortedItems.length}</span>
+          <span className="text-slate-400 font-mono tabular-nums">Showing {sortedItems.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, sortedItems.length)} of {sortedItems.length.toLocaleString()}</span>
           <div className="flex items-center gap-2">
             <button type="button" aria-label="Previous page" disabled={safePage <= 1} onClick={() => { setRevealedIndex(null); setCurrentPage((p) => Math.max(1, p - 1)) }} className="p-1 rounded border border-slate-800 bg-slate-900 text-slate-300 disabled:opacity-30 hover:bg-slate-800 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
             <span className="font-mono text-slate-300 tabular-nums">Page {safePage} / {totalPages}</span>

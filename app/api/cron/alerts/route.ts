@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { MAX_CRON_CHECKS_PER_RUN, runCronAlertChecks } from '@/lib/db/alerts-db'
-import { generateAndSendWeeklyDigest } from '@/lib/db/alerts-digest'
+import { generateWeeklyDigest } from '@/lib/db/alerts-digest'
 
 const MANUAL_COOLDOWN_MS = 10_000
 const lastManualRunByUser = new Map<string, number>()
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   try {
     if (isWeekly) {
-      const digest = await generateAndSendWeeklyDigest(auth.ctx.userId)
+      const digest = await generateWeeklyDigest(auth.ctx.userId)
       return NextResponse.json({
         ok: true,
         mode: 'manual',

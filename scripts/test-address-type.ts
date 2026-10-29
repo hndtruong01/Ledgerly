@@ -147,7 +147,7 @@ async function main(): Promise<void> {
   assert(matchesAddressTypeFilter(btcSingleSig, 'bitcoin', 'btc-address'), 'Address (BTC) filter should match Bitcoin Address')
 
   // Verify classifyBatch cap of 25
-  const batchRes = await classifyBatch([standardEoa, usdtContract, safeSingleton], 'ethereum', 25)
+  const batchRes = await classifyBatch([standardEoa, usdtContract, safeSingleton], 'ethereum', { max: 25 })
   const batchCount = Object.keys(batchRes).length
   assert(batchCount === 3, 'classifyBatch should return classifications for all 3 unique addresses')
   console.log(`  [PASS] classifyBatch(max 25) returned ${batchCount} results and filter predicates passed.`)

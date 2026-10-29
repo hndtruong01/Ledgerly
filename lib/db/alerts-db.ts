@@ -1,4 +1,4 @@
-// lib/db/alerts-db.ts — Tracked wallet alert rules (max 50), deduplicated history, hardened RPC cron evaluator, and Telegram bot notifier
+// lib/db/alerts-db.ts — Tracked wallet alert rules (max 50), deduplicated history, and hardened RPC manual evaluator
 import { Collection, Db } from 'mongodb'
 import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
 import { getMongoDb, getWalletAddressesCollection } from '@/lib/db/mongo'
@@ -37,8 +37,6 @@ export interface WalletAlertHistoryDocument {
   newBalance: string
   deltaFormatted: string
   explorerUrl: string
-  telegramSent: boolean
-  telegramError?: string
   triggeredAt: string
 }
 
@@ -74,42 +72,6 @@ export const getAlertHistoryCollection = async (): Promise<Collection<WalletAler
   const histCol = db.collection<WalletAlertHistoryDocument>('wallet_alert_history')
   await ensureAlertIndexes(rulesCol, histCol)
   return histCol
-}
-
-export const sendTelegramAlertMessage = async (params: {
-  address: string
-  label: string
-  chain: string
-  symbol: string
-  deltaFormatted: string
-  newBalance: string
-  explorerUrl: string
-}): Promise<{ sent: boolean; error?: string }> => {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim()
-  const chatId = process.env.TELEGRAM_CHAT_ID?.trim()
-  if (!token || !chatId) {
-    return { sent: false, error: 'TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not configured' }
-  }
-  const text = [
-    `🔔 *Ledgerly Wallet Alert*`,
-    `Wallet: ${params.label} (\`${params.address}\`)`,
-    `Chain: ${params.chain.toUpperCase()}`,
-    `Change: *+${params.deltaFormatted} ${params.symbol}*`,
-    `New Balance: ${params.newBalance} ${params.symbol}`,
-    `Explorer: ${params.explorerUrl}`,
-  ].join('\n')
-
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown', disable_web_page_preview: true }),
-    })
-    if (!res.ok) return { sent: false, error: `Telegram HTTP ${res.status}` }
-    return { sent: true }
-  } catch (err: unknown) {
-    return { sent: false, error: err instanceof Error ? err.message : 'Telegram request failed' }
-  }
 }
 
 export const runCronAlertChecks = async (userIdFilter?: string): Promise<{
@@ -159,15 +121,6 @@ export const runCronAlertChecks = async (userIdFilter?: string): Promise<{
         const existing = await histCol.findOne({ dedupeKey })
         if (!existing) {
           const explorerUrl = chainMeta.explorer.address(rule.address)
-          const tg = await sendTelegramAlertMessage({
-            address: rule.address,
-            label: rule.label,
-            chain: chainMeta.name,
-            symbol: chainMeta.symbol,
-            deltaFormatted,
-            newBalance: balRes.formatted,
-            explorerUrl,
-          })
           const histDoc: WalletAlertHistoryDocument = {
             id: `alh-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             userId: rule.userId,
@@ -180,8 +133,6 @@ export const runCronAlertChecks = async (userIdFilter?: string): Promise<{
             newBalance: balRes.formatted,
             deltaFormatted,
             explorerUrl,
-            telegramSent: tg.sent,
-            ...(tg.error ? { telegramError: tg.error } : {}),
             triggeredAt: nowIso,
           }
           await histCol.insertOne(histDoc)

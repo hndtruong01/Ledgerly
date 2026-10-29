@@ -1,4 +1,4 @@
-// lib/autostart-manager.ts — URL autostart parser, Settings permission guard, Wordlist config persistence, Wake Lock, and auto-save queue
+// lib/autostart-manager.ts — URL autostart parser, Settings permission guard, rolling buffer cap + 300MB RAM guard, Wordlist config, Wake Lock, and auto-save queue
 import { postRemoteAddress } from '@/lib/sync'
 import type { BatchRunMode, BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
 import type { MnemonicWordCount } from '@/types/wallet'
@@ -8,6 +8,13 @@ export const VANITY_AUTO_SAVE_KEY = 'ledgerly.vanity_auto_save'
 export const WORDLIST_AUTO_SAVE_KEY = 'ledgerly.wordlist_auto_save'
 export const WORDLIST_CONFIG_STORAGE_KEY = 'ledgerly.wordlist.config.v1'
 export const EXPLORER_SETTINGS_STORAGE_KEY = 'vault_explorer_settings'
+export const ROLLING_BUFFER_CAP_KEY = 'ledgerly.rolling_buffer_cap.v1'
+export const ROLLING_BUFFER_WARN_SEEN_KEY = 'ledgerly.rolling_buffer_warn_seen.v1'
+export const DEFAULT_ROLLING_BUFFER_CAP = 10_000
+export const MIN_ROLLING_BUFFER_CAP = 100
+export const MAX_ROLLING_BUFFER_CAP = 20_000
+export const ROLLING_BUFFER_WARN_THRESHOLD = 3_000
+export const BASE_MEMORY_GUARD_MB = 300
 export const MAX_AUTO_SAVES_PER_RUN = 50
 
 export type MatchSyncStatus = 'Saved' | 'Pending' | 'Local only'
@@ -26,6 +33,44 @@ export interface AutostartQueryParams { autostart: boolean; delay: number; save:
 export interface WordlistQueryParams extends AutostartQueryParams {
   secretType?: BatchSecretType; wordCount?: MnemonicWordCount; runMode?: BatchRunMode
   targetQuantity?: number; targetDuration?: number; labelPrefix?: string
+}
+
+export const clampRollingBufferCap = (val: number): number =>
+  Math.max(MIN_ROLLING_BUFFER_CAP, Math.min(MAX_ROLLING_BUFFER_CAP, Math.round(val) || DEFAULT_ROLLING_BUFFER_CAP))
+
+export const readRollingBufferCap = (): number => {
+  if (typeof window === 'undefined') return DEFAULT_ROLLING_BUFFER_CAP
+  try {
+    const raw = window.localStorage.getItem(ROLLING_BUFFER_CAP_KEY)
+    if (!raw) return DEFAULT_ROLLING_BUFFER_CAP
+    return clampRollingBufferCap(Number(raw))
+  } catch { return DEFAULT_ROLLING_BUFFER_CAP }
+}
+
+export const writeRollingBufferCap = (cap: number): number => {
+  const clamped = clampRollingBufferCap(cap)
+  if (typeof window !== 'undefined') {
+    try { window.localStorage.setItem(ROLLING_BUFFER_CAP_KEY, String(clamped)) } catch {}
+  }
+  return clamped
+}
+
+/**
+ * Keeps the 300MB memory guard and lowers its threshold proportionally as the rolling buffer cap increases
+ * (300MB at <=1,000 rows, scaling proportionally down to 180MB at 20,000 rows to leave headroom for spikes).
+ */
+export const computeMemoryGuardThresholdMb = (cap: number): number => {
+  const safeCap = clampRollingBufferCap(cap)
+  if (safeCap <= 1_000) return BASE_MEMORY_GUARD_MB
+  const ratio = (safeCap - 1_000) / (MAX_ROLLING_BUFFER_CAP - 1_000)
+  return Math.round(BASE_MEMORY_GUARD_MB * (1 - ratio * 0.4))
+}
+
+export const readCurrentHeapUsageMb = (): number | null => {
+  if (typeof performance === 'undefined') return null
+  const mem = (performance as unknown as { memory?: { usedJSHeapSize?: number } }).memory
+  if (!mem || typeof mem.usedJSHeapSize !== 'number') return null
+  return Math.round((mem.usedJSHeapSize / (1024 * 1024)) * 10) / 10
 }
 
 export const readAllowLinkAutostart = (): boolean => {
@@ -82,8 +127,7 @@ export const resolveWordlistInitialConfig = (searchInput: string | URLSearchPara
   const next: WordlistPersistedConfig = { ...readWordlistRunConfig() }
   const params = typeof searchInput === 'string' ? new URLSearchParams(searchInput.startsWith('?') ? searchInput.slice(1) : searchInput) : searchInput
   const rawType = params.get('type')?.trim().toLowerCase()
-  if (rawType === 'key' || rawType === 'private-key') next.secretType = 'private-key'
-  else if (rawType === 'seed') next.secretType = 'seed'
+  if (rawType === 'key' || rawType === 'private-key') next.secretType = 'private-key'; else if (rawType === 'seed') next.secretType = 'seed'
   const rawWords = params.get('words')?.trim()
   if (rawWords === '12') next.words = 12; else if (rawWords === '24') next.words = 24
   const rawMode = params.get('mode')?.trim().toLowerCase()
@@ -118,10 +162,7 @@ export const parseWordlistQueryParams = (searchParams: URLSearchParams): Wordlis
 
 export const clearAutostartFromUrl = (): void => {
   if (typeof window === 'undefined') return
-  try {
-    const url = new URL(window.location.href); url.searchParams.delete('autostart'); url.searchParams.delete('delay')
-    window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''))
-  } catch {}
+  try { const url = new URL(window.location.href); url.searchParams.delete('autostart'); url.searchParams.delete('delay'); window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '')) } catch {}
 }
 
 export const acquireWakeLock = async (): Promise<(() => void) | null> => {
@@ -148,13 +189,11 @@ export class AutoSaveQueueManager {
   public isAddressSeen(addr: string): boolean { return this.savedAddresses.has(addr.trim().toLowerCase()) }
   public markSeen(addr: string): void { this.savedAddresses.add(addr.trim().toLowerCase()); this.savedCountInRun += 1 }
   public enqueueRetry(item: Omit<FailedPostItem, 'attempts' | 'nextRetryMs'>): void { this.failedQueue.push({ ...item, attempts: 1, nextRetryMs: Date.now() + 1000 }); this.scheduleRetry() }
-
   private scheduleRetry(): void {
     if (this.retryTimer || this.failedQueue.length === 0) return
     const delay = Math.max(0, this.failedQueue[0].nextRetryMs - Date.now())
     this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.processRetry() }, delay)
   }
-
   private async processRetry(): Promise<void> {
     if (this.failedQueue.length === 0) return
     const item = this.failedQueue.shift()!

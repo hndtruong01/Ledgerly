@@ -1,10 +1,12 @@
-// components/vault/wallet-form.tsx — Generate or import BIP-39 / TON Native mnemonic, multi-chain compatibility panel, and non-EVM verification gate
+// components/vault/wallet-form.tsx — Create / Import tab content: generate mnemonic, import seed, import WIF, import private key, add watch address, and bulk import
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { KeyRound, Plus, RefreshCw } from 'lucide-react'
+import Link from 'next/link'
+import { Eye, FileSpreadsheet, KeyRound, Plus, RefreshCw, Sparkles } from 'lucide-react'
+import { AddWatchAddressDialog } from '@/components/vault/add-watch-address-dialog'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
-import { CompatibilityPanel } from '@/components/vault/compatibility-panel'
+import { ImportPrivateKeyDialog, type ImportKeyDialogMode } from '@/components/vault/import-private-key-dialog'
 import { EphemeralSecretReveal } from '@/components/vault/secret-reveal-modal'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { generate, getWordCount, normalizeMnemonic, validate } from '@/lib/bip39'
@@ -16,14 +18,22 @@ import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { useWalletStore } from '@/store/wallets'
 import type { DerivedWalletPreview, MnemonicWordCount, SupportedChain } from '@/types/wallet'
 
-export const WalletForm = (): React.ReactElement => {
+export interface WalletFormProps {
+  initialMode?: 'generate' | 'import'
+  onSavedToast?: (message: string) => void
+}
+
+export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFormProps): React.ReactElement => {
   const addWallet = useWalletStore((state) => state.addWallet), isUnlocked = useWalletStore((state) => state.isUnlocked)
-  const [mode, setMode] = useState<'generate' | 'import'>('generate'), [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
+  const [mode, setMode] = useState<'generate' | 'import'>(initialMode), [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
   const [mnemonic, setMnemonic] = useState<string>(''), [label, setLabel] = useState<string>(''), [chain, setChain] = useState<SupportedChain>('ethereum')
   const [derivationPath, setDerivationPath] = useState<string>(DEFAULT_DERIVATION_PATH), [tonScheme, setTonScheme] = useState<TonMnemonicSchemeOption>('auto')
   const [verifiedNonEvm, setVerifiedNonEvm] = useState<boolean>(false), [isSaving, setIsSaving] = useState<boolean>(false)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [formMessage, setFormMessage] = useState<{ text: string; isError?: boolean } | null>(null)
+  const [importKeyOpen, setImportKeyOpen] = useState<boolean>(false), [importKeyMode, setImportKeyMode] = useState<ImportKeyDialogMode>('evm')
+  const [watchDialogOpen, setWatchDialogOpen] = useState<boolean>(false), [watchDialogTab, setWatchDialogTab] = useState<'single' | 'bulk'>('single')
 
+  useEffect(() => { setMode(initialMode) }, [initialMode])
   useEffect(() => { queueMicrotask(() => setMnemonic(generate(12))) }, [])
 
   const normalizedPhrase = normalizeMnemonic(mnemonic), currentWords = getWordCount(normalizedPhrase)
@@ -87,7 +97,8 @@ export const WalletForm = (): React.ReactElement => {
         { id: created.id, label: created.label, chain, family, address: derivation.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: normalizedPhrase, derivationPath: derivation.derivationPath },
       ], setBulkProgress)
       setLabel(''); setVerifiedNonEvm(false); setMnemonic(mode === 'generate' ? rollPhrase(wordCount) : '')
-      setFormMessage({ text: `Saved ${canonicalLabel} (${chain.toUpperCase()}) · Encrypted locally.` })
+      const msg = `Saved ${canonicalLabel} (${chain.toUpperCase()}) · Encrypted locally.`
+      setFormMessage({ text: msg }); onSavedToast?.(msg)
       setTimeout(() => setFormMessage(null), 4000)
     } catch (err: unknown) {
       setFormMessage({ text: err instanceof Error ? err.message : 'Failed to save encrypted wallet', isError: true })
@@ -95,31 +106,42 @@ export const WalletForm = (): React.ReactElement => {
   }
 
   return (
-    <div className="space-y-6">
-      <CompatibilityPanel
-        chainId={chain}
-        onChainChange={(cid, defPath) => { setChain(cid); setDerivationPath(defPath); setVerifiedNonEvm(false) }}
-        selectedPath={derivationPath}
-        onPathChange={(p) => {
-          setDerivationPath(p); setVerifiedNonEvm(false)
-          if (chain === 'ton') {
-            const nextSch = p.includes('ton-native') ? 'ton-native' : 'ton-bip39'
-            setTonScheme(nextSch); if (mode === 'generate') setMnemonic(rollPhrase(wordCount, 'ton', nextSch))
-          }
-        }}
-        verifiedInOfficialWallet={verifiedNonEvm} onVerifiedChange={setVerifiedNonEvm} showVerifyGate
-      />
+    <div className="space-y-5">
+      <ImportPrivateKeyDialog open={importKeyOpen} initialMode={importKeyMode} onClose={() => setImportKeyOpen(false)} />
+      <AddWatchAddressDialog open={watchDialogOpen} initialTab={watchDialogTab} onClose={() => setWatchDialogOpen(false)} onSavedToast={onSavedToast} />
+
+      {/* Quick Create / Import Action Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <button type="button" onClick={() => handleModeSwitch('generate')} className={`wallets-btn-press flex items-center gap-2 p-3 rounded-lg border text-left text-xs font-medium cursor-pointer ${mode === 'generate' ? 'border-sky-500/60 bg-sky-950/30 text-sky-200' : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:bg-slate-900'}`}>
+          <Sparkles className="w-4 h-4 text-sky-400 shrink-0" /><span>Generate Mnemonic</span>
+        </button>
+        <button type="button" onClick={() => handleModeSwitch('import')} className={`wallets-btn-press flex items-center gap-2 p-3 rounded-lg border text-left text-xs font-medium cursor-pointer ${mode === 'import' ? 'border-emerald-500/60 bg-emerald-950/30 text-emerald-200' : 'border-slate-800 bg-slate-900/60 text-slate-300 hover:bg-slate-900'}`}>
+          <KeyRound className="w-4 h-4 text-emerald-400 shrink-0" /><span>Import Seed</span>
+        </button>
+        <button type="button" onClick={() => { setImportKeyMode('wif'); setImportKeyOpen(true) }} className="wallets-btn-press flex items-center gap-2 p-3 rounded-lg border border-slate-800 bg-slate-900/60 hover:bg-slate-900 text-left text-xs font-medium text-slate-200 cursor-pointer">
+          <KeyRound className="w-4 h-4 text-amber-400 shrink-0" /><span>Import WIF</span>
+        </button>
+        <button type="button" onClick={() => { setImportKeyMode('evm'); setImportKeyOpen(true) }} className="wallets-btn-press flex items-center gap-2 p-3 rounded-lg border border-slate-800 bg-slate-900/60 hover:bg-slate-900 text-left text-xs font-medium text-slate-200 cursor-pointer">
+          <KeyRound className="w-4 h-4 text-violet-400 shrink-0" /><span>Import Private Key</span>
+        </button>
+        <button type="button" onClick={() => { setWatchDialogTab('single'); setWatchDialogOpen(true) }} className="wallets-btn-press flex items-center gap-2 p-3 rounded-lg border border-slate-800 bg-slate-900/60 hover:bg-slate-900 text-left text-xs font-medium text-slate-200 cursor-pointer">
+          <Eye className="w-4 h-4 text-sky-400 shrink-0" /><span>Add Address</span>
+        </button>
+        <button type="button" onClick={() => { setWatchDialogTab('bulk'); setWatchDialogOpen(true) }} className="wallets-btn-press flex items-center gap-2 p-3 rounded-lg border border-slate-800 bg-slate-900/60 hover:bg-slate-900 text-left text-xs font-medium text-slate-200 cursor-pointer">
+          <FileSpreadsheet className="w-4 h-4 text-indigo-400 shrink-0" /><span>Bulk Import</span>
+        </button>
+      </div>
 
       <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-6">
         <BulkSaveProgressBar progress={bulkProgress} label="Seed Import/Provision Sync" />
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-800">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Provision or Import HD Seed Wallet</h2>
-            <p className="text-xs text-slate-400 mt-0.5">BIP-39 / TON Native entropy and multi-chain derivation ({derivation.derivationPath || derivationPath}). Non-EVM chains require official wallet verification before saving.</p>
+            <p className="text-xs text-slate-400 mt-0.5">BIP-39 / TON Native entropy and multi-chain derivation ({derivation.derivationPath || derivationPath}). Need batch seed generation? <Link href="/wordlist" className="text-sky-400 hover:underline">Open Wordlist Batch Generator</Link>.</p>
           </div>
           <div className="flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-lg">
-            <button type="button" onClick={() => handleModeSwitch('generate')} className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${mode === 'generate' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Generate Mnemonic</button>
-            <button type="button" onClick={() => handleModeSwitch('import')} className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${mode === 'import' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Import Existing Seed</button>
+            <button type="button" onClick={() => handleModeSwitch('generate')} className={`wallets-btn-press px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${mode === 'generate' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Generate Mnemonic</button>
+            <button type="button" onClick={() => handleModeSwitch('import')} className={`wallets-btn-press px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${mode === 'import' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Import Existing Seed</button>
           </div>
         </div>
 
@@ -181,9 +203,9 @@ export const WalletForm = (): React.ReactElement => {
                 <p className="text-xs text-slate-500">Mnemonic and native key are masked by default. Use the 15-second Reveal action to inspect before or after saving.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => handleGenerateNew(12)} className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${wordCount === 12 ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}>12 Words</button>
-                <button type="button" onClick={() => handleGenerateNew(24)} className={`px-3 py-1.5 text-xs font-medium rounded-md border transition-colors cursor-pointer ${wordCount === 24 ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}>24 Words</button>
-                <button type="button" onClick={() => handleGenerateNew(wordCount)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"><RefreshCw className="w-3.5 h-3.5" /><span>Roll Entropy</span></button>
+                <button type="button" onClick={() => handleGenerateNew(12)} className={`wallets-btn-press px-3 py-1.5 text-xs font-medium rounded-md border cursor-pointer ${wordCount === 12 ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}>12 Words</button>
+                <button type="button" onClick={() => handleGenerateNew(24)} className={`wallets-btn-press px-3 py-1.5 text-xs font-medium rounded-md border cursor-pointer ${wordCount === 24 ? 'bg-slate-800 border-slate-700 text-slate-100' : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'}`}>24 Words</button>
+                <button type="button" onClick={() => handleGenerateNew(wordCount)} className="wallets-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded-md hover:bg-slate-800 cursor-pointer"><RefreshCw className="w-3.5 h-3.5" /><span>Roll Entropy</span></button>
                 <EphemeralSecretReveal onResolveSecret={() => revealPayload || null} buttonLabel="Reveal Draft (15s)" />
               </div>
             </div>
@@ -200,20 +222,23 @@ export const WalletForm = (): React.ReactElement => {
             </div>
           )}
 
+          {isNonEvm && (
+            <label className="flex items-center gap-2.5 cursor-pointer text-xs text-amber-200 bg-amber-950/25 border border-amber-500/30 rounded-lg p-3">
+              <input type="checkbox" checked={verifiedNonEvm} onChange={(e) => setVerifiedNonEvm(e.target.checked)} className="rounded border-amber-500/50 text-sky-500 focus:ring-sky-500" />
+              <span className="font-medium">I verified this address in the official wallet ({compatSpec?.name ?? chain}) before saving</span>
+            </label>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-800">
             <div className="space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs text-slate-400">Derived Public {compatSpec?.name ?? chain} Address</span>
-                {compatDetails?.schemeLabel && (
-                  <span className="px-2 py-0.5 text-[10px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40">Active Scheme: {compatDetails.schemeLabel}</span>
-                )}
+                {compatDetails?.schemeLabel && <span className="px-2 py-0.5 text-[10px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40">Active Scheme: {compatDetails.schemeLabel}</span>}
               </div>
               {derivation.isValid ? (
                 <div className="space-y-0.5 font-mono text-xs tabular-nums">
                   <p className="text-sm text-sky-400 select-all break-all">{derivation.address}</p>
-                  {compatDetails?.nonBounceableAddress && (
-                    <p className="text-[11px] text-emerald-300 select-all break-all">Non-Bounceable (UQ): {compatDetails.nonBounceableAddress} · Raw: {compatDetails.rawAddress}</p>
-                  )}
+                  {compatDetails?.nonBounceableAddress && <p className="text-[11px] text-emerald-300 select-all break-all">Non-Bounceable (UQ): {compatDetails.nonBounceableAddress} · Raw: {compatDetails.rawAddress}</p>}
                 </div>
               ) : (
                 <p className="text-xs text-rose-400">{derivation.error ?? 'Invalid mnemonic or derivation path'}</p>
@@ -221,7 +246,7 @@ export const WalletForm = (): React.ReactElement => {
             </div>
             <div className="flex items-center gap-3">
               {formMessage && <span className={`text-xs ${formMessage.isError ? 'text-rose-400' : 'text-emerald-400'}`}>{formMessage.text}</span>}
-              <button type="submit" disabled={!canSave} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed rounded-md transition-colors cursor-pointer">
+              <button type="submit" disabled={!canSave} className="wallets-btn-press inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer">
                 <Plus className="w-4 h-4" /><span>{isSaving ? 'Encrypting...' : 'Save Wallet'}</span>
               </button>
             </div>

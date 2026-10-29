@@ -1,7 +1,7 @@
 // components/vault/add-watch-address-dialog.tsx — Modal dialog to add single or bulk/CSV watch-only EVM or Bitcoin (all 4 formats) addresses
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, FileSpreadsheet, Plus, ShieldCheck, X } from 'lucide-react'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { getAllRegistryChains } from '@/lib/chains/registry'
@@ -10,25 +10,23 @@ import { selectCustomChains, selectTrackedAddresses, selectWallets, useWalletSto
 
 interface AddWatchAddressDialogProps {
   open: boolean
+  initialTab?: 'single' | 'bulk'
   onClose: () => void
+  onSavedToast?: (message: string) => void
 }
 
-export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogProps): React.ReactElement | null => {
-  const wallets = useWalletStore(selectWallets)
-  const trackedAddresses = useWalletStore(selectTrackedAddresses)
-  const customChains = useWalletStore(selectCustomChains)
+export const AddWatchAddressDialog = ({
+  open, initialTab = 'single', onClose, onSavedToast,
+}: AddWatchAddressDialogProps): React.ReactElement | null => {
+  const wallets = useWalletStore(selectWallets), trackedAddresses = useWalletStore(selectTrackedAddresses), customChains = useWalletStore(selectCustomChains)
   const addWatchAddress = useWalletStore((s) => s.addWatchAddress)
 
-  const [tab, setTab] = useState<'single' | 'bulk'>('single')
-  const [chain, setChain] = useState<string>('ethereum')
-  const [tag, setTag] = useState<string>('Watch')
-  const [trackOnSave, setTrackOnSave] = useState<boolean>(true)
-  const [singleAddress, setSingleAddress] = useState<string>('')
-  const [singleLabel, setSingleLabel] = useState<string>('')
-  const [bulkText, setBulkText] = useState<string>('')
-  const [bulkLabelPrefix, setBulkLabelPrefix] = useState<string>('Watch-')
-  const [isSaving, setIsSaving] = useState<boolean>(false)
-  const [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [tab, setTab] = useState<'single' | 'bulk'>(initialTab), [chain, setChain] = useState<string>('ethereum'), [tag, setTag] = useState<string>('Watch')
+  const [trackOnSave, setTrackOnSave] = useState<boolean>(true), [singleAddress, setSingleAddress] = useState<string>(''), [singleLabel, setSingleLabel] = useState<string>('')
+  const [bulkText, setBulkText] = useState<string>(''), [bulkLabelPrefix, setBulkLabelPrefix] = useState<string>('Watch-')
+  const [isSaving, setIsSaving] = useState<boolean>(false), [statusMsg, setStatusMsg] = useState<string | null>(null)
+
+  useEffect(() => { if (open) setTab(initialTab) }, [open, initialTab])
 
   const allChains = useMemo(() => getAllRegistryChains(customChains), [customChains])
   const currentTrackedCount = useMemo(() => trackedAddresses.filter((t) => t.tracked).length, [trackedAddresses])
@@ -47,8 +45,7 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
   if (!open) return null
 
   const handleCsvFileUpload = (e: React.ChangeEvent<HTMLInputElement>): void => {
-    const file = e.target.files?.[0]
-    if (!file) return
+    const file = e.target.files?.[0]; if (!file) return
     const reader = new FileReader()
     reader.onload = () => { if (typeof reader.result === 'string') setBulkText(reader.result) }
     reader.readAsText(file)
@@ -61,17 +58,14 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
     setIsSaving(true); setStatusMsg(null)
     try {
       const canTrack = trackOnSave && currentTrackedCount < MAX_WATCHLIST_WALLETS
+      const savedLabel = singleLabel.trim() || `Watch ${singleValidation.normalizedAddress.slice(0, 6)}`
       await addWatchAddress({
-        address: singleValidation.normalizedAddress,
-        label: singleLabel.trim() || `Watch ${singleValidation.normalizedAddress.slice(0, 6)}`,
-        chain,
-        chainFamily: singleValidation.chainFamily,
-        ...(singleValidation.addressType ? { addressType: singleValidation.addressType } : {}),
-        batchTag: tag,
-        track: canTrack,
+        address: singleValidation.normalizedAddress, label: savedLabel, chain, chainFamily: singleValidation.chainFamily,
+        ...(singleValidation.addressType ? { addressType: singleValidation.addressType } : {}), batchTag: tag, track: canTrack,
       })
       setSingleAddress(''); setSingleLabel(''); setStatusMsg('Watch-only address saved and synced to /api/addresses.')
-      setTimeout(() => { setStatusMsg(null); onClose() }, 700)
+      onSavedToast?.(`Saved watch address ${savedLabel} (${chain.toUpperCase()})`)
+      setTimeout(() => { setStatusMsg(null); onClose() }, 600)
     } finally { setIsSaving(false) }
   }
 
@@ -85,17 +79,13 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
         const shouldTrack = trackOnSave && slotsLeft > 0
         if (shouldTrack) slotsLeft -= 1
         await addWatchAddress({
-          address: row.normalizedAddress!,
-          label: row.label,
-          chain: row.chain,
-          chainFamily: row.chainFamily,
-          ...(row.addressType ? { addressType: row.addressType } : {}),
-          batchTag: row.tag,
-          track: shouldTrack,
+          address: row.normalizedAddress!, label: row.label, chain: row.chain, chainFamily: row.chainFamily,
+          ...(row.addressType ? { addressType: row.addressType } : {}), batchTag: row.tag, track: shouldTrack,
         })
       }
       setBulkText(''); setStatusMsg(`Imported ${validRows.length} watch-only address${validRows.length === 1 ? '' : 'es'}.`)
-      setTimeout(() => { setStatusMsg(null); onClose() }, 800)
+      onSavedToast?.(`Saved ${validRows.length} watch-only address${validRows.length === 1 ? '' : 'es'}`)
+      setTimeout(() => { setStatusMsg(null); onClose() }, 700)
     } finally { setIsSaving(false) }
   }
 
@@ -108,14 +98,14 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
             <h3 id="add-watch-dialog-title" className="text-sm sm:text-base font-semibold text-slate-100">Add Watch-Only External Address (EVM &amp; Bitcoin)</h3>
             <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-sky-950/80 text-sky-300 border border-sky-700/50">Watch · No Seed/Key</span>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close dialog" className="p-1 text-slate-400 hover:text-slate-200 rounded cursor-pointer"><X className="w-4 h-4" /></button>
+          <button type="button" onClick={onClose} aria-label="Close dialog" className="wallets-btn-press p-1 text-slate-400 hover:text-slate-200 rounded cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
 
         <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="inline-flex p-1 bg-slate-950 border border-slate-800 rounded-md">
-              <button type="button" onClick={() => setTab('single')} className={`px-3 py-1 text-xs font-medium rounded cursor-pointer ${tab === 'single' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Single Address</button>
-              <button type="button" onClick={() => setTab('bulk')} className={`px-3 py-1 text-xs font-medium rounded cursor-pointer ${tab === 'bulk' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Bulk Paste / CSV (max {MAX_BULK_WATCH_LINES})</button>
+              <button type="button" onClick={() => setTab('single')} className={`wallets-btn-press px-3 py-1 text-xs font-medium rounded cursor-pointer ${tab === 'single' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Single Address</button>
+              <button type="button" onClick={() => setTab('bulk')} className={`wallets-btn-press px-3 py-1 text-xs font-medium rounded cursor-pointer ${tab === 'bulk' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Bulk Paste / CSV (max {MAX_BULK_WATCH_LINES})</button>
             </div>
             <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
               <input type="checkbox" checked={trackOnSave} onChange={(e) => setTrackOnSave(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400" />
@@ -140,16 +130,10 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
             <form onSubmit={(e) => void handleSaveSingle(e)} className="space-y-3">
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-medium text-slate-300">
-                    {isBitcoin ? 'Bitcoin Address (p2wpkh bc1q…, p2tr bc1p…, p2sh 3…, p2pkh 1…)' : 'Public EVM Address (EIP-55 checksum-aware)'}
-                  </label>
+                  <label className="text-xs font-medium text-slate-300">{isBitcoin ? 'Bitcoin Address (p2wpkh bc1q…, p2tr bc1p…, p2sh 3…, p2pkh 1…)' : 'Public EVM Address (EIP-55 checksum-aware)'}</label>
                   {singleAddress.trim() && <span className={`text-[11px] font-mono ${singleValidation.status === 'valid' ? 'text-emerald-400' : singleValidation.status === 'duplicate' ? 'text-amber-400' : 'text-rose-400'}`}>{singleValidation.reason}</span>}
                 </div>
-                <input
-                  type="text" value={singleAddress} onChange={(e) => setSingleAddress(e.target.value)}
-                  placeholder={isBitcoin ? 'bc1q... / bc1p... / 3... / 1...' : '0x...'} spellCheck={false}
-                  className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-500"
-                />
+                <input type="text" value={singleAddress} onChange={(e) => setSingleAddress(e.target.value)} placeholder={isBitcoin ? 'bc1q... / bc1p... / 3... / 1...' : '0x...'} spellCheck={false} className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-500" />
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">Wallet Label</label>
@@ -157,9 +141,8 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
               </div>
               <div className="flex items-center justify-between pt-2">
                 {statusMsg ? <span className="text-xs text-emerald-400">{statusMsg}</span> : <span className="text-[11px] text-slate-500">Syncs public address only via /api/addresses.</span>}
-                <button type="submit" disabled={singleValidation.status !== 'valid' || isSaving} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>{isSaving ? 'Saving...' : 'Add Watch Address'}</span>
+                <button type="submit" disabled={singleValidation.status !== 'valid' || isSaving} className="wallets-btn-press inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
+                  <Plus className="w-3.5 h-3.5" /><span>{isSaving ? 'Saving...' : 'Add Watch Address'}</span>
                 </button>
               </div>
             </form>
@@ -170,9 +153,8 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
                   <label className="text-xs font-medium text-slate-300">Default Label Prefix:</label>
                   <input type="text" value={bulkLabelPrefix} onChange={(e) => setBulkLabelPrefix(e.target.value)} className="w-32 px-2 py-1 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
                 </div>
-                <label className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer">
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Upload CSV / TXT</span>
+                <label className="wallets-btn-press inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer">
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-sky-400" /><span>Upload CSV / TXT</span>
                   <input type="file" accept=".csv,.txt" onChange={handleCsvFileUpload} className="hidden" />
                 </label>
               </div>
@@ -195,9 +177,8 @@ export const AddWatchAddressDialog = ({ open, onClose }: AddWatchAddressDialogPr
               )}
               <div className="flex items-center justify-between pt-1">
                 {statusMsg ? <span className="text-xs text-emerald-400">{statusMsg}</span> : <span className="text-[11px] text-slate-500">Only valid non-duplicate rows will be saved.</span>}
-                <button type="button" disabled={bulkSummary.validCount === 0 || isSaving} onClick={() => void handleSaveBulk()} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>{isSaving ? 'Importing...' : `Import ${bulkSummary.validCount} Valid Address${bulkSummary.validCount === 1 ? '' : 'es'}`}</span>
+                <button type="button" disabled={bulkSummary.validCount === 0 || isSaving} onClick={() => void handleSaveBulk()} className="wallets-btn-press inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
+                  <CheckCircle2 className="w-3.5 h-3.5" /><span>{isSaving ? 'Importing...' : `Import ${bulkSummary.validCount} Valid Address${bulkSummary.validCount === 1 ? '' : 'es'}`}</span>
                 </button>
               </div>
             </div>

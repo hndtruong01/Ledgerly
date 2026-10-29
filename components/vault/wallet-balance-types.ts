@@ -1,7 +1,7 @@
 // components/vault/wallet-balance-types.ts — Unified wallet & balance row types (EVM, Bitcoin, Solana, Tron, Aptos, TON), persisted snapshot converter, and deduplicated queued fetcher
 import { getCachedAddressClassification, matchesAddressTypeFilter } from '@/lib/address-type'
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
-import { getChainRegistryEntry } from '@/lib/chains/registry'
+import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
 import { inferBitcoinAddressType, inferChainFamily, migrateWalletChainSlug, pickNewerBalanceSnapshot } from '@/lib/wallet-store-helpers'
 import { getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
 import type { ChainConfig, ChainFamily, PersistedBalanceSnapshot, RowBalanceState, SecretStorageState, ShortBalanceStatus, TrackedAddress, UnifiedWalletRow, Wallet } from '@/types/wallet'
@@ -108,9 +108,12 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     const walletType: 'seed' | 'key' | 'watch' = isExplicitWatch ? 'watch' : isKeyPath ? 'key' : 'seed'
     const secretState: SecretStorageState = w.hasSecret ? 'stored' : isExplicitWatch ? 'watch-only' : 'missing'
     const parsed = w.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
-    const chains = mergeChainsList(w.chains, match?.chains, effectiveChain)
     const persistedBalances = mergeBalancesMaps(w.balances, match?.balances, w.balance, effectiveChain, match?.balance, match?.chain)
     const chainTypes = mergeChainTypesMaps(w.chainTypes, match?.chainTypes)
+    const chains = mergeChainsList(w.chains, match?.chains, effectiveChain, [
+      ...Object.keys(persistedBalances),
+      ...Object.keys(chainTypes),
+    ])
     const tags = mergeTags(w.tags, match?.tags)
     const notes = mergeNotes(w.notes, match?.note)
     map.set(key, {
@@ -118,7 +121,7 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       batchId: w.batchId ?? parsed?.[2] ?? null,
       batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address,
       chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
-      ...(addressType ? { addressType } : {}), ...(chainTypes ? { chainTypes } : {}),
+      ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
       ...(tags.length > 0 ? { tags } : {}), ...(notes ? { notes } : {}),
       derivationPath: path, walletType, secretState, hasSecret: w.hasSecret,
       isSeedWallet: walletType === 'seed' && w.hasSecret, isTracked: Boolean(match?.tracked),
@@ -135,14 +138,18 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       const addressType = inferBitcoinAddressType({ ...t, chain: effectiveChain, chainFamily })
       const path = t.derivationPath ?? 'watch:Watch'
       const parsed = t.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
-      const chains = mergeChainsList(t.chains, undefined, effectiveChain)
       const balances = mergeBalancesMaps(t.balances, undefined, t.balance, effectiveChain)
+      const chainTypes = mergeChainTypesMaps(t.chainTypes, undefined, t.contractType, effectiveChain)
+      const chains = mergeChainsList(t.chains, undefined, effectiveChain, [
+        ...Object.keys(balances),
+        ...Object.keys(chainTypes),
+      ])
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label,
         batchId: parsed?.[2] ?? null,
         batchTag: extractBatchTag(t.label, true, path), address: t.address,
         chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
-        ...(addressType ? { addressType } : {}), ...(t.chainTypes ? { chainTypes: t.chainTypes } : {}),
+        ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
         ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.note ? { notes: t.note } : {}),
         derivationPath: path, walletType: 'watch', secretState: 'watch-only', hasSecret: false,
         isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt,
@@ -162,12 +169,16 @@ export const filterAndSortWalletRows = (params: {
   const { rows, searchQuery, chainFilter, typeFilter, secretStateFilter = 'all', batchFilter, statusFilter, sortBy, resolvedBalances = {}, customChains = [] } = params
   const q = searchQuery.trim().toLowerCase()
   const normStatus = statusFilter === 'empty' ? 'zero' : statusFilter === 'unchecked' ? 'not-checked' : statusFilter
+  const normChainFilter = chainFilter === 'all' ? 'all' : normalizeChainSlug(chainFilter)
   const list = rows.filter((row) => {
-    if (chainFilter !== 'all' && row.chain.toLowerCase() !== chainFilter.toLowerCase()) return false
+    if (normChainFilter !== 'all') {
+      const hasChain = row.chain.toLowerCase() === normChainFilter || (row.chains ?? []).some((c) => normalizeChainSlug(c) === normChainFilter)
+      if (!hasChain) return false
+    }
     if (typeFilter === 'seed' || typeFilter === 'key' || typeFilter === 'watch') {
       if (row.walletType !== typeFilter) return false
     } else if (typeFilter === 'eoa' || typeFilter === 'contract' || typeFilter === 'btc-address' || typeFilter === 'unknown') {
-      const targetChain = chainFilter !== 'all' ? chainFilter : row.chain
+      const targetChain = normChainFilter !== 'all' ? normChainFilter : row.chain
       const cached = getCachedAddressClassification(row.address, targetChain)
       const stored = row.chainTypes?.[targetChain]
       if (typeFilter === 'unknown') {

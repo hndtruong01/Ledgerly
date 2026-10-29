@@ -1,6 +1,5 @@
 // lib/wallet-family-migration.ts — Unify wallets by (chainFamily, address), merge EVM duplicates, union chains, notes, tags & balances
-
-import { getEvmRegistryChains, normalizeChainId } from '@/lib/chains/registry'
+import { getEvmRegistryChains, normalizeChainId, sortAndDedupeChainSlugs } from '@/lib/chains/registry'
 import { inferBitcoinAddressType, inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily, PersistedBalanceSnapshot, TrackedAddress, Wallet } from '@/types/wallet'
 
@@ -19,11 +18,37 @@ export const getFamilyAddressKey = (family: ChainFamily, address: string): strin
 export const getAllEvmChainSlugs = (): string[] =>
   getEvmRegistryChains().map((c) => c.id)
 
+const LEGACY_AUTO_EVM_SET = new Set(['ethereum', 'bnb', 'polygon', 'arbitrum', 'base', 'optimism', 'avalanche'])
+
+const sanitizeLegacyAutoExpandedChains = (
+  chains: string[] | undefined,
+  primaryChain: string,
+  balances?: Record<string, PersistedBalanceSnapshot>,
+  chainTypes?: Record<string, 'EOA' | 'Contract'>
+): string[] | undefined => {
+  if (!chains || chains.length === 0) return undefined
+  const normalized = sortAndDedupeChainSlugs(chains)
+  // If chains matches the exact 7-chain legacy getAllEvmChainSlugs() auto-fill and has no balances/types on the extra chains, prune to actual tracked chains
+  if (
+    normalized.length === LEGACY_AUTO_EVM_SET.size &&
+    normalized.every((c) => LEGACY_AUTO_EVM_SET.has(c))
+  ) {
+    const activeKeys = new Set<string>([
+      normalizeChainId(primaryChain),
+      ...Object.keys(balances ?? {}).map((k) => normalizeChainId(k)),
+      ...Object.keys(chainTypes ?? {}).map((k) => normalizeChainId(k)),
+    ])
+    if (activeKeys.size < LEGACY_AUTO_EVM_SET.size) {
+      return Array.from(activeKeys)
+    }
+  }
+  return normalized
+}
+
 export const mergeNotes = (noteA?: string | null, noteB?: string | null): string | undefined => {
   const parts = [noteA?.trim(), noteB?.trim()].filter((p): p is string => Boolean(p && p.length > 0))
   if (parts.length === 0) return undefined
-  const unique = Array.from(new Set(parts))
-  return unique.join(' · ')
+  return Array.from(new Set(parts)).join(' · ')
 }
 
 export const mergeTags = (tagsA?: string[], tagsB?: string[]): string[] => {
@@ -35,14 +60,18 @@ export const mergeTags = (tagsA?: string[], tagsB?: string[]): string[] => {
   return Array.from(set)
 }
 
-export const mergeChainsList = (existingChains?: string[], incomingChains?: string[], fallbackChain?: string): string[] => {
-  const set = new Set<string>()
-  for (const c of [...(existingChains ?? []), ...(incomingChains ?? []), fallbackChain ?? '']) {
-    const clean = normalizeChainId(c)
-    if (clean) set.add(clean)
-  }
-  return Array.from(set)
-}
+export const mergeChainsList = (
+  existingChains?: string[],
+  incomingChains?: string[],
+  fallbackChain?: string,
+  extraChains?: string[]
+): string[] =>
+  sortAndDedupeChainSlugs([
+    ...(existingChains ?? []),
+    ...(incomingChains ?? []),
+    ...(extraChains ?? []),
+    fallbackChain ?? '',
+  ])
 
 export const mergeBalancesMaps = (
   mapA?: Record<string, PersistedBalanceSnapshot>,
@@ -52,8 +81,19 @@ export const mergeBalancesMaps = (
   singleB?: PersistedBalanceSnapshot | null,
   chainB?: string
 ): Record<string, PersistedBalanceSnapshot> => {
-  const out: Record<string, PersistedBalanceSnapshot> = { ...(mapA ?? {}) }
-  if (singleA && chainA) out[normalizeChainId(chainA)] = singleA
+  const out: Record<string, PersistedBalanceSnapshot> = {}
+  if (mapA) {
+    for (const [k, v] of Object.entries(mapA)) {
+      const cleanK = normalizeChainId(k)
+      const existing = out[cleanK]
+      if (!existing || Date.parse(v.checkedAt) >= Date.parse(existing.checkedAt)) out[cleanK] = v
+    }
+  }
+  if (singleA && chainA) {
+    const cleanA = normalizeChainId(chainA)
+    const existing = out[cleanA]
+    if (!existing || Date.parse(singleA.checkedAt) >= Date.parse(existing.checkedAt)) out[cleanA] = singleA
+  }
   if (mapB) {
     for (const [k, v] of Object.entries(mapB)) {
       const cleanK = normalizeChainId(k)
@@ -77,9 +117,14 @@ export const mergeChainTypesMaps = (
   contractTypeB?: 'EOA' | 'Contract',
   chainB?: string
 ): Record<string, 'EOA' | 'Contract'> => {
-  const out: Record<string, 'EOA' | 'Contract'> = { ...(typesA ?? {}) }
+  const out: Record<string, 'EOA' | 'Contract'> = {}
+  if (typesA) {
+    for (const [k, v] of Object.entries(typesA)) out[normalizeChainId(k)] = v
+  }
   if (contractTypeA && chainA) out[normalizeChainId(chainA)] = contractTypeA
-  if (typesB) Object.assign(out, typesB)
+  if (typesB) {
+    for (const [k, v] of Object.entries(typesB)) out[normalizeChainId(k)] = v
+  }
   if (contractTypeB && chainB) out[normalizeChainId(chainB)] = contractTypeB
   return out
 }
@@ -93,25 +138,33 @@ export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; count
     const normChain = normalizeChainId(w.chain)
     const key = getFamilyAddressKey(family, w.address)
     const existing = map.get(key)
+    const cleanedChains = sanitizeLegacyAutoExpandedChains(w.chains, normChain, w.balances, w.chainTypes)
 
     if (!existing) {
-      const chains = family === 'evm' ? (w.chains && w.chains.length > 0 ? mergeChainsList(w.chains, undefined, normChain) : getAllEvmChainSlugs()) : [normChain]
       const balances = mergeBalancesMaps(w.balances, undefined, w.balance, normChain)
+      const chainTypes = mergeChainTypesMaps(w.chainTypes)
+      const chains = family === 'evm'
+        ? mergeChainsList(cleanedChains, Object.keys(balances), normChain, Object.keys(chainTypes))
+        : [normChain]
       map.set(key, {
         ...w,
         chainFamily: family,
         chain: normChain,
         chains,
         balances,
+        ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
         addressType: inferBitcoinAddressType({ chainFamily: family, chain: normChain, address: w.address, addressType: w.addressType }),
       })
     } else {
       mergedDuplicatesCount += 1
-      const mergedChains = mergeChainsList(existing.chains, w.chains, normChain)
       const mergedBalances = mergeBalancesMaps(existing.balances, w.balances, existing.balance, existing.chain, w.balance, normChain)
+      const mergedChainTypes = mergeChainTypesMaps(existing.chainTypes, w.chainTypes)
+      const mergedChains = mergeChainsList(existing.chains, cleanedChains, normChain, [
+        ...Object.keys(mergedBalances),
+        ...Object.keys(mergedChainTypes),
+      ])
       const mergedNotes = mergeNotes(existing.notes, w.notes)
       const mergedTags = mergeTags(existing.tags, w.tags)
-      const mergedChainTypes = mergeChainTypesMaps(existing.chainTypes, w.chainTypes)
 
       map.set(key, {
         ...existing,
@@ -145,11 +198,14 @@ export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged
     const normChain = normalizeChainId(t.chain)
     const key = getFamilyAddressKey(family, t.address)
     const existing = map.get(key)
+    const cleanedChains = sanitizeLegacyAutoExpandedChains(t.chains, normChain, t.balances, t.chainTypes)
 
     if (!existing) {
-      const chains = family === 'evm' ? (t.chains && t.chains.length > 0 ? mergeChainsList(t.chains, undefined, normChain) : getAllEvmChainSlugs()) : [normChain]
       const balances = mergeBalancesMaps(t.balances, undefined, t.balance, normChain)
       const chainTypes = mergeChainTypesMaps(t.chainTypes, undefined, t.contractType, normChain)
+      const chains = family === 'evm'
+        ? mergeChainsList(cleanedChains, Object.keys(balances), normChain, Object.keys(chainTypes))
+        : [normChain]
       map.set(key, {
         ...t,
         chainFamily: family,
@@ -161,11 +217,14 @@ export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged
       })
     } else {
       mergedDuplicatesCount += 1
-      const mergedChains = mergeChainsList(existing.chains, t.chains, normChain)
       const mergedBalances = mergeBalancesMaps(existing.balances, t.balances, existing.balance, existing.chain, t.balance, normChain)
+      const mergedChainTypes = mergeChainTypesMaps(existing.chainTypes, t.chainTypes, existing.contractType, existing.chain, t.contractType, normChain)
+      const mergedChains = mergeChainsList(existing.chains, cleanedChains, normChain, [
+        ...Object.keys(mergedBalances),
+        ...Object.keys(mergedChainTypes),
+      ])
       const mergedNotes = mergeNotes(existing.note, t.note)
       const mergedTags = mergeTags(existing.tags, t.tags)
-      const mergedChainTypes = mergeChainTypesMaps(existing.chainTypes, t.chainTypes, existing.contractType, existing.chain, t.contractType, normChain)
 
       map.set(key, {
         ...existing,
