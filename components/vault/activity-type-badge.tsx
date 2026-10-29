@@ -1,9 +1,15 @@
-// components/vault/activity-type-badge.tsx — Address Type badge (EOA vs Contract via eth_getCode), Known Labels chip, and manual Check Type button
+// components/vault/activity-type-badge.tsx — Shared Address Type badge (EOA, Contract + EIP-1167/ERC-4337/Safe sub-label, Bitcoin Address + Multisig) and manual Check type button
 'use client'
 
-import { useState } from 'react'
-import { CheckCircle2, Cpu, HelpCircle, Loader2, User } from 'lucide-react'
-import { fetchAddressType, getCachedAddressType, type AddressTypeResult } from '@/lib/address-type-cache'
+import { useEffect, useState } from 'react'
+import { CheckCircle2, Cpu, HelpCircle, Loader2, Shield, User } from 'lucide-react'
+import {
+  type AddressClassification,
+  classify,
+  getCachedAddressClassification,
+  subscribeAddressTypes,
+} from '@/lib/address-type'
+import { type AddressTypeResult } from '@/lib/address-type-cache'
 import { detectContractWalletPattern, getKnownAddressLabel } from '@/lib/known-labels'
 
 interface ActivityTypeBadgeProps {
@@ -12,7 +18,7 @@ interface ActivityTypeBadgeProps {
   contractType?: AddressTypeResult | null
   userAddressBookMap?: Record<string, string>
   verifiedContractName?: string | null
-  onTypeDetected?: (type: AddressTypeResult) => void
+  onTypeDetected?: (type: AddressTypeResult, classification?: AddressClassification) => void
   compact?: boolean
 }
 
@@ -26,30 +32,35 @@ export const ActivityTypeBadge = ({
   compact = false,
 }: ActivityTypeBadgeProps): React.ReactElement | null => {
   const [loading, setLoading] = useState<boolean>(false)
-  const cachedType = getCachedAddressType(chain, address)
-  const [localType, setLocalType] = useState<AddressTypeResult | null>(contractType ?? cachedType)
+  const [, setVersion] = useState<number>(0)
 
-  const resolvedType = localType ?? cachedType
+  useEffect(() => {
+    return subscribeAddressTypes(() => setVersion((v) => v + 1))
+  }, [])
+
+  const cached = getCachedAddressClassification(address, chain)
   const known = getKnownAddressLabel(address, userAddressBookMap)
-  const contractPattern = detectContractWalletPattern(verifiedContractName)
+  const fallbackSubLabel = detectContractWalletPattern(verifiedContractName)
+
+  const effectiveKind: 'EOA' | 'Contract' | 'Address' | null =
+    cached?.kind ?? (contractType === 'contract' ? 'Contract' : contractType === 'eoa' ? 'EOA' : null)
+  const effectiveSubLabel = cached?.subLabel ?? fallbackSubLabel
 
   const handleCheck = async (e: React.MouseEvent): Promise<void> => {
     e.stopPropagation()
     e.preventDefault()
-    if (loading) return
+    if (loading || !address.trim()) return
     setLoading(true)
     try {
-      const type = await fetchAddressType(chain, address)
-      setLocalType(type)
-      onTypeDetected?.(type)
+      const res = await classify(address, chain, { bypassCache: true })
+      onTypeDetected?.(res.kind === 'Contract' ? 'contract' : 'eoa', res)
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="inline-flex items-center gap-1.5 flex-wrap">
-      {/* Known label chip */}
+    <div className="inline-flex items-center gap-1 flex-wrap">
       {known && (
         <span
           title={known.category === 'precompile' ? 'EVM Precompiled contract' : known.label}
@@ -59,24 +70,39 @@ export const ActivityTypeBadge = ({
         </span>
       )}
 
-      {/* Contract wallet pattern detection */}
-      {contractPattern && (
-        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-          <CheckCircle2 className="w-2.5 h-2.5" />
-          <span>{contractPattern}</span>
-        </span>
-      )}
-
-      {/* Resolved EOA vs Contract badge */}
-      {resolvedType === 'contract' ? (
-        <span
-          title="Contract account (contains bytecode)"
-          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-violet-500/15 text-violet-300 border border-violet-500/30"
-        >
-          <Cpu className="w-2.5 h-2.5" />
-          <span>Contract</span>
-        </span>
-      ) : resolvedType === 'eoa' ? (
+      {effectiveKind === 'Contract' ? (
+        <>
+          <span
+            title={`Contract account on ${chain}${effectiveSubLabel ? ` (${effectiveSubLabel})` : ''}`}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-violet-500/15 text-violet-300 border border-violet-500/30"
+          >
+            <Cpu className="w-2.5 h-2.5" />
+            <span>Contract</span>
+          </span>
+          {effectiveSubLabel && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              <CheckCircle2 className="w-2.5 h-2.5" />
+              <span>{effectiveSubLabel}</span>
+            </span>
+          )}
+        </>
+      ) : effectiveKind === 'Address' ? (
+        <>
+          <span
+            title={`UTXO / Native Address on ${chain}${effectiveSubLabel ? ` (${effectiveSubLabel})` : ''}`}
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30"
+          >
+            <Shield className="w-2.5 h-2.5" />
+            <span>Address</span>
+          </span>
+          {effectiveSubLabel && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+              <CheckCircle2 className="w-2.5 h-2.5" />
+              <span>{effectiveSubLabel}</span>
+            </span>
+          )}
+        </>
+      ) : effectiveKind === 'EOA' ? (
         <span
           title="Externally Owned Account (private key controlled)"
           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-sky-500/15 text-sky-300 border border-sky-500/30"
@@ -87,9 +113,9 @@ export const ActivityTypeBadge = ({
       ) : (
         <button
           type="button"
-          onClick={handleCheck}
+          onClick={(e) => void handleCheck(e)}
           disabled={loading}
-          title="Query eth_getCode to verify if address is EOA or Contract"
+          title="Manual address classification check (eth_getCode for EVM or Esplora script inspection for Bitcoin)"
           className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 hover:text-slate-200 bg-slate-800/80 hover:bg-slate-800 border border-slate-700 cursor-pointer transition-colors"
         >
           {loading ? (
@@ -97,7 +123,7 @@ export const ActivityTypeBadge = ({
           ) : (
             <HelpCircle className="w-2.5 h-2.5 text-slate-500" />
           )}
-          {!compact && <span>Check type</span>}
+          <span>{compact ? 'Check type' : 'Check type'}</span>
         </button>
       )}
     </div>

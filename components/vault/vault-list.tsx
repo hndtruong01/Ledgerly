@@ -14,9 +14,11 @@ import { type ChainFilterOption, VaultListPagination, VaultListToolbar } from '@
 import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, fetchAddressBalanceQueued, filterAndSortWalletRows, hasPositiveBalance, persistedSnapshotToRowBalance, type RowBalanceState, type SecretStateFilter, type UnifiedWalletRow, type WalletTypeFilter } from '@/components/vault/wallet-balance-types'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
 import { MAX_WATCHLIST_WALLETS, WatchlistRefreshBar, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
+import { classifyBatch, subscribeAddressTypes } from '@/lib/address-type'
 import { downloadVaultBackupFile } from '@/lib/backup'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { BITCOIN_DEFAULT_PATHS, deriveBitcoinFromMnemonic } from '@/lib/btc'
+import { deriveAptosAccount, deriveTonAccount } from '@/lib/chains/ed25519-family'
 import { getAllRegistryChains, getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { deriveSolanaFromMnemonic } from '@/lib/chains/solana'
 import { deriveTronFromMnemonic } from '@/lib/chains/tron'
@@ -35,24 +37,25 @@ export const VaultList = (): React.ReactElement => {
   const addWallet = useWalletStore((s) => s.addWallet), updateWalletLabel = useWalletStore((s) => s.updateWalletLabel)
   const updateAddressBalance = useWalletStore((s) => s.updateAddressBalance), softDeleteBulk = useWalletStore((s) => s.softDeleteBulk)
   const restoreSoftDeletedBulk = useWalletStore((s) => s.restoreSoftDeletedBulk), toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
-  const markBackupExported = useWalletStore((s) => s.markBackupExported), setWalletVerifiedRestore = useWalletStore((s) => s.setWalletVerifiedRestore)
-  const revealSecret = useWalletStore((s) => s.revealSecret)
+  const markBackupExported = useWalletStore((s) => s.markBackupExported), setWalletVerifiedRestore = useWalletStore((s) => s.setWalletVerifiedRestore), revealSecret = useWalletStore((s) => s.revealSecret)
 
   const [initUrl] = useState(() => parseUrlStateForPage('wallets', typeof window !== 'undefined' ? window.location.search : '').state)
   const [viewMode, setViewMode] = useState<'all' | 'watchlist'>(() => (initUrl.filter === 'tracked' ? 'watchlist' : 'all')), [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [searchQuery, setSearchQuery] = useState<string>(() => initUrl.q), [chainFilter, setChainFilter] = useState<string>(() => initUrl.chain)
   const [typeFilter, setTypeFilter] = useState<WalletTypeFilter>(() => initUrl.type), [secretStateFilter, setSecretStateFilter] = useState<SecretStateFilter>('all')
   const [batchFilter, setBatchFilter] = useState<string>(() => initUrl.batch), [statusFilter, setStatusFilter] = useState<BalanceFilterStatus>(() => initUrl.filter)
-  const [sortBy, setSortBy] = useState<BalanceSortField>(() => initUrl.sort), [page, setPage] = useState<number>(() => initUrl.page)
+  const [sortBy, setSortBy] = useState<BalanceSortField>(() => initUrl.sort), [page, setPage] = useState<number>(() => initUrl.page), [typeTick, setTypeTick] = useState<number>(0)
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set()), [activeReveal, setActiveReveal] = useState<{ rowKey: string; secret: string } | null>(null)
   const [copyNoticeRowKey, setCopyNoticeRowKey] = useState<string | null>(null), [checkAllChainsRow, setCheckAllChainsRow] = useState<UnifiedWalletRow | null>(null)
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [hourlyQuotaLeft, setHourlyQuotaLeft] = useState<number>(() => getHourlyChecksRemaining())
-  const [isRefreshingBatch, setIsRefreshingBatch] = useState<boolean>(false), [isRefreshingWatchlist, setIsRefreshingWatchlist] = useState<boolean>(false)
+  const [isRefreshingBatch, setIsRefreshingBatch] = useState<boolean>(false), [isRefreshingWatchlist, setIsRefreshingWatchlist] = useState<boolean>(false), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
   const [watchlistSummary, setWatchlistSummary] = useState<WatchlistRefreshSummary | null>(null), [cooldownSec, setCooldownSec] = useState<number>(() => getWatchlistCooldownRemainingSec())
   const [addDialogOpen, setAddDialogOpen] = useState<boolean>(false), [importKeyOpen, setImportKeyOpen] = useState<boolean>(false), [uploadSecretsOpen, setUploadSecretsOpen] = useState<boolean>(false)
   const [importKeyMode, setImportKeyMode] = useState<ImportKeyDialogMode>('evm'), [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false)
   const [undoState, setUndoState] = useState<{ snapshot: SoftDeletedWalletBatch; count: number; secondsLeft: number } | null>(null)
   const cancelWatchlistRef = useRef<boolean>(false)
+
+  useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
 
   const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'wallets'>) => {
     const s = parsed.state
@@ -106,7 +109,7 @@ export const VaultList = (): React.ReactElement => {
   }, [allRows, balances])
 
   const baseRows = viewMode === 'watchlist' ? trackedRows : allRows
-  const filteredAndSortedRows = useMemo(() => filterAndSortWalletRows({ rows: baseRows, searchQuery, chainFilter, typeFilter, secretStateFilter, batchFilter, statusFilter, sortBy, resolvedBalances, customChains }), [baseRows, searchQuery, chainFilter, typeFilter, secretStateFilter, batchFilter, statusFilter, sortBy, resolvedBalances, customChains])
+  const filteredAndSortedRows = useMemo(() => { void typeTick; return filterAndSortWalletRows({ rows: baseRows, searchQuery, chainFilter, typeFilter, secretStateFilter, batchFilter, statusFilter, sortBy, resolvedBalances, customChains }) }, [baseRows, searchQuery, chainFilter, typeFilter, secretStateFilter, batchFilter, statusFilter, sortBy, resolvedBalances, customChains, typeTick])
   const totalPages = Math.max(1, Math.ceil(filteredAndSortedRows.length / PAGE_SIZE)), safePage = Math.min(page, totalPages)
   const pageRows = useMemo(() => filteredAndSortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filteredAndSortedRows, safePage])
   const allCurrentPageSelected = pageRows.length > 0 && pageRows.every((r) => selectedKeys.has(r.rowKey)), selectedRowObjects = useMemo(() => allRows.filter((r) => selectedKeys.has(r.rowKey)), [allRows, selectedKeys])
@@ -130,7 +133,14 @@ export const VaultList = (): React.ReactElement => {
   const handleToggleReveal = useCallback((row: UnifiedWalletRow): void => {
     setActiveReveal((prev) => {
       if (prev?.rowKey === row.rowKey || !row.walletId || !row.hasSecret) return null
-      const p = revealSecret(row.walletId), text = (row.chainFamily === 'bitcoin' && row.walletType === 'key' ? p?.wif : null) ?? p?.privateKey ?? p?.seedPhrase ?? p?.secret ?? null
+      const p = revealSecret(row.walletId), rawPhrase = (p?.seedPhrase ?? p?.secret ?? '').trim()
+      if (row.chain.toLowerCase() === 'aptos' && rawPhrase) {
+        try { const apt = deriveAptosAccount(rawPhrase, 0); return { rowKey: row.rowKey, secret: `${rawPhrase} | Aptos Key (AIP-80): ${apt.privateKeyExport}` } } catch { /* fallback */ }
+      }
+      if (row.chain.toLowerCase() === 'ton' && rawPhrase) {
+        try { const ton = deriveTonAccount(rawPhrase, 0, row.derivationPath.startsWith('ton-native') ? 'ton-native' : 'auto'); return { rowKey: row.rowKey, secret: `${rawPhrase} | ${ton.schemeLabel} · Key: ${ton.privateKeyExport}` } } catch { /* fallback */ }
+      }
+      const text = (row.chainFamily === 'bitcoin' && row.walletType === 'key' ? p?.wif : null) ?? p?.privateKey ?? p?.seedPhrase ?? p?.secret ?? null
       return text ? { rowKey: row.rowKey, secret: text } : null
     })
   }, [revealSecret])
@@ -145,14 +155,10 @@ export const VaultList = (): React.ReactElement => {
       const addrType = row.addressType ?? 'p2wpkh', derived = deriveBitcoinFromMnemonic(mnemonic, { addressType: addrType, pathTemplate: BITCOIN_DEFAULT_PATHS[addrType], index: nextIdx })
       await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'bitcoin', chainFamily: 'bitcoin', addressType: addrType, address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return
     }
-    if (row.chainFamily === 'solana') {
-      const derived = deriveSolanaFromMnemonic(mnemonic, { index: nextIdx })
-      await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'solana', chainFamily: 'solana', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return
-    }
-    if (row.chainFamily === 'tron') {
-      const derived = deriveTronFromMnemonic(mnemonic, { index: nextIdx })
-      await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'tron', chainFamily: 'tron', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return
-    }
+    if (row.chainFamily === 'solana') { const derived = deriveSolanaFromMnemonic(mnemonic, { index: nextIdx }); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'solana', chainFamily: 'solana', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return }
+    if (row.chainFamily === 'tron') { const derived = deriveTronFromMnemonic(mnemonic, { index: nextIdx }); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'tron', chainFamily: 'tron', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return }
+    if (row.chain.toLowerCase() === 'aptos') { const derived = deriveAptosAccount(mnemonic, nextIdx); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'aptos', chainFamily: 'ed25519', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return }
+    if (row.chain.toLowerCase() === 'ton') { const derived = deriveTonAccount(mnemonic, nextIdx, row.derivationPath.startsWith('ton-native') ? 'ton-native' : 'ton-bip39'); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'ton', chainFamily: 'ed25519', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return }
     const next = deriveNextIndexedWallet({ mnemonic, currentPath: row.derivationPath, existingPaths: siblingPaths })
     await addWallet({ label: formatCanonicalWalletLabel(basePrefix, batchId, next.index + 1), labelPrefix: basePrefix, batchId, index: next.index + 1, batchTag: basePrefix, chain: row.chain, chainFamily: 'evm', address: next.address, derivationPath: next.path, type: 'seed', seedPhrase: mnemonic })
   }, [revealSecret, wallets, addWallet])
@@ -166,6 +172,19 @@ export const VaultList = (): React.ReactElement => {
     if (nextState.snapshot) void updateAddressBalance({ id: row.walletId ?? row.trackedId, chain: checkChain, address: row.address, label: row.label, balance: nextState.snapshot })
     return nextState
   }, [customChains, tokens, rpcUrls, resolvedBalances, updateAddressBalance, includeTokens])
+
+  const handleCheckPageTypes = async (): Promise<void> => {
+    if (isCheckingTypes || pageRows.length === 0) return
+    setIsCheckingTypes(true)
+    try {
+      const byChain = new Map<string, string[]>()
+      for (const r of pageRows.slice(0, 25)) {
+        const c = chainFilter !== 'all' ? chainFilter : r.chain
+        byChain.set(c, [...(byChain.get(c) ?? []), r.address])
+      }
+      for (const [c, addrs] of byChain.entries()) await classifyBatch(addrs, c, 25)
+    } finally { setIsCheckingTypes(false) }
+  }
 
   const handleCheckSelected = async (): Promise<void> => {
     if (isRefreshingBatch || isRefreshingWatchlist || getWatchlistCooldownRemainingSec() > 0) return
@@ -214,6 +233,7 @@ export const VaultList = (): React.ReactElement => {
         typeFilter={typeFilter} onTypeFilterChange={(t) => { setTypeFilter(t); setPage(1) }} secretStateFilter={secretStateFilter} onSecretStateFilterChange={(s) => { setSecretStateFilter(s); setPage(1) }}
         batchFilter={batchFilter} batchTags={batchTags} onBatchFilterChange={(b) => { setBatchFilter(b); setPage(1) }} statusFilter={statusFilter}
         onStatusFilterChange={(f) => { setStatusFilter(f); if (f === 'tracked') setViewMode('watchlist'); else if (viewMode === 'watchlist') setViewMode('all'); setPage(1) }} sortBy={sortBy} onSortChange={(s) => { setSortBy(s); setPage(1) }} shareUrl={urlState.shareUrl}
+        isCheckingPageTypes={isCheckingTypes} onCheckPageTypes={() => void handleCheckPageTypes()}
         onSelectAllMatching={() => setSelectedKeys(new Set(filteredAndSortedRows.map((r) => r.rowKey)))}
         onSelectBatch={() => { const t = batchFilter !== 'all' ? batchFilter : batchTags[0]; if (!t) return; if (batchFilter === 'all') setBatchFilter(t); setSelectedKeys(new Set(baseRows.filter((r) => r.batchTag === t || r.batchId === t).map((r) => r.rowKey))) }}
         onClearSelection={() => setSelectedKeys(new Set())} onOpenDeleteSelected={() => setDeleteDialogOpen(true)} onCheckSelected={() => void handleCheckSelected()}

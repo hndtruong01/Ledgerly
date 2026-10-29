@@ -1,4 +1,4 @@
-// components/vault/batch-generator-results.tsx — Paginated 25-row Wordlist results table with registry chains, per-row chain selector, and Check all chains popover
+// components/vault/batch-generator-results.tsx — Paginated 25-row Wordlist results table with registry chains, per-row chain selector, address-type filter, and Check all chains popover
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -8,6 +8,7 @@ import { BatchGeneratorToolbar, MAX_GENERATE_CHECK_PER_CLICK, type BatchExportAc
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popover'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
+import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { downloadBatchCsv, downloadBatchTxt, filterBatchItemsByAddress, formatBatchClipboardText } from '@/lib/batch-export'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
@@ -19,8 +20,7 @@ import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from 
 import { saveWordlistWallets } from '@/store/wordlist-save'
 import type { ChainFamily } from '@/types/wallet'
 
-const IDLE_AUTO_CLEAR_MS = 5 * 60 * 1000
-const PAGE_SIZE = 25
+const IDLE_AUTO_CLEAR_MS = 5 * 60 * 1000, PAGE_SIZE = 25
 
 export interface BatchGeneratorResultsProps {
   items: GeneratedWalletResult[]; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
@@ -34,18 +34,20 @@ export const BatchGeneratorResults = ({
   const isUnlocked = useWalletStore((state) => state.isUnlocked), storedWallets = useWalletStore((state) => state.wallets)
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
 
-  const [fallbackBatchId] = useState<string>(() => createBatchId())
-  const resolvedBatchId = batchId || fallbackBatchId
+  const [fallbackBatchId] = useState<string>(() => createBatchId()), resolvedBatchId = batchId || fallbackBatchId
   const [selectedChain, setSelectedChain] = useState<string>('ethereum'), [showBalance, setShowBalance] = useState<boolean>(false), [includeTokens, setIncludeTokens] = useState<boolean>(false)
-  const [searchQuery, setSearchQuery] = useState<string>(''), [pendingExportAction, setPendingExportAction] = useState<BatchExportAction | null>(null)
+  const [searchQuery, setSearchQuery] = useState<string>(''), [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all'), [typeTick, setTypeTick] = useState<number>(0)
+  const [pendingExportAction, setPendingExportAction] = useState<BatchExportAction | null>(null)
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set()), [deletedIndices, setDeletedIndices] = useState<Set<number>>(new Set()), [savedIndices, setSavedIndices] = useState<Set<number>>(new Set())
   const [revealedIndex, setRevealedIndex] = useState<number | null>(null), [copiedId, setCopiedId] = useState<number | 'all' | null>(null)
-  const [checkAllItem, setCheckAllItem] = useState<GeneratedWalletResult | null>(null)
-  const [toastState, setToastState] = useState<{ text: string; isError?: boolean } | null>(null), [currentPage, setCurrentPage] = useState<number>(1)
-  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBalances, setIsCheckingBalances] = useState<boolean>(false)
+  const [checkAllItem, setCheckAllItem] = useState<GeneratedWalletResult | null>(null), [toastState, setToastState] = useState<{ text: string; isError?: boolean } | null>(null)
+  const [currentPage, setCurrentPage] = useState<number>(1), [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
+  const [isCheckingBalances, setIsCheckingBalances] = useState<boolean>(false), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
   const [hourlyRemaining, setHourlyRemaining] = useState<number>(() => getHourlyChecksRemaining()), [toolbarHeight, setToolbarHeight] = useState<number>(88)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
 
   const effectiveChain = chainFamily === 'evm' ? selectedChain : chainFamily
   const chains = useMemo(() => getEvmRegistryChains(customChains), [customChains]), chainMeta = useMemo(() => getChainRegistryEntry(effectiveChain, customChains), [effectiveChain, customChains])
@@ -95,7 +97,13 @@ export const BatchGeneratorResults = ({
     return next
   }, [visibleItems, balances, effectiveChain, rowKeyFor])
 
-  const filteredItems = useMemo(() => filterBatchItemsByAddress(visibleItems, searchQuery), [visibleItems, searchQuery])
+  const filteredItems = useMemo(() => {
+    void typeTick
+    const byAddr = filterBatchItemsByAddress(visibleItems, searchQuery)
+    if (typeFilter === 'all') return byAddr
+    return byAddr.filter((item) => matchesAddressTypeFilter(item.address, effectiveChain, typeFilter))
+  }, [visibleItems, searchQuery, typeFilter, effectiveChain, typeTick])
+
   const sortedItems = useMemo(() => [...filteredItems].sort((a, b) => {
     const aMatched = a.matchedTarget ? 1 : 0, bMatched = b.matchedTarget ? 1 : 0
     if (aMatched !== bMatched) return bMatched - aMatched
@@ -135,6 +143,13 @@ export const BatchGeneratorResults = ({
     const rem = getHourlyChecksRemaining(); if (rem <= 0) { showToast('Hourly limit of 60 balance checks reached', true); return }
     const batch = ticked.slice(0, rem); setIsCheckingBalances(true); setShowBalance(true)
     try { await Promise.all(batch.map((item) => checkSingleAddress(item, false, effectiveChain))); setHourlyRemaining(getHourlyChecksRemaining()); showToast(`Checked ${batch.length} address(es) on ${effectiveChainName}`) } finally { setIsCheckingBalances(false) }
+  }
+
+  const handleCheckPageTypes = async (): Promise<void> => {
+    if (isCheckingTypes || pageItems.length === 0) return
+    setIsCheckingTypes(true)
+    try { await classifyBatch(pageItems.map((i) => i.address), effectiveChain, 25) }
+    finally { setIsCheckingTypes(false) }
   }
 
   const persistRowsBulkToVault = useCallback(async (rows: GeneratedWalletResult[]): Promise<{ savedNow: number; skipped: number }> => {
@@ -198,6 +213,7 @@ export const BatchGeneratorResults = ({
           selectedCount={selectedIndices.size} unsavedSelectedCount={unsavedSelectedCount} savedRowCount={savedRowCount} showBalance={showBalance} searchQuery={searchQuery} selectedChain={selectedChain} chains={chains}
           includeTokens={includeTokens} hasActiveReveal={revealedIndex !== null} copiedId={copiedId} isUnlocked={isUnlocked} isGeneratorRunning={isGeneratorRunning}
           isCheckingBalances={isCheckingBalances} hourlyRemaining={hourlyRemaining} pendingExportAction={pendingExportAction}
+          typeFilter={typeFilter} isCheckingTypes={isCheckingTypes} onChangeTypeFilter={(f) => { setTypeFilter(f); setCurrentPage(1) }} onCheckPageTypes={() => void handleCheckPageTypes()}
           onToggleShowBalance={setShowBalance} onChangeSearchQuery={(q) => { setSearchQuery(q); setCurrentPage(1) }}
           onSelectFirstN={handleSelectFirstN} onSelectVisible={handleSelectVisible} onInvertSelection={handleInvertSelection}
           onSelectChain={(c) => { setSelectedChain(c); setRevealedIndex(null) }} onToggleIncludeTokens={setIncludeTokens}

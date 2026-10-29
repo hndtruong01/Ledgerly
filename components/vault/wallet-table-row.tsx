@@ -8,7 +8,7 @@ import { classifyWalletBalance, hasPositiveBalance, persistedSnapshotToRowBalanc
 import { WalletChainChips } from '@/components/vault/wallet-chain-chips'
 import { WalletTableRowMenu } from '@/components/vault/wallet-table-row-menu'
 import { getChainRegistryEntry } from '@/lib/chains/registry'
-import { checkAddressContractTypeOnChain } from '@/lib/rpc'
+import { classify } from '@/lib/address-type'
 import { useWalletStore } from '@/store/wallets'
 import type { ChainConfig } from '@/types/wallet'
 
@@ -61,7 +61,26 @@ export const WalletTableRow = ({
   const editableId = row.walletId ?? row.trackedId
   const needsBackupBadge = row.hasSecret && !row.exportedAt
   const explorerUrl = entry.explorer.address(row.address)
-  const secretKeyLabel = row.walletType === 'key' ? (row.chainFamily === 'bitcoin' ? 'WIF' : row.chainFamily === 'solana' ? 'Base58 Key' : 'Key') : 'Seed'
+  const secretKeyLabel =
+    row.chain === 'aptos'
+      ? 'Aptos AIP-80 Key / Seed'
+      : row.chain === 'ton'
+        ? row.derivationPath.includes('ton-native')
+          ? 'TON Native Seed / Key'
+          : 'TON BIP-39 Seed / Key'
+        : row.walletType === 'key'
+          ? row.chainFamily === 'bitcoin'
+            ? 'WIF'
+            : row.chainFamily === 'solana'
+              ? 'Base58 Key'
+              : 'Key'
+          : 'Seed'
+  const tonSchemeBadge =
+    row.chain === 'ton'
+      ? row.derivationPath.includes('ton-native')
+        ? 'TON Native (Tonkeeper)'
+        : "TON BIP-39 (Telegram m/44'/607'/0')"
+      : null
 
   const handleCopyAddress = async (): Promise<void> => {
     try {
@@ -84,8 +103,10 @@ export const WalletTableRow = ({
   const handleCheckType = async (chainId: string): Promise<void> => {
     setIsCheckingType(true)
     try {
-      const contractType = await checkAddressContractTypeOnChain({ address: row.address, chain: chainId, userRpcMap: rpcUrls })
-      setWalletChainType({ address: row.address, chainFamily: row.chainFamily, chain: chainId, contractType })
+      const res = await classify(row.address, chainId, { userRpcMap: rpcUrls, bypassCache: true })
+      if (res.kind === 'Contract' || res.kind === 'EOA') {
+        setWalletChainType({ address: row.address, chainFamily: row.chainFamily, chain: chainId, contractType: res.kind })
+      }
     } finally {
       setIsCheckingType(false)
     }
@@ -110,6 +131,7 @@ export const WalletTableRow = ({
                 <span className="text-xs font-semibold text-slate-100 truncate max-w-[130px] sm:max-w-[160px]" title={row.label}>{row.label}</span>
                 {row.isTracked && <span title="Tracked in Watchlist"><BookmarkCheck className="w-3 h-3 text-emerald-400 shrink-0" /></span>}
                 {isFunded && <span className="px-1 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
+                {tonSchemeBadge && <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 shrink-0">{tonSchemeBadge}</span>}
                 {needsBackupBadge && <span title="Secret stored locally without a backup export" className="px-1.5 py-0.2 text-[9px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/50 shrink-0">Not backed up</span>}
                 {row.verifiedRestore && <span title="Restore verified by user" className="inline-flex items-center gap-0.5 px-1 py-0.2 text-[9px] font-mono uppercase rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shrink-0"><ShieldCheck className="w-2.5 h-2.5" /><span>Verified</span></span>}
                 {editableId && <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="text-slate-500 hover:text-slate-300 cursor-pointer shrink-0" title="Edit label"><Edit3 className="w-3 h-3" /></button>}

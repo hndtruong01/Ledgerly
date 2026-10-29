@@ -1,4 +1,4 @@
-// components/vault/vanity-results-list.tsx — Discovered Matches table with registry chains, per-row chain selector, Check all chains, and sync status
+// components/vault/vanity-results-list.tsx — Discovered Matches table with registry chains, per-row chain selector, Check all chains, address-type filter, and sync status
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -8,6 +8,7 @@ import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popov
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
+import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
@@ -34,11 +35,14 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()), [revealedId, setRevealedId] = useState<string | null>(null)
   const [checkAllItem, setCheckAllItem] = useState<VanityMatchEntry | null>(null), [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
   const [chain, setChain] = useState<string>('ethereum'), [includeTokens, setIncludeTokens] = useState<boolean>(false)
-  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false)
+  const [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all'), [typeTick, setTypeTick] = useState<number>(0)
+  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
   const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining()), [statusNote, setStatusNote] = useState<string | null>(null)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [toolbarHeight, setToolbarHeight] = useState<number>(64)
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
+
+  useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
 
   useEffect(() => {
     const el = toolbarRef.current; if (!el) return
@@ -54,33 +58,21 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
   const resolvedBalances = useMemo(() => {
     const next: Record<string, RowBalanceState> = { ...balances }
     for (const r of results) {
-      const rk = rowKeyFor(r.address)
-      if (!next[rk]) {
-        const cached = getCachedWalletBalance(chain, r.address)
-        if (cached) {
-          next[rk] = {
-            eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK',
-            errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt,
-            isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber,
-          }
-        }
-      }
+      const rk = rowKeyFor(r.address), cached = !next[rk] ? getCachedWalletBalance(chain, r.address) : null
+      if (cached) next[rk] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber }
     }
     return next
   }, [results, balances, chain, rowKeyFor])
 
-  const sortedResults = useMemo(() => [...results].sort((a, b) => (hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0) - (hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0)), [results, resolvedBalances, rowKeyFor])
+  const sortedResults = useMemo(() => {
+    void typeTick
+    const list = typeFilter === 'all' ? results : results.filter((r) => matchesAddressTypeFilter(r.address, chain, typeFilter))
+    return [...list].sort((a, b) => (hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0) - (hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0))
+  }, [results, resolvedBalances, rowKeyFor, typeFilter, chain, typeTick])
 
   const executeCheckAddress = useCallback(async (item: VanityMatchEntry, bypassCache: boolean, targetChain?: string): Promise<void> => {
     const checkChain = normalizeChainSlug(targetChain ?? chain), rk = rowKeyFor(item.address, checkChain)
-    setBalances((prev) => ({
-      ...prev,
-      [rk]: {
-        eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null, status: prev[rk]?.status ?? 'Not checked',
-        isRefreshing: true, errorTooltip: 'Checking via hardened RPC queue...', updatedAt: prev[rk]?.updatedAt ?? null,
-        isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null,
-      },
-    }))
+    setBalances((prev) => ({ ...prev, [rk]: { eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null, status: prev[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking via hardened RPC queue...', updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null } }))
     const nextState = await fetchAddressBalanceQueued({ address: item.address, chain: checkChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
     setBalances((prev) => ({ ...prev, [rk]: nextState }))
     setRemainingChecks(getHourlyChecksRemaining())
@@ -103,10 +95,16 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
     try { await Promise.all(picked.slice(0, rem).map((item) => executeCheckAddress(item, false, chain))) } finally { setIsCheckingBatch(false) }
   }
 
+  const handleCheckPageTypes = async (): Promise<void> => {
+    if (isCheckingTypes || sortedResults.length === 0) return
+    setIsCheckingTypes(true)
+    try { await classifyBatch(sortedResults.slice(0, 25).map((r) => r.address), chain, 25) }
+    finally { setIsCheckingTypes(false) }
+  }
+
   const handleSaveSelected = async (addToWatchlist: boolean): Promise<void> => {
     const picked = sortedResults.filter((r) => selectedIds.has(r.id)); if (picked.length === 0) return
-    const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Vanity'
-    const batchId = createBatchId()
+    const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Vanity', batchId = createBatchId()
     let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - trackedAddresses.filter((t) => t.tracked).length), trackedAdded = 0
     const bulkItems: BulkWalletSaveItem[] = []
     try {
@@ -114,50 +112,33 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
         const item = picked[i], snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
         if (!item.privateKey?.trim()) throw new Error('Refusing to save vanity match: Private key is missing')
         const patternBatchTag = (item.matchedLabel?.trim() || item.matchedPattern || cleanPrefix).slice(0, 30)
-        const itemPrefix = item.matchedLabel?.trim() || cleanPrefix
-        const canonicalLabel = formatCanonicalWalletLabel(itemPrefix, batchId, i + 1)
-        const created = await addWallet({
-          label: canonicalLabel, labelPrefix: itemPrefix, batchId, index: i + 1, batchTag: patternBatchTag,
-          chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap, skipRemoteSync: true,
-        })
+        const itemPrefix = item.matchedLabel?.trim() || cleanPrefix, canonicalLabel = formatCanonicalWalletLabel(itemPrefix, batchId, i + 1)
+        const created = await addWallet({ label: canonicalLabel, labelPrefix: itemPrefix, batchId, index: i + 1, batchTag: patternBatchTag, chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap, skipRemoteSync: true })
         let shouldTrack = false
         if (addToWatchlist && slotsLeft > 0) {
           slotsLeft -= 1; trackedAdded += 1; shouldTrack = true
           toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id })
         }
-        bulkItems.push({
-          id: created.id, label: created.label, chain, family: 'evm', address: item.address,
-          batchId, tracked: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1',
-        })
+        bulkItems.push({ id: created.id, label: created.label, chain, family: 'evm', address: item.address, batchId, tracked: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1' })
       }
       await saveWalletsChunkedBulk(bulkItems, setBulkProgress)
       setStatusNote(addToWatchlist ? `Saved ${picked.length} & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s)`)
-    } catch (err: unknown) {
-      setStatusNote(err instanceof Error ? err.message : 'Failed to save vanity wallet')
-    }
+    } catch (err: unknown) { setStatusNote(err instanceof Error ? err.message : 'Failed to save vanity wallet') }
     setTimeout(() => setStatusNote(null), 3500)
   }
 
   if (results.length === 0) return null
-  const top20 = sortedResults.slice(0, MAX_CHECK_PER_CLICK)
-  const allTopSelected = top20.length > 0 && top20.every((r) => selectedIds.has(r.id))
+  const top20 = sortedResults.slice(0, MAX_CHECK_PER_CLICK), allTopSelected = top20.length > 0 && top20.every((r) => selectedIds.has(r.id))
   const stickyHeaderStyle = { top: 'calc(3.5rem + var(--vanity-toolbar-h, 64px))' }
 
   return (
     <section style={{ ['--vanity-toolbar-h' as string]: `${toolbarHeight}px` }} className="border border-slate-800 bg-slate-900/60 rounded-lg">
       {bulkProgress && <div className="p-3 border-b border-slate-800"><BulkSaveProgressBar progress={bulkProgress} label="Vanity Bulk Save" /></div>}
-      {checkAllItem && (
-        <CheckAllChainsPopover
-          address={checkAllItem.address}
-          label={`Vanity ${checkAllItem.matchedPattern}`}
-          onClose={() => setCheckAllItem(null)}
-          onCompleted={() => setRemainingChecks(getHourlyChecksRemaining())}
-        />
-      )}
+      {checkAllItem && <CheckAllChainsPopover address={checkAllItem.address} label={`Vanity ${checkAllItem.matchedPattern}`} onClose={() => setCheckAllItem(null)} onCompleted={() => setRemainingChecks(getHourlyChecksRemaining())} />}
       <div ref={toolbarRef} className="sm:sticky sm:top-14 z-20 flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4 bg-slate-950 border-b border-slate-700 rounded-t-lg">
         <div className="flex flex-wrap items-center gap-2.5">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <h3 className="text-sm font-semibold text-slate-100">Discovered Matches ({results.length})</h3>
+          <h3 className="text-sm font-semibold text-slate-100">Discovered Matches ({sortedResults.length}/{results.length})</h3>
           <span className="px-2 py-0.5 text-[11px] font-mono rounded bg-slate-900 border border-slate-800 text-slate-300 tabular-nums">
             Hourly checks left: <strong className={remainingChecks > 0 ? 'text-sky-300' : 'text-rose-400'}>{remainingChecks}/60</strong>
           </span>
@@ -168,6 +149,16 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
           <select value={chain} onChange={(e) => setChain(e.target.value)} className="min-h-[44px] sm:min-h-0 px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
             {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
           </select>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AddressTypeFilterOption)} aria-label="Filter vanity matches by address type" className="min-h-[44px] sm:min-h-0 px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
+            <option value="all">Type: All</option>
+            <option value="eoa">EOA only</option>
+            <option value="contract">Contract only</option>
+            <option value="btc-address">Address (BTC)</option>
+            <option value="unknown">Unknown</option>
+          </select>
+          <button type="button" disabled={isCheckingTypes || sortedResults.length === 0} onClick={() => void handleCheckPageTypes()} title="Batch classify visible addresses (max 25 per click)" className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-slate-900 border border-sky-500/40 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer">
+            <RefreshCw className={`w-3 h-3 text-sky-400 ${isCheckingTypes ? 'animate-spin' : ''}`} /><span>Check types (max 25)</span>
+          </button>
           <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
             <input type="checkbox" checked={includeTokens} onChange={(e) => setIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
             <span>Include tokens</span>

@@ -1,25 +1,22 @@
-// components/vault/wallet-balance-types.ts — Unified wallet & balance row types (EVM, Bitcoin, Solana, Tron), persisted snapshot converter, and deduplicated queued fetcher
+// components/vault/wallet-balance-types.ts — Unified wallet & balance row types (EVM, Bitcoin, Solana, Tron, Aptos, TON), persisted snapshot converter, and deduplicated queued fetcher
+import { getCachedAddressClassification, matchesAddressTypeFilter } from '@/lib/address-type'
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
 import { getChainRegistryEntry } from '@/lib/chains/registry'
 import { inferBitcoinAddressType, inferChainFamily, migrateWalletChainSlug, pickNewerBalanceSnapshot } from '@/lib/wallet-store-helpers'
 import { getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
-import type { BitcoinAddressType, ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, RowBalanceState, SecretStorageState, ShortBalanceStatus, TrackedAddress, UnifiedWalletRow, Wallet } from '@/types/wallet'
+import type { ChainConfig, ChainFamily, PersistedBalanceSnapshot, RowBalanceState, SecretStorageState, ShortBalanceStatus, TrackedAddress, UnifiedWalletRow, Wallet } from '@/types/wallet'
 import { hasPositiveBalance } from '@/types/wallet'
 
-export { fetchAddressBalanceQueued }
-
+export { fetchAddressBalanceQueued, hasPositiveBalance }
 export type { RowBalanceState, ShortBalanceStatus, UnifiedWalletRow }
-export { hasPositiveBalance }
 
 export type BalanceFilterStatus = 'all' | 'funded' | 'zero' | 'empty' | 'not-checked' | 'unchecked' | 'errors' | 'tracked'
 export type BalanceSortField = 'default' | 'newest' | 'oldest' | 'label' | 'balance' | 'eth_desc' | 'eth_asc' | 'usdt_desc' | 'usdc_desc'
-export type WalletTypeFilter = 'all' | 'seed' | 'key' | 'watch'
+export type WalletTypeFilter = 'all' | 'seed' | 'key' | 'watch' | 'eoa' | 'contract' | 'btc-address' | 'unknown'
 export type SecretStateFilter = 'all' | SecretStorageState
 
 export const persistedSnapshotToRowBalance = (snap: PersistedBalanceSnapshot, chainSlug?: string): RowBalanceState => {
-  const eth = typeof snap.eth === 'string' ? snap.eth : snap.eth.formatted
-  const usdt = typeof snap.usdt === 'string' ? snap.usdt : snap.usdt.formatted
-  const usdc = typeof snap.usdc === 'string' ? snap.usdc : snap.usdc.formatted
+  const eth = typeof snap.eth === 'string' ? snap.eth : snap.eth.formatted, usdt = typeof snap.usdt === 'string' ? snap.usdt : snap.usdt.formatted, usdc = typeof snap.usdc === 'string' ? snap.usdc : snap.usdc.formatted
   const status: ShortBalanceStatus = snap.status === 'rate_limited' ? 'Rate limited' : snap.status === 'error' ? 'Offline' : 'OK'
   const symbol = snap.symbol ?? (chainSlug ? getChainRegistryEntry(chainSlug).symbol : undefined)
   return {
@@ -167,7 +164,22 @@ export const filterAndSortWalletRows = (params: {
   const normStatus = statusFilter === 'empty' ? 'zero' : statusFilter === 'unchecked' ? 'not-checked' : statusFilter
   const list = rows.filter((row) => {
     if (chainFilter !== 'all' && row.chain.toLowerCase() !== chainFilter.toLowerCase()) return false
-    if (typeFilter !== 'all' && row.walletType !== typeFilter) return false
+    if (typeFilter === 'seed' || typeFilter === 'key' || typeFilter === 'watch') {
+      if (row.walletType !== typeFilter) return false
+    } else if (typeFilter === 'eoa' || typeFilter === 'contract' || typeFilter === 'btc-address' || typeFilter === 'unknown') {
+      const targetChain = chainFilter !== 'all' ? chainFilter : row.chain
+      const cached = getCachedAddressClassification(row.address, targetChain)
+      const stored = row.chainTypes?.[targetChain]
+      if (typeFilter === 'unknown') {
+        if (cached !== null || stored) return false
+      } else if (typeFilter === 'eoa') {
+        if (cached?.kind !== 'EOA' && stored !== 'EOA') return false
+      } else if (typeFilter === 'contract') {
+        if (cached?.kind !== 'Contract' && stored !== 'Contract') return false
+      } else if (typeFilter === 'btc-address') {
+        if (cached?.kind !== 'Address' && row.chainFamily !== 'bitcoin') return false
+      } else if (!matchesAddressTypeFilter(row.address, targetChain, typeFilter)) return false
+    }
     if (secretStateFilter !== 'all' && row.secretState !== secretStateFilter) return false
     if (batchFilter !== 'all' && row.batchTag !== batchFilter && row.batchId !== batchFilter) return false
     if (q && !row.label.toLowerCase().includes(q) && !row.address.toLowerCase().includes(q) && !row.batchTag.toLowerCase().includes(q) && !(row.batchId?.toLowerCase().includes(q))) return false

@@ -1,7 +1,9 @@
-// components/vault/wallet-chain-chips.tsx — Chain chips colored by registry, active chain selection, and per-chain EOA/Contract type check
+// components/vault/wallet-chain-chips.tsx — Chain chips colored by registry, active chain selection, and per-chain EOA/Contract/Address type check
 'use client'
 
+import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle, HelpCircle, Loader2 } from 'lucide-react'
+import { getCachedAddressClassification, subscribeAddressTypes } from '@/lib/address-type'
 import { getChainRegistryEntry } from '@/lib/chains/registry'
 import type { ChainConfig, UnifiedWalletRow } from '@/types/wallet'
 
@@ -22,13 +24,23 @@ export const WalletChainChips = ({
   onSelectChain,
   onCheckType,
 }: WalletChainChipsProps): React.ReactElement => {
+  const [, setTick] = useState<number>(0)
+  useEffect(() => subscribeAddressTypes(() => setTick((t) => t + 1)), [])
+
   const isEvm = row.chainFamily === 'evm'
+  const isBitcoin = row.chainFamily === 'bitcoin'
   const chains = row.chains && row.chains.length > 0 ? row.chains : [row.chain]
 
-  // Detect mismatch if contractTypes contains both EOA and Contract
-  const typeValues = Object.values(row.chainTypes ?? {})
+  const cachedActive = getCachedAddressClassification(row.address, activeChain)
+  const storedType = row.chainTypes?.[activeChain]
+  const activeDisplay =
+    cachedActive?.displayLabel ??
+    (storedType ? storedType : null)
+
+  const typeValues = chains
+    .map((c) => getCachedAddressClassification(row.address, c)?.kind ?? row.chainTypes?.[c])
+    .filter(Boolean)
   const hasTypeMismatch = isEvm && typeValues.includes('Contract') && typeValues.includes('EOA')
-  const activeType = row.chainTypes?.[activeChain]
 
   return (
     <div className="flex flex-col gap-1 items-start min-w-0 max-w-full">
@@ -36,7 +48,8 @@ export const WalletChainChips = ({
         {chains.map((chainId) => {
           const entry = getChainRegistryEntry(chainId, evmChains)
           const isSelected = chainId === activeChain
-          const chainType = row.chainTypes?.[chainId]
+          const cached = getCachedAddressClassification(row.address, chainId)
+          const chainType = cached?.displayLabel ?? row.chainTypes?.[chainId]
           return (
             <button
               key={chainId}
@@ -59,9 +72,11 @@ export const WalletChainChips = ({
               {chainType && (
                 <span
                   className={`text-[8px] px-1 py-0.1 font-bold rounded ${
-                    chainType === 'Contract'
+                    chainType.startsWith('Contract')
                       ? 'bg-purple-950 text-purple-300 border border-purple-500/40'
-                      : 'bg-slate-900 text-slate-300'
+                      : chainType.startsWith('Address')
+                        ? 'bg-amber-950 text-amber-300 border border-amber-500/40'
+                        : 'bg-slate-900 text-slate-300'
                   }`}
                 >
                   {chainType}
@@ -73,22 +88,26 @@ export const WalletChainChips = ({
       </div>
 
       <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
-        {isEvm && (
+        {(isEvm || isBitcoin) && (
           <button
             type="button"
             disabled={isCheckingType}
             onClick={() => onCheckType(activeChain)}
-            title={`Run eth_getCode on ${activeChain} to verify EOA vs Contract`}
+            title={
+              isBitcoin
+                ? `Check ${activeChain} address type & multisig script via Esplora`
+                : `Run eth_getCode on ${activeChain} to verify EOA vs Contract (EIP-1167 / ERC-4337 / Safe)`
+            }
             className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 hover:text-sky-300 hover:border-slate-700 disabled:opacity-50 cursor-pointer"
           >
             {isCheckingType ? (
               <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-400" />
-            ) : activeType ? (
+            ) : activeDisplay ? (
               <CheckCircle className="w-2.5 h-2.5 text-emerald-400" />
             ) : (
               <HelpCircle className="w-2.5 h-2.5 text-slate-400" />
             )}
-            <span>{isCheckingType ? 'Checking...' : activeType ? `Type: ${activeType}` : 'Check Type'}</span>
+            <span>{isCheckingType ? 'Checking...' : activeDisplay ? `Type: ${activeDisplay}` : 'Check type'}</span>
           </button>
         )}
 

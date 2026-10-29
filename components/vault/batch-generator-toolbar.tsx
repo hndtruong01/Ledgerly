@@ -1,9 +1,10 @@
-// components/vault/batch-generator-toolbar.tsx — Sticky opaque action bar for Wordlist results (header text, address search, Select first N / visible / Invert, Show balance toggle, Check selected max 20, Save, Export with plaintext warning, Clear)
+// components/vault/batch-generator-toolbar.tsx — Sticky opaque action bar for Wordlist results (header text, address search, Select first N / visible / Invert, Show balance toggle, Check types, Check selected max 20, Save, Export, Clear)
 'use client'
 
 import React, { useState } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, Check, CheckCircle2, Copy, Download, EyeOff, PlusCircle, RefreshCw, Search, Trash2, X } from 'lucide-react'
+import type { AddressTypeFilterOption } from '@/lib/address-type'
 import { HOURLY_CHECK_CAP } from '@/lib/rpc'
 import type { BitcoinAddressType, ChainConfig, ChainFamily } from '@/types/wallet'
 
@@ -18,6 +19,8 @@ export interface BatchGeneratorToolbarProps {
   selectedChain: string; chains: ChainConfig[]; includeTokens: boolean; hasActiveReveal: boolean
   copiedId: number | 'all' | null; isUnlocked: boolean; isGeneratorRunning: boolean
   isCheckingBalances: boolean; hourlyRemaining: number; pendingExportAction: BatchExportAction | null
+  typeFilter?: AddressTypeFilterOption; isCheckingTypes?: boolean
+  onChangeTypeFilter?: (filter: AddressTypeFilterOption) => void; onCheckPageTypes?: () => void
   onToggleShowBalance: (checked: boolean) => void; onChangeSearchQuery: (query: string) => void
   onSelectFirstN: (n: number) => void; onSelectVisible: () => void; onInvertSelection: () => void
   onSelectChain: (chainId: string) => void; onToggleIncludeTokens: (checked: boolean) => void
@@ -33,6 +36,7 @@ export const BatchGeneratorToolbar = ({
   totalCount, totalGeneratedCount, filteredCount, selectedCount, unsavedSelectedCount, savedRowCount,
   showBalance, searchQuery, selectedChain, chains, includeTokens, hasActiveReveal, copiedId, isUnlocked,
   isGeneratorRunning, isCheckingBalances, hourlyRemaining, pendingExportAction,
+  typeFilter = 'all', isCheckingTypes = false, onChangeTypeFilter, onCheckPageTypes,
   onToggleShowBalance, onChangeSearchQuery, onSelectFirstN, onSelectVisible, onInvertSelection,
   onSelectChain, onToggleIncludeTokens, onCheckSelectedBalances, onHideActiveReveal,
   onRequestExport, onConfirmExportAll, onCancelExportAll, onSaveSelected, onClear,
@@ -42,13 +46,11 @@ export const BatchGeneratorToolbar = ({
   const checkBatchCount = Math.min(selectedCount, MAX_GENERATE_CHECK_PER_CLICK, hourlyRemaining)
   const checkDisabled = selectedCount === 0 || isGeneratorRunning || isCheckingBalances || hourlyRemaining <= 0
   const isBitcoin = chainFamily === 'bitcoin'
-
   const checkTooltip = selectedCount === 0 ? 'Tick rows to check' : isGeneratorRunning ? 'Stop generator before checking balances' : hourlyRemaining <= 0 ? 'Hourly cap of 60 balance checks reached' : `Check balances for ${checkBatchCount} ticked row(s) (max 20 per click, 1 quota per address)`
 
   const handleSelectFirstN = (): void => {
     const parsed = Math.max(1, Math.min(1000, parseInt(firstNInput, 10) || 1))
-    setFirstNInput(String(parsed))
-    onSelectFirstN(parsed)
+    setFirstNInput(String(parsed)); onSelectFirstN(parsed)
   }
 
   return (
@@ -95,22 +97,12 @@ export const BatchGeneratorToolbar = ({
           </div>
 
           <div className="inline-flex items-center rounded border border-slate-800 bg-slate-900 overflow-hidden min-h-[44px] sm:min-h-0">
-            <input
-              type="number" inputMode="numeric" min={1} max={1000} value={firstNInput} onChange={(e) => setFirstNInput(e.target.value)}
-              aria-label="Select first N count" className="w-16 sm:w-14 px-2 py-2 sm:py-1 text-xs font-mono bg-slate-950 text-slate-100 border-r border-slate-800 tabular-nums focus:outline-none"
-            />
-            <button type="button" onClick={handleSelectFirstN} className={`px-2.5 py-2 sm:py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
-              Select first N
-            </button>
+            <input type="number" inputMode="numeric" min={1} max={1000} value={firstNInput} onChange={(e) => setFirstNInput(e.target.value)} aria-label="Select first N count" className="w-16 sm:w-14 px-2 py-2 sm:py-1 text-xs font-mono bg-slate-950 text-slate-100 border-r border-slate-800 tabular-nums focus:outline-none" />
+            <button type="button" onClick={handleSelectFirstN} className={`px-2.5 py-2 sm:py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>Select first N</button>
           </div>
 
-          <button type="button" onClick={onSelectVisible} className={`px-2 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
-            Select visible ({filteredCount})
-          </button>
-
-          <button type="button" onClick={onInvertSelection} className={`px-2 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
-            Invert
-          </button>
+          <button type="button" onClick={onSelectVisible} className={`px-2 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>Select visible ({filteredCount})</button>
+          <button type="button" onClick={onInvertSelection} className={`px-2 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>Invert</button>
 
           <label className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
             <input type="checkbox" checked={showBalance} onChange={(e) => onToggleShowBalance(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
@@ -118,13 +110,27 @@ export const BatchGeneratorToolbar = ({
           </label>
 
           {isBitcoin ? (
-            <span className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-amber-300">
-              Bitcoin (BTC · Esplora)
-            </span>
+            <span className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-amber-300">Bitcoin (BTC · Esplora)</span>
           ) : (
             <select aria-label="Select chain for balance checks and saving" value={selectedChain} onChange={(e) => onSelectChain(e.target.value)} className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 cursor-pointer">
               {chains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
             </select>
+          )}
+
+          {onChangeTypeFilter && (
+            <select aria-label="Filter by address type" value={typeFilter} onChange={(e) => onChangeTypeFilter(e.target.value as AddressTypeFilterOption)} className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 cursor-pointer">
+              <option value="all">Type: All</option>
+              <option value="eoa">EOA only</option>
+              <option value="contract">Contract only</option>
+              <option value="btc-address">Address (BTC)</option>
+              <option value="unknown">Unknown</option>
+            </select>
+          )}
+          {onCheckPageTypes && (
+            <button type="button" disabled={isCheckingTypes || filteredCount === 0} onClick={onCheckPageTypes} title="Batch classify visible page addresses (max 25 per click)" className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-sky-200 bg-slate-900 border border-sky-500/40 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
+              <RefreshCw className={`w-3 h-3 text-sky-400 ${isCheckingTypes ? 'animate-spin' : ''}`} />
+              <span>Check types (max 25)</span>
+            </button>
           )}
 
           {showBalance && (
@@ -164,16 +170,13 @@ export const BatchGeneratorToolbar = ({
           <button type="button" onClick={() => onRequestExport('csv')} className={`inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
             <Download className="w-3 h-3 text-sky-400" /><span>CSV{selectedCount > 0 ? ` (${selectedCount})` : ''}</span>
           </button>
-
           <button type="button" onClick={() => onRequestExport('txt')} className={`inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
             <Download className="w-3 h-3 text-sky-400" /><span>TXT{selectedCount > 0 ? ` (${selectedCount})` : ''}</span>
           </button>
-
           <button type="button" onClick={() => onRequestExport('copy')} className={`inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
             {copiedId === 'all' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             <span>{copiedId === 'all' ? 'Copied' : `Copy All${selectedCount > 0 ? ` (${selectedCount})` : ''}`}</span>
           </button>
-
           <button type="button" onClick={onClear} className={`inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-rose-400 hover:text-rose-300 border border-rose-900/50 bg-rose-950/30 rounded cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
             <Trash2 className="w-3.5 h-3.5" /><span>Clear</span>
           </button>
@@ -184,17 +187,11 @@ export const BatchGeneratorToolbar = ({
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border border-amber-500/60 bg-amber-950/50 text-xs text-amber-200">
           <span className="inline-flex items-center gap-1.5 font-medium">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-            <span>
-              No rows are ticked. Confirm exporting all <strong>{filteredCount}</strong> visible wallets ({pendingExportAction.toUpperCase()}) with <strong>unencrypted plaintext secrets (seeds/WIF/private keys)</strong>?
-            </span>
+            <span>No rows are ticked. Confirm exporting all <strong>{filteredCount}</strong> visible wallets ({pendingExportAction.toUpperCase()}) with <strong>unencrypted plaintext secrets (seeds/WIF/private keys)</strong>?</span>
           </span>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onConfirmExportAll} className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold cursor-pointer">
-              Confirm {pendingExportAction.toUpperCase()} ({filteredCount})
-            </button>
-            <button type="button" onClick={onCancelExportAll} className="px-2.5 py-1 rounded border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 cursor-pointer">
-              Cancel
-            </button>
+            <button type="button" onClick={onConfirmExportAll} className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold cursor-pointer">Confirm {pendingExportAction.toUpperCase()} ({filteredCount})</button>
+            <button type="button" onClick={onCancelExportAll} className="px-2.5 py-1 rounded border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 cursor-pointer">Cancel</button>
           </div>
         </div>
       )}

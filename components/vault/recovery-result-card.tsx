@@ -1,19 +1,15 @@
-// components/vault/recovery-result-card.tsx — Masked recovered phrase with 15s auto-hide reveal, matched path/index, canonical save to wallets, and no-match checklist
+// components/vault/recovery-result-card.tsx — Masked recovered phrase with 15s auto-hide reveal, matched path/index, address type badge, canonical save to wallets, and no-match checklist
 'use client'
 
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, CheckCircle2, Copy, Eye, EyeOff, PlusCircle, ShieldCheck } from 'lucide-react'
+import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { useWalletStore } from '@/store/wallets'
 
 interface RecoveryResultCardProps {
-  phrase: string
-  recoveredWords: Array<{ index: number; word: string }>
-  address: string
-  matchedPath: string
-  matchedIndex: number
-  tested: number
-  elapsedMs: number
+  phrase: string; recoveredWords: Array<{ index: number; word: string }>
+  address: string; matchedPath: string; matchedIndex: number; tested: number; elapsedMs: number
 }
 
 const REVEAL_DURATION_SEC = 15
@@ -57,43 +53,28 @@ export const RecoveryResultCard = ({
   phrase, recoveredWords, address, matchedPath, matchedIndex, tested, elapsedMs,
 }: RecoveryResultCardProps): React.ReactElement => {
   const addWallet = useWalletStore((state) => state.addWallet)
-  const [isRevealed, setIsRevealed] = useState<boolean>(false)
-  const [secondsLeft, setSecondsLeft] = useState<number>(0)
-  const [copiedType, setCopiedType] = useState<'phrase' | null>(null)
-  const [savedSuccess, setSavedSuccess] = useState<boolean>(false)
-  const [isSaving, setIsSaving] = useState<boolean>(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
+  const [isRevealed, setIsRevealed] = useState<boolean>(false), [secondsLeft, setSecondsLeft] = useState<number>(0)
+  const [copiedType, setCopiedType] = useState<'phrase' | null>(null), [savedSuccess, setSavedSuccess] = useState<boolean>(false)
+  const [isSaving, setIsSaving] = useState<boolean>(false), [saveError, setSaveError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isRevealed) return
     const interval = setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) { setIsRevealed(false); return 0 }
-        return prev - 1
-      })
+      setSecondsLeft((prev) => { if (prev <= 1) { setIsRevealed(false); return 0 }; return prev - 1 })
     }, 1000)
-    const handleVisibility = (): void => {
-      if (document.visibilityState === 'hidden') { setIsRevealed(false); setSecondsLeft(0) }
-    }
+    const handleVisibility = (): void => { if (document.visibilityState === 'hidden') { setIsRevealed(false); setSecondsLeft(0) } }
     document.addEventListener('visibilitychange', handleVisibility)
-    return () => {
-      clearInterval(interval)
-      document.removeEventListener('visibilitychange', handleVisibility)
-    }
+    return () => { clearInterval(interval); document.removeEventListener('visibilitychange', handleVisibility) }
   }, [isRevealed])
 
   const handleToggleReveal = (): void => {
-    if (isRevealed) { setIsRevealed(false); setSecondsLeft(0) }
-    else { setIsRevealed(true); setSecondsLeft(REVEAL_DURATION_SEC) }
+    if (isRevealed) { setIsRevealed(false); setSecondsLeft(0) } else { setIsRevealed(true); setSecondsLeft(REVEAL_DURATION_SEC) }
   }
 
-  const words = phrase.split(' ')
-  const recoveredIndices = new Set(recoveredWords.map((r) => r.index))
+  const words = phrase.split(' '), recoveredIndices = new Set(recoveredWords.map((r) => r.index))
 
   const handleCopyPhrase = async (): Promise<void> => {
-    await navigator.clipboard.writeText(phrase)
-    setCopiedType('phrase')
-    setTimeout(() => setCopiedType(null), 2000)
+    await navigator.clipboard.writeText(phrase); setCopiedType('phrase'); setTimeout(() => setCopiedType(null), 2000)
   }
 
   const handleSaveToWallets = async (): Promise<void> => {
@@ -102,24 +83,10 @@ export const RecoveryResultCard = ({
     try {
       const batchId = address.slice(2, 8).toLowerCase() || 'rec01'
       const canonicalLabel = formatCanonicalWalletLabel('Recovered', batchId, matchedIndex + 1)
-      await addWallet({
-        label: canonicalLabel,
-        labelPrefix: 'Recovered',
-        batchId,
-        index: matchedIndex + 1,
-        batchTag: 'Recovered',
-        chain: 'ethereum',
-        address,
-        derivationPath: matchedPath,
-        type: 'seed',
-        seedPhrase: phrase,
-      })
+      await addWallet({ label: canonicalLabel, labelPrefix: 'Recovered', batchId, index: matchedIndex + 1, batchTag: 'Recovered', chain: 'ethereum', address, derivationPath: matchedPath, type: 'seed', seedPhrase: phrase })
       setSavedSuccess(true)
-    } catch (err: unknown) {
-      setSaveError(err instanceof Error ? err.message : 'Failed to save recovered wallet')
-    } finally {
-      setIsSaving(false)
-    }
+    } catch (err: unknown) { setSaveError(err instanceof Error ? err.message : 'Failed to save recovered wallet') }
+    finally { setIsSaving(false) }
   }
 
   return (
@@ -137,7 +104,10 @@ export const RecoveryResultCard = ({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-md bg-slate-950/80 border border-slate-800 text-xs font-mono">
         <div>
           <span className="text-slate-500 block text-[10px]">Matched Address</span>
-          <span className="text-sky-400 font-semibold break-all">{address}</span>
+          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+            <span className="text-sky-400 font-semibold break-all">{address}</span>
+            <ActivityTypeBadge chain="ethereum" address={address} />
+          </div>
         </div>
         <div>
           <span className="text-slate-500 block text-[10px]">Matched Derivation Path</span>

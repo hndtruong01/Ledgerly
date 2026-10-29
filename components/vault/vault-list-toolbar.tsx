@@ -18,7 +18,7 @@ interface VaultListToolbarProps {
   batchFilter: string; batchTags: string[]; onBatchFilterChange: (b: string) => void
   statusFilter: BalanceFilterStatus; onStatusFilterChange: (f: BalanceFilterStatus) => void
   sortBy: BalanceSortField; onSortChange: (s: BalanceSortField) => void
-  shareUrl?: string
+  shareUrl?: string; isCheckingPageTypes?: boolean; onCheckPageTypes?: () => void
   onSelectAllMatching: () => void; onSelectBatch: () => void; onClearSelection: () => void
   onOpenDeleteSelected: () => void; onCheckSelected: () => void; onOpenAddAddress: () => void
   onOpenImportKey: () => void; onOpenImportWif: () => void; onOpenUploadSecrets?: () => void
@@ -34,7 +34,7 @@ export const VaultListToolbar = ({
   includeTokens, onToggleIncludeTokens, searchQuery, onSearchChange,
   chainFilter, chainOptions, onChainFilterChange, typeFilter, onTypeFilterChange,
   secretStateFilter, onSecretStateFilterChange, batchFilter, batchTags, onBatchFilterChange,
-  statusFilter, onStatusFilterChange, sortBy, onSortChange, shareUrl,
+  statusFilter, onStatusFilterChange, sortBy, onSortChange, shareUrl, isCheckingPageTypes = false, onCheckPageTypes,
   onSelectAllMatching, onSelectBatch, onClearSelection, onOpenDeleteSelected,
   onCheckSelected, onOpenAddAddress, onOpenImportKey, onOpenImportWif, onOpenUploadSecrets,
 }: VaultListToolbarProps): React.ReactElement => {
@@ -45,7 +45,7 @@ export const VaultListToolbar = ({
     <div className="p-4 sm:p-5 border-b border-slate-800 space-y-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets &amp; Multi-Asset Balances (EVM &amp; Bitcoin)</h2>
+          <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets &amp; Multi-Asset Balances</h2>
           <p className="text-xs text-slate-400">
             Showing <span className="font-mono text-sky-400 tabular-nums">{visibleCount}</span> of{' '}
             <span className="font-mono tabular-nums">{totalCount}</span> addresses · Metadata syncs to MongoDB; Secret on this device only
@@ -54,6 +54,16 @@ export const VaultListToolbar = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {shareUrl && <CopyLinkButton shareUrl={shareUrl} label="Copy link" />}
+          {onCheckPageTypes && (
+            <button
+              type="button" disabled={isCheckingPageTypes || visibleCount === 0} onClick={onCheckPageTypes}
+              title="Batch classify address types (EOA / Contract / Multisig) for visible page rows (max 25 per click)"
+              className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium text-sky-200 bg-slate-950 hover:bg-slate-900 border border-sky-500/40 rounded-md disabled:opacity-40 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingPageTypes ? 'animate-spin' : ''}`} />
+              <span>{isCheckingPageTypes ? 'Checking types…' : 'Check page types (max 25)'}</span>
+            </button>
+          )}
           {cooldownSec > 0 && (
             <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono text-amber-300 bg-amber-950/40 border border-amber-800/60 rounded tabular-nums">
               <Clock className="w-3 h-3 text-amber-400" />
@@ -121,11 +131,15 @@ export const VaultListToolbar = ({
           <option value="all">Chain: All</option>
           {chainOptions.map((c) => (<option key={c.id} value={c.id}>Chain: {c.label}</option>))}
         </select>
-        <select value={typeFilter} onChange={(e) => onTypeFilterChange(e.target.value as WalletTypeFilter)} aria-label="Filter by wallet type" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+        <select value={typeFilter} onChange={(e) => onTypeFilterChange(e.target.value as WalletTypeFilter)} aria-label="Filter by wallet or address type" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
           <option value="all">Type: All</option>
-          <option value="seed">Type: Seed</option>
-          <option value="key">Type: Key / WIF</option>
-          <option value="watch">Type: Watch</option>
+          <option value="eoa">Type: EOA only</option>
+          <option value="contract">Type: Contract only</option>
+          <option value="btc-address">Type: Address (BTC)</option>
+          <option value="unknown">Type: Unknown</option>
+          <option value="seed">Wallet: Seed</option>
+          <option value="key">Wallet: Key / WIF</option>
+          <option value="watch">Wallet: Watch</option>
         </select>
         <select value={secretStateFilter} onChange={(e) => onSecretStateFilterChange(e.target.value as SecretStateFilter)} aria-label="Filter by secret state" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
           <option value="all">Secret: All States</option>

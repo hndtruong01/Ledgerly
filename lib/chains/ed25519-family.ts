@@ -6,6 +6,12 @@ import { sha3_256 } from '@noble/hashes/sha3'
 import { blake2b } from '@noble/hashes/blake2b'
 import { mnemonicToSeedSync } from '@scure/bip39'
 import { base58, base32 } from '@scure/base'
+import {
+  crc16XModem,
+  deriveTonAccount,
+  isValidTonAddressFormat,
+  type TonMnemonicSchemeOption,
+} from '@/lib/chains/ton'
 
 export type Ed25519Chain = 'near' | 'aptos' | 'sui' | 'ton' | 'stellar'
 
@@ -53,29 +59,47 @@ export function deriveSlip0010(masterSeed: Uint8Array, path: string): Uint8Array
   return key
 }
 
-function crc16XModem(data: Uint8Array): number {
-  let crc = 0x0000
-  for (let i = 0; i < data.length; i++) {
-    const byte = data[i]
-    let code = (crc >>> 8) & 0xff
-    code ^= byte & 0xff
-    code ^= code >>> 4
-    crc = (crc << 8) & 0xffff
-    crc ^= code
-    code = (code << 5) & 0xffff
-    crc ^= code
-    code = (code << 7) & 0xffff
-    crc ^= code
-  }
-  return crc
+export function deriveAptosAddressFromPublicKey(pubKey32: Uint8Array): string {
+  const authData = new Uint8Array(33)
+  authData.set(pubKey32.slice(0, 32), 0)
+  authData[32] = 0x00 // Aptos single-key Ed25519 authentication scheme byte (0x00)
+  return '0x' + bytesToHex(sha3_256(authData))
 }
 
 export function deriveEd25519Account(
   chain: Ed25519Chain,
   mnemonic: string,
-  passphrase?: string
-): { address: string; privateKeyExport: string; path: string; publicKeyHex: string } {
-  const path = ED25519_PATHS[chain]
+  passphrase?: string,
+  options?: { customPath?: string; tonScheme?: TonMnemonicSchemeOption }
+): {
+  address: string
+  bounceableAddress?: string
+  nonBounceableAddress?: string
+  rawAddress?: string
+  privateKeyExport: string
+  path: string
+  publicKeyHex: string
+  schemeLabel?: string
+} {
+  if (chain === 'ton') {
+    const ton = deriveTonAccount(mnemonic, {
+      scheme: options?.tonScheme ?? 'auto',
+      password: passphrase ?? '',
+      path: options?.customPath,
+    })
+    return {
+      address: ton.bounceableAddress,
+      bounceableAddress: ton.bounceableAddress,
+      nonBounceableAddress: ton.nonBounceableAddress,
+      rawAddress: ton.rawAddress,
+      privateKeyExport: ton.privateKeyExport,
+      path: ton.path,
+      publicKeyHex: ton.publicKeyHex,
+      schemeLabel: ton.schemeLabel,
+    }
+  }
+
+  const path = options?.customPath?.trim() || ED25519_PATHS[chain]
   const seed = mnemonicToSeedSync(mnemonic.trim(), passphrase ?? '')
   const privKey32 = deriveSlip0010(seed, path)
   const pubKey = ed25519.getPublicKey(privKey32)
@@ -88,10 +112,8 @@ export function deriveEd25519Account(
   }
 
   if (chain === 'aptos') {
-    const authData = new Uint8Array(33)
-    authData.set(pubKey, 0); authData[32] = 0x00 // single key
-    const addr = '0x' + bytesToHex(sha3_256(authData))
-    return { address: addr, privateKeyExport: `0x${bytesToHex(privKey32)}`, path, publicKeyHex: pubHex }
+    const addr = deriveAptosAddressFromPublicKey(pubKey)
+    return { address: addr, privateKeyExport: `ed25519-priv-0x${bytesToHex(privKey32)}`, path, publicKeyHex: pubHex }
   }
 
   if (chain === 'sui') {
@@ -102,44 +124,38 @@ export function deriveEd25519Account(
     return { address: addr, privateKeyExport: `0x${bytesToHex(privKey32)}`, path, publicKeyHex: pubHex }
   }
 
-  if (chain === 'stellar') {
-    const addrPayload = new Uint8Array(35)
-    addrPayload[0] = 0x30 // 'G'
-    addrPayload.set(pubKey, 1)
-    const addrCrc = crc16XModem(addrPayload.slice(0, 33))
-    addrPayload[33] = addrCrc & 0xff
-    addrPayload[34] = (addrCrc >>> 8) & 0xff
-    const address = base32.encode(addrPayload)
+  // Stellar StrKey (G... address, S... secret)
+  const addrPayload = new Uint8Array(35)
+  addrPayload[0] = 0x30
+  addrPayload.set(pubKey, 1)
+  const addrCrc = crc16XModem(addrPayload.slice(0, 33))
+  addrPayload[33] = addrCrc & 0xff; addrPayload[34] = (addrCrc >>> 8) & 0xff
+  const address = base32.encode(addrPayload)
 
-    const secPayload = new Uint8Array(35)
-    secPayload[0] = 0x90 // 'S'
-    secPayload.set(privKey32, 1)
-    const secCrc = crc16XModem(secPayload.slice(0, 33))
-    secPayload[33] = secCrc & 0xff
-    secPayload[34] = (secCrc >>> 8) & 0xff
-    const privateKeyExport = base32.encode(secPayload)
-    return { address, privateKeyExport, path, publicKeyHex: pubHex }
-  }
-
-  // TON: raw address 0:<hex>
-  const tonAddr = `0:${pubHex}`
-  return { address: tonAddr, privateKeyExport: `0x${bytesToHex(privKey32)}`, path, publicKeyHex: pubHex }
+  const secPayload = new Uint8Array(35)
+  secPayload[0] = 0x90
+  secPayload.set(privKey32, 1)
+  const secCrc = crc16XModem(secPayload.slice(0, 33))
+  secPayload[33] = secCrc & 0xff; secPayload[34] = (secCrc >>> 8) & 0xff
+  const privateKeyExport = base32.encode(secPayload)
+  return { address, privateKeyExport, path, publicKeyHex: pubHex }
 }
 
 export function isValidEd25519Address(chain: Ed25519Chain, address: string): boolean {
   const clean = address.trim()
   if (!clean) return false
   if (chain === 'near') return /^[0-9a-fA-F]{64}$/.test(clean) || clean.endsWith('.near')
-  if (chain === 'aptos' || chain === 'sui') return /^0x[0-9a-fA-F]{64}$/.test(clean)
+  if (chain === 'aptos') return /^0x[0-9a-fA-F]{1,64}$/.test(clean)
+  if (chain === 'sui') return /^0x[0-9a-fA-F]{64}$/.test(clean)
   if (chain === 'stellar') return /^G[2-7A-Z]{55}$/.test(clean)
-  if (chain === 'ton') return clean.startsWith('0:') || clean.startsWith('EQ') || clean.startsWith('UQ')
+  if (chain === 'ton') return isValidTonAddressFormat(clean)
   return false
 }
 
 export async function fetchEd25519Balance(
   chain: Ed25519Chain,
   address: string
-): Promise<{ balance: string; note?: string; status: 'ok' | 'inactive' | 'error' }> {
+): Promise<{ balance: string; rawUnits?: string; note?: string; status: 'ok' | 'inactive' | 'error'; endpointUsed?: string }> {
   const clean = address.trim()
   try {
     if (chain === 'near') {
@@ -149,16 +165,28 @@ export async function fetchEd25519Balance(
         signal: AbortSignal.timeout(6000),
       })
       const j = await res.json()
-      if (j.error) return { balance: '0.000000', note: 'Unfunded account (min 0.05 NEAR required for storage)', status: 'inactive' }
+      if (j.error) return { balance: '0.000000', rawUnits: '0', note: 'Unfunded account (min 0.05 NEAR required for storage)', status: 'inactive' }
       const amt = BigInt(j.result?.amount ?? '0')
-      return { balance: (Number(amt / BigInt('1000000000000000000')) / 1e6).toFixed(6), status: 'ok' }
+      return { balance: (Number(amt / BigInt('1000000000000000000')) / 1e6).toFixed(6), rawUnits: amt.toString(10), status: 'ok' }
     }
     if (chain === 'aptos') {
-      const res = await fetch(`https://fullnode.mainnet.aptoslabs.com/v1/accounts/${clean}/resource/0x1::coin::CoinStore<0x1::aptos_coin::AptosCoin>`, { signal: AbortSignal.timeout(6000) })
-      if (res.status === 404) return { balance: '0.000000', note: 'Unfunded Aptos account', status: 'inactive' }
+      const viewUrl = 'https://fullnode.mainnet.aptoslabs.com/v1/view'
+      const viewRes = await fetch(viewUrl, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ function: '0x1::coin::balance', type_arguments: ['0x1::aptos_coin::AptosCoin'], arguments: [clean] }),
+        signal: AbortSignal.timeout(6000),
+      })
+      if (viewRes.ok) {
+        const arr = (await viewRes.json()) as unknown[]
+        const octas = BigInt(String(arr?.[0] ?? '0'))
+        return { balance: (Number(octas) / 1e8).toFixed(8), rawUnits: octas.toString(10), status: 'ok', endpointUsed: viewUrl }
+      }
+      const resUrl = `https://fullnode.mainnet.aptoslabs.com/v1/accounts/${clean}/resource/0x1::coin::CoinStore<0x1::aptos_coin::AptosCoin>`
+      const res = await fetch(resUrl, { signal: AbortSignal.timeout(6000) })
+      if (res.status === 404) return { balance: '0.00000000', rawUnits: '0', note: 'Unfunded Aptos account', status: 'inactive', endpointUsed: resUrl }
       const j = await res.json()
-      const octas = Number(j.data?.coin?.value ?? 0)
-      return { balance: (octas / 1e8).toFixed(6), status: 'ok' }
+      const octas = BigInt(String(j.data?.coin?.value ?? 0))
+      return { balance: (Number(octas) / 1e8).toFixed(8), rawUnits: octas.toString(10), status: 'ok', endpointUsed: resUrl }
     }
     if (chain === 'sui') {
       const res = await fetch('https://fullnode.mainnet.sui.io', {
@@ -167,23 +195,24 @@ export async function fetchEd25519Balance(
         signal: AbortSignal.timeout(6000),
       })
       const j = await res.json()
-      const mist = Number(j.result?.totalBalance ?? 0)
-      return { balance: (mist / 1e9).toFixed(6), status: 'ok' }
+      const mist = BigInt(String(j.result?.totalBalance ?? 0))
+      return { balance: (Number(mist) / 1e9).toFixed(6), rawUnits: mist.toString(10), status: 'ok' }
     }
     if (chain === 'stellar') {
       const res = await fetch(`https://horizon.stellar.org/accounts/${clean}`, { signal: AbortSignal.timeout(6000) })
-      if (res.status === 404) return { balance: '0.000000', note: 'Inactive account (1 XLM minimum reserve required)', status: 'inactive' }
+      if (res.status === 404) return { balance: '0.000000', rawUnits: '0', note: 'Inactive account (1 XLM minimum reserve required)', status: 'inactive' }
       const j = await res.json()
       const native = j.balances?.find((b: { asset_type: string }) => b.asset_type === 'native')
-      return { balance: String(native?.balance ?? '0.000000'), note: '1 XLM base reserve active', status: 'ok' }
+      return { balance: String(native?.balance ?? '0.000000'), rawUnits: String(Math.round(parseFloat(native?.balance ?? '0') * 1e7)), note: '1 XLM base reserve active', status: 'ok' }
     }
     if (chain === 'ton') {
-      const res = await fetch(`https://toncenter.com/api/v2/getAddressInformation?address=${encodeURIComponent(clean)}`, { signal: AbortSignal.timeout(6000) })
+      const ep = `https://toncenter.com/api/v2/getAddressInformation?address=${encodeURIComponent(clean)}`
+      const res = await fetch(ep, { signal: AbortSignal.timeout(6000) })
       const j = await res.json()
-      if (!j.ok || j.result?.state === 'uninitialized') return { balance: '0.000000', note: 'Uninitialized wallet', status: 'inactive' }
-      const nanos = Number(j.result?.balance ?? 0)
-      return { balance: (nanos / 1e9).toFixed(6), status: 'ok' }
+      if (!j.ok || j.result?.state === 'uninitialized') return { balance: '0.000000', rawUnits: '0', note: 'Uninitialized wallet', status: 'inactive', endpointUsed: ep }
+      const nanos = BigInt(String(j.result?.balance ?? 0))
+      return { balance: (Number(nanos) / 1e9).toFixed(6), rawUnits: nanos.toString(10), status: 'ok', endpointUsed: ep }
     }
   } catch {}
-  return { balance: '0.000000', status: 'error' }
+  return { balance: '0.000000', rawUnits: '0', status: 'error' }
 }

@@ -1,73 +1,79 @@
-// components/vault/activity-history-tab.tsx — Account transaction history with capability check, AI history summary, and Type badges
+// components/vault/activity-history-tab.tsx — Account transaction history with capability check, AI history summary, Type badges, and address-type filter
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertCircle, Bot, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
+import { AlertCircle, Bot, CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
 import { ActivityCapabilityBadges } from '@/components/vault/activity-capability-badges'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
+import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { fetchAccountTransactions, type HistoryTransactionItem } from '@/lib/activity-history'
 import { getAllRegistryChains } from '@/lib/chains/registry'
 import { selectCustomChains, selectWallets, useWalletStore } from '@/store/wallets'
 
 export const ActivityHistoryTab = (): React.ReactElement => {
-  const wallets = useWalletStore(selectWallets)
-  const customChains = useWalletStore(selectCustomChains)
+  const wallets = useWalletStore(selectWallets), customChains = useWalletStore(selectCustomChains)
 
-  const [selectedChain, setSelectedChain] = useState<string>('ethereum')
-  const [selectedAddress, setSelectedAddress] = useState<string>('')
-  const [historyTxs, setHistoryTxs] = useState<HistoryTransactionItem[]>([])
-  const [loading, setLoading] = useState<boolean>(false)
-  const [error, setError] = useState<string | null>(null)
-  const [explainTarget, setExplainTarget] = useState<AiExplainTarget | null>(null)
+  const [selectedChain, setSelectedChain] = useState<string>('ethereum'), [selectedAddress, setSelectedAddress] = useState<string>('')
+  const [historyTxs, setHistoryTxs] = useState<HistoryTransactionItem[]>([]), [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all')
+  const [loading, setLoading] = useState<boolean>(false), [checkingTypes, setCheckingTypes] = useState<boolean>(false)
+  const [error, setError] = useState<string | null>(null), [explainTarget, setExplainTarget] = useState<AiExplainTarget | null>(null)
+  const [typeTick, setTypeTick] = useState<number>(0)
+
+  useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
 
   const allChains = useMemo(() => getAllRegistryChains(customChains), [customChains])
   const chainEntry = useMemo(() => allChains.find((c) => c.id === selectedChain) ?? allChains[0], [allChains, selectedChain])
   const chainWallets = useMemo(() => wallets.filter((w) => w.chain === selectedChain || (chainEntry?.family === 'evm' && (!w.chainFamily || w.chainFamily === 'evm'))), [wallets, selectedChain, chainEntry])
 
   useEffect(() => {
-    if (chainWallets.length > 0 && !selectedAddress) {
-      setSelectedAddress(chainWallets[0].address)
-    }
+    if (chainWallets.length > 0 && !selectedAddress) setSelectedAddress(chainWallets[0].address)
   }, [chainWallets, selectedAddress])
 
   const loadHistory = useCallback(async (): Promise<void> => {
     if (!selectedAddress || !chainEntry.capabilities?.history) return
-    setLoading(true)
-    setError(null)
+    setLoading(true); setError(null)
     try {
       const items = await fetchAccountTransactions(selectedChain, selectedAddress)
       setHistoryTxs(items)
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to fetch history')
-    } finally {
-      setLoading(false)
-    }
+    } finally { setLoading(false) }
   }, [selectedAddress, selectedChain, chainEntry])
 
   useEffect(() => {
-    if (selectedAddress && chainEntry.capabilities?.history) {
-      void loadHistory()
-    }
+    if (selectedAddress && chainEntry.capabilities?.history) void loadHistory()
   }, [selectedAddress, selectedChain, chainEntry, loadHistory])
+
+  const visibleTxs = useMemo(() => {
+    void typeTick
+    if (typeFilter === 'all') return historyTxs
+    return historyTxs.filter((tx) => {
+      const fromMatch = matchesAddressTypeFilter(tx.from, selectedChain, typeFilter)
+      const toMatch = tx.to ? matchesAddressTypeFilter(tx.to, selectedChain, typeFilter) : false
+      return fromMatch || toMatch
+    })
+  }, [historyTxs, typeFilter, selectedChain, typeTick])
+
+  const handleCheckVisibleTypes = async (): Promise<void> => {
+    if (checkingTypes || visibleTxs.length === 0) return
+    setCheckingTypes(true)
+    try {
+      const addrs = visibleTxs.slice(0, 25).flatMap((tx) => [tx.from, ...(tx.to ? [tx.to] : [])])
+      await classifyBatch(addrs, selectedChain, 25)
+    } finally { setCheckingTypes(false) }
+  }
 
   if (!chainEntry.capabilities?.history) {
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
           <label className="text-xs font-medium text-slate-300">Chain:</label>
-          <select
-            value={selectedChain}
-            onChange={(e) => setSelectedChain(e.target.value)}
-            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 focus:outline-none"
-          >
-            {allChains.map((c) => (
-              <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>
-            ))}
+          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 focus:outline-none">
+            {allChains.map((c) => (<option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>))}
           </select>
           <ActivityCapabilityBadges capabilities={chainEntry.capabilities} />
         </div>
-
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-2">
           <AlertCircle className="w-8 h-8 text-amber-400 mx-auto" />
           <h3 className="text-sm font-semibold text-amber-200">History unavailable on this chain (no explorer API configured)</h3>
@@ -82,14 +88,13 @@ export const ActivityHistoryTab = (): React.ReactElement => {
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
-        <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <label className="text-xs font-medium text-slate-300">Chain:</label>
           <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5">
             {allChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
           </select>
           <ActivityCapabilityBadges capabilities={chainEntry.capabilities} />
-
-          <label className="text-xs font-medium text-slate-300 ml-2">Wallet:</label>
+          <label className="text-xs font-medium text-slate-300 ml-1">Wallet:</label>
           {chainWallets.length > 0 ? (
             <select value={selectedAddress} onChange={(e) => setSelectedAddress(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 font-mono">
               {chainWallets.map((w) => <option key={w.id} value={w.address}>{w.label} ({w.address.slice(0, 6)}…{w.address.slice(-4)})</option>)}
@@ -97,9 +102,20 @@ export const ActivityHistoryTab = (): React.ReactElement => {
           ) : (
             <input type="text" placeholder="Enter address 0x..." value={selectedAddress} onChange={(e) => setSelectedAddress(e.target.value.trim())} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 font-mono w-48" />
           )}
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AddressTypeFilterOption)} aria-label="Filter history by address type" className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5">
+            <option value="all">Type: All</option>
+            <option value="eoa">EOA only</option>
+            <option value="contract">Contract only</option>
+            <option value="btc-address">Address (BTC)</option>
+            <option value="unknown">Unknown</option>
+          </select>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <button type="button" onClick={() => void handleCheckVisibleTypes()} disabled={checkingTypes || visibleTxs.length === 0} title="Batch classify visible addresses (max 25 per click)" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50">
+            {checkingTypes ? <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" /> : <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />}
+            <span>Check visible types (max 25)</span>
+          </button>
           <button type="button" onClick={() => void loadHistory()} disabled={loading || !selectedAddress} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50">
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
             <span>Refresh</span>
@@ -107,13 +123,7 @@ export const ActivityHistoryTab = (): React.ReactElement => {
           {historyTxs.length > 0 && (
             <button
               type="button"
-              onClick={() =>
-                setExplainTarget({
-                  type: 'history',
-                  title: `History Summary for ${selectedAddress.slice(0, 8)}…`,
-                  payload: { address: selectedAddress, chain: selectedChain, txs: historyTxs.slice(0, 15) },
-                })
-              }
+              onClick={() => setExplainTarget({ type: 'history', title: `History Summary for ${selectedAddress.slice(0, 8)}…`, payload: { address: selectedAddress, chain: selectedChain, txs: historyTxs.slice(0, 15) } })}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30 cursor-pointer"
             >
               <Bot className="w-3.5 h-3.5 text-cyan-400" />
@@ -140,10 +150,10 @@ export const ActivityHistoryTab = (): React.ReactElement => {
           <tbody className="divide-y divide-slate-800/60">
             {loading ? (
               <tr><td colSpan={6} className="py-8 text-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-sky-400" />Loading history...</td></tr>
-            ) : historyTxs.length === 0 ? (
-              <tr><td colSpan={6} className="py-8 text-center text-slate-400">No transactions recorded for this address.</td></tr>
+            ) : visibleTxs.length === 0 ? (
+              <tr><td colSpan={6} className="py-8 text-center text-slate-400">No transactions match current filters.</td></tr>
             ) : (
-              historyTxs.map((tx) => (
+              visibleTxs.map((tx) => (
                 <tr key={tx.hash} className="hover:bg-slate-900/60 transition-colors">
                   <td className="py-2 px-2 text-xs font-mono text-slate-400">{tx.blockNumber}</td>
                   <td className="py-2 px-2 text-xs font-mono">
@@ -168,13 +178,7 @@ export const ActivityHistoryTab = (): React.ReactElement => {
                   <td className="py-2 px-2 text-center">
                     <button
                       type="button"
-                      onClick={() =>
-                        setExplainTarget({
-                          type: 'tx',
-                          title: `Transaction ${tx.hash.slice(0, 8)}…`,
-                          payload: { hash: tx.hash, from: tx.from, to: tx.to, valueFormatted: tx.formattedValue, methodName: tx.methodName },
-                        })
-                      }
+                      onClick={() => setExplainTarget({ type: 'tx', title: `Transaction ${tx.hash.slice(0, 8)}…`, payload: { hash: tx.hash, from: tx.from, to: tx.to, valueFormatted: tx.formattedValue, methodName: tx.methodName } })}
                       title="Explain transaction with AI"
                       className="p-1 rounded bg-slate-800 text-slate-300 hover:text-cyan-300 cursor-pointer"
                     >

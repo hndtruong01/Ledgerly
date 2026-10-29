@@ -6,11 +6,11 @@ import { ActivityCapabilityBadges } from '@/components/vault/activity-capability
 import { ACTIVITY_BLOCK_DEPTHS, validateActivityBlockDepth, type ActivityBlockDepth } from '@/lib/activity-rpc'
 import type { ChainRegistryEntry } from '@/lib/chains/registry-data'
 
-export type AddressTypeFilter = 'all' | 'eoa' | 'contract' | 'labeled'
+export type AddressTypeFilter = 'all' | 'eoa' | 'contract' | 'btc-address' | 'unknown' | 'labeled'
 export type DirectionFilter = 'all' | 'in' | 'out'
 
 export const validateAddressTypeFilter = (value: string): AddressTypeFilter => {
-  if (value === 'all' || value === 'eoa' || value === 'contract' || value === 'labeled') return value
+  if (value === 'all' || value === 'eoa' || value === 'contract' || value === 'btc-address' || value === 'unknown' || value === 'labeled') return value
   return 'all'
 }
 
@@ -20,47 +20,21 @@ export const validateDirectionFilter = (value: string): DirectionFilter => {
 }
 
 interface ActivityFeedControlsProps {
-  chains: ChainRegistryEntry[]
-  selectedChain: string
-  onSelectChain: (chain: string) => void
-  currentChainEntry: ChainRegistryEntry
-  blockDepth: ActivityBlockDepth
-  onSelectBlockDepth: (depth: ActivityBlockDepth) => void
-  directionFilter: DirectionFilter
-  onSelectDirection: (d: DirectionFilter) => void
-  typeFilter: AddressTypeFilter
-  onSelectTypeFilter: (f: AddressTypeFilter) => void
-  mineOnly: boolean
-  onToggleMineOnly: (val: boolean) => void
-  hideContractCalls: boolean
-  onToggleHideContractCalls: (val: boolean) => void
-  isLive: boolean
-  onToggleLive: () => void
-  secondsRemaining: number
-  onCheckVisibleTypes: () => void
-  isCheckingTypes: boolean
+  chains: ChainRegistryEntry[]; selectedChain: string; onSelectChain: (chain: string) => void
+  currentChainEntry: ChainRegistryEntry; blockDepth: ActivityBlockDepth; onSelectBlockDepth: (depth: ActivityBlockDepth) => void
+  directionFilter: DirectionFilter; onSelectDirection: (d: DirectionFilter) => void
+  typeFilter: AddressTypeFilter; onSelectTypeFilter: (f: AddressTypeFilter) => void
+  mineOnly: boolean; onToggleMineOnly: (val: boolean) => void
+  hideContractCalls: boolean; onToggleHideContractCalls: (val: boolean) => void
+  isLive: boolean; onToggleLive: () => void; secondsRemaining: number
+  onCheckVisibleTypes: () => void; isCheckingTypes: boolean
 }
 
 export const ActivityFeedControls = ({
-  chains,
-  selectedChain,
-  onSelectChain,
-  currentChainEntry,
-  blockDepth,
-  onSelectBlockDepth,
-  directionFilter,
-  onSelectDirection,
-  typeFilter,
-  onSelectTypeFilter,
-  mineOnly,
-  onToggleMineOnly,
-  hideContractCalls,
-  onToggleHideContractCalls,
-  isLive,
-  onToggleLive,
-  secondsRemaining,
-  onCheckVisibleTypes,
-  isCheckingTypes,
+  chains, selectedChain, onSelectChain, currentChainEntry, blockDepth, onSelectBlockDepth,
+  directionFilter, onSelectDirection, typeFilter, onSelectTypeFilter, mineOnly, onToggleMineOnly,
+  hideContractCalls, onToggleHideContractCalls, isLive, onToggleLive, secondsRemaining,
+  onCheckVisibleTypes, isCheckingTypes,
 }: ActivityFeedControlsProps): React.ReactElement => {
   return (
     <div className="space-y-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
@@ -73,9 +47,7 @@ export const ActivityFeedControls = ({
             className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-sky-500"
           >
             {chains.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.symbol})
-              </option>
+              <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>
             ))}
           </select>
           <ActivityCapabilityBadges capabilities={currentChainEntry.capabilities} />
@@ -99,11 +71,11 @@ export const ActivityFeedControls = ({
             type="button"
             onClick={onCheckVisibleTypes}
             disabled={isCheckingTypes}
-            title="Batch query eth_getCode for visible page addresses (max 25)"
+            title="Batch classify visible page addresses (max 25 per click)"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50"
           >
             {isCheckingTypes ? <Loader2 className="w-3 h-3 animate-spin text-sky-400" /> : <CheckCircle2 className="w-3 h-3 text-sky-400" />}
-            <span>Check visible types</span>
+            <span>Check visible types (max 25)</span>
           </button>
         </div>
       </div>
@@ -135,7 +107,9 @@ export const ActivityFeedControls = ({
           >
             <option value="all">All types</option>
             <option value="eoa">EOA only</option>
-            <option value="contract">Contracts only</option>
+            <option value="contract">Contract only</option>
+            <option value="btc-address">Address (BTC)</option>
+            <option value="unknown">Unknown</option>
             <option value="labeled">Labeled only</option>
           </select>
         </div>

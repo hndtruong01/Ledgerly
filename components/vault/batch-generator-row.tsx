@@ -1,10 +1,11 @@
-// components/vault/batch-generator-row.tsx — Memoized Wordlist row using shared PortalAddressMenu
+// components/vault/batch-generator-row.tsx — Memoized Wordlist row using shared PortalAddressMenu and ActivityTypeBadge
 'use client'
 
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Layers, PlusCircle, RefreshCw, Trash2 } from 'lucide-react'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
+import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { RowSecretRevealPanel } from '@/components/vault/row-secret-reveal-panel'
 import { hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { getExplorerAddressUrl } from '@/lib/activity-rpc'
@@ -48,13 +49,9 @@ export const BatchResultRow = React.memo(function BatchResultRow({
 
   useEffect(() => { setRowChain(defaultChain) }, [defaultChain])
 
-  const effectiveFamily = item.chainFamily ?? chainFamily
-  const isBitcoin = effectiveFamily === 'bitcoin'
-  const isEvm = effectiveFamily === 'evm'
-  const activeChainKey = isEvm ? rowChain : effectiveFamily
-  const entry = getChainRegistryEntry(activeChainKey, evmChains)
-  const activeSymbol = entry.symbol
-  const resolvedAddrType = item.addressType ?? addressType
+  const effectiveFamily = item.chainFamily ?? chainFamily, isBitcoin = effectiveFamily === 'bitcoin', isEvm = effectiveFamily === 'evm'
+  const activeChainKey = isEvm ? rowChain : effectiveFamily, entry = getChainRegistryEntry(activeChainKey, evmChains)
+  const activeSymbol = entry.symbol, resolvedAddrType = item.addressType ?? addressType
   const activeBalance = chainBalancesMap?.[`${activeChainKey}:${item.address.toLowerCase()}`] ?? balance
   const isFunded = hasPositiveBalance(activeBalance), isMatched = Boolean(item.matchedTarget)
   const isRawKey = item.secretType === 'private-key', isChecking = Boolean(activeBalance?.isRefreshing)
@@ -65,64 +62,15 @@ export const BatchResultRow = React.memo(function BatchResultRow({
   const handleCopyAddrClick = (): void => { onCopyAddress(item.address, item.index); setAddrCopied(true); setTimeout(() => setAddrCopied(false), 1200) }
 
   const menuItems: PortalAddressMenuItem[] = [
-    ...(isEvm
-      ? [{
-          id: 'check-all',
-          label: 'Check all chains',
-          icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
-          tone: 'emerald' as const,
-          onSelect: () => onCheckAllChains(item),
-        }]
-      : []),
-    {
-      id: 'copy-addr',
-      label: addrCopied ? 'Copied address' : 'Copy address',
-      icon: addrCopied ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />,
-      onSelect: handleCopyAddrClick,
-    },
-    {
-      id: 'explorer',
-      label: `Open in ${entry.name} Explorer`,
-      icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
-      tone: 'sky',
-      href: getExplorerAddressUrl(activeChainKey, item.address),
-    },
-    {
-      id: 'reveal',
-      label: isRevealed ? 'Hide' : `Reveal ${secretBadgeLabel}`,
-      icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />,
-      tone: 'amber',
-      onSelect: () => onToggleReveal(item.index),
-    },
-    {
-      id: 'copy-secret',
-      label: `Copy ${secretBadgeLabel.toLowerCase()}`,
-      icon: <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />,
-      onSelect: () => onCopySeed(item),
-    },
+    ...(isEvm ? [{ id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald' as const, onSelect: () => onCheckAllChains(item) }] : []),
+    { id: 'copy-addr', label: addrCopied ? 'Copied address' : 'Copy address', icon: addrCopied ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: handleCopyAddrClick },
+    { id: 'explorer', label: `Open in ${entry.name} Explorer`, icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky', href: getExplorerAddressUrl(activeChainKey, item.address) },
+    { id: 'reveal', label: isRevealed ? 'Hide' : `Reveal ${secretBadgeLabel}`, icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.index) },
+    { id: 'copy-secret', label: `Copy ${secretBadgeLabel.toLowerCase()}`, icon: <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: () => onCopySeed(item) },
     ...(isSaved
-      ? [{
-          id: 'saved-link',
-          label: 'Saved (View Wallets)',
-          icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
-          tone: 'emerald' as const,
-          href: '/wallets',
-        }]
-      : [{
-          id: 'save-row',
-          label: 'Save to Wallets',
-          icon: <PlusCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
-          tone: 'sky' as const,
-          onSelect: () => onSaveRow(item),
-        }]),
-    {
-      id: 'delete',
-      label: 'Delete row',
-      icon: <Trash2 className="w-3.5 h-3.5 shrink-0" />,
-      tone: 'rose',
-      dividerBefore: true,
-      onSelect: () => onDeleteRow(item.index),
-    },
+      ? [{ id: 'saved-link', label: 'Saved (View Wallets)', icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald' as const, href: '/wallets' }]
+      : [{ id: 'save-row', label: 'Save to Wallets', icon: <PlusCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky' as const, onSelect: () => onSaveRow(item) }]),
+    { id: 'delete', label: 'Delete row', icon: <Trash2 className="w-3.5 h-3.5 shrink-0" />, tone: 'rose', dividerBefore: true, onSelect: () => onDeleteRow(item.index) },
   ]
 
   return (
@@ -145,6 +93,7 @@ export const BatchResultRow = React.memo(function BatchResultRow({
               <span className="hidden sm:inline lg:hidden">{item.address.slice(0, 10)}…{item.address.slice(-6)}</span>
               <span className="hidden lg:inline">{item.address}</span>
             </span>
+            <ActivityTypeBadge chain={activeChainKey} address={item.address} compact />
             <button type="button" onClick={handleCopyAddrClick} aria-label={`Copy address ${item.address}`} title="Copy address" className="p-1 text-slate-400 hover:text-slate-100 rounded hover:bg-slate-800 shrink-0 cursor-pointer">
               {addrCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             </button>

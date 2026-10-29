@@ -1,9 +1,10 @@
-// components/vault/vanity-result-row.tsx — Single row for Vanity Discovered Matches with PortalAddressMenu, per-row chain selector, and 15s Reveal
+// components/vault/vanity-result-row.tsx — Single row for Vanity Discovered Matches with PortalAddressMenu, per-row chain selector, ActivityTypeBadge, and 15s Reveal
 'use client'
 
 import { useState } from 'react'
 import { Check, Copy, ExternalLink, Eye, EyeOff, Layers, RefreshCw } from 'lucide-react'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
+import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { RowSecretRevealPanel } from '@/components/vault/row-secret-reveal-panel'
 import { classifyWalletBalance, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
@@ -68,34 +69,10 @@ export const VanityResultTableRow = ({
   }
 
   const menuItems: PortalAddressMenuItem[] = [
-    {
-      id: 'check-all',
-      label: 'Check all chains',
-      icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
-      tone: 'emerald',
-      disabled: isGeneratorRunning || remainingChecks <= 0,
-      onSelect: () => onCheckAllChains(item),
-    },
-    {
-      id: 'copy-addr',
-      label: copiedAddr ? 'Copied address' : 'Copy address',
-      icon: copiedAddr ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />,
-      onSelect: () => void handleCopyAddress(),
-    },
-    {
-      id: 'explorer',
-      label: `Open in ${entry.name} Explorer`,
-      icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
-      tone: 'sky',
-      href: getExplorerAddressUrl(rowChain, item.address),
-    },
-    {
-      id: 'reveal',
-      label: isRevealed ? 'Hide Private Key' : 'Reveal Private Key',
-      icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />,
-      tone: 'amber',
-      onSelect: () => onToggleReveal(item.id),
-    },
+    { id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', disabled: isGeneratorRunning || remainingChecks <= 0, onSelect: () => onCheckAllChains(item) },
+    { id: 'copy-addr', label: copiedAddr ? 'Copied address' : 'Copy address', icon: copiedAddr ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: () => void handleCopyAddress() },
+    { id: 'explorer', label: `Open in ${entry.name} Explorer`, icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky', href: getExplorerAddressUrl(rowChain, item.address) },
+    { id: 'reveal', label: isRevealed ? 'Hide Private Key' : 'Reveal Private Key', icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.id) },
   ]
 
   return (
@@ -128,6 +105,7 @@ export const VanityResultTableRow = ({
               ) : (
                 <span className="text-[10px] font-mono text-emerald-400 truncate">{item.matchedPattern}</span>
               )}
+              <ActivityTypeBadge chain={rowChain} address={item.address} compact />
             </div>
           </div>
         </td>

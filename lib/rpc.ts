@@ -134,7 +134,8 @@ export const fetchNativeBalance = async (params: {
   if (entry.family === 'tron') return fetchTronNativeBalance({ address: params.address, endpoints: entry.rpcUrls, timeoutMs: params.timeoutMs })
   if (entry.family === 'ed25519') {
     const res = await fetchEd25519Balance(slug as Ed25519Chain, params.address)
-    return { rawWei: '0', formatted: res.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString() }
+    const ep = res.endpointUsed ?? entry.defaultRpcUrl
+    return { rawWei: res.rawUnits ?? '0', formatted: res.balance, symbol: entry.symbol, rpcUrl: ep, endpointUsed: ep, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString() }
   }
   if (entry.family === 'cosmos') {
     const res = await fetchCosmosBalance(params.address)

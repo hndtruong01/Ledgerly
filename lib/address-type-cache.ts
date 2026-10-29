@@ -1,27 +1,19 @@
-// lib/address-type-cache.ts — In-memory and sessionStorage address type cache (EOA vs Contract via eth_getCode)
-import { executeHardenedRpcCall, isPublicEvmAddress } from '@/lib/rpc'
+// lib/address-type-cache.ts — Backward-compatible adapter re-exporting shared lib/address-type classifier and localStorage cache
+import {
+  type AddressClassification,
+  classify,
+  classifyBatch,
+  getCachedAddressClassification,
+  setCachedAddressClassification,
+} from '@/lib/address-type'
 
 export type AddressTypeResult = 'eoa' | 'contract'
-
-const memoryCache = new Map<string, AddressTypeResult>()
-
-const makeKey = (chain: string, address: string): string =>
-  `addr_type:${chain.toLowerCase()}:${address.toLowerCase()}`
+export type { AddressClassification }
 
 export const getCachedAddressType = (chain: string, address: string): AddressTypeResult | null => {
-  if (!address || !isPublicEvmAddress(address)) return null
-  const key = makeKey(chain, address)
-  if (memoryCache.has(key)) return memoryCache.get(key)!
-  if (typeof window !== 'undefined') {
-    try {
-      const stored = window.sessionStorage.getItem(key)
-      if (stored === 'contract' || stored === 'eoa') {
-        memoryCache.set(key, stored)
-        return stored
-      }
-    } catch {}
-  }
-  return null
+  const cached = getCachedAddressClassification(address, chain)
+  if (!cached) return null
+  return cached.kind === 'Contract' ? 'contract' : 'eoa'
 }
 
 export const setCachedAddressType = (
@@ -30,41 +22,23 @@ export const setCachedAddressType = (
   type: AddressTypeResult
 ): void => {
   if (!address) return
-  const key = makeKey(chain, address)
-  memoryCache.set(key, type)
-  if (typeof window !== 'undefined') {
-    try {
-      window.sessionStorage.setItem(key, type)
-    } catch {}
-  }
+  const kind = type === 'contract' ? 'Contract' : 'EOA'
+  setCachedAddressClassification({
+    kind,
+    subLabel: null,
+    displayLabel: kind,
+    chain,
+    address: address.trim(),
+    checkedAt: new Date().toISOString(),
+  })
 }
 
 export const fetchAddressType = async (
   chain: string,
   address: string
 ): Promise<AddressTypeResult> => {
-  const cached = getCachedAddressType(chain, address)
-  if (cached) return cached
-
-  if (!isPublicEvmAddress(address)) {
-    setCachedAddressType(chain, address, 'eoa')
-    return 'eoa'
-  }
-
-  try {
-    const res = await executeHardenedRpcCall({
-      chain,
-      method: 'eth_getCode',
-      rpcParams: [address, 'latest'],
-    })
-    const hex = (res.resultHex ?? '').replace(/^0x/, '')
-    const isContract = hex.length > 0 && !/^0+$/.test(hex)
-    const result: AddressTypeResult = isContract ? 'contract' : 'eoa'
-    setCachedAddressType(chain, address, result)
-    return result
-  } catch {
-    return 'eoa'
-  }
+  const res = await classify(address, chain)
+  return res.kind === 'Contract' ? 'contract' : 'eoa'
 }
 
 export const fetchBatchAddressTypes = async (
@@ -72,27 +46,10 @@ export const fetchBatchAddressTypes = async (
   addresses: string[],
   max = 25
 ): Promise<Record<string, AddressTypeResult>> => {
-  const unique = Array.from(new Set(addresses.map((a) => a.trim()))).slice(0, max)
-  const results: Record<string, AddressTypeResult> = {}
-  const toFetch: string[] = []
-
-  for (const addr of unique) {
-    const cached = getCachedAddressType(chain, addr)
-    if (cached) {
-      results[addr.toLowerCase()] = cached
-    } else {
-      toFetch.push(addr)
-    }
+  const batch = await classifyBatch(addresses, chain, { max })
+  const out: Record<string, AddressTypeResult> = {}
+  for (const [k, v] of Object.entries(batch)) {
+    out[k] = v.kind === 'Contract' ? 'contract' : 'eoa'
   }
-
-  if (toFetch.length === 0) return results
-
-  await Promise.all(
-    toFetch.map(async (addr) => {
-      const type = await fetchAddressType(chain, addr)
-      results[addr.toLowerCase()] = type
-    })
-  )
-
-  return results
+  return out
 }
