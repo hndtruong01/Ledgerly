@@ -31,38 +31,38 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
   }
 
   return (
-    <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 space-y-4">
+    <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:p-6 space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <PlayCircle className="w-5 h-5 text-indigo-400" />
-            <h2 className="text-lg font-semibold text-slate-100">Automation & Link Auto-Start</h2>
+            <PlayCircle className="w-5 h-5 text-indigo-400 shrink-0" />
+            <h2 className="text-base sm:text-lg font-semibold text-slate-100">Automation &amp; Link Auto-Start</h2>
           </div>
-          <p className="text-sm text-slate-400 max-w-2xl">
-            Control whether shared or bookmarked URLs containing <code className="text-xs bg-slate-800 text-slate-300 px-1 py-0.5 rounded">autostart=1</code> can initiate vanity address or wordlist generation. For security, auto-start is disabled by default.
+          <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
+            Control whether shared or bookmarked URLs containing <code className="text-xs bg-slate-800 text-slate-300 px-1 py-0.5 rounded">autostart=1</code> automatically initiate vanity address or wordlist generation after the countdown toast delay without a confirmation click.
           </p>
         </div>
 
-        <label className="relative inline-flex items-center cursor-pointer select-none">
+        <label className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] cursor-pointer select-none shrink-0">
           <input
             type="checkbox"
             checked={enabled}
             onChange={(e) => handleToggle(e.target.checked)}
             className="sr-only peer"
           />
-          <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600" />
+          <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-1/2 after:-translate-y-1/2 after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600" />
         </label>
       </div>
 
-      <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between text-xs">
+      <div className="pt-2 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2 text-slate-400">
           {enabled ? (
             <span className="flex items-center gap-1.5 text-emerald-400 font-medium">
-              <CheckCircle2 className="w-4 h-4" /> Allowed: Link autostart and save=1 queries are active
+              <CheckCircle2 className="w-4 h-4 shrink-0" /> Allowed: Link autostart starts automatically after cancellable countdown toast
             </span>
           ) : (
             <span className="flex items-center gap-1.5 text-amber-400/90 font-medium">
-              <ShieldAlert className="w-4 h-4" /> Blocked: Auto-start URLs will display an unblock banner
+              <ShieldAlert className="w-4 h-4 shrink-0" /> Blocked: Auto-start URLs display a blocked banner with a link to Settings
             </span>
           )}
         </div>

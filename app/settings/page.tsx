@@ -7,7 +7,7 @@ import { TokenManagerPanel } from '@/components/vault/token-manager-panel'
 
 const SettingsPage = (): React.ReactElement => {
   return (
-    <main className="max-w-6xl mx-auto px-6 py-8 space-y-8">
+    <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8 overflow-x-hidden">
       <div className="space-y-1 border-b border-slate-800 pb-6">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100">
           Network, Token &amp; Encrypted Vault Settings

@@ -11,17 +11,17 @@ import { BatchHeaderBar } from '@/components/vault/batch-header-bar'
 import { BatchTargetMatcher, playMatchAlertTone } from '@/components/vault/batch-target-matcher'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { CustomPoolPanel } from '@/components/vault/custom-pool-panel'
-import { acquireWakeLock, AutoSaveQueueManager, readAllowLinkAutostart, readStoredPref, WORDLIST_AUTO_SAVE_KEY, writeStoredPref, type MatchSyncStatus } from '@/lib/autostart-manager'
+import { acquireWakeLock, AutoSaveQueueManager, readAllowLinkAutostart, resolveWordlistInitialConfig, writeWordlistRunConfig } from '@/lib/autostart-manager'
 import { retainRollingBufferWithPinned } from '@/lib/batch-export'
 import type { BatchGeneratorCommand, BatchGeneratorEvent, BatchRunMode, BatchSecretType, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
-import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
-import { BITCOIN_DEFAULT_PATHS, isValidWif, type BitcoinAddressType } from '@/lib/btc'
-import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
+import { createBatchId } from '@/lib/batch-registry'
+import type { BitcoinAddressType } from '@/lib/btc'
+import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { analyzeCustomWordPool, computeCustomPoolEntropyBits, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { RAW_PRIVATE_KEY_ENTROPY_BITS } from '@/lib/secp256k1-key'
 import { parseUrlStateForPage, useUrlState, type WordlistUrlState } from '@/lib/url-state'
 import { readStoredBooleanPref, WORDLIST_SHOW_SEEDS_STORAGE_KEY, writeStoredBooleanPref } from '@/lib/wordlist-ticker'
-import { useWalletStore } from '@/store/wallets'
+import { saveWordlistWallets } from '@/store/wordlist-save'
 import type { ChainFamily, MnemonicWordCount } from '@/types/wallet'
 
 const MAX_LOG_LINES = 50, LOG_RENDER_INTERVAL_MS = 200, ROLLING_BUFFER_CAP = 1000
@@ -45,26 +45,21 @@ interface BatchGeneratorSectionProps {
   onTabChange?: (tab: 'generate' | 'inspect' | 'directory') => void
 }
 
-const toThrottleUi = (t: WordlistUrlState['throttle']): BatchThrottle => (t === 'low' ? 'Low' : t === 'high' ? 'High' : 'Medium')
 const toThrottleUrl = (t: BatchThrottle): WordlistUrlState['throttle'] => (t === 'Low' ? 'low' : t === 'High' ? 'high' : 'medium')
-const toRunModeUi = (m: WordlistUrlState['mode']): BatchRunMode => (m === 'secs' ? 'duration' : m === 'until' ? 'until-stopped' : 'quantity')
 const toRunModeUrl = (m: BatchRunMode): WordlistUrlState['mode'] => (m === 'duration' ? 'secs' : m === 'until-stopped' ? 'until' : 'qty')
 
 export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: BatchGeneratorSectionProps): React.ReactElement => {
   const initUrl = useMemo(() => parseUrlStateForPage('wordlist', typeof window !== 'undefined' ? window.location.search : '', { allowLinkAutostart: typeof window !== 'undefined' ? readAllowLinkAutostart() : false }), [])
+  const initCfg = useMemo(() => resolveWordlistInitialConfig(typeof window !== 'undefined' ? window.location.search : ''), [])
   const [chainFamily, setChainFamilyState] = useState<ChainFamily>('evm'), [addressType, setAddressTypeState] = useState<BitcoinAddressType>('p2wpkh')
-  const [secretType, setSecretType] = useState<BatchSecretType>(() => (initUrl.state.type === 'key' ? 'private-key' : 'seed'))
-  const [wordCount, setWordCount] = useState<MnemonicWordCount>(() => initUrl.state.words)
-  const [runMode, setRunMode] = useState<BatchRunMode>(() => toRunModeUi(initUrl.state.mode))
-  const [targetQuantity, setTargetQuantity] = useState<number>(() => initUrl.state.qty)
-  const [targetDuration, setTargetDuration] = useState<number>(() => initUrl.state.secs)
-  const [throttle, setThrottle] = useState<BatchThrottle>(() => toThrottleUi(initUrl.state.throttle))
-  const [autoSave, setAutoSave] = useState<boolean>(() => {
-    const allowedFromLink = Boolean(initUrl.state.autosave && readAllowLinkAutostart())
-    writeStoredPref(WORDLIST_AUTO_SAVE_KEY, allowedFromLink)
-    return allowedFromLink
-  })
-  const [labelPrefix, setLabelPrefix] = useState<string>(() => initUrl.state.prefix)
+  const [secretType, setSecretTypeState] = useState<BatchSecretType>(() => initCfg.secretType)
+  const [wordCount, setWordCountState] = useState<MnemonicWordCount>(() => initCfg.words)
+  const [runMode, setRunModeState] = useState<BatchRunMode>(() => initCfg.runMode)
+  const [targetQuantity, setTargetQuantityState] = useState<number>(() => initCfg.quantity)
+  const [targetDuration, setTargetDurationState] = useState<number>(() => initCfg.seconds)
+  const [throttle, setThrottleState] = useState<BatchThrottle>(() => initCfg.throttle)
+  const [autoSave, setAutoSave] = useState<boolean>(() => initCfg.autoSave)
+  const [labelPrefix, setLabelPrefixState] = useState<string>(() => initCfg.labelPrefix)
   const [activeBatchId, setActiveBatchId] = useState<string>(() => createBatchId()), [sourceMode, setSourceMode] = useState<WordPoolSourceMode>(() => (initUrl.state.source === 'pool' ? 'custom-pool' : 'full-bip39')), [allowRepeats, setAllowRepeats] = useState<boolean>(true)
   const [poolText, setPoolText] = useState<string>('abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid')
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]), [stopOnMatch, setStopOnMatch] = useState<boolean>(true), [soundAlert, setSoundAlert] = useState<boolean>(() => initUrl.state.effects), [recordHistory, setRecordHistory] = useState<boolean>(() => initUrl.state.history)
@@ -74,6 +69,24 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
   const [results, setResults] = useState<GeneratedWalletResult[]>([]), [droppedCount, setDroppedCount] = useState<number>(0), [memoryGuardAlert, setMemoryGuardAlert] = useState<string | null>(null)
   const [logLines, setLogLines] = useState<BatchActivityLogLine[]>([]), [isLogPaused, setIsLogPaused] = useState<boolean>(false), [showSeeds, setShowSeeds] = useState<boolean>(() => readStoredBooleanPref(WORDLIST_SHOW_SEEDS_STORAGE_KEY, true))
   const [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false), [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
+
+  // Hydrate persisted config on client mount (URL params override on load, then normal persistence resumes)
+  useEffect(() => {
+    const resolved = resolveWordlistInitialConfig(window.location.search)
+    setSecretTypeState(resolved.secretType); setWordCountState(resolved.words); setRunModeState(resolved.runMode)
+    setTargetQuantityState(resolved.quantity); setTargetDurationState(resolved.seconds); setThrottleState(resolved.throttle)
+    setLabelPrefixState(resolved.labelPrefix); setAutoSave(resolved.autoSave); autoSaveRef.current = resolved.autoSave
+    writeWordlistRunConfig(resolved)
+  }, [])
+
+  const setSecretType = (val: BatchSecretType): void => { setSecretTypeState(val); writeWordlistRunConfig({ secretType: val }) }
+  const setWordCount = (val: MnemonicWordCount): void => { setWordCountState(val); writeWordlistRunConfig({ words: val }) }
+  const setRunMode = (val: BatchRunMode): void => { setRunModeState(val); writeWordlistRunConfig({ runMode: val }) }
+  const setTargetQuantity = (val: number): void => { const c = Math.max(1, Math.min(1000, Math.round(val) || 1)); setTargetQuantityState(c); writeWordlistRunConfig({ quantity: c }) }
+  const setTargetDuration = (val: number): void => { const c = Math.max(1, Math.min(60, Math.round(val) || 1)); setTargetDurationState(c); writeWordlistRunConfig({ seconds: c }) }
+  const setThrottle = (val: BatchThrottle): void => { setThrottleState(val); writeWordlistRunConfig({ throttle: val }) }
+  const setLabelPrefix = (val: string): void => { setLabelPrefixState(val); writeWordlistRunConfig({ labelPrefix: val }) }
+  const handleSetAutoSave = (val: boolean): void => { autoSaveRef.current = val; setAutoSave(val); writeWordlistRunConfig({ autoSave: val }) }
 
   const urlStateInput = useMemo<Partial<WordlistUrlState>>(() => ({
     tab: activeTab, type: secretType === 'private-key' ? 'key' : 'seed', words: wordCount, mode: toRunModeUrl(runMode),
@@ -89,8 +102,8 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
   const chainFamilyRef = useRef<ChainFamily>(chainFamily), addressTypeRef = useRef<BitcoinAddressType>(addressType), isLogPausedRef = useRef<boolean>(isLogPaused), stopOnMatchRef = useRef<boolean>(stopOnMatch)
   const targetSetRef = useRef<Set<string>>(new Set()), pinnedIndicesRef = useRef<ReadonlySet<number>>(new Set()), ringBufferRef = useRef<BatchActivityLogLine[]>([])
   const logSeqRef = useRef<number>(0), rafIdRef = useRef<number | null>(null), lastLogFlushMsRef = useRef<number>(0), autoSaveQueueRef = useRef<AutoSaveQueueManager>(new AutoSaveQueueManager(1000)), wakeLockReleaseRef = useRef<(() => void) | null>(null)
+  const getAutoSaveToggle = useCallback((): boolean => autoSaveRef.current, [])
 
-  const handleSetAutoSave = (val: boolean): void => { autoSaveRef.current = val; setAutoSave(val); writeStoredPref(WORDLIST_AUTO_SAVE_KEY, val) }
   const terminateWorkerNow = useCallback((): void => {
     wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null
     if (rafIdRef.current !== null) { cancelAnimationFrame(rafIdRef.current); rafIdRef.current = null }
@@ -113,7 +126,8 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
   const canStart = secretType === 'private-key' || sourceMode === 'full-bip39' || (poolAnalysis.distinctValidWords.length >= (allowRepeats ? 12 : Math.max(12, wordCount)) && poolAnalysis.unknownWords.length === 0)
 
   const handleStart = (): void => {
-    if (status === 'Running' || !canStart) return
+    if (status === 'Running' || workerRef.current !== null || !canStart) return
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
     const nextBatchId = createBatchId(); batchIdRef.current = nextBatchId; setActiveBatchId(nextBatchId); autoSaveQueueRef.current.resetRun()
     setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); setAutoSaveCapped(false); setBulkProgress(null)
     pinnedIndicesRef.current = new Set(); ringBufferRef.current = []; setLogLines([]); setStatus('Running'); terminateWorkerNow()
@@ -136,35 +150,18 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
           const newlyMatched = tagged.filter((i) => i.matchedTarget)
           if (newlyMatched.length > 0) { setMatchedItems((p) => [...p, ...newlyMatched]); if (soundAlert) playMatchAlertTone(); if (stopOnMatchRef.current) { terminateWorkerNow(); setStatus('Stopped') } }
           setResults((prev) => { const { retained, evictedCount } = retainRollingBufferWithPinned([...prev, ...tagged], pinnedIndicesRef.current, ROLLING_BUFFER_CAP); if (evictedCount > 0) setDroppedCount((d) => d + evictedCount); return retained })
-          if (autoSaveRef.current) {
-            const fam = chainFamilyRef.current, addrT = addressTypeRef.current, pfx = prefixRef.current.trim().replace(/[-_\s]+$/, '') || 'Batch-Wallet'
-            const toBulkSave: Array<{ item: GeneratedWalletResult; bulkItem: BulkWalletSaveItem }> = []
-            for (const item of tagged) {
-              if (autoSaveQueueRef.current.isRunCapped()) { setAutoSaveCapped(true); break }
-              const addrLower = item.address.toLowerCase()
-              if (!autoSaveQueueRef.current.isAddressSeen(addrLower)) {
-                autoSaveQueueRef.current.markSeen(addrLower)
-                const isKey = item.secretType === 'private-key', wId = `wlt-${Date.now()}-${item.index}`, label = formatCanonicalWalletLabel(pfx, batchIdRef.current, item.index)
-                const dPath = item.derivationPath ?? (fam === 'bitcoin' ? (isKey ? `wif/${addrT}` : BITCOIN_DEFAULT_PATHS[addrT].replace('{index}', '0')) : fam === 'solana' ? (isKey ? 'key/ed25519' : "m/44'/501'/0'/0'") : fam === 'tron' ? (isKey ? 'key/tron-secp256k1' : "m/44'/195'/0'/0/0") : (isKey ? 'key/secp256k1' : "m/44'/60'/0'/0/0"))
-                toBulkSave.push({ item, bulkItem: { id: wId, label, chain: fam === 'evm' ? 'ethereum' : fam, family: fam, address: item.address, batchId: batchIdRef.current, tracked: false, type: isKey ? 'key' : 'seed', secretType: isKey ? (fam === 'bitcoin' && isValidWif(item.phrase) ? 'wif' : 'key') : 'seed', secret: item.phrase, ...(fam === 'bitcoin' ? { addressType: addrT } : {}), derivationPath: dPath } })
+          if (getAutoSaveToggle()) {
+            void saveWordlistWallets({
+              items: tagged, trigger: 'auto', getAutoSaveToggle, autoSaveQueue: autoSaveQueueRef.current,
+              chainFamily: chainFamilyRef.current, addressType: addressTypeRef.current, labelPrefix: prefixRef.current, batchId: batchIdRef.current, onBulkProgress: setBulkProgress,
+            }).then((res) => {
+              if (res.capped) setAutoSaveCapped(true)
+              if (res.savedNow > 0) {
+                const idxSet = new Set(res.savedIndices)
+                setSavedCount((c) => c + res.savedNow)
+                setResults((prev) => prev.map((r) => idxSet.has(r.index) ? { ...r, syncStatus: res.syncStatus } : r))
               }
-            }
-            if (toBulkSave.length > 0) {
-              void (async () => {
-                for (const entry of toBulkSave) {
-                  if (!autoSaveRef.current) break
-                  const isKey = entry.item.secretType === 'private-key'
-                  await useWalletStore.getState().addWallet({ id: entry.bulkItem.id, label: entry.bulkItem.label, labelPrefix: pfx, batchId: batchIdRef.current, index: entry.item.index, batchTag: pfx, chain: entry.bulkItem.chain, chainFamily: fam, ...(fam === 'bitcoin' ? { addressType: addrT } : {}), address: entry.item.address, derivationPath: entry.bulkItem.derivationPath, type: isKey ? 'key' : 'seed', ...(isKey ? (fam === 'bitcoin' ? { wif: entry.item.phrase } : { privateKey: entry.item.phrase }) : { seedPhrase: entry.item.phrase }), isAutoSave: true, autoSaveEnabled: autoSaveRef.current, skipRemoteSync: true }).catch(() => {})
-                }
-                if (!autoSaveRef.current) return
-                const idxSet = new Set(toBulkSave.map((x) => x.item.index))
-                setSavedCount((c) => c + toBulkSave.length)
-                setResults((prev) => prev.map((r) => idxSet.has(r.index) ? { ...r, syncStatus: 'Saved' } : r))
-                const prog = await saveWalletsChunkedBulk(toBulkSave.map((x) => x.bulkItem), setBulkProgress)
-                const statusVal: MatchSyncStatus = prog.failed === 0 ? 'Saved' : 'Local only'
-                setResults((prev) => prev.map((r) => idxSet.has(r.index) ? { ...r, syncStatus: statusVal } : r))
-              })()
-            }
+            })
           }
         }
       } else if (ev.type === 'completed' || ev.type === 'error') {

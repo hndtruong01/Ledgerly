@@ -52,6 +52,16 @@ const nextConfig: NextConfig = {
         destination: '/wallets',
         permanent: false,
       },
+      {
+        source: '/approvals',
+        destination: '/wallets',
+        permanent: false,
+      },
+      {
+        source: '/send',
+        destination: '/wallets',
+        permanent: false,
+      },
     ];
   },
 };

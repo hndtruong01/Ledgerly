@@ -134,8 +134,8 @@ export const walletsUrlSchema = z.object({
   batch: z.string().max(64),
   type: z.enum(['all', 'seed', 'key', 'watch']),
   chain: z.string().max(32),
-  filter: z.enum(['all', 'funded', 'empty', 'unchecked', 'tracked']),
-  sort: z.enum(['newest', 'oldest', 'label', 'balance']),
+  filter: z.enum(['all', 'funded', 'empty', 'zero', 'unchecked', 'not-checked', 'errors', 'tracked']),
+  sort: z.enum(['newest', 'default', 'oldest', 'label', 'balance', 'eth_desc', 'eth_asc', 'usdt_desc', 'usdc_desc']),
   page: z.number().int().min(1).max(10_000),
   bal: z.boolean(),
 })

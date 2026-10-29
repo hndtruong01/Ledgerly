@@ -35,7 +35,7 @@ export function useUrlState<K extends UrlPageId>(
   currentState: Partial<PageStateMap[K]>,
   onInitialLoad?: (parsed: ParsedUrlStateResult<K>) => void
 ): UseUrlStateReturn<K> {
-  const [initialParsed] = useState<ParsedUrlStateResult<K>>(() => {
+  const [initialParsed, setInitialParsed] = useState<ParsedUrlStateResult<K>>(() => {
     if (typeof window === 'undefined') {
       return parseUrlStateForPage(page, '', { allowLinkAutostart: false })
     }
@@ -55,12 +55,24 @@ export function useUrlState<K extends UrlPageId>(
 
   const didRunInitRef = useRef<boolean>(false)
   useEffect(() => {
+    const liveAllowed = readAllowLinkAutostart()
+    setAllowAutostart(liveAllowed)
+    const liveParsed = typeof window !== 'undefined' && window.location.search
+      ? parseUrlStateForPage(page, window.location.search, { allowLinkAutostart: liveAllowed })
+      : initialParsed
+    if (typeof window !== 'undefined' && window.location.search) {
+      setInitialParsed(liveParsed)
+      setBannerVisible(liveParsed.loadedFromLink)
+      if ('autostart' in liveParsed.state && liveParsed.state.autostart) {
+        setAutostartRequested(true)
+      }
+    }
     if (didRunInitRef.current) return
     didRunInitRef.current = true
-    if (initialParsed.loadedFromLink && onInitialLoad) {
-      onInitialLoad(initialParsed)
+    if (liveParsed.loadedFromLink && onInitialLoad) {
+      onInitialLoad(liveParsed)
     }
-  }, [initialParsed, onInitialLoad])
+  }, [page, initialParsed, onInitialLoad])
 
   const queryString = useMemo(
     () => serializeUrlStateForPage(page, currentState),

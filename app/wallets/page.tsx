@@ -6,7 +6,7 @@ import { WalletsNlSearchCard } from '@/components/vault/wallets-nl-search-card'
 
 const WalletsPage = (): React.ReactElement => {
   return (
-    <main className="max-w-6xl mx-auto px-6 py-8 space-y-8">
+    <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6 sm:space-y-8 overflow-x-hidden">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-800 pb-6">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100">
@@ -22,7 +22,7 @@ const WalletsPage = (): React.ReactElement => {
 
         <Link
           href="/balances"
-          className="px-4 py-2 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center min-h-[44px] sm:min-h-[36px] w-full sm:w-auto px-4 py-2 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
         >
           Inspect Chain Balances
         </Link>

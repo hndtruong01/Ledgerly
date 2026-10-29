@@ -40,16 +40,13 @@ export const VanityPanel = (): React.ReactElement => {
   const [patternStats, setPatternStats] = useState<VanityPerPatternCounters>({}), [isLogPaused, setIsLogPaused] = useState<boolean>(false)
   const [autoSaveMatches, setAutoSaveMatches] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false
-    const q = parseAutostartQueryParams(new URLSearchParams(window.location.search))
-    const allowedFromLink = Boolean(readAllowLinkAutostart() && q.save)
-    writeStoredPref(VANITY_AUTO_SAVE_KEY, allowedFromLink)
-    return allowedFromLink
+    const rawSave = new URLSearchParams(window.location.search).get('save') ?? new URLSearchParams(window.location.search).get('autosave')
+    return rawSave === '0' || rawSave === 'false' ? false : (rawSave === '1' || rawSave === 'true') && readAllowLinkAutostart() ? true : readStoredPref(VANITY_AUTO_SAVE_KEY, false)
   })
   const [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false), [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const [autostartQuery, setAutostartQuery] = useState<{ requested: boolean; delay: number; allowed: boolean }>(() => {
     if (typeof window === 'undefined') return { requested: false, delay: 30, allowed: false }
-    const q = parseAutostartQueryParams(new URLSearchParams(window.location.search))
-    return { requested: q.autostart, delay: q.delay, allowed: readAllowLinkAutostart() }
+    const q = parseAutostartQueryParams(new URLSearchParams(window.location.search)); return { requested: q.autostart, delay: q.delay, allowed: readAllowLinkAutostart() }
   })
 
   const poolRef = useRef<{ stop: () => void } | null>(null), benchRef = useRef<{ cancel: () => void } | null>(null), ringBufferRef = useRef<VanityActivityLogLine[]>([])
@@ -66,6 +63,13 @@ export const VanityPanel = (): React.ReactElement => {
 
   useEffect(() => {
     let active = true
+    const params = new URLSearchParams(window.location.search)
+    const q = parseAutostartQueryParams(params)
+    const allowed = readAllowLinkAutostart()
+    setAutostartQuery({ requested: q.autostart, delay: q.delay, allowed })
+    const rawSave = params.get('save') ?? params.get('autosave')
+    const resolvedSave = rawSave === '0' || rawSave === 'false' ? false : (rawSave === '1' || rawSave === 'true') && allowed ? true : readStoredPref(VANITY_AUTO_SAVE_KEY, false)
+    setAutoSaveMatches(resolvedSave); autoSaveMatchesRef.current = resolvedSave
     void hydrateAndSyncVanityPersistence().then((res) => { if (active) { setPresets(res.presets); setHistory(res.runs); setVanitySyncState(res.syncState) } })
     return () => { active = false }
   }, [])

@@ -11,8 +11,8 @@ export { fetchAddressBalanceQueued }
 export type { RowBalanceState, ShortBalanceStatus, UnifiedWalletRow }
 export { hasPositiveBalance }
 
-export type BalanceFilterStatus = 'all' | 'funded' | 'zero' | 'not-checked' | 'errors'
-export type BalanceSortField = 'default' | 'eth_desc' | 'eth_asc' | 'usdt_desc' | 'usdc_desc'
+export type BalanceFilterStatus = 'all' | 'funded' | 'zero' | 'empty' | 'not-checked' | 'unchecked' | 'errors' | 'tracked'
+export type BalanceSortField = 'default' | 'newest' | 'oldest' | 'label' | 'balance' | 'eth_desc' | 'eth_asc' | 'usdt_desc' | 'usdc_desc'
 export type WalletTypeFilter = 'all' | 'seed' | 'key' | 'watch'
 export type SecretStateFilter = 'all' | SecretStorageState
 
@@ -35,7 +35,7 @@ export const classifyWalletBalance = (
   chainSlug: string = 'ethereum',
   customChains: ChainConfig[] = []
 ): {
-  dotColorClass: string; filterCategory: Exclude<BalanceFilterStatus, 'all'>; mainAmountText: string | null
+  dotColorClass: string; filterCategory: 'funded' | 'zero' | 'not-checked' | 'errors'; mainAmountText: string | null
   statusLabel: string; checkedTimeShort: string | null; tooltip: string; nativeSymbol: string
 } => {
   const entry = getChainRegistryEntry(chainSlug, customChains)
@@ -155,4 +155,35 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     }
   }
   return Array.from(map.values())
+}
+
+export const filterAndSortWalletRows = (params: {
+  rows: UnifiedWalletRow[]; searchQuery: string; chainFilter: string; typeFilter: WalletTypeFilter
+  secretStateFilter?: SecretStateFilter; batchFilter: string; statusFilter: BalanceFilterStatus
+  sortBy: BalanceSortField; resolvedBalances?: Record<string, RowBalanceState>; customChains?: ChainConfig[]
+}): UnifiedWalletRow[] => {
+  const { rows, searchQuery, chainFilter, typeFilter, secretStateFilter = 'all', batchFilter, statusFilter, sortBy, resolvedBalances = {}, customChains = [] } = params
+  const q = searchQuery.trim().toLowerCase()
+  const normStatus = statusFilter === 'empty' ? 'zero' : statusFilter === 'unchecked' ? 'not-checked' : statusFilter
+  const list = rows.filter((row) => {
+    if (chainFilter !== 'all' && row.chain.toLowerCase() !== chainFilter.toLowerCase()) return false
+    if (typeFilter !== 'all' && row.walletType !== typeFilter) return false
+    if (secretStateFilter !== 'all' && row.secretState !== secretStateFilter) return false
+    if (batchFilter !== 'all' && row.batchTag !== batchFilter && row.batchId !== batchFilter) return false
+    if (q && !row.label.toLowerCase().includes(q) && !row.address.toLowerCase().includes(q) && !row.batchTag.toLowerCase().includes(q) && !(row.batchId?.toLowerCase().includes(q))) return false
+    if (normStatus === 'tracked') return row.isTracked
+    if (normStatus !== 'all' && classifyWalletBalance(resolvedBalances[row.rowKey], row.chainFamily, row.chain, customChains).filterCategory !== normStatus) return false
+    return true
+  })
+  if (sortBy === 'default' || sortBy === 'newest') return list
+  return [...list].sort((a, b) => {
+    if (sortBy === 'oldest') return a.createdAt.localeCompare(b.createdAt)
+    if (sortBy === 'label') return a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
+    const ba = resolvedBalances[a.rowKey], bb = resolvedBalances[b.rowKey]
+    if (sortBy === 'balance' || sortBy === 'eth_desc') return (parseFloat(bb?.eth || '0') || 0) - (parseFloat(ba?.eth || '0') || 0)
+    if (sortBy === 'eth_asc') return (parseFloat(ba?.eth || '0') || 0) - (parseFloat(bb?.eth || '0') || 0)
+    if (sortBy === 'usdt_desc') return (parseFloat(bb?.usdt || '0') || 0) - (parseFloat(ba?.usdt || '0') || 0)
+    if (sortBy === 'usdc_desc') return (parseFloat(bb?.usdc || '0') || 0) - (parseFloat(ba?.usdc || '0') || 0)
+    return 0
+  })
 }

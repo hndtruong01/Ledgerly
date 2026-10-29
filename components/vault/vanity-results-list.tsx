@@ -172,7 +172,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
           onCompleted={() => setRemainingChecks(getHourlyChecksRemaining())}
         />
       )}
-      <div ref={toolbarRef} className="sticky top-14 z-20 flex flex-wrap items-center justify-between gap-3 p-4 bg-slate-950 border-b border-slate-700 rounded-t-lg">
+      <div ref={toolbarRef} className="sm:sticky sm:top-14 z-20 flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4 bg-slate-950 border-b border-slate-700 rounded-t-lg">
         <div className="flex flex-wrap items-center gap-2.5">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <h3 className="text-sm font-semibold text-slate-100">Discovered Matches ({results.length})</h3>
@@ -181,22 +181,22 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
           </span>
           {statusNote && <span className="text-xs text-emerald-300 font-mono">{statusNote}</span>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <input type="text" value={labelPrefix} onChange={(e) => setLabelPrefix(e.target.value)} placeholder="Vanity-" className="w-24 px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
-          <select value={chain} onChange={(e) => setChain(e.target.value)} className="px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <input type="text" value={labelPrefix} onChange={(e) => setLabelPrefix(e.target.value)} placeholder="Vanity-" className="w-28 sm:w-24 min-h-[44px] sm:min-h-0 px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+          <select value={chain} onChange={(e) => setChain(e.target.value)} className="min-h-[44px] sm:min-h-0 px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
             {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
           </select>
-          <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
+          <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
             <input type="checkbox" checked={includeTokens} onChange={(e) => setIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
             <span>Include tokens</span>
           </label>
-          <button type="button" disabled={isGeneratorRunning || isCheckingBatch || selectedIds.size === 0 || remainingChecks <= 0} onClick={() => void handleCheckSelected()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
+          <button type="button" disabled={isGeneratorRunning || isCheckingBatch || selectedIds.size === 0 || remainingChecks <= 0} onClick={() => void handleCheckSelected()} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
             <RefreshCw className={`w-3.5 h-3.5 ${isCheckingBatch ? 'animate-spin' : ''}`} />
             <span>Check selected ({Math.min(selectedIds.size, MAX_CHECK_PER_CLICK)}/{MAX_CHECK_PER_CLICK})</span>
           </button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(false)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded cursor-pointer"><PlusCircle className="w-3.5 h-3.5" /><span>Save to Vault ({selectedIds.size})</span></button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(true)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 rounded cursor-pointer"><BookmarkPlus className="w-3.5 h-3.5 text-sky-400" /><span>Add to watchlist</span></button>
-          <button type="button" onClick={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-slate-900 border border-slate-800 hover:bg-rose-950/40 rounded cursor-pointer"><Trash2 className="w-3.5 h-3.5" /><span>Clear</span></button>
+          <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(false)} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded cursor-pointer"><PlusCircle className="w-3.5 h-3.5" /><span>Save to Vault ({selectedIds.size})</span></button>
+          <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(true)} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 rounded cursor-pointer"><BookmarkPlus className="w-3.5 h-3.5 text-sky-400" /><span>Add to watchlist</span></button>
+          <button type="button" onClick={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-slate-900 border border-slate-800 hover:bg-rose-950/40 rounded cursor-pointer"><Trash2 className="w-3.5 h-3.5" /><span>Clear</span></button>
         </div>
       </div>
       <div className="overflow-x-auto">

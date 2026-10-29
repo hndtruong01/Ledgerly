@@ -52,7 +52,7 @@ export const BatchGeneratorToolbar = ({
   }
 
   return (
-    <div ref={toolbarRef} className="sticky top-14 z-20 flex flex-col gap-2.5 p-3 bg-slate-950 border-b border-slate-700 rounded-t-lg shadow-md">
+    <div ref={toolbarRef} className="sm:sticky sm:top-14 z-20 flex flex-col gap-2.5 p-3 bg-slate-950 border-b border-slate-700 rounded-t-lg shadow-md">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="font-semibold text-slate-200 font-mono tabular-nums">
@@ -79,27 +79,27 @@ export const BatchGeneratorToolbar = ({
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-          <div className="relative flex items-center">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0 w-full sm:w-auto">
+          <div className="relative flex items-center w-full sm:w-auto">
             <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2 pointer-events-none" />
             <input
               type="text" value={searchQuery} onChange={(e) => onChangeSearchQuery(e.target.value)}
               placeholder="Filter address (prefix, suffix, contains)…" aria-label="Filter by address text"
-              className="pl-7 pr-6 py-1 w-52 sm:w-64 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              className="pl-7 pr-6 py-2 sm:py-1 min-h-[44px] sm:min-h-0 w-full sm:w-64 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />
             {searchQuery && (
-              <button type="button" aria-label="Clear address filter" onClick={() => onChangeSearchQuery('')} className="absolute right-1.5 text-slate-400 hover:text-slate-200 cursor-pointer">
+              <button type="button" aria-label="Clear address filter" onClick={() => onChangeSearchQuery('')} className="absolute right-1.5 p-2 text-slate-400 hover:text-slate-200 cursor-pointer">
                 <X className="w-3 h-3" />
               </button>
             )}
           </div>
 
-          <div className="inline-flex items-center rounded border border-slate-800 bg-slate-900 overflow-hidden">
+          <div className="inline-flex items-center rounded border border-slate-800 bg-slate-900 overflow-hidden min-h-[44px] sm:min-h-0">
             <input
-              type="number" min={1} max={1000} value={firstNInput} onChange={(e) => setFirstNInput(e.target.value)}
-              aria-label="Select first N count" className="w-14 px-2 py-1 text-xs font-mono bg-slate-950 text-slate-100 border-r border-slate-800 tabular-nums focus:outline-none"
+              type="number" inputMode="numeric" min={1} max={1000} value={firstNInput} onChange={(e) => setFirstNInput(e.target.value)}
+              aria-label="Select first N count" className="w-16 sm:w-14 px-2 py-2 sm:py-1 text-xs font-mono bg-slate-950 text-slate-100 border-r border-slate-800 tabular-nums focus:outline-none"
             />
-            <button type="button" onClick={handleSelectFirstN} className={`px-2 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
+            <button type="button" onClick={handleSelectFirstN} className={`px-2.5 py-2 sm:py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
               Select first N
             </button>
           </div>

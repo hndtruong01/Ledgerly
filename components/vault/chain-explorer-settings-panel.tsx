@@ -44,15 +44,25 @@ export const ChainExplorerSettingsPanel = (): React.ReactElement => {
   const [testStatus, setTestStatus] = useState<Record<string, { ok: boolean; message: string }>>({})
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false)
 
+  const persistExplorerConfigs = (next: Record<string, ChainExplorerConfig>): void => {
+    if (typeof window !== 'undefined') {
+      try { window.localStorage.setItem('vault_explorer_settings', JSON.stringify(next)) } catch {}
+    }
+  }
+
   const handleUpdate = (chainId: string, field: 'baseUrl' | 'keyEnvName', val: string): void => {
-    setConfigs((prev) => ({
-      ...prev,
-      [chainId]: {
-        ...(prev[chainId] ?? { baseUrl: '', keyEnvName: '', tested: false }),
-        [field]: val,
-        tested: false,
-      },
-    }))
+    setConfigs((prev) => {
+      const next = {
+        ...prev,
+        [chainId]: {
+          ...(prev[chainId] ?? { baseUrl: '', keyEnvName: '', tested: false }),
+          [field]: val,
+          tested: false,
+        },
+      }
+      persistExplorerConfigs(next)
+      return next
+    })
   }
 
   const handleTest = async (chainId: string): Promise<void> => {
@@ -60,12 +70,15 @@ export const ChainExplorerSettingsPanel = (): React.ReactElement => {
     setTestStatus((prev) => ({ ...prev, [chainId]: { ok: false, message: 'Testing endpoint...' } }))
     try {
       const cfg = configs[chainId] ?? DEFAULT_EXPLORER_CONFIGS[chainId]
-      const url = cfg?.baseUrl || 'https://api.etherscan.io/v2/api'
       const res = await fetch(`/api/explorer?action=coverage&chain=${chainId}&chainId=1`, { method: 'GET' })
       const data = await res.json()
       if (res.ok && data.ok) {
         setTestStatus((prev) => ({ ...prev, [chainId]: { ok: true, message: `Connected! Mode: ${data.coverageMode ?? 'OK'}` } }))
-        setConfigs((prev) => ({ ...prev, [chainId]: { ...(prev[chainId] ?? cfg), tested: true, lastTestedAt: Date.now() } }))
+        setConfigs((prev) => {
+          const next = { ...prev, [chainId]: { ...(prev[chainId] ?? cfg), tested: true, lastTestedAt: Date.now() } }
+          persistExplorerConfigs(next)
+          return next
+        })
       } else {
         setTestStatus((prev) => ({ ...prev, [chainId]: { ok: false, message: data.message || 'Probe returned error' } }))
       }
@@ -77,13 +90,9 @@ export const ChainExplorerSettingsPanel = (): React.ReactElement => {
   }
 
   const handleSave = (): void => {
-    if (typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem('vault_explorer_settings', JSON.stringify(configs))
-        setSavedSuccess(true)
-        setTimeout(() => setSavedSuccess(false), 2500)
-      } catch {}
-    }
+    persistExplorerConfigs(configs)
+    setSavedSuccess(true)
+    setTimeout(() => setSavedSuccess(false), 2500)
   }
 
   return (
