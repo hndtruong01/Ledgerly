@@ -98,10 +98,8 @@ export const BatchGeneratorResults = ({
   }, [visibleItems, balances, effectiveChain, rowKeyFor])
 
   const filteredItems = useMemo(() => {
-    void typeTick
-    const byAddr = filterBatchItemsByAddress(visibleItems, searchQuery)
-    if (typeFilter === 'all') return byAddr
-    return byAddr.filter((item) => matchesAddressTypeFilter(item.address, effectiveChain, typeFilter))
+    void typeTick; const byAddr = filterBatchItemsByAddress(visibleItems, searchQuery)
+    return typeFilter === 'all' ? byAddr : byAddr.filter((item) => matchesAddressTypeFilter(item.address, effectiveChain, typeFilter))
   }, [visibleItems, searchQuery, typeFilter, effectiveChain, typeTick])
 
   const sortedItems = useMemo(() => [...filteredItems].sort((a, b) => {
@@ -147,9 +145,7 @@ export const BatchGeneratorResults = ({
 
   const handleCheckPageTypes = async (): Promise<void> => {
     if (isCheckingTypes || pageItems.length === 0) return
-    setIsCheckingTypes(true)
-    try { await classifyBatch(pageItems.map((i) => i.address), effectiveChain, 25) }
-    finally { setIsCheckingTypes(false) }
+    setIsCheckingTypes(true); try { await classifyBatch(pageItems.map((i) => i.address), effectiveChain, 25) } finally { setIsCheckingTypes(false) }
   }
 
   const persistRowsBulkToVault = useCallback(async (rows: GeneratedWalletResult[]): Promise<{ savedNow: number; skipped: number }> => {

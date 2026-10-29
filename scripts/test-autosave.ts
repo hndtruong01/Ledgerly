@@ -14,7 +14,7 @@ function generateWordlistBatch(count: number): GeneratedWalletResult[] {
     const derived = previewDerivation(phrase, DEFAULT_DERIVATION_PATH)
     items.push({
       index: i + 1,
-      secretType: 'mnemonic',
+      secretType: 'seed',
       phrase,
       address: derived.address,
       derivationPath: derived.derivationPath,

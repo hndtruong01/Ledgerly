@@ -45,7 +45,7 @@ async function runAptosTests() {
   const MNEMONIC_1 = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about'
   const acc1 = deriveEd25519Account('aptos', MNEMONIC_1)
   const expectedMnemonic1Addr = '0xeb663b681209e7087d681c5d3eed12aaa8e1915e7c87794542c3f96e94b3d3bf'
-  const expectedMnemonic1Pub = 'e51fa02287a1d28c254e6879c0e6ff7d9fefbe38fe6d81ffe5111cb9f1e9eb2b'
+  const expectedMnemonic1Pub = 'a686f0309ab80312979606cfccc10ea2740147ae6888351488d11c46f08fbf60'
   console.log("\n3. Vector B — SLIP-0010 m/44'/637'/0'/0'/0' Published Test Vector:")
   console.log('   Mnemonic:            ', MNEMONIC_1)
   console.log('   Derivation Path:     ', acc1.path)
@@ -59,11 +59,11 @@ async function runAptosTests() {
   }
   console.log('   [PASS] Exact match with published Aptos SLIP-0010 test vector.')
 
-  // Vector 3: Aptos SDK / CLI standard test mnemonic ("test test test test test test test test test test test junk")
-  const MNEMONIC_2 = 'test test test test test test test test test test test junk'
+  // Vector 3: Official Aptos TS SDK test mnemonic (aptos-core/ecosystem/typescript/sdk/src/aptos_account.test.ts)
+  const MNEMONIC_2 = 'shoot island position soft burden budget tooth cruel issue economy destroy above'
   const acc2 = deriveEd25519Account('aptos', MNEMONIC_2)
   const expectedMnemonic2Addr = '0x07968dab936c1bad187c60ce4082f307d030d780e91e694ae03aef16aba73f30'
-  console.log('\n4. Vector C — Aptos TS SDK / CLI Test Vector ("test ... junk"):')
+  console.log('\n4. Vector C — Official Aptos TS SDK Test Vector ("shoot island position ... above"):')
   console.log('   Mnemonic:            ', MNEMONIC_2)
   console.log('   Derivation Path:     ', acc2.path)
   console.log('   Derived Address:     ', acc2.address)

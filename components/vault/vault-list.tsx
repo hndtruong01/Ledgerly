@@ -18,7 +18,7 @@ import { classifyBatch, subscribeAddressTypes } from '@/lib/address-type'
 import { downloadVaultBackupFile } from '@/lib/backup'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { BITCOIN_DEFAULT_PATHS, deriveBitcoinFromMnemonic } from '@/lib/btc'
-import { deriveAptosAccount, deriveTonAccount } from '@/lib/chains/ed25519-family'
+import { deriveEd25519Account } from '@/lib/chains/ed25519-family'
 import { getAllRegistryChains, getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { deriveSolanaFromMnemonic } from '@/lib/chains/solana'
 import { deriveTronFromMnemonic } from '@/lib/chains/tron'
@@ -135,10 +135,10 @@ export const VaultList = (): React.ReactElement => {
       if (prev?.rowKey === row.rowKey || !row.walletId || !row.hasSecret) return null
       const p = revealSecret(row.walletId), rawPhrase = (p?.seedPhrase ?? p?.secret ?? '').trim()
       if (row.chain.toLowerCase() === 'aptos' && rawPhrase) {
-        try { const apt = deriveAptosAccount(rawPhrase, 0); return { rowKey: row.rowKey, secret: `${rawPhrase} | Aptos Key (AIP-80): ${apt.privateKeyExport}` } } catch { /* fallback */ }
+        try { const apt = deriveEd25519Account('aptos', rawPhrase, ''); return { rowKey: row.rowKey, secret: `${rawPhrase} | Aptos Key (AIP-80): ${apt.privateKeyExport}` } } catch {}
       }
       if (row.chain.toLowerCase() === 'ton' && rawPhrase) {
-        try { const ton = deriveTonAccount(rawPhrase, 0, row.derivationPath.startsWith('ton-native') ? 'ton-native' : 'auto'); return { rowKey: row.rowKey, secret: `${rawPhrase} | ${ton.schemeLabel} · Key: ${ton.privateKeyExport}` } } catch { /* fallback */ }
+        try { const ton = deriveEd25519Account('ton', rawPhrase, '', { tonScheme: row.derivationPath.startsWith('ton-native') ? 'ton-native' : 'auto' }); return { rowKey: row.rowKey, secret: `${rawPhrase} | ${ton.schemeLabel ?? 'TON'} · Key: ${ton.privateKeyExport}` } } catch {}
       }
       const text = (row.chainFamily === 'bitcoin' && row.walletType === 'key' ? p?.wif : null) ?? p?.privateKey ?? p?.seedPhrase ?? p?.secret ?? null
       return text ? { rowKey: row.rowKey, secret: text } : null
@@ -157,8 +157,8 @@ export const VaultList = (): React.ReactElement => {
     }
     if (row.chainFamily === 'solana') { const derived = deriveSolanaFromMnemonic(mnemonic, { index: nextIdx }); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'solana', chainFamily: 'solana', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return }
     if (row.chainFamily === 'tron') { const derived = deriveTronFromMnemonic(mnemonic, { index: nextIdx }); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'tron', chainFamily: 'tron', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return }
-    if (row.chain.toLowerCase() === 'aptos') { const derived = deriveAptosAccount(mnemonic, nextIdx); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'aptos', chainFamily: 'ed25519', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return }
-    if (row.chain.toLowerCase() === 'ton') { const derived = deriveTonAccount(mnemonic, nextIdx, row.derivationPath.startsWith('ton-native') ? 'ton-native' : 'ton-bip39'); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'ton', chainFamily: 'ed25519', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic }); return }
+    if (row.chain.toLowerCase() === 'aptos') { const derived = deriveEd25519Account('aptos', mnemonic, '', { customPath: `m/44'/637'/0'/0'/${nextIdx}'` }); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'aptos', chainFamily: 'ed25519', address: derived.address, derivationPath: derived.path, type: 'seed', seedPhrase: mnemonic }); return }
+    if (row.chain.toLowerCase() === 'ton') { const derived = deriveEd25519Account('ton', mnemonic, '', { customPath: `m/44'/607'/${nextIdx}'`, tonScheme: row.derivationPath.startsWith('ton-native') ? 'ton-native' : 'ton-bip39' }); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'ton', chainFamily: 'ed25519', address: derived.address, derivationPath: derived.path, type: 'seed', seedPhrase: mnemonic }); return }
     const next = deriveNextIndexedWallet({ mnemonic, currentPath: row.derivationPath, existingPaths: siblingPaths })
     await addWallet({ label: formatCanonicalWalletLabel(basePrefix, batchId, next.index + 1), labelPrefix: basePrefix, batchId, index: next.index + 1, batchTag: basePrefix, chain: row.chain, chainFamily: 'evm', address: next.address, derivationPath: next.path, type: 'seed', seedPhrase: mnemonic })
   }, [revealSecret, wallets, addWallet])
@@ -178,10 +178,7 @@ export const VaultList = (): React.ReactElement => {
     setIsCheckingTypes(true)
     try {
       const byChain = new Map<string, string[]>()
-      for (const r of pageRows.slice(0, 25)) {
-        const c = chainFilter !== 'all' ? chainFilter : r.chain
-        byChain.set(c, [...(byChain.get(c) ?? []), r.address])
-      }
+      for (const r of pageRows.slice(0, 25)) { const c = chainFilter !== 'all' ? chainFilter : r.chain; byChain.set(c, [...(byChain.get(c) ?? []), r.address]) }
       for (const [c, addrs] of byChain.entries()) await classifyBatch(addrs, c, 25)
     } finally { setIsCheckingTypes(false) }
   }

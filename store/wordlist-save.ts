@@ -8,7 +8,7 @@ import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem 
 import { SOLANA_DEFAULT_PATH } from '@/lib/chains/solana'
 import { TRON_DEFAULT_PATH } from '@/lib/chains/tron'
 import { useWalletStore } from '@/store/wallets'
-import type { ChainFamily, OnChainBalanceSnapshot } from '@/types/wallet'
+import type { ChainFamily, PersistedBalanceSnapshot } from '@/types/wallet'
 
 export interface SaveWordlistWalletsInput {
   items: readonly GeneratedWalletResult[]
@@ -22,7 +22,7 @@ export interface SaveWordlistWalletsInput {
   labelPrefix: string
   batchId: string
   isAlreadySaved?: (item: GeneratedWalletResult) => boolean
-  getBalanceSnapshot?: (item: GeneratedWalletResult) => OnChainBalanceSnapshot | null
+  getBalanceSnapshot?: (item: GeneratedWalletResult) => PersistedBalanceSnapshot | null
   onBulkProgress?: (progress: BulkSaveProgress) => void
   skipRemoteBulk?: boolean
 }

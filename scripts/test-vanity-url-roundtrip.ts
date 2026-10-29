@@ -1,6 +1,7 @@
 // scripts/test-vanity-url-roundtrip.ts — Round-trip URL & multi-pattern (1, 10, 30 patterns with labels) verification
 import assert from 'node:assert/strict'
-import { parseUrlStateForPage, serializeUrlStateForPage, type VanityUrlState } from '../lib/url-state/parser'
+import { parseUrlStateForPage, serializeUrlStateForPage } from '../lib/url-state/parser'
+import type { VanityUrlState } from '../lib/url-state/schemas'
 import { compileVanityConfig, MAX_VANITY_PATTERNS, type VanityPatternInput } from '../lib/vanity-rules'
 import { createPatternCounters, matchAddressAgainstRules } from '../lib/vanity-matcher'
 import { sanitizePatternListForStorage, formatVanityPatternSummary } from '../lib/vanity-presets'

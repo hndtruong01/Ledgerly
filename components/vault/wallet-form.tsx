@@ -17,40 +17,23 @@ import { useWalletStore } from '@/store/wallets'
 import type { DerivedWalletPreview, MnemonicWordCount, SupportedChain } from '@/types/wallet'
 
 export const WalletForm = (): React.ReactElement => {
-  const addWallet = useWalletStore((state) => state.addWallet)
-  const isUnlocked = useWalletStore((state) => state.isUnlocked)
+  const addWallet = useWalletStore((state) => state.addWallet), isUnlocked = useWalletStore((state) => state.isUnlocked)
+  const [mode, setMode] = useState<'generate' | 'import'>('generate'), [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
+  const [mnemonic, setMnemonic] = useState<string>(''), [label, setLabel] = useState<string>(''), [chain, setChain] = useState<SupportedChain>('ethereum')
+  const [derivationPath, setDerivationPath] = useState<string>(DEFAULT_DERIVATION_PATH), [tonScheme, setTonScheme] = useState<TonMnemonicSchemeOption>('auto')
+  const [verifiedNonEvm, setVerifiedNonEvm] = useState<boolean>(false), [isSaving, setIsSaving] = useState<boolean>(false)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [formMessage, setFormMessage] = useState<{ text: string; isError?: boolean } | null>(null)
 
-  const [mode, setMode] = useState<'generate' | 'import'>('generate')
-  const [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
-  const [mnemonic, setMnemonic] = useState<string>('')
-  const [label, setLabel] = useState<string>('')
-  const [chain, setChain] = useState<SupportedChain>('ethereum')
-  const [derivationPath, setDerivationPath] = useState<string>(DEFAULT_DERIVATION_PATH)
-  const [tonScheme, setTonScheme] = useState<TonMnemonicSchemeOption>('auto')
-  const [verifiedNonEvm, setVerifiedNonEvm] = useState<boolean>(false)
-  const [isSaving, setIsSaving] = useState<boolean>(false)
-  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
-  const [formMessage, setFormMessage] = useState<{ text: string; isError?: boolean } | null>(null)
+  useEffect(() => { queueMicrotask(() => setMnemonic(generate(12))) }, [])
 
-  useEffect(() => {
-    queueMicrotask(() => setMnemonic(generate(12)))
-  }, [])
-
-  const normalizedPhrase = normalizeMnemonic(mnemonic)
-  const currentWords = getWordCount(normalizedPhrase)
-  const compatSpec = getChainCompatibility(chain)
-  const isNonEvm = compatSpec ? !compatSpec.isEvm : false
-  const isBip39Valid = validate(normalizedPhrase)
-  const isTonNativeValid = chain === 'ton' && checkTonNativeSeedVersion(normalizedPhrase).isValid
+  const normalizedPhrase = normalizeMnemonic(mnemonic), currentWords = getWordCount(normalizedPhrase)
+  const compatSpec = getChainCompatibility(chain), isNonEvm = compatSpec ? !compatSpec.isEvm : false
+  const isBip39Valid = validate(normalizedPhrase), isTonNativeValid = chain === 'ton' && checkTonNativeSeedVersion(normalizedPhrase).isValid
   const isMnemonicValid = chain === 'ton' ? (isBip39Valid || isTonNativeValid) : isBip39Valid
 
   const compatDetails = useMemo(() => {
     if (!normalizedPhrase || !isMnemonicValid || !isNonEvm) return null
-    try {
-      return deriveFirstAddressForCompat(chain, normalizedPhrase, derivationPath, tonScheme)
-    } catch {
-      return null
-    }
+    try { return deriveFirstAddressForCompat(chain, normalizedPhrase, derivationPath, tonScheme) } catch { return null }
   }, [normalizedPhrase, isMnemonicValid, isNonEvm, chain, derivationPath, tonScheme])
 
   const derivation: DerivedWalletPreview = useMemo(() => {
@@ -67,12 +50,8 @@ export const WalletForm = (): React.ReactElement => {
   }, [normalizedPhrase, isMnemonicValid, isNonEvm, chain, derivationPath, tonScheme])
 
   const rollPhrase = (count: MnemonicWordCount, targetChain = chain, targetScheme = tonScheme): string => {
-    if (targetChain === 'ton' && (targetScheme === 'ton-native' || derivationPath.includes('ton-native'))) {
-      return generateTonMnemonic(count, 'ton-native')
-    }
-    if (targetChain === 'ton' && targetScheme === 'ton-bip39') {
-      return generateTonMnemonic(count, 'ton-bip39')
-    }
+    if (targetChain === 'ton' && (targetScheme === 'ton-native' || derivationPath.includes('ton-native'))) return generateTonMnemonic(count, 'ton-native')
+    if (targetChain === 'ton' && targetScheme === 'ton-bip39') return generateTonMnemonic(count, 'ton-bip39')
     return generate(count)
   }
 
@@ -93,30 +72,26 @@ export const WalletForm = (): React.ReactElement => {
     e.preventDefault()
     if (!isUnlocked) { setFormMessage({ text: 'Unlock the vault first to encrypt and save wallets.', isError: true }); return }
     if (!canSave || !derivation.address) {
-      setFormMessage({ text: isNonEvm && !verifiedNonEvm ? 'Verify this address in the official wallet before saving.' : (derivation.error ?? 'Valid mnemonic required.'), isError: true })
-      return
+      setFormMessage({ text: isNonEvm && !verifiedNonEvm ? 'Verify this address in the official wallet before saving.' : (derivation.error ?? 'Valid mnemonic required.'), isError: true }); return
     }
     const prefix = label.trim().replace(/[-_\s]+$/, '') || (mode === 'import' ? 'Import-Seed' : 'Seed-Vault')
     const batchId = createBatchId(), canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1), family = inferChainFamily({ chain })
     setIsSaving(true); setBulkProgress(null)
     try {
       const created = await addWallet({
-        label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix,
-        chain, chainFamily: family, address: derivation.address, derivationPath: derivation.derivationPath,
-        type: 'seed', seedPhrase: normalizedPhrase, privateKey: compatDetails?.privateKeyExport, secret: normalizedPhrase, skipRemoteSync: true,
+        label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain, chainFamily: family,
+        address: derivation.address, derivationPath: derivation.derivationPath, type: 'seed', seedPhrase: normalizedPhrase,
+        privateKey: compatDetails?.privateKeyExport, secret: normalizedPhrase, skipRemoteSync: true,
       })
       await saveWalletsChunkedBulk([
         { id: created.id, label: created.label, chain, family, address: derivation.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: normalizedPhrase, derivationPath: derivation.derivationPath },
       ], setBulkProgress)
-      setLabel(''); setVerifiedNonEvm(false)
-      setMnemonic(mode === 'generate' ? rollPhrase(wordCount) : '')
+      setLabel(''); setVerifiedNonEvm(false); setMnemonic(mode === 'generate' ? rollPhrase(wordCount) : '')
       setFormMessage({ text: `Saved ${canonicalLabel} (${chain.toUpperCase()}) · Encrypted locally.` })
       setTimeout(() => setFormMessage(null), 4000)
     } catch (err: unknown) {
       setFormMessage({ text: err instanceof Error ? err.message : 'Failed to save encrypted wallet', isError: true })
-    } finally {
-      setIsSaving(false)
-    }
+    } finally { setIsSaving(false) }
   }
 
   return (
@@ -129,13 +104,10 @@ export const WalletForm = (): React.ReactElement => {
           setDerivationPath(p); setVerifiedNonEvm(false)
           if (chain === 'ton') {
             const nextSch = p.includes('ton-native') ? 'ton-native' : 'ton-bip39'
-            setTonScheme(nextSch)
-            if (mode === 'generate') setMnemonic(rollPhrase(wordCount, 'ton', nextSch))
+            setTonScheme(nextSch); if (mode === 'generate') setMnemonic(rollPhrase(wordCount, 'ton', nextSch))
           }
         }}
-        verifiedInOfficialWallet={verifiedNonEvm}
-        onVerifiedChange={setVerifiedNonEvm}
-        showVerifyGate
+        verifiedInOfficialWallet={verifiedNonEvm} onVerifiedChange={setVerifiedNonEvm} showVerifyGate
       />
 
       <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-6">
@@ -143,9 +115,7 @@ export const WalletForm = (): React.ReactElement => {
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-slate-800">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Provision or Import HD Seed Wallet</h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              BIP-39 / TON Native entropy and multi-chain derivation ({derivation.derivationPath || derivationPath}). Non-EVM chains require official wallet verification before saving.
-            </p>
+            <p className="text-xs text-slate-400 mt-0.5">BIP-39 / TON Native entropy and multi-chain derivation ({derivation.derivationPath || derivationPath}). Non-EVM chains require official wallet verification before saving.</p>
           </div>
           <div className="flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-lg">
             <button type="button" onClick={() => handleModeSwitch('generate')} className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${mode === 'generate' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Generate Mnemonic</button>
@@ -165,9 +135,7 @@ export const WalletForm = (): React.ReactElement => {
                 id="wallet-chain" value={chain}
                 onChange={(e) => {
                   const nextChain = e.target.value, nextSpec = getChainCompatibility(nextChain)
-                  setChain(nextChain)
-                  if (nextSpec) setDerivationPath(nextSpec.defaultPath)
-                  setVerifiedNonEvm(false)
+                  setChain(nextChain); if (nextSpec) setDerivationPath(nextSpec.defaultPath); setVerifiedNonEvm(false)
                 }}
                 className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
               >
@@ -179,12 +147,10 @@ export const WalletForm = (): React.ReactElement => {
                 <>
                   <label htmlFor="ton-scheme" className="block text-xs font-medium text-slate-300 mb-1.5">TON Mnemonic Scheme</label>
                   <select
-                    id="ton-scheme"
-                    value={tonScheme}
+                    id="ton-scheme" value={tonScheme}
                     onChange={(e) => {
                       const next = e.target.value as TonMnemonicSchemeOption
-                      setTonScheme(next); setVerifiedNonEvm(false)
-                      setDerivationPath(next === 'ton-native' ? 'ton-native/pbkdf2-sha512/v4r2' : "m/44'/607'/0'")
+                      setTonScheme(next); setVerifiedNonEvm(false); setDerivationPath(next === 'ton-native' ? 'ton-native/pbkdf2-sha512/v4r2' : "m/44'/607'/0'")
                       if (mode === 'generate' && next !== 'auto') handleGenerateNew(wordCount, next)
                     }}
                     className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
@@ -239,18 +205,14 @@ export const WalletForm = (): React.ReactElement => {
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs text-slate-400">Derived Public {compatSpec?.name ?? chain} Address</span>
                 {compatDetails?.schemeLabel && (
-                  <span className="px-2 py-0.5 text-[10px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40">
-                    Active Scheme: {compatDetails.schemeLabel}
-                  </span>
+                  <span className="px-2 py-0.5 text-[10px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40">Active Scheme: {compatDetails.schemeLabel}</span>
                 )}
               </div>
               {derivation.isValid ? (
                 <div className="space-y-0.5 font-mono text-xs tabular-nums">
                   <p className="text-sm text-sky-400 select-all break-all">{derivation.address}</p>
                   {compatDetails?.nonBounceableAddress && (
-                    <p className="text-[11px] text-emerald-300 select-all break-all">
-                      Non-Bounceable (UQ): {compatDetails.nonBounceableAddress} · Raw: {compatDetails.rawAddress}
-                    </p>
+                    <p className="text-[11px] text-emerald-300 select-all break-all">Non-Bounceable (UQ): {compatDetails.nonBounceableAddress} · Raw: {compatDetails.rawAddress}</p>
                   )}
                 </div>
               ) : (

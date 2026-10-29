@@ -111,45 +111,46 @@ async function main(): Promise<void> {
   console.log('\n=== 3. Live classify(address, chain) + Forever localStorage Cache Verification ===')
   clearAddressTypeCache()
 
-  const vitalikEoa = '0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045'
+  const standardEoa = '0x000000000000000000000000000000000000dEaD'
   const usdtContract = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
   const safeSingleton = '0xd9Db270c1B5E3Bd161E8c8503c55cEABeE709552'
 
-  assert(!matchesAddressTypeFilter(vitalikEoa, 'ethereum', 'eoa'), 'Unchecked address should be Unknown before classify')
-  assert(matchesAddressTypeFilter(vitalikEoa, 'ethereum', 'unknown'), 'Unchecked address should match Unknown filter')
+  assert(!matchesAddressTypeFilter(standardEoa, 'ethereum', 'eoa'), 'Unchecked address should be Unknown before classify')
+  assert(matchesAddressTypeFilter(standardEoa, 'ethereum', 'unknown'), 'Unchecked address should match Unknown filter')
 
-  const eoaRes = await classify(vitalikEoa, 'ethereum')
+  const eoaRes = await classify(standardEoa, 'ethereum')
   const contractRes = await classify(usdtContract, 'ethereum')
   const safeRes = await classify(safeSingleton, 'ethereum')
   const btcRes = await classify(btcSingleSig, 'bitcoin')
 
-  console.log(`  classify(${vitalikEoa}, 'ethereum') -> kind=${eoaRes.kind}, subLabel=${eoaRes.subLabel}`)
+  console.log(`  classify(${standardEoa}, 'ethereum') -> kind=${eoaRes.kind}, subLabel=${eoaRes.subLabel}`)
   console.log(`  classify(${usdtContract}, 'ethereum') -> kind=${contractRes.kind}, subLabel=${contractRes.subLabel}, codeHash=${contractRes.bytecodeHash?.slice(0, 14)}…`)
   console.log(`  classify(${safeSingleton}, 'ethereum') -> kind=${safeRes.kind}, subLabel=${safeRes.subLabel}, codeHash=${safeRes.bytecodeHash?.slice(0, 14)}…`)
   console.log(`  classify(${btcSingleSig}, 'bitcoin')  -> kind=${btcRes.kind}, subLabel=${btcRes.subLabel}`)
 
-  assert(eoaRes.kind === 'EOA', 'Vitalik address must classify as EOA')
+  assert(eoaRes.kind === 'EOA', 'Standard EOA address must classify as EOA')
   assert(contractRes.kind === 'Contract', 'USDT address must classify as Contract')
   assert(safeRes.kind === 'Contract' && safeRes.subLabel === 'Safe', 'Gnosis Safe singleton must classify as Contract (Safe)')
-  assert(btcRes.kind === 'Address', 'Bitcoin address must classify as Address')
+  assert(btcRes.kind === 'Address' && btcRes.subLabel === null, 'Bitcoin P2WPKH single-sig address must classify as Address (subLabel=null)')
 
   // Verify permanent localStorage cache hit
-  const cachedEoa = getCachedAddressClassification(vitalikEoa, 'ethereum')
+  const cachedEoa = getCachedAddressClassification(standardEoa, 'ethereum')
   const cachedSafe = getCachedAddressClassification(safeSingleton, 'ethereum')
   assert(cachedEoa?.kind === 'EOA', 'EOA result must persist in localStorage')
   assert(cachedSafe?.subLabel === 'Safe', 'Safe subLabel must persist in localStorage')
   console.log(`  [PASS] Permanent localStorage cache verified (${memoryStore.size} entries stored)`)
 
   // Verify filter matching
-  assert(matchesAddressTypeFilter(vitalikEoa, 'ethereum', 'eoa'), 'EOA filter should match EOA')
-  assert(!matchesAddressTypeFilter(vitalikEoa, 'ethereum', 'contract'), 'Contract filter should not match EOA')
+  assert(matchesAddressTypeFilter(standardEoa, 'ethereum', 'eoa'), 'EOA filter should match EOA')
+  assert(!matchesAddressTypeFilter(standardEoa, 'ethereum', 'contract'), 'Contract filter should not match EOA')
   assert(matchesAddressTypeFilter(usdtContract, 'ethereum', 'contract'), 'Contract filter should match Contract')
   assert(matchesAddressTypeFilter(btcSingleSig, 'bitcoin', 'btc-address'), 'Address (BTC) filter should match Bitcoin Address')
 
   // Verify classifyBatch cap of 25
-  const batchRes = await classifyBatch([vitalikEoa, usdtContract, safeSingleton], 'ethereum', 25)
-  assert(batchRes.size === 3, 'classifyBatch should return classifications for all 3 unique addresses')
-  console.log(`  [PASS] classifyBatch(max 25) returned ${batchRes.size} results and filter predicates passed.`)
+  const batchRes = await classifyBatch([standardEoa, usdtContract, safeSingleton], 'ethereum', 25)
+  const batchCount = Object.keys(batchRes).length
+  assert(batchCount === 3, 'classifyBatch should return classifications for all 3 unique addresses')
+  console.log(`  [PASS] classifyBatch(max 25) returned ${batchCount} results and filter predicates passed.`)
 }
 
 main().catch((err) => {
