@@ -9,8 +9,26 @@ export const SECRET_KEY_DENYLIST = [
   'knownwords', 'hints', 'showseeds', 'show-seeds', 'results', 'snapshot',
 ]
 
-export type UrlPageId = 'vanity' | 'wordlist' | 'recover' | 'wallets' | 'activity' | 'settings'
+export type UrlPageId = 'home' | 'vanity' | 'wordlist' | 'recover' | 'wallets' | 'activity' | 'settings'
 export type WalletsTabId = 'my-wallets' | 'create-import' | 'batches' | 'compatibility'
+export type HomeTabId = 'overview' | 'portfolio' | 'alerts' | 'address_book'
+
+export const homeUrlSchema = z.object({
+  v: z.literal(1).default(1),
+  tab: z.enum(['overview', 'portfolio', 'alerts', 'address_book']).default('overview'),
+  addr: z.string().max(128),
+  label: z.string().max(64),
+  chain: z.string().max(32),
+})
+export type HomeUrlState = z.infer<typeof homeUrlSchema>
+
+export const DEFAULT_HOME_URL_STATE: HomeUrlState = {
+  v: 1,
+  tab: 'overview',
+  addr: '',
+  label: '',
+  chain: 'ethereum',
+}
 
 export const vanityPatternItemSchema = z.object({
   id: z.string(),
@@ -143,6 +161,7 @@ export type SettingsUrlState = z.infer<typeof settingsUrlSchema>
 export const DEFAULT_SETTINGS_URL_STATE: SettingsUrlState = { v: 1, tab: 'chains' }
 
 export const PAGE_URL_SCHEMAS = {
+  home: homeUrlSchema,
   vanity: vanityUrlSchema,
   wordlist: wordlistUrlSchema,
   recover: recoverUrlSchema,

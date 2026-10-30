@@ -1,7 +1,7 @@
 // lib/url-state/parser.ts — Parse, clamp, omit-defaults serialize, legacy alias resolution, and secret denylist validation
-import { DEFAULT_ACTIVITY_URL_STATE, DEFAULT_RECOVER_URL_STATE, DEFAULT_SETTINGS_URL_STATE, DEFAULT_VANITY_URL_STATE, DEFAULT_WALLETS_URL_STATE, DEFAULT_WORDLIST_URL_STATE, PAGE_URL_SCHEMAS, SECRET_KEY_DENYLIST, URL_STATE_VERSION, type ActivityUrlState, type RecoverUrlState, type SettingsUrlState, type UrlPageId, type VanityUrlState, type WalletsUrlState, type WordlistUrlState } from '@/lib/url-state/schemas'
+import { DEFAULT_ACTIVITY_URL_STATE, DEFAULT_HOME_URL_STATE, DEFAULT_RECOVER_URL_STATE, DEFAULT_SETTINGS_URL_STATE, DEFAULT_VANITY_URL_STATE, DEFAULT_WALLETS_URL_STATE, DEFAULT_WORDLIST_URL_STATE, PAGE_URL_SCHEMAS, SECRET_KEY_DENYLIST, URL_STATE_VERSION, type ActivityUrlState, type HomeUrlState, type RecoverUrlState, type SettingsUrlState, type UrlPageId, type VanityUrlState, type WalletsUrlState, type WordlistUrlState } from '@/lib/url-state/schemas'
 
-export type PageStateMap = { vanity: VanityUrlState; wordlist: WordlistUrlState; recover: RecoverUrlState; wallets: WalletsUrlState; activity: ActivityUrlState; settings: SettingsUrlState }
+export type PageStateMap = { home: HomeUrlState; vanity: VanityUrlState; wordlist: WordlistUrlState; recover: RecoverUrlState; wallets: WalletsUrlState; activity: ActivityUrlState; settings: SettingsUrlState }
 export interface ParsedUrlStateResult<K extends UrlPageId> { state: PageStateMap[K]; loadedFromLink: boolean; appliedParts: string[]; ignoredParts: string[] }
 
 const clampInt = (raw: string | null, min: number, max: number, fallback: number): { val: number; clamped: boolean; valid: boolean } => {
@@ -79,6 +79,19 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
     }
   }
   const finish = (state: PageStateMap[UrlPageId]): ParsedUrlStateResult<UrlPageId> => ({ state, loadedFromLink: hasAnyParam && (applied.length > 0 || ignored.length > 0), appliedParts: applied, ignoredParts: ignored })
+
+  if (page === 'home') {
+    checkUnknownAndSecrets(new Set(['v', 'tab', 'addr', 'label', 'chain']))
+    const st: HomeUrlState = { ...DEFAULT_HOME_URL_STATE }, rawTab = params.get('tab')?.trim().toLowerCase() ?? null
+    if (rawTab !== null) {
+      if (rawTab === 'overview' || rawTab === 'portfolio' || rawTab === 'alerts' || rawTab === 'address_book') { st.tab = rawTab; applied.push(`tab=${rawTab}`) }
+      else ignored.push('tab')
+    }
+    for (const [k, maxLen] of [['addr', 128], ['label', 64], ['chain', 32]] as const) {
+      const raw = params.get(k); if (raw !== null) { st[k] = raw.trim().slice(0, maxLen); applied.push(`${k}=${st[k]}`) }
+    }
+    return finish(st)
+  }
 
   if (page === 'vanity') {
     checkUnknownAndSecrets(new Set(['v', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay']))
@@ -186,7 +199,7 @@ export function serializeUrlStateForPage<K extends UrlPageId>(page: K, state: Pa
     if (s.save) params.set('save', '1')
     if (s.autostart) params.set('autostart', '1')
   } else {
-    const defaults: Record<string, unknown> = page === 'wordlist' ? DEFAULT_WORDLIST_URL_STATE : page === 'recover' ? DEFAULT_RECOVER_URL_STATE : page === 'wallets' ? DEFAULT_WALLETS_URL_STATE : page === 'activity' ? DEFAULT_ACTIVITY_URL_STATE : DEFAULT_SETTINGS_URL_STATE
+    const defaults: Record<string, unknown> = page === 'home' ? DEFAULT_HOME_URL_STATE : page === 'wordlist' ? DEFAULT_WORDLIST_URL_STATE : page === 'recover' ? DEFAULT_RECOVER_URL_STATE : page === 'wallets' ? DEFAULT_WALLETS_URL_STATE : page === 'activity' ? DEFAULT_ACTIVITY_URL_STATE : DEFAULT_SETTINGS_URL_STATE
     const merged: Record<string, unknown> = { ...defaults, ...state }
     for (const [k, v] of Object.entries(merged)) {
       if (k === 'v' || v === undefined || v === defaults[k] || (page === 'wallets' && k === 'sort' && (v === 'default' || v === 'newest'))) continue
@@ -197,4 +210,38 @@ export function serializeUrlStateForPage<K extends UrlPageId>(page: K, state: Pa
   const out = new URLSearchParams({ v: String(URL_STATE_VERSION) })
   params.forEach((val, key) => out.set(key, val))
   return out.toString()
+}
+
+export interface UseInNavigationTargets {
+  activityLookupHref: string
+  activityHistoryHref: string
+  recoverTargetHref: string
+  addressBookHref: string
+}
+
+export const buildUseInAddressUrls = (params: {
+  address: string
+  chain?: string
+  label?: string
+}): UseInNavigationTargets => {
+  const cleanAddr = params.address.trim()
+  const cleanChain = (params.chain ?? 'ethereum').trim() || 'ethereum'
+  const cleanLabel = (params.label ?? '').trim()
+
+  const activityLookupQuery = serializeUrlStateForPage('activity', { tab: 'lookup', addr: cleanAddr, chain: cleanChain })
+  const activityHistoryQuery = serializeUrlStateForPage('activity', { tab: 'history', addr: cleanAddr, chain: cleanChain })
+  const recoverQuery = serializeUrlStateForPage('recover', { target: cleanAddr })
+  const addressBookQuery = serializeUrlStateForPage('home', {
+    tab: 'address_book',
+    addr: cleanAddr,
+    ...(cleanLabel ? { label: cleanLabel } : {}),
+    chain: cleanChain,
+  })
+
+  return {
+    activityLookupHref: activityLookupQuery ? `/activity?${activityLookupQuery}` : '/activity',
+    activityHistoryHref: activityHistoryQuery ? `/activity?${activityHistoryQuery}` : '/activity',
+    recoverTargetHref: recoverQuery ? `/recover?${recoverQuery}` : '/recover',
+    addressBookHref: addressBookQuery ? `/?${addressBookQuery}` : '/',
+  }
 }

@@ -1,7 +1,7 @@
 // components/vault/home-dashboard.tsx — Stored-data-only Home dashboard with Overview, Portfolio, Alerts, and Address Book tabs
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, Bell, BookmarkCheck, BookOpen, Cloud, CloudOff, Coins, Database, Download, LayoutDashboard, PieChart, Plus, Sparkles, Wallet as WalletIcon, Wand2 } from 'lucide-react'
 import { AddWatchAddressDialog } from '@/components/vault/add-watch-address-dialog'
@@ -16,11 +16,12 @@ import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { buildBackupJson, getLastBackupDateIso } from '@/lib/backup'
 import { getAllRegistryChains, getChainRegistryEntry } from '@/lib/chains/registry'
 import { getAllCachedBalancesSnapshot, getAllChains, getChainRpcUrls, getDefaultRpcUrls, isEndpointCoolingDown } from '@/lib/rpc'
+import { type HomeTabId, type HomeUrlState, parseUrlStateForPage, type ParsedUrlStateResult, useUrlState } from '@/lib/url-state'
 import { loadVanityHistory, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { LAST_SYNC_STORAGE_KEY, selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 const BACKUP_REMINDER_DAYS = 14
-type HomeTabKey = 'overview' | 'portfolio' | 'alerts' | 'address_book'
+type HomeTabKey = HomeTabId
 
 export const HomeDashboard = (): React.ReactElement => {
   const wallets = useWalletStore(selectWallets)
@@ -32,13 +33,43 @@ export const HomeDashboard = (): React.ReactElement => {
   const encryptedSecrets = useWalletStore((s) => s.encryptedSecrets)
   const syncStatus = useWalletStore((s) => s.syncStatus)
 
-  const [activeTab, setActiveTab] = useState<HomeTabKey>('overview')
+  const [initUrl] = useState(() =>
+    parseUrlStateForPage('home', typeof window !== 'undefined' ? window.location.search : '').state
+  )
+  const [activeTab, setActiveTab] = useState<HomeTabKey>(() => initUrl.tab || 'overview')
+  const [prefillAddressBook, setPrefillAddressBook] = useState<{ addr: string; label: string; chain: string }>(() => ({
+    addr: initUrl.addr || '',
+    label: initUrl.label || '',
+    chain: initUrl.chain || 'ethereum',
+  }))
   const [addAddressOpen, setAddAddressOpen] = useState<boolean>(false)
   const [lastBackupIso, setLastBackupIso] = useState<string | null>(null)
   const [lastSyncIso, setLastSyncIso] = useState<string | null>(null)
   const [wordlistRuns, setWordlistRuns] = useState<WordlistBatchRunSummary[]>([])
   const [vanityRuns, setVanityRuns] = useState<VanityRunHistoryEntry[]>([])
   const [hasLoginSession, setHasLoginSession] = useState<boolean>(true)
+
+  const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'home'>) => {
+    if (parsed.state.tab) setActiveTab(parsed.state.tab)
+    if (parsed.state.addr) {
+      setPrefillAddressBook({
+        addr: parsed.state.addr,
+        label: parsed.state.label || '',
+        chain: parsed.state.chain || 'ethereum',
+      })
+    }
+  }, [])
+
+  const homeUrlState = useMemo<Partial<HomeUrlState>>(
+    () => ({
+      tab: activeTab,
+      ...(activeTab === 'address_book' && prefillAddressBook.addr
+        ? { addr: prefillAddressBook.addr, label: prefillAddressBook.label, chain: prefillAddressBook.chain }
+        : {}),
+    }),
+    [activeTab, prefillAddressBook]
+  )
+  useUrlState('home', homeUrlState, handleInitialUrlLoad)
 
   useEffect(() => {
     setLastBackupIso(getLastBackupDateIso())
@@ -179,7 +210,13 @@ export const HomeDashboard = (): React.ReactElement => {
 
       {activeTab === 'portfolio' && <HomePortfolioTab />}
       {activeTab === 'alerts' && <AlertsPanel />}
-      {activeTab === 'address_book' && <AddressBookPanel />}
+      {activeTab === 'address_book' && (
+        <AddressBookPanel
+          initialAddress={prefillAddressBook.addr}
+          initialLabel={prefillAddressBook.label}
+          initialChain={prefillAddressBook.chain}
+        />
+      )}
 
       {activeTab === 'overview' && (
         <>

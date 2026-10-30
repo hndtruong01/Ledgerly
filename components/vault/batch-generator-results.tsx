@@ -133,6 +133,7 @@ export const BatchGeneratorResults = ({
     const checkChain = normalizeChainSlug(targetChain ?? effectiveChain, item.chainFamily ?? chainFamily, item.address)
     if (isGeneratorRunning || isAddressCheckInFlight(checkChain, item.address)) return
     if (getHourlyChecksRemaining() <= 0) { showToast('Hourly limit of 60 balance checks reached', true); return }
+    setShowBalance(true)
     await checkSingleAddress(item, true, checkChain)
   }, [isGeneratorRunning, effectiveChain, chainFamily, checkSingleAddress, showToast])
 
@@ -196,7 +197,7 @@ export const BatchGeneratorResults = ({
   const stickyHeaderStyle = { top: 'calc(3.5rem + var(--wordlist-toolbar-h, 88px))' }
 
   return (
-    <div style={{ ['--wordlist-toolbar-h' as string]: `${toolbarHeight}px` }} className="space-y-3 pt-4 border-t border-slate-800 relative">
+    <div style={{ ['--wordlist-toolbar-h' as string]: `${toolbarHeight}px` }} className="space-y-3 pt-4 border-t border-slate-800 relative w-full max-w-full">
       <BulkSaveProgressBar progress={bulkProgress} label="Wordlist Bulk Save" />
       {checkAllItem && <CheckAllChainsPopover address={checkAllItem.address} label={`Batch #${checkAllItem.index}`} onClose={() => setCheckAllItem(null)} onCompleted={() => setHourlyRemaining(getHourlyChecksRemaining())} />}
       {toastState && (
@@ -204,7 +205,7 @@ export const BatchGeneratorResults = ({
           {toastState.isError ? <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}<span>{toastState.text}</span>
         </div>
       )}
-      <div className="border border-slate-800 rounded-lg bg-slate-950">
+      <div className="w-full max-w-full overflow-hidden border border-slate-800 rounded-lg bg-slate-950">
         <BatchGeneratorToolbar
           toolbarRef={toolbarRef} chainFamily={chainFamily} addressType={addressType} totalCount={visibleItems.length} totalGeneratedCount={totalGeneratedCount} filteredCount={sortedItems.length}
           selectedCount={selectedIndices.size} unsavedSelectedCount={unsavedSelectedCount} savedRowCount={savedRowCount} showBalance={showBalance} searchQuery={searchQuery} selectedChain={selectedChain} chains={chains}
@@ -219,16 +220,16 @@ export const BatchGeneratorResults = ({
           onSaveSelected={() => void handleSaveSelected()}
           onClear={() => { setBalances({}); setSelectedIndices(new Set()); setDeletedIndices(new Set()); setSavedIndices(new Set()); setPendingExportAction(null); setRevealedIndex(null); onClear() }}
         />
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[540px] table-fixed text-left text-xs font-mono border-collapse">
+        <div className="w-full max-w-full overflow-x-auto">
+          <table className="w-full min-w-[540px] md:min-w-0 table-auto text-left text-xs font-mono border-collapse">
             <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 text-slate-400 border-b border-slate-700">
               <tr>
                 <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-7 sm:w-9"><input type="checkbox" aria-label="Tick rows on this page" checked={allPageSelected} onChange={toggleSelectPage} title="Select rows on this page" className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" /></th>
                 <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1 sm:px-2 w-10 sm:w-14">#</th>
-                <th style={stickyHeaderStyle} className={`sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 ${showBalance ? 'w-[28%] sm:w-[26%]' : 'w-[50%] sm:w-[48%]'}`}>Address &amp; Format</th>
-                {showBalance && <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-[36%] sm:w-[32%]">Balance ({effectiveSymbol})</th>}
-                <th style={stickyHeaderStyle} className={`sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 ${showBalance ? 'w-[18%] sm:w-[20%]' : 'w-[28%] sm:w-[30%]'}`}>Secret</th>
-                <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-9 sm:w-12 text-right">Actions</th>
+                <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5">Address &amp; Format</th>
+                {showBalance && <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5">Balance ({effectiveSymbol})</th>}
+                <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5">Secret</th>
+                <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80 bg-slate-900/40">

@@ -78,10 +78,10 @@ export const VanityResultTableRow = ({
   return (
     <>
       <tr className={`transition-colors ${isFunded ? 'bg-emerald-950/30 hover:bg-emerald-950/40' : selected ? 'bg-sky-950/20 hover:bg-slate-900/70' : 'hover:bg-slate-900/70'}`}>
-        <td className="py-2.5 px-3 w-10">
+        <td className="py-2.5 px-2 sm:px-3 w-8 sm:w-10 align-middle">
           <input type="checkbox" checked={selected} onChange={() => onToggleSelect(item.id)} aria-label={`Select ${item.address}`} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
         </td>
-        <td className="py-2.5 px-3 w-[250px] truncate">
+        <td className="py-2.5 px-2 sm:px-3 min-w-[160px] max-w-[240px] truncate align-middle">
           <div className="flex flex-col gap-0.5 min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="inline-flex items-center gap-1 px-1 py-0.2 text-[9px] font-mono rounded border border-slate-700 bg-slate-900 text-slate-300 shrink-0">
@@ -94,7 +94,7 @@ export const VanityResultTableRow = ({
               {item.syncStatus === 'Local only' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/40 shrink-0">Local only</span>}
               {isFunded && <span className="px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
             </div>
-            <div className="flex items-center gap-1.5 min-w-0 truncate">
+            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
               {item.matchedLabel ? (
                 <>
                   <span className="px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-500/40 text-[10px] font-mono font-semibold text-amber-200 shrink-0">
@@ -109,27 +109,30 @@ export const VanityResultTableRow = ({
             </div>
           </div>
         </td>
-        <td className="py-2.5 px-3 w-20 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap truncate">{item.attempts.toLocaleString()}</td>
-        <td className="py-2.5 px-3 w-16 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap truncate">{(item.elapsedMs / 1000).toFixed(2)}s</td>
-        <td className="py-2.5 px-3 w-36 whitespace-nowrap">
+        <td className="hidden lg:table-cell py-2.5 px-2.5 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap align-middle">{item.attempts.toLocaleString()}</td>
+        <td className="hidden lg:table-cell py-2.5 px-2.5 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap align-middle">{(item.elapsedMs / 1000).toFixed(2)}s</td>
+        <td className="py-2.5 px-2 sm:px-2.5 min-w-[115px] whitespace-nowrap align-middle">
           <div title={balInfo.tooltip} className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/80 cursor-help max-w-full truncate">
             <span className={`w-2 h-2 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
             {balInfo.mainAmountText ? <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums truncate">{balInfo.mainAmountText}</span> : <span className="font-mono text-[11px] text-slate-400 tabular-nums truncate">{balInfo.statusLabel}</span>}
             <span className="px-1 py-0.2 text-[9px] font-mono rounded bg-slate-900 text-slate-400 border border-slate-800 shrink-0">{entry.symbol}</span>
           </div>
         </td>
-        <td className="py-2.5 px-3 w-36 font-mono text-xs whitespace-nowrap truncate">
-          {isRevealed ? <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold select-none"><span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" /><span>Revealed below</span></span> : <span className="text-slate-500 select-none">0x••••••••••••••••</span>}
+        <td className="py-2.5 px-2 sm:px-2.5 min-w-[110px] font-mono text-xs align-middle">
+          {isRevealed ? <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold select-none text-[11px]"><span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" /><span>Revealed below</span></span> : <span className="text-slate-400 select-none text-[11px]">0x•••• ••••</span>}
         </td>
-        <td className="py-2.5 px-3 w-64 text-right whitespace-nowrap">
-          <div className="inline-flex items-center justify-end gap-1">
-            <select aria-label={`Select chain for ${item.address}`} value={rowChain} onChange={(e) => setRowChain(e.target.value)} className="h-6 max-w-[84px] rounded border border-slate-800 bg-slate-950 px-1 text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer">
+        <td className="py-2.5 px-2 sm:px-3 text-right whitespace-nowrap align-middle">
+          <div className="inline-flex items-center justify-end gap-1 shrink-0">
+            <select aria-label={`Select chain for ${item.address}`} value={rowChain} onChange={(e) => setRowChain(e.target.value)} className="h-6 max-w-[78px] rounded border border-slate-800 bg-slate-950 px-1 text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer shrink-0">
               {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
             </select>
-            <button type="button" disabled={isGeneratorRunning || isChecking || remainingChecks <= 0} onClick={() => onCheckRow(item, rowChain)} title={`Check ${entry.name} (${entry.symbol}) balance`} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
-              <RefreshCw className={`w-3 h-3 text-sky-400 ${isChecking ? 'animate-spin' : ''}`} /><span>Check</span>
+            <button type="button" disabled={isGeneratorRunning || isChecking || remainingChecks <= 0} onClick={() => onCheckRow(item, rowChain)} title={`Check ${entry.name} (${entry.symbol}) balance`} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0">
+              <RefreshCw className={`w-3 h-3 text-sky-400 shrink-0 ${isChecking ? 'animate-spin' : ''}`} /><span>Check</span>
             </button>
-            <button type="button" onClick={() => void handleCopyAddress()} className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer">
+            <button type="button" onClick={() => onToggleReveal(item.id)} title={isRevealed ? 'Hide Private Key' : 'Reveal Private Key (15s)'} className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${isRevealed ? 'bg-amber-950/80 border-amber-500/60 text-amber-200' : 'bg-slate-950 border-slate-800 text-amber-300 hover:bg-slate-800'}`}>
+              {isRevealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}<span>{isRevealed ? 'Hide' : 'Reveal'}</span>
+            </button>
+            <button type="button" onClick={() => void handleCopyAddress()} title="Copy address" className="inline-flex items-center justify-center p-1 text-[11px] text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer shrink-0">
               {copiedAddr ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             </button>
             <PortalAddressMenu ariaLabel={`Actions for vanity match ${item.address}`} items={menuItems} menuWidth={204} />

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, CheckCircle2, Plus, QrCode, RefreshCw, Trash2 } from 'lucide-react'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
+import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { QrCodeDialog } from '@/components/vault/qr-code-dialog'
 import {
   deleteAddressBookEntryClient, fetchAddressBookClient, getCachedAddressBook, subscribeAddressBook,
@@ -12,6 +13,7 @@ import {
 } from '@/lib/address-book'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { isValidBitcoinAddress } from '@/lib/btc'
+import { parseUrlStateForPage } from '@/lib/url-state'
 import { selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 const resolveEntryChain = (entry: AddressBookEntry): string => {
@@ -20,15 +22,39 @@ const resolveEntryChain = (entry: AddressBookEntry): string => {
   return m?.[1]?.toLowerCase() ?? 'ethereum'
 }
 
-export const AddressBookPanel = (): React.ReactElement => {
+export interface AddressBookPanelProps {
+  initialAddress?: string
+  initialLabel?: string
+  initialChain?: string
+}
+
+export const AddressBookPanel = ({
+  initialAddress,
+  initialLabel,
+  initialChain,
+}: AddressBookPanelProps = {}): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), tracked = useWalletStore(selectTrackedAddresses), rpcUrls = useWalletStore(selectRpcUrls)
 
+  const [initUrl] = useState(() =>
+    parseUrlStateForPage('home', typeof window !== 'undefined' ? window.location.search : '').state
+  )
   const [entries, setEntries] = useState<AddressBookEntry[]>(() => getCachedAddressBook())
-  const [address, setAddress] = useState<string>(''), [label, setLabel] = useState<string>('')
-  const [group, setGroup] = useState<string>('Contacts'), [note, setNote] = useState<string>('')
+  const [address, setAddress] = useState<string>(() => initialAddress || initUrl.addr || '')
+  const [label, setLabel] = useState<string>(() => initialLabel || initUrl.label || '')
+  const [group, setGroup] = useState<string>('Contacts')
+  const [note, setNote] = useState<string>(() => {
+    const ch = initialChain || (initUrl.addr ? initUrl.chain : '')
+    return ch ? `Chain: ${ch}` : ''
+  })
   const [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all'), [typeTick, setTypeTick] = useState<number>(0)
   const [busy, setBusy] = useState<boolean>(false), [checkingTypes, setCheckingTypes] = useState<boolean>(false)
   const [qrTarget, setQrTarget] = useState<{ address: string; label?: string } | null>(null)
+
+  useEffect(() => {
+    if (initialAddress) setAddress(initialAddress)
+    if (initialLabel) setLabel(initialLabel)
+    if (initialChain) setNote(`Chain: ${initialChain}`)
+  }, [initialAddress, initialLabel, initialChain])
 
   useEffect(() => {
     const unsub = subscribeAddressBook(setEntries)
@@ -117,8 +143,17 @@ export const AddressBookPanel = (): React.ReactElement => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 pt-2 border-t border-slate-800">
+        <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 pt-2 border-t border-slate-800">
           <input type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="0x… or chain address" className="sm:col-span-2 px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
+          <PickFromWallets
+            value={address}
+            disabled={busy}
+            onSelect={(w) => {
+              setAddress(w.address)
+              if (!label.trim()) setLabel(w.label)
+              setNote(`Chain: ${w.chain}`)
+            }}
+          />
           <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label (e.g. Treasury Vault)" className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
           <input type="text" value={group} onChange={(e) => setGroup(e.target.value)} placeholder="Group (e.g. DeFi, CEX)" className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
           <button type="button" disabled={busy || !address.trim() || !label.trim()} onClick={() => void handleAdd()} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">

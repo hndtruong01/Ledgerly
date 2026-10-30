@@ -36,16 +36,17 @@ export const BalanceRow = ({
 
   return (
     <tr className="hover:bg-slate-900/80 transition-colors border-b border-slate-800/80">
-      <td className="py-3 px-4 font-medium text-slate-100 whitespace-nowrap">
+      <td className="py-3 px-3 sm:px-4 font-medium text-slate-100 max-w-[160px] truncate" title={target.label}>
         {target.label}
       </td>
-      <td className="py-3 px-3 text-xs text-slate-300 whitespace-nowrap">
+      <td className="py-3 px-2.5 sm:px-3 text-xs text-slate-300 whitespace-nowrap">
         {chainMeta.name}
       </td>
-      <td className="py-3 px-4 font-mono text-xs text-sky-400 tabular-nums">
-        {target.address}
+      <td className="py-3 px-3 sm:px-4 font-mono text-xs text-sky-400 tabular-nums max-w-[180px] truncate" title={target.address}>
+        <span className="xl:hidden">{target.address.slice(0, 8)}…{target.address.slice(-6)}</span>
+        <span className="hidden xl:inline">{target.address}</span>
       </td>
-      <td className="py-3 px-4 text-right font-mono text-sm tabular-nums whitespace-nowrap">
+      <td className="py-3 px-3 sm:px-4 text-right font-mono text-sm tabular-nums whitespace-nowrap">
         {isLoading ? (
           <span className="text-slate-500 text-xs">Querying...</span>
         ) : row?.status === 'success' && row.nativeFormatted ? (
@@ -78,7 +79,7 @@ export const BalanceRow = ({
         )
       })}
 
-      <td className="py-3 px-3 text-xs font-mono tabular-nums">
+      <td className="hidden lg:table-cell py-3 px-3 text-xs font-mono tabular-nums">
         {cleanEndpoint ? (
           <div className="space-y-0.5">
             <span className="text-slate-300 font-medium text-[11px]">{cleanEndpoint}</span>
@@ -90,18 +91,18 @@ export const BalanceRow = ({
           <span className="text-slate-600">—</span>
         )}
       </td>
-      <td className="py-3 px-3 text-xs font-mono tabular-nums">
+      <td className="hidden lg:table-cell py-3 px-3 text-xs font-mono tabular-nums">
         {row?.blockNumber ? (
           <span className="text-emerald-400 text-xs">#{row.blockNumber}</span>
         ) : (
           <span className="text-slate-600">—</span>
         )}
       </td>
-      <td className="py-3 px-3 text-xs">
+      <td className="py-3 px-2.5 sm:px-3 text-xs">
         {isLoading ? (
           <span className="text-sky-400 text-xs">Checking...</span>
         ) : isError ? (
-          <div className="flex items-start gap-1 text-rose-400 max-w-[180px]">
+          <div className="flex items-start gap-1 text-rose-400 max-w-[160px]">
             <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span className="text-[11px] leading-tight break-words">{row.error}</span>
           </div>
@@ -111,14 +112,14 @@ export const BalanceRow = ({
           <span className="text-slate-500 text-xs">Pending</span>
         )}
       </td>
-      <td className="py-3 px-4 text-right whitespace-nowrap">
+      <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
         <button
           type="button"
           disabled={isLoading}
           onClick={() => onRefresh(target)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
         >
-          <RefreshCw className={`w-3 h-3 ${isLoading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`w-3 h-3 shrink-0 ${isLoading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
         </button>
       </td>

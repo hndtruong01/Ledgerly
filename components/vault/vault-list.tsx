@@ -262,7 +262,7 @@ export const VaultList = ({
   }
 
   return (
-    <section className="border border-slate-800 bg-slate-900/50 rounded-lg">
+    <section className="w-full max-w-full overflow-hidden border border-slate-800 bg-slate-900/50 rounded-lg">
       {urlState.loadedFromLink && <div className="p-3 border-b border-slate-800"><LoadedFromLinkBanner visible={urlState.loadedFromLink} appliedParts={urlState.appliedParts} ignoredParts={urlState.ignoredParts} onDismiss={urlState.dismissBanner} /></div>}
       <AddWatchAddressDialog open={addDialogOpen} initialTab={addDialogTab} onClose={() => setAddDialogOpen(false)} onSavedToast={(msg) => onToast?.('saved', msg)} />
       <ImportPrivateKeyDialog open={importKeyOpen} initialMode={importKeyMode} onClose={() => setImportKeyOpen(false)} />
@@ -298,12 +298,12 @@ export const VaultList = ({
       {pageRows.length === 0 ? (
         <div className="p-10 text-center text-xs text-slate-400">{viewMode === 'watchlist' ? 'No tracked wallets in Watchlist (max 500). Use the row menu (…), Add -> Add watch address, or Track batch to add.' : 'No wallets or tracked addresses match your current filters.'}</div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full table-fixed text-left border-collapse">
+        <div className="w-full max-w-full overflow-x-auto">
+          <table className="w-full min-w-[640px] md:min-w-0 table-auto text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/70">
-                <th className="py-2.5 px-2 sm:px-3 w-9"><input type="checkbox" aria-label="Select all rows on current page" checked={allCurrentPageSelected} onChange={() => setSelectedKeys((prev) => { const n = new Set(prev); for (const r of pageRows) { if (allCurrentPageSelected) n.delete(r.rowKey); else n.add(r.rowKey) }; return n })} title="Select all rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-                <th className="py-2.5 px-2 sm:px-3 w-40 sm:w-48">Label</th><th className="py-2.5 px-2 w-28">Chain / Type</th><th className="hidden md:table-cell py-2.5 px-3 w-24">Batch</th><th className="hidden sm:table-cell py-2.5 px-3 w-40 lg:w-52">Address</th><th className="py-2.5 px-2 sm:px-3 w-40">Balance</th><th className="hidden sm:table-cell py-2.5 px-2.5 w-36">Secret</th><th className="py-2.5 px-2 sm:px-3 w-52 sm:w-64 text-right">Actions</th>
+                <th className="py-2.5 px-2 sm:px-2.5 w-8 sm:w-9"><input type="checkbox" aria-label="Select all rows on current page" checked={allCurrentPageSelected} onChange={() => setSelectedKeys((prev) => { const n = new Set(prev); for (const r of pageRows) { if (allCurrentPageSelected) n.delete(r.rowKey); else n.add(r.rowKey) }; return n })} title="Select all rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
+                <th className="py-2.5 px-2 sm:px-2.5">Label</th><th className="py-2.5 px-2">Chain / Type</th><th className="hidden xl:table-cell py-2.5 px-2.5">Batch</th><th className="hidden md:table-cell py-2.5 px-2.5">Address</th><th className="py-2.5 px-2 sm:px-2.5">Balance</th><th className="py-2.5 px-2">Secret</th><th className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">

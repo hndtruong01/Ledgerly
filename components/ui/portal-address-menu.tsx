@@ -1,10 +1,10 @@
-// components/ui/portal-address-menu.tsx — Shared portal-rendered fixed-position address action menu with collision handling and keyboard navigation
+// components/ui/portal-address-menu.tsx — Shared portal-rendered fixed-position address action menu with submenu support, collision handling, and keyboard navigation
 'use client'
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { usePathname } from 'next/navigation'
-import { MoreHorizontal } from 'lucide-react'
+import { usePathname, useRouter } from 'next/navigation'
+import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react'
 import {
   computePortalMenuPosition,
   isAnchorOutOfView,
@@ -16,10 +16,12 @@ export interface PortalAddressMenuItem {
   label: string
   icon?: React.ReactNode
   href?: string
+  internalHref?: string
   disabled?: boolean
   tone?: 'default' | 'emerald' | 'sky' | 'amber' | 'rose'
   dividerBefore?: boolean
   onSelect?: () => void
+  children?: PortalAddressMenuItem[]
 }
 
 interface PortalAddressMenuProps {
@@ -48,7 +50,9 @@ export const PortalAddressMenu = ({
   triggerTitle,
 }: PortalAddressMenuProps): React.ReactElement => {
   const pathname = usePathname()
+  const router = useRouter()
   const [open, setOpen] = useState<boolean>(false)
+  const [openSubmenuId, setOpenSubmenuId] = useState<string | null>(null)
   const [activeIndex, setActiveIndex] = useState<number>(0)
   const [coords, setCoords] = useState<ComputedPortalMenuPosition | null>(null)
   const anchorRef = useRef<HTMLButtonElement | null>(null)
@@ -57,6 +61,7 @@ export const PortalAddressMenu = ({
 
   const closeMenu = useCallback((returnFocus = false): void => {
     setOpen(false)
+    setOpenSubmenuId(null)
     if (returnFocus) {
       requestAnimationFrame(() => anchorRef.current?.focus())
     }
@@ -69,15 +74,16 @@ export const PortalAddressMenu = ({
     const vh = window.innerHeight
     if (isAnchorOutOfView(rect, vw, vh)) {
       setOpen(false)
+      setOpenSubmenuId(null)
       return
     }
     const measuredHeight = menuRef.current?.scrollHeight || Math.max(120, items.length * 34 + 12)
     setCoords(computePortalMenuPosition(rect, menuWidth, measuredHeight, vw, vh))
   }, [items.length, menuWidth])
 
-  // Close on route change
   useEffect(() => {
     setOpen(false)
+    setOpenSubmenuId(null)
   }, [pathname])
 
   useEffect(() => {
@@ -96,6 +102,7 @@ export const PortalAddressMenu = ({
       const target = e.target as Node
       if (anchorRef.current?.contains(target) || menuRef.current?.contains(target)) return
       setOpen(false)
+      setOpenSubmenuId(null)
     }
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
@@ -135,7 +142,15 @@ export const PortalAddressMenu = ({
     } else if (e.key === 'Enter' || e.key === ' ') {
       const current = items[activeIndex]
       if (current && !current.disabled) {
-        if (!current.href) {
+        if (current.children && current.children.length > 0) {
+          e.preventDefault()
+          setOpenSubmenuId((prev) => (prev === current.id ? null : current.id))
+        } else if (current.internalHref) {
+          e.preventDefault()
+          current.onSelect?.()
+          closeMenu(false)
+          router.push(current.internalHref)
+        } else if (!current.href) {
           e.preventDefault()
           current.onSelect?.()
           closeMenu(true)
@@ -153,7 +168,10 @@ export const PortalAddressMenu = ({
         aria-haspopup="menu"
         aria-expanded={open}
         title={triggerTitle}
-        onClick={() => setOpen((prev) => !prev)}
+        onClick={() => {
+          setOpen((prev) => !prev)
+          setOpenSubmenuId(null)
+        }}
         className={
           triggerClassName ??
           'p-1 text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer'
@@ -186,8 +204,10 @@ export const PortalAddressMenu = ({
               const baseClass = `w-full px-3 py-1.5 flex items-center gap-2 text-left transition-colors focus:bg-slate-800 focus:outline-none ${toneClass} ${
                 item.dividerBefore ? 'border-t border-slate-800/80 mt-0.5 pt-1.5' : ''
               } ${item.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`
+              const hasChildren = Boolean(item.children && item.children.length > 0)
+              const submenuOpen = hasChildren && openSubmenuId === item.id
 
-              if (item.href && !item.disabled) {
+              if (item.href && !item.disabled && !hasChildren) {
                 return (
                   <a
                     key={item.id}
@@ -210,23 +230,77 @@ export const PortalAddressMenu = ({
               }
 
               return (
-                <button
-                  key={item.id}
-                  ref={(el) => { itemRefs.current[idx] = el }}
-                  role="menuitem"
-                  type="button"
-                  disabled={item.disabled}
-                  tabIndex={activeIndex === idx ? 0 : -1}
-                  onClick={() => {
-                    if (item.disabled) return
-                    item.onSelect?.()
-                    closeMenu(true)
-                  }}
-                  className={baseClass}
-                >
-                  {item.icon}
-                  <span className="truncate">{item.label}</span>
-                </button>
+                <div key={item.id}>
+                  <button
+                    ref={(el) => { itemRefs.current[idx] = el }}
+                    role="menuitem"
+                    aria-haspopup={hasChildren ? 'menu' : undefined}
+                    aria-expanded={hasChildren ? submenuOpen : undefined}
+                    type="button"
+                    disabled={item.disabled}
+                    tabIndex={activeIndex === idx ? 0 : -1}
+                    onClick={() => {
+                      if (item.disabled) return
+                      if (hasChildren) {
+                        setOpenSubmenuId((prev) => (prev === item.id ? null : item.id))
+                        requestAnimationFrame(() => updatePosition())
+                        return
+                      }
+                      item.onSelect?.()
+                      if (item.internalHref) {
+                        closeMenu(false)
+                        router.push(item.internalHref)
+                      } else {
+                        closeMenu(true)
+                      }
+                    }}
+                    className={baseClass}
+                  >
+                    {item.icon}
+                    <span className="truncate flex-1">{item.label}</span>
+                    {hasChildren && (
+                      submenuOpen
+                        ? <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        : <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    )}
+                  </button>
+
+                  {hasChildren && submenuOpen && item.children && (
+                    <div
+                      role="menu"
+                      aria-label={`${item.label} options`}
+                      className="mx-1.5 my-1 rounded border border-slate-800 bg-slate-900/90 py-1"
+                    >
+                      {item.children.map((child) => {
+                        const childTone = TONE_CLASSES[child.tone ?? 'default']
+                        return (
+                          <button
+                            key={child.id}
+                            role="menuitem"
+                            type="button"
+                            disabled={child.disabled}
+                            onClick={() => {
+                              if (child.disabled) return
+                              child.onSelect?.()
+                              if (child.internalHref) {
+                                closeMenu(false)
+                                router.push(child.internalHref)
+                              } else {
+                                closeMenu(true)
+                              }
+                            }}
+                            className={`w-full px-2.5 py-1.5 flex items-center gap-2 text-left text-[11px] transition-colors focus:bg-slate-800 focus:outline-none ${childTone} ${
+                              child.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
+                            }`}
+                          >
+                            {child.icon}
+                            <span className="truncate">{child.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                </div>
               )
             })}
           </div>,
@@ -235,3 +309,4 @@ export const PortalAddressMenu = ({
     </>
   )
 }
+

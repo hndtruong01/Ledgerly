@@ -17,17 +17,21 @@ import {
   type RecoverySearchMode, type RecoveryStartCommand, type RecoveryWorkerEvent,
 } from '@/lib/recovery-helpers'
 import { getRecoverySampleById, type RecoverySampleId } from '@/lib/recovery-samples'
+import { parseUrlStateForPage, type ParsedUrlStateResult, type RecoverUrlState, useUrlState } from '@/lib/url-state'
 
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000
 
 export const RecoveryPanel = (): React.ReactElement => {
+  const [initUrl] = useState(() =>
+    parseUrlStateForPage('recover', typeof window !== 'undefined' ? window.location.search : '').state
+  )
   const [wordCount, setWordCount] = useState<12 | 24>(12)
-  const [targetAddress, setTargetAddress] = useState<string>('')
+  const [targetAddress, setTargetAddress] = useState<string>(() => initUrl.target || '')
   const [mode, setMode] = useState<RecoverySearchMode>('missing')
   const [wrongWordPosition, setWrongWordPosition] = useState<number>(0)
   const [selectedPresetIds, setSelectedPresetIds] = useState<DerivationPresetId[]>(['metamask'])
-  const [indexFrom, setIndexFrom] = useState<number>(0)
-  const [indexTo, setIndexTo] = useState<number>(0)
+  const [indexFrom, setIndexFrom] = useState<number>(() => initUrl.from || 0)
+  const [indexTo, setIndexTo] = useState<number>(() => initUrl.to ?? 0)
   const [passphrase, setPassphrase] = useState<string>('')
   const [words, setWords] = useState<string[]>(() => Array.from({ length: 12 }, () => ''))
   const [poolText, setPoolText] = useState<string>('')
@@ -68,6 +72,16 @@ export const RecoveryPanel = (): React.ReactElement => {
   }, [handleResetAll])
 
   useEffect(() => () => terminateWorker(), [terminateWorker])
+
+  const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'recover'>) => {
+    if (parsed.state.target) setTargetAddress(parsed.state.target)
+  }, [])
+
+  const recoverUrlState = useMemo<Partial<RecoverUrlState>>(
+    () => ({ target: targetAddress, from: indexFrom, to: Math.max(indexFrom + 1, indexTo) }),
+    [targetAddress, indexFrom, indexTo]
+  )
+  useUrlState('recover', recoverUrlState, handleInitialUrlLoad)
 
   const selectedTemplates = useMemo(() => DERIVATION_PATH_PRESETS.filter((p) => selectedPresetIds.includes(p.id)).map((p) => p.template), [selectedPresetIds])
   const poolWords = useMemo(() => tokenizePoolInput(poolText), [poolText])

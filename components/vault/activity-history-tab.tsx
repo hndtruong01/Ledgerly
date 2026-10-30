@@ -6,21 +6,38 @@ import { AlertCircle, Bot, CheckCircle2, ExternalLink, Loader2, RefreshCw } from
 import { ActivityCapabilityBadges } from '@/components/vault/activity-capability-badges'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
+import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { fetchAccountTransactions, type HistoryTransactionItem } from '@/lib/activity-history'
 import { getAllRegistryChains } from '@/lib/chains/registry'
 import { selectCustomChains, selectRpcUrls, selectWallets, useWalletStore } from '@/store/wallets'
 
-export const ActivityHistoryTab = (): React.ReactElement => {
+interface ActivityHistoryTabProps {
+  initialAddress?: string
+  initialChain?: string
+  onAddressChainChange?: (address: string, chain: string) => void
+}
+
+export const ActivityHistoryTab = ({
+  initialAddress,
+  initialChain,
+  onAddressChainChange,
+}: ActivityHistoryTabProps = {}): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), customChains = useWalletStore(selectCustomChains), rpcUrls = useWalletStore(selectRpcUrls)
 
-  const [selectedChain, setSelectedChain] = useState<string>('ethereum'), [selectedAddress, setSelectedAddress] = useState<string>('')
+  const [selectedChain, setSelectedChain] = useState<string>(initialChain ?? 'ethereum')
+  const [selectedAddress, setSelectedAddress] = useState<string>(initialAddress ?? '')
   const [historyTxs, setHistoryTxs] = useState<HistoryTransactionItem[]>([]), [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all')
   const [loading, setLoading] = useState<boolean>(false), [checkingTypes, setCheckingTypes] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null), [explainTarget, setExplainTarget] = useState<AiExplainTarget | null>(null)
   const [typeTick, setTypeTick] = useState<number>(0)
 
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
+
+  useEffect(() => {
+    if (initialAddress) setSelectedAddress(initialAddress)
+    if (initialChain) setSelectedChain(initialChain)
+  }, [initialAddress, initialChain])
 
   const allChains = useMemo(() => getAllRegistryChains(customChains), [customChains])
   const chainEntry = useMemo(() => allChains.find((c) => c.id === selectedChain) ?? allChains[0], [allChains, selectedChain])
@@ -94,14 +111,28 @@ export const ActivityHistoryTab = (): React.ReactElement => {
             {allChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
           </select>
           <ActivityCapabilityBadges capabilities={chainEntry.capabilities} />
-          <label className="text-xs font-medium text-slate-300 ml-1">Wallet:</label>
-          {chainWallets.length > 0 ? (
-            <select value={selectedAddress} onChange={(e) => setSelectedAddress(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 font-mono">
-              {chainWallets.map((w) => <option key={w.id} value={w.address}>{w.label} ({w.address.slice(0, 6)}…{w.address.slice(-4)})</option>)}
-            </select>
-          ) : (
-            <input type="text" placeholder="Enter address 0x..." value={selectedAddress} onChange={(e) => setSelectedAddress(e.target.value.trim())} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 font-mono w-48" />
-          )}
+          <label className="text-xs font-medium text-slate-300 ml-1">Address:</label>
+          <input
+            type="text"
+            placeholder="Enter address 0x..."
+            value={selectedAddress}
+            onChange={(e) => {
+              const next = e.target.value.trim()
+              setSelectedAddress(next)
+              onAddressChainChange?.(next, selectedChain)
+            }}
+            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 font-mono w-48 sm:w-56"
+          />
+          <PickFromWallets
+            value={selectedAddress}
+            chainFilter={selectedChain}
+            onSelect={(w) => {
+              setSelectedAddress(w.address)
+              const nextChain = allChains.some((c) => c.id === w.chain) ? w.chain : selectedChain
+              setSelectedChain(nextChain)
+              onAddressChainChange?.(w.address, nextChain)
+            }}
+          />
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AddressTypeFilterOption)} aria-label="Filter history by address type" className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5">
             <option value="all">Type: All</option>
             <option value="eoa">EOA only</option>

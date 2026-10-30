@@ -115,20 +115,20 @@ export const WalletTableRow = ({
   return (
     <>
       <tr className={isFunded ? 'bg-emerald-950/25 hover:bg-emerald-950/35' : selected ? 'bg-sky-950/15 hover:bg-slate-900/70' : 'hover:bg-slate-900/70'}>
-        <td className="py-2.5 px-2 sm:px-3 w-9">
+        <td className="py-2.5 px-2 sm:px-2.5 w-8 sm:w-9 align-middle">
           <input type="checkbox" checked={selected} onChange={() => onToggleSelect(row.rowKey)} aria-label={`Select ${row.label}`} className="rounded border-slate-700 bg-slate-950 text-sky-400 focus:ring-0 cursor-pointer" />
         </td>
 
-        <td className="py-2.5 px-2 sm:px-3 w-40 sm:w-48 truncate">
+        <td className="py-2.5 px-2 sm:px-2.5 min-w-[120px] max-w-[180px] align-middle">
           {isEditing && editableId ? (
             <div className="flex items-center gap-1">
               <input type="text" value={labelDraft} onChange={(e) => setLabelDraft(e.target.value)} className="w-24 px-1.5 py-0.5 text-xs bg-slate-950 border border-sky-500 rounded text-slate-100" />
               <button type="button" onClick={() => void handleCommitLabel()} className="wallets-btn-press px-1.5 py-0.5 text-[11px] bg-sky-400 text-slate-950 font-semibold rounded cursor-pointer">Save</button>
             </div>
           ) : (
-            <div className="flex flex-col gap-1 min-w-0">
+            <div className="flex flex-col gap-0.5 min-w-0">
               <div className="flex items-center gap-1 flex-wrap min-w-0">
-                <span className="text-xs font-semibold text-slate-100 truncate max-w-[130px] sm:max-w-[160px]" title={row.label}>{row.label}</span>
+                <span className="text-xs font-semibold text-slate-100 truncate max-w-[130px] sm:max-w-[155px]" title={row.label}>{row.label}</span>
                 {row.isTracked && <span title="Tracked in Watchlist"><BookmarkCheck className="w-3 h-3 text-emerald-400 shrink-0" /></span>}
                 {isFunded && <span className="px-1 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
                 {tonSchemeBadge && <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 shrink-0">{tonSchemeBadge}</span>}
@@ -136,35 +136,35 @@ export const WalletTableRow = ({
                 {row.verifiedRestore && <span title="Restore verified by user" className="inline-flex items-center gap-0.5 px-1 py-0.2 text-[9px] font-mono uppercase rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shrink-0"><ShieldCheck className="w-2.5 h-2.5" /><span>Verified</span></span>}
                 {editableId && <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="wallets-btn-press text-slate-500 hover:text-slate-300 cursor-pointer shrink-0" title="Edit label"><Edit3 className="w-3 h-3" /></button>}
               </div>
-              <span className="text-[10px] font-mono text-slate-500 sm:hidden truncate">{row.address.slice(0, 6)}…{row.address.slice(-4)}</span>
+              <span className="text-[10px] font-mono text-slate-400 md:hidden truncate" title={row.address}>{row.address.slice(0, 6)}…{row.address.slice(-4)}</span>
             </div>
           )}
         </td>
 
-        <td className="py-2.5 px-2 w-48 sm:w-56 whitespace-nowrap">
+        <td className="py-2.5 px-2 min-w-[130px] max-w-[210px] align-middle">
           <WalletChainChips row={row} activeChain={activeChainKey} evmChains={evmChains} isCheckingType={isCheckingType} onSelectChain={setSelectedChain} onCheckType={(c) => void handleCheckType(c)} />
         </td>
 
-        <td className="hidden md:table-cell py-2.5 px-3 w-24 whitespace-nowrap truncate text-xs text-slate-400 font-mono" title={row.batchId ?? row.batchTag}>
+        <td className="hidden xl:table-cell py-2.5 px-2.5 max-w-[110px] truncate text-xs text-slate-400 font-mono align-middle" title={row.batchId ?? row.batchTag}>
           {row.batchId ? `${row.batchTag} (${row.batchId})` : row.batchTag}
         </td>
 
-        <td className="hidden sm:table-cell py-2.5 px-3 w-40 lg:w-52 font-mono text-xs text-sky-400 tabular-nums whitespace-nowrap truncate" title={row.address}>
+        <td className="hidden md:table-cell py-2.5 px-2.5 min-w-[125px] max-w-[185px] font-mono text-xs text-sky-400 tabular-nums align-middle" title={row.address}>
           <div className="flex flex-col gap-0.5 max-w-full min-w-0">
             <div className="inline-flex items-center gap-1.5 max-w-full min-w-0">
-              <span className="hidden lg:inline truncate">{row.address}</span>
-              <span className="lg:hidden truncate">{row.address.slice(0, 8)}…{row.address.slice(-6)}</span>
+              <span className="hidden xl:inline truncate">{row.address}</span>
+              <span className="xl:hidden truncate">{row.address.slice(0, 8)}…{row.address.slice(-6)}</span>
               <a href={explorerUrl} target="_blank" rel="noopener noreferrer" title={`Open ${row.address} in ${entry.name} explorer`} className="text-slate-400 hover:text-sky-300 shrink-0"><ExternalLink className="w-3 h-3" /></a>
             </div>
             {copyNotice && (
-              <span className="inline-flex items-center gap-1 text-[9px] font-sans text-sky-300 bg-sky-950/80 px-1 py-0.5 rounded border border-sky-500/40">
-                <Info className="w-2.5 h-2.5 shrink-0 text-sky-400" /><span>Same address works on all EVM chains; confirm the network before sending.</span>
+              <span className="inline-flex items-center gap-1 text-[9px] font-sans text-sky-300 bg-sky-950/80 px-1 py-0.5 rounded border border-sky-500/40 whitespace-normal">
+                <Info className="w-2.5 h-2.5 shrink-0 text-sky-400" /><span>Same address works on all EVM chains.</span>
               </span>
             )}
           </div>
         </td>
 
-        <td className="py-2.5 px-2 sm:px-3 w-40 whitespace-nowrap">
+        <td className="py-2.5 px-2 sm:px-2.5 min-w-[115px] max-w-[160px] align-middle">
           <div title={balInfo.tooltip} className={`inline-flex flex-col gap-0.5 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/80 cursor-help max-w-full truncate ${balanceFlash ? 'wallets-balance-flash' : ''}`}>
             <div className="inline-flex items-center gap-1.5 min-w-0">
               <span className={`w-2 h-2 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
@@ -179,24 +179,24 @@ export const WalletTableRow = ({
           </div>
         </td>
 
-        <td className="hidden sm:table-cell py-2.5 px-2.5 w-36 font-mono text-xs whitespace-nowrap truncate">
+        <td className="py-2.5 px-2 min-w-[130px] max-w-[175px] font-sans text-xs align-middle">
           {row.secretState === 'stored' ? (
             isRevealed ? (
-              <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold select-none text-[11px]"><span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" /><span>Revealed below</span></span>
+              <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold select-none text-[11px] leading-tight"><span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" /><span>Revealed below</span></span>
             ) : (
-              <div className="flex flex-col gap-0.5">
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300" title="Secret on this device only — never synced to MongoDB">Stored on this device</span>
-                <span className="text-[10px] text-slate-500">Secret on this device only</span>
+              <div className="flex flex-col gap-0.5 min-w-0 leading-tight">
+                <span className="text-[11px] font-semibold text-emerald-300 break-words" title="Secret on this device only — never synced to MongoDB">Stored on this device</span>
+                <span className="text-[10px] text-slate-400 break-words">Secret on this device only</span>
               </div>
             )
           ) : row.secretState === 'missing' ? (
             <span className="inline-block px-2 py-0.5 text-[11px] font-mono font-bold text-rose-300 bg-rose-950/70 border border-rose-500/60 rounded">Missing</span>
           ) : (
-            <span className="text-slate-500 select-none text-[11px]">Watch-only</span>
+            <span className="text-slate-400 select-none text-[11px]">Watch-only</span>
           )}
         </td>
 
-        <td className="py-2.5 px-2 sm:px-3 w-52 sm:w-64 text-right whitespace-nowrap">
+        <td className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap align-middle">
           <WalletTableRowMenu
             row={row} isEvm={isEvm} isChecking={isChecking} activeChainKey={activeChainKey} entry={entry} explorerUrl={explorerUrl} secretKeyLabel={secretKeyLabel}
             copied={copied} isRevealed={isRevealed} isWatchlistFull={isWatchlistFull}

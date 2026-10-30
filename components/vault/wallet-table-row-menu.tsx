@@ -1,8 +1,9 @@
-// components/vault/wallet-table-row-menu.tsx — Actions menu for wallet table row with Pre-funding check, Exposure ledger, and PortalAddressMenu
+// components/vault/wallet-table-row-menu.tsx — Actions menu for wallet table row with Use in... submenu, Pre-funding check, Exposure ledger, and PortalAddressMenu
 'use client'
 
-import { Bookmark, BookmarkCheck, Check, Copy, ExternalLink, Eye, EyeOff, GitBranchPlus, History, Layers, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { Activity, Bookmark, BookmarkCheck, BookOpen, Check, Copy, ExternalLink, Eye, EyeOff, GitBranchPlus, History, KeyRound, Layers, RefreshCw, Share2, ShieldCheck, Trash2 } from 'lucide-react'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
+import { buildUseInAddressUrls } from '@/lib/url-state'
 import type { ChainConfig, UnifiedWalletRow } from '@/types/wallet'
 
 interface WalletTableRowMenuProps {
@@ -28,11 +29,46 @@ interface WalletTableRowMenuProps {
 }
 
 export const WalletTableRowMenu = ({
-  row, isEvm, isChecking, entry, explorerUrl, secretKeyLabel, copied, isRevealed, isWatchlistFull,
+  row, isEvm, isChecking, activeChainKey, entry, explorerUrl, secretKeyLabel, copied, isRevealed, isWatchlistFull,
   onCheckRow, onCopyAddress, onCheckAllChains, onDeriveNextAddress, onToggleReveal, onToggleTrack, onDeleteRow,
   onPrefundingCheck, onExposureLedger,
 }: WalletTableRowMenuProps): React.ReactElement => {
+  const useInUrls = buildUseInAddressUrls({
+    address: row.address,
+    chain: activeChainKey,
+    label: row.label,
+  })
+
   const items: PortalAddressMenuItem[] = [
+    {
+      id: 'use-in',
+      label: 'Use in...',
+      icon: <Share2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
+      tone: 'sky',
+      children: [
+        {
+          id: 'use-in-activity',
+          label: 'Open in Activity',
+          icon: <Activity className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
+          tone: 'sky',
+          internalHref: useInUrls.activityLookupHref,
+        },
+        {
+          id: 'use-in-recover',
+          label: 'Set as Recover target',
+          icon: <KeyRound className="w-3.5 h-3.5 text-amber-400 shrink-0" />,
+          tone: 'amber',
+          internalHref: useInUrls.recoverTargetHref,
+        },
+        {
+          id: 'use-in-address-book',
+          label: 'Add to Address Book',
+          icon: <BookOpen className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
+          tone: 'emerald',
+          internalHref: useInUrls.addressBookHref,
+        },
+      ],
+    },
     ...(isEvm
       ? [{
           id: 'check-all',
@@ -109,23 +145,39 @@ export const WalletTableRowMenu = ({
   ]
 
   return (
-    <div className="inline-flex items-center justify-end gap-1">
+    <div className="inline-flex items-center justify-end gap-1 max-w-full shrink-0">
       <button
         type="button"
         disabled={isChecking}
         onClick={onCheckRow}
         title={`Check ${entry.name} (${entry.symbol}) balance`}
-        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+        className="wallets-btn-press inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
       >
-        <RefreshCw className={`w-3 h-3 text-sky-400 ${isChecking ? 'animate-spin' : ''}`} />
+        <RefreshCw className={`w-3 h-3 text-sky-400 shrink-0 ${isChecking ? 'animate-spin' : ''}`} />
         <span>Check</span>
       </button>
+
+      {row.hasSecret && row.walletId && (
+        <button
+          type="button"
+          onClick={onToggleReveal}
+          title={isRevealed ? `Hide ${secretKeyLabel}` : `Reveal ${secretKeyLabel} (15s)`}
+          className={`wallets-btn-press inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${
+            isRevealed
+              ? 'bg-amber-950/80 border-amber-500/60 text-amber-200 hover:bg-amber-900/70'
+              : 'bg-slate-950 border-slate-800 text-amber-300 hover:bg-slate-800'
+          }`}
+        >
+          {isRevealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}
+          <span>{isRevealed ? 'Hide' : 'Reveal'}</span>
+        </button>
+      )}
 
       <button
         type="button"
         onClick={onCopyAddress}
         title="Copy address"
-        className="inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-semibold text-sky-200 bg-sky-950/70 border border-sky-500/40 rounded hover:bg-sky-900/80 cursor-pointer"
+        className="wallets-btn-press inline-flex items-center justify-center p-1 text-[11px] font-semibold text-sky-200 bg-sky-950/70 border border-sky-500/40 rounded hover:bg-sky-900/80 cursor-pointer shrink-0"
       >
         {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-sky-400" />}
       </button>

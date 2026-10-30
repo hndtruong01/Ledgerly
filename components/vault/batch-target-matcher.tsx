@@ -3,6 +3,7 @@
 
 import { useMemo, useState } from 'react'
 import { BellRing, Check, CheckSquare, Copy, Plus, Save, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react'
+import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -170,8 +171,19 @@ export const BatchTargetMatcher = ({
           </div>
         )}
 
-        <div className="flex gap-2">
-          <input type="text" disabled={disabled} value={customInput} onChange={(e) => setCustomInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustom() } }} placeholder="Add extra 0x... address(es) to watch list (comma or space separated)..." className="flex-1 h-8 px-3 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500" />
+        <div className="flex flex-wrap gap-2">
+          <input type="text" disabled={disabled} value={customInput} onChange={(e) => setCustomInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustom() } }} placeholder="Add extra 0x... address(es) to watch list (comma or space separated)..." className="flex-1 min-w-[200px] h-8 px-3 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500" />
+          <PickFromWallets
+            value={customInput}
+            evmOnly
+            disabled={disabled}
+            onSelect={(w) => {
+              const lower = w.address.toLowerCase()
+              if (!selectedSet.has(lower)) {
+                onChangeSelectedAddresses([...selectedAddresses, lower])
+              }
+            }}
+          />
           <button type="button" disabled={disabled || !customInput.trim()} onClick={handleAddCustom} className="inline-flex items-center gap-1 px-3 h-8 text-xs font-semibold rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /><span>Add Address</span>
           </button>

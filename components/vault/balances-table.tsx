@@ -160,19 +160,19 @@ export const BalancesTable = (): React.ReactElement => {
           <div className="flex justify-center gap-3"><Link href="/wallets" className="px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 rounded-md">Add Wallet</Link></div>
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+        <div className="w-full max-w-full overflow-x-auto">
+          <table className="w-full min-w-[580px] md:min-w-0 table-auto text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/60">
-                <th className="py-3 px-4">Label</th>
-                <th className="py-3 px-3">Chain</th>
-                <th className="py-3 px-4">Public Address</th>
-                <th className="py-3 px-4 text-right">Native {selectedChain !== 'all' ? `(${resolveChainConfig(selectedChain).symbol})` : 'Balance'}</th>
+                <th className="py-3 px-3 sm:px-4">Label</th>
+                <th className="py-3 px-2.5 sm:px-3">Chain</th>
+                <th className="py-3 px-3 sm:px-4">Public Address</th>
+                <th className="py-3 px-3 sm:px-4 text-right">Native {selectedChain !== 'all' ? `(${resolveChainConfig(selectedChain).symbol})` : 'Balance'}</th>
                 {relevantTokens.map((tok) => (<th key={tok.id} className="py-3 px-3 text-right">{tok.symbol}</th>))}
-                <th className="py-3 px-3">Endpoint Used</th>
-                <th className="py-3 px-3">Block #</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-4 text-right">Action</th>
+                <th className="hidden lg:table-cell py-3 px-3">Endpoint Used</th>
+                <th className="hidden lg:table-cell py-3 px-3">Block #</th>
+                <th className="py-3 px-2.5 sm:px-3">Status</th>
+                <th className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-sm">

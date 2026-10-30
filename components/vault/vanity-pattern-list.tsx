@@ -2,13 +2,15 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle, ChevronDown, ChevronUp, Plus, Tag, Trash2 } from 'lucide-react'
+import { AlertTriangle, BookmarkPlus, ChevronDown, ChevronUp, Plus, Tag, Trash2 } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
+import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import {
   formatDurationEta, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS,
   MIN_VANITY_WORKERS, MAX_VANITY_WORKERS, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
   type VanityPatternInput, type VanityPatternMode, type VanityPerPatternCounters, type VanitySearchConfigValidation,
 } from '@/lib/vanity'
+import { useWalletStore } from '@/store/wallets'
 
 const COLLAPSE_THRESHOLD = 8
 
@@ -25,7 +27,10 @@ const MODE_OPTIONS: Array<{ value: VanityPatternMode; label: string }> = [
 export const VanityPatternList = ({
   patterns, onChangePattern, onAddPattern, onRemovePattern, workerCount, onChangeWorkerCount, validation, effectiveSpeed, patternStats = {}, disabled,
 }: VanityPatternListProps): React.ReactElement => {
+  const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
   const [isExpanded, setIsExpanded] = useState<boolean>(false)
+  const [watchlistTarget, setWatchlistTarget] = useState<string>('')
+  const [watchlistMsg, setWatchlistMsg] = useState<string | null>(null)
   const cleanHex = (val: string, keepCase?: boolean): string => {
     const raw = val.replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH)
     return keepCase ? raw : raw.toLowerCase()
@@ -35,6 +40,27 @@ export const VanityPatternList = ({
   const canCollapse = patterns.length > COLLAPSE_THRESHOLD
   const visiblePatterns = canCollapse && !isExpanded ? patterns.slice(0, COLLAPSE_THRESHOLD) : patterns
   const hiddenCount = patterns.length - visiblePatterns.length
+
+  const handleAddTargetToWatchlist = (addr: string, label?: string, chain: string = 'ethereum'): void => {
+    const clean = addr.trim()
+    if (!/^0x[0-9a-fA-F]{40}$/.test(clean)) return
+    const hexBody = clean.slice(2).toLowerCase()
+    onChangePattern(0, {
+      ...patterns[0],
+      mode: 'both',
+      prefix: hexBody.slice(0, 4),
+      suffix: hexBody.slice(-4),
+      label: (label || `Target ${clean.slice(0, 6)}`).slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH),
+    })
+    toggleTrackedAddress({
+      address: clean,
+      chain,
+      label: label || `Vanity Target ${clean.slice(0, 6)}`,
+      derivationPath: 'watch:VanityTarget',
+    })
+    setWatchlistMsg(`Matched 4+4 hex rule & synced ${clean.slice(0, 6)}…${clean.slice(-4)} to Watchlist`)
+    setTimeout(() => setWatchlistMsg(null), 3000)
+  }
 
   return (
     <div className="space-y-3.5">
@@ -58,6 +84,37 @@ export const VanityPatternList = ({
             <Plus className="w-3.5 h-3.5" /><span>Add Pattern</span>
           </button>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-md border border-slate-800 bg-slate-950/60">
+        <span className="text-xs font-medium text-slate-300">Add to watchlist target:</span>
+        <input
+          type="text"
+          disabled={disabled}
+          value={watchlistTarget}
+          onChange={(e) => setWatchlistTarget(e.target.value)}
+          placeholder="0x target address to track & match 4+4 prefix/suffix…"
+          className="flex-1 min-w-[180px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
+        />
+        <PickFromWallets
+          value={watchlistTarget}
+          evmOnly
+          disabled={disabled}
+          onSelect={(w) => {
+            setWatchlistTarget(w.address)
+            handleAddTargetToWatchlist(w.address, w.label, w.chain)
+          }}
+        />
+        <button
+          type="button"
+          disabled={disabled || !/^0x[0-9a-fA-F]{40}$/.test(watchlistTarget.trim())}
+          onClick={() => handleAddTargetToWatchlist(watchlistTarget)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 rounded cursor-pointer"
+        >
+          <BookmarkPlus className="w-3.5 h-3.5 text-sky-400" />
+          <span>Add to watchlist</span>
+        </button>
+        {watchlistMsg && <span className="text-[11px] font-mono text-emerald-300">{watchlistMsg}</span>}
       </div>
 
       <div className="space-y-2">

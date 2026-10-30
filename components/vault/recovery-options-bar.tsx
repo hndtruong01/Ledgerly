@@ -4,10 +4,10 @@
 import { useState } from 'react'
 import { AlertTriangle, CheckSquare, Eye, EyeOff, FlaskConical, KeyRound, Square, Wallet as WalletIcon } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
+import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { DERIVATION_PATH_PRESETS, type DerivationPresetId } from '@/lib/derive'
 import type { RecoverySearchMode } from '@/lib/recovery-helpers'
 import { PUBLIC_TEST_VECTOR_BADGE_TEXT, RECOVERY_SAMPLE_FIXTURES, type RecoverySampleId } from '@/lib/recovery-samples'
-import { useWalletStore } from '@/store/wallets'
 
 interface RecoveryOptionsBarProps {
   wordCount: 12 | 24; onChangeWordCount: (count: 12 | 24) => void
@@ -27,18 +27,8 @@ export const RecoveryOptionsBar = ({
   selectedPresetIds, onChangeSelectedPresetIds, indexFrom, indexTo, onChangeIndexRange,
   passphrase, onChangePassphrase, activeSampleId, onSelectSample, disabled,
 }: RecoveryOptionsBarProps): React.ReactElement => {
-  const wallets = useWalletStore((s) => s.wallets)
-  const trackedAddresses = useWalletStore((s) => s.trackedAddresses)
   const [showPassphrase, setShowPassphrase] = useState<boolean>(false)
   const maxIdx = mode === 'word-pool' ? 5 : 20
-
-  const savedTargets = [
-    ...wallets.map((w) => ({ id: w.id, label: w.label, address: w.address })),
-    ...trackedAddresses
-      .filter((t) => !wallets.some((w) => w.address.toLowerCase() === t.address.toLowerCase()))
-      .map((t) => ({ id: t.id, label: `${t.label} (Tracked)`, address: t.address })),
-  ]
-  const selectedSaved = savedTargets.some((t) => t.address.toLowerCase() === targetAddress.trim().toLowerCase()) ? targetAddress.trim() : ''
 
   const togglePreset = (id: DerivationPresetId): void => {
     if (selectedPresetIds.includes(id)) {
@@ -88,16 +78,14 @@ export const RecoveryOptionsBar = ({
             <WalletIcon className="w-3.5 h-3.5 text-sky-400" />
             <span>Pick target from saved wallets</span>
           </label>
-          <select
-            disabled={disabled || savedTargets.length === 0} value={selectedSaved}
-            onChange={(e) => { if (e.target.value) onChangeTargetAddress(e.target.value) }}
-            className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
-          >
-            <option value="">{savedTargets.length === 0 ? 'No saved wallets available' : 'Select a saved wallet...'}</option>
-            {savedTargets.map((item) => (
-              <option key={item.id} value={item.address}>{item.label} — {item.address.slice(0, 8)}...{item.address.slice(-6)}</option>
-            ))}
-          </select>
+          <PickFromWallets
+            value={targetAddress}
+            onSelect={(w) => onChangeTargetAddress(w.address)}
+            evmOnly
+            disabled={disabled}
+            buttonLabel="Pick from Wallets"
+            className="wallets-btn-press w-full inline-flex items-center justify-between gap-1.5 px-3 py-2 text-xs font-medium text-sky-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 hover:border-sky-500/50 disabled:opacity-40 rounded-md cursor-pointer"
+          />
         </div>
 
         <div className="md:col-span-3 space-y-1.5">

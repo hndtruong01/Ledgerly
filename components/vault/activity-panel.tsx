@@ -1,15 +1,41 @@
-// components/vault/activity-panel.tsx — Activity container with Network Feed, History, and Address Lookup tabs
+// components/vault/activity-panel.tsx — Activity container with Network Feed, History, and Address Lookup tabs synced via URL state
 'use client'
 
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { History, Radio, Search } from 'lucide-react'
 import { ActivityHistoryTab } from '@/components/vault/activity-history-tab'
 import { ActivityLookupTab } from '@/components/vault/activity-lookup-tab'
 import { ActivityNetworkFeedTab } from '@/components/vault/activity-network-feed-tab'
+import { type ActivityUrlState, parseUrlStateForPage, type ParsedUrlStateResult, useUrlState } from '@/lib/url-state'
 
 export const ActivityPanel = (): React.ReactElement => {
-  const [activeTab, setActiveTab] = useState<'feed' | 'history' | 'lookup'>('feed')
-  const [lookupTarget, setLookupTarget] = useState<{ address: string; chain: string; nonce: number } | null>(null)
+  const [initUrl] = useState(() =>
+    parseUrlStateForPage('activity', typeof window !== 'undefined' ? window.location.search : '').state
+  )
+  const [activeTab, setActiveTab] = useState<'feed' | 'history' | 'lookup'>(() => initUrl.tab || 'feed')
+  const [lookupTarget, setLookupTarget] = useState<{ address: string; chain: string; nonce: number } | null>(() =>
+    initUrl.addr ? { address: initUrl.addr, chain: initUrl.chain || 'ethereum', nonce: 1 } : null
+  )
+
+  const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'activity'>) => {
+    if (parsed.state.tab) setActiveTab(parsed.state.tab)
+    if (parsed.state.addr) {
+      setLookupTarget({
+        address: parsed.state.addr,
+        chain: parsed.state.chain || 'ethereum',
+        nonce: Date.now(),
+      })
+    }
+  }, [])
+
+  const activityUrlState = useMemo<Partial<ActivityUrlState>>(
+    () => ({
+      tab: activeTab,
+      ...(lookupTarget?.address ? { addr: lookupTarget.address, chain: lookupTarget.chain } : {}),
+    }),
+    [activeTab, lookupTarget]
+  )
+  useUrlState('activity', activityUrlState, handleInitialUrlLoad)
 
   const handleLookupFromFeed = (address: string, chain: string): void => {
     setLookupTarget({ address, chain, nonce: Date.now() })
@@ -61,7 +87,13 @@ export const ActivityPanel = (): React.ReactElement => {
       </div>
 
       {activeTab === 'feed' && <ActivityNetworkFeedTab onLookupAddress={handleLookupFromFeed} />}
-      {activeTab === 'history' && <ActivityHistoryTab />}
+      {activeTab === 'history' && (
+        <ActivityHistoryTab
+          initialAddress={lookupTarget?.address}
+          initialChain={lookupTarget?.chain}
+          onAddressChainChange={(addr, chain) => setLookupTarget({ address: addr, chain, nonce: Date.now() })}
+        />
+      )}
       {activeTab === 'lookup' && (
         <ActivityLookupTab
           initialAddress={lookupTarget?.address}
@@ -72,3 +104,4 @@ export const ActivityPanel = (): React.ReactElement => {
     </section>
   )
 }
+

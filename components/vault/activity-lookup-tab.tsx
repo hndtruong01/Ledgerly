@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, Clock, Code2, Coins, Plus, Search, Wallet as WalletIcon } from 'lucide-react'
+import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { type AddressLookupReport, inspectAddressOnChain } from '@/lib/activity-rpc'
 import { getEvmRegistryChains } from '@/lib/chains/registry'
 import { ETHERSCAN_V2_FREE_TIER_CHAIN_IDS } from '@/lib/explorer-proxy'
@@ -93,6 +94,17 @@ export const ActivityLookupTab = ({
           type="text" value={addressInput} onChange={(e) => setAddressInput(e.target.value)}
           placeholder="Paste any 0x EVM address (wallet or contract)..." spellCheck={false}
           className="flex-1 min-w-[200px] px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+        />
+        <PickFromWallets
+          value={addressInput}
+          evmOnly
+          disabled={isLoading}
+          onSelect={(w) => {
+            setAddressInput(w.address)
+            const nextChain = allChains.some((c) => c.id === w.chain) ? w.chain : chain
+            setChain(nextChain)
+            void runLookup(w.address, nextChain)
+          }}
         />
         <button type="submit" disabled={isLoading || !addressInput.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
           <Search className="w-3.5 h-3.5" /><span>{isLoading ? 'Inspecting...' : 'Lookup Address'}</span>
