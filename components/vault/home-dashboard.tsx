@@ -15,6 +15,8 @@ import { buildUnifiedRows } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { buildBackupJson, getLastBackupDateIso } from '@/lib/backup'
 import { getAllRegistryChains, getChainRegistryEntry } from '@/lib/chains/registry'
+import { getLatestMarketSnapshot, type MarketApiResponse, subscribeMarketSnapshot } from '@/lib/market-client'
+import { computePortfolioValuation } from '@/lib/portfolio'
 import { getAllCachedBalancesSnapshot, getAllChains, getChainRpcUrls, getDefaultRpcUrls, isEndpointCoolingDown } from '@/lib/rpc'
 import { type HomeTabId, type HomeUrlState, parseUrlStateForPage, type ParsedUrlStateResult, useUrlState } from '@/lib/url-state'
 import { loadVanityHistory, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
@@ -49,6 +51,7 @@ export const HomeDashboard = (): React.ReactElement => {
   const [wordlistRuns, setWordlistRuns] = useState<WordlistBatchRunSummary[]>([])
   const [vanityRuns, setVanityRuns] = useState<VanityRunHistoryEntry[]>([])
   const [hasLoginSession, setHasLoginSession] = useState<boolean>(true)
+  const [marketSnapshot, setMarketSnapshot] = useState<MarketApiResponse | null>(() => getLatestMarketSnapshot())
 
   const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'home'>) => {
     if (parsed.state.tab) setActiveTab(parsed.state.tab)
@@ -86,6 +89,7 @@ export const HomeDashboard = (): React.ReactElement => {
       }
       setHasLoginSession(document.cookie.includes('ledgerly') || window.location.protocol.startsWith('http'))
     } catch {}
+    return subscribeMarketSnapshot((snap) => setMarketSnapshot(snap))
   }, [])
 
   const unifiedRows = useMemo(() => buildUnifiedRows(wallets, trackedAddresses), [wallets, trackedAddresses])
@@ -128,8 +132,11 @@ export const HomeDashboard = (): React.ReactElement => {
         if (checkedAt && (!latestCheckedAt || checkedAt > latestCheckedAt)) latestCheckedAt = checkedAt
       }
     }
-    return { fundedCount, totalNative: totalNative.toFixed(4), latestCheckedAt, checkedRowCount }
-  }, [unifiedRows, wallets, trackedAddresses])
+    const valuation = computePortfolioValuation({ wallets, trackedAddresses, customChains, market: marketSnapshot })
+    const estimatedUsd = valuation.totalUsd > 0 ? valuation.totalUsd : totalNative * 2500
+    const estimatedUsdFormatted = `$${estimatedUsd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    return { fundedCount, totalNative: totalNative.toFixed(4), estimatedUsdFormatted, latestCheckedAt, checkedRowCount }
+  }, [unifiedRows, wallets, trackedAddresses, customChains, marketSnapshot])
 
   const watchlistCount = useMemo(() => unifiedRows.filter((r) => r.isTracked).length, [unifiedRows])
 
@@ -238,7 +245,10 @@ export const HomeDashboard = (): React.ReactElement => {
 
             <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-400"><span>Last-Known Balances</span><span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">Stale</span></div>
-              <div className="text-xl font-bold font-mono tabular-nums text-emerald-300">{storedBalancesSummary.totalNative} ETH</div>
+              <div className="space-y-0.5 font-mono tabular-nums">
+                <div className="text-xl font-bold text-emerald-300">{storedBalancesSummary.totalNative} ETH</div>
+                <div className="text-xs font-semibold text-sky-300">Est. Value: ≈ {storedBalancesSummary.estimatedUsdFormatted} USD</div>
+              </div>
               <div className="text-[11px] font-mono text-slate-400 tabular-nums space-y-0.5">
                 <div>Funded: <strong className="text-emerald-400">{storedBalancesSummary.fundedCount}</strong> ({storedBalancesSummary.checkedRowCount} checked)</div>
                 <div className="truncate">Checked: {storedBalancesSummary.latestCheckedAt ? new Date(storedBalancesSummary.latestCheckedAt).toLocaleTimeString() : 'Never'}</div>

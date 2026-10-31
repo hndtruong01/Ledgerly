@@ -17,15 +17,9 @@ export interface BacktestConfig {
 }
 
 export const DEFAULT_BACKTEST_CONFIG: BacktestConfig = {
-  maShortPeriod: 20,
-  maLongPeriod: 50,
-  rsiOversold: 30,
-  rsiOverbought: 70,
-  rsiMaPeriod: 20,
-  rsiHoldingBars: 15,
-  macdFastPeriod: 12,
-  macdSlowPeriod: 26,
-  macdSignalPeriod: 9,
+  maShortPeriod: 20, maLongPeriod: 50,
+  rsiOversold: 30, rsiOverbought: 70, rsiMaPeriod: 20, rsiHoldingBars: 15,
+  macdFastPeriod: 12, macdSlowPeriod: 26, macdSignalPeriod: 9,
   divergenceLookback: 5,
 }
 
@@ -44,23 +38,14 @@ export interface BacktestStrategyResult {
 }
 
 interface CompletedTrade {
-  entryIdx: number
-  exitIdx: number
-  entryPrice: number
-  exitPrice: number
-  returnPct: number
+  entryIdx: number; exitIdx: number; entryPrice: number; exitPrice: number; returnPct: number
 }
 
 const computeMetricsFromTrades = (
-  id: string,
-  strategyName: string,
-  ruleDescription: string,
-  candles: KlineCandle[],
-  trades: CompletedTrade[],
-  volumeConfirmationLabel?: 'with' | 'without'
+  id: string, strategyName: string, ruleDescription: string,
+  candles: KlineCandle[], trades: CompletedTrade[], volumeConfirmationLabel?: 'with' | 'without'
 ): BacktestStrategyResult => {
-  const firstClose = candles[0]?.close ?? 1
-  const lastClose = candles[candles.length - 1]?.close ?? firstClose
+  const firstClose = candles[0]?.close ?? 1, lastClose = candles[candles.length - 1]?.close ?? firstClose
   const buyAndHoldReturnPct = firstClose > 0 ? ((lastClose - firstClose) / firstClose) * 100 : 0
 
   if (trades.length === 0) {
@@ -120,8 +105,7 @@ const runMaCrossoverTrades = (candles: KlineCandle[], shortP: number, longP: num
 const runRsiMeanReversionTrades = (
   candles: KlineCandle[], oversold: number, overbought: number, maPeriod: number, holdingBars: number
 ): CompletedTrade[] => {
-  const closes = candles.map((c) => c.close)
-  const rsi = calculateRSI(closes, 14), ma = calculateSMA(closes, maPeriod)
+  const closes = candles.map((c) => c.close), rsi = calculateRSI(closes, 14), ma = calculateSMA(closes, maPeriod)
   const trades: CompletedTrade[] = []
   let entryIdx: number | null = null
   for (let i = 1; i < candles.length; i++) {
@@ -177,42 +161,17 @@ const runRsiDivergenceTrades = (
 }
 
 export const runAllHistoricalBacktests = (
-  candles: KlineCandle[],
-  config: BacktestConfig = DEFAULT_BACKTEST_CONFIG
+  candles: KlineCandle[], config: BacktestConfig = DEFAULT_BACKTEST_CONFIG
 ): BacktestStrategyResult[] => {
-  const shortP = Math.max(2, Math.min(100, config.maShortPeriod))
-  const longP = Math.max(shortP + 1, Math.min(180, config.maLongPeriod))
-  const holdBars = Math.max(2, Math.min(60, config.rsiHoldingBars))
-  const fastM = Math.max(2, Math.min(50, config.macdFastPeriod ?? 12))
-  const slowM = Math.max(fastM + 1, Math.min(100, config.macdSlowPeriod ?? 26))
-  const sigM = Math.max(2, Math.min(40, config.macdSignalPeriod ?? 9))
-  const divLb = Math.max(2, Math.min(25, config.divergenceLookback))
+  const shortP = Math.max(2, Math.min(100, config.maShortPeriod)), longP = Math.max(shortP + 1, Math.min(180, config.maLongPeriod))
+  const holdBars = Math.max(2, Math.min(60, config.rsiHoldingBars)), divLb = Math.max(2, Math.min(25, config.divergenceLookback))
+  const fastM = Math.max(2, Math.min(50, config.macdFastPeriod ?? 12)), slowM = Math.max(fastM + 1, Math.min(100, config.macdSlowPeriod ?? 26)), sigM = Math.max(2, Math.min(40, config.macdSignalPeriod ?? 9))
 
   return [
-    computeMetricsFromTrades(
-      'ma-crossover', `MA Crossover (${shortP}/${longP})`,
-      `Enter when SMA(${shortP}) crosses above SMA(${longP}); exit on downward cross.`,
-      candles, runMaCrossoverTrades(candles, shortP, longP)
-    ),
-    computeMetricsFromTrades(
-      'rsi-mean-reversion', 'RSI Mean Reversion',
-      `Enter when RSI(14) crosses up from ${config.rsiOversold} with Price > SMA(${config.rsiMaPeriod}); exit at RSI >= ${config.rsiOverbought} or ${holdBars} bars.`,
-      candles, runRsiMeanReversionTrades(candles, config.rsiOversold, config.rsiOverbought, config.rsiMaPeriod, holdBars)
-    ),
-    computeMetricsFromTrades(
-      'macd-crossover', `MACD Crossover (${fastM}, ${slowM}, ${sigM})`,
-      `Enter on bullish MACD(${fastM},${slowM}) line cross above ${sigM}-period EMA line; exit on downward cross.`,
-      candles, runMacdCrossoverTrades(candles, fastM, slowM, sigM)
-    ),
-    computeMetricsFromTrades(
-      'rsi-div-with-vol', 'RSI Divergence (with volume confirmation)',
-      `Bullish/bearish ${divLb}-bar price-RSI divergence confirmed by volume > 20-period SMA.`,
-      candles, runRsiDivergenceTrades(candles, divLb, true, holdBars), 'with'
-    ),
-    computeMetricsFromTrades(
-      'rsi-div-without-vol', 'RSI Divergence (without volume confirmation)',
-      `Bullish/bearish ${divLb}-bar price-RSI divergence without 20-period volume filter (comparison row).`,
-      candles, runRsiDivergenceTrades(candles, divLb, false, holdBars), 'without'
-    ),
+    computeMetricsFromTrades('ma-crossover', `MA Crossover (${shortP}/${longP})`, `Enter when SMA(${shortP}) crosses above SMA(${longP}); exit on downward cross.`, candles, runMaCrossoverTrades(candles, shortP, longP)),
+    computeMetricsFromTrades('rsi-mean-reversion', 'RSI Mean Reversion', `Enter when RSI(14) crosses up from ${config.rsiOversold} with Price > SMA(${config.rsiMaPeriod}); exit at RSI >= ${config.rsiOverbought} or ${holdBars} bars.`, candles, runRsiMeanReversionTrades(candles, config.rsiOversold, config.rsiOverbought, config.rsiMaPeriod, holdBars)),
+    computeMetricsFromTrades('macd-crossover', `MACD Crossover (${fastM}, ${slowM}, ${sigM})`, `Enter on bullish MACD(${fastM},${slowM}) line cross above ${sigM}-period EMA line; exit on downward cross.`, candles, runMacdCrossoverTrades(candles, fastM, slowM, sigM)),
+    computeMetricsFromTrades('rsi-div-with-vol', 'RSI Divergence (with volume confirmation)', `Bullish/bearish ${divLb}-bar price-RSI divergence confirmed by volume > 20-period SMA.`, candles, runRsiDivergenceTrades(candles, divLb, true, holdBars), 'with'),
+    computeMetricsFromTrades('rsi-div-without-vol', 'RSI Divergence (without volume confirmation)', `Bullish/bearish ${divLb}-bar price-RSI divergence without 20-period volume filter (comparison row).`, candles, runRsiDivergenceTrades(candles, divLb, false, holdBars), 'without'),
   ]
 }
