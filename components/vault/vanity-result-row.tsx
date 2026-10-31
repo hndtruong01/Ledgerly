@@ -51,6 +51,7 @@ export const VanityResultTableRow = ({
   onToggleSelect, onToggleReveal, onHideReveal, onCheckRow, onCheckAllChains,
 }: VanityResultRowProps): React.ReactElement => {
   const [copiedAddr, setCopiedAddr] = useState<boolean>(false)
+  const [copiedKey, setCopiedKey] = useState<boolean>(false)
   const [rowChain, setRowChain] = useState<string>(defaultChain)
   const [prevChain, setPrevChain] = useState<string>(defaultChain)
   if (defaultChain !== prevChain) {
@@ -68,11 +69,17 @@ export const VanityResultTableRow = ({
     catch { setCopiedAddr(false) }
   }
 
+  const handleCopyKey = async (): Promise<void> => {
+    try { await navigator.clipboard.writeText(item.privateKey); setCopiedKey(true); setTimeout(() => setCopiedKey(false), 1500) }
+    catch { setCopiedKey(false) }
+  }
+
   const menuItems: PortalAddressMenuItem[] = [
     { id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', disabled: isGeneratorRunning || remainingChecks <= 0, onSelect: () => onCheckAllChains(item) },
     { id: 'copy-addr', label: copiedAddr ? 'Copied address' : 'Copy address', icon: copiedAddr ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: () => void handleCopyAddress() },
+    { id: 'copy-key', label: copiedKey ? 'Copied private key' : 'Copy private key', icon: copiedKey ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-amber-400 shrink-0" />, tone: 'amber', onSelect: () => void handleCopyKey() },
     { id: 'explorer', label: `Open in ${entry.name} Explorer`, icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky', href: getExplorerAddressUrl(rowChain, item.address) },
-    { id: 'reveal', label: isRevealed ? 'Hide Private Key' : 'Reveal Private Key', icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.id) },
+    { id: 'reveal', label: isRevealed ? 'Hide Full Key Panel' : 'Expand Full Key Panel', icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.id) },
   ]
 
   return (
@@ -89,8 +96,8 @@ export const VanityResultTableRow = ({
                 <span>{entry.symbol}</span>
               </span>
               {renderHighlightedAddress(item)}
-              {item.syncStatus === 'Saved' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">Saved</span>}
-              {item.syncStatus === 'Pending' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-950/80 text-sky-300 border border-sky-500/40 shrink-0">Pending</span>}
+              {item.syncStatus === 'Saved' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">Saved in DB</span>}
+              {item.syncStatus === 'Pending' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-950/80 text-sky-300 border border-sky-500/40 shrink-0">Saving…</span>}
               {item.syncStatus === 'Local only' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/40 shrink-0">Local only</span>}
               {isFunded && <span className="px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
             </div>
@@ -118,8 +125,13 @@ export const VanityResultTableRow = ({
             <span className="px-1 py-0.2 text-[9px] font-mono rounded bg-slate-900 text-slate-400 border border-slate-800 shrink-0">{entry.symbol}</span>
           </div>
         </td>
-        <td className="py-2.5 px-2 sm:px-2.5 min-w-[110px] font-mono text-xs align-middle">
-          {isRevealed ? <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold select-none text-[11px]"><span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" /><span>Revealed below</span></span> : <span className="text-slate-400 select-none text-[11px]">0x•••• ••••</span>}
+        <td className="py-2.5 px-2 sm:px-2.5 min-w-[160px] max-w-[220px] font-mono text-xs align-middle">
+          <div className="inline-flex items-center gap-1.5 max-w-full">
+            <span title={item.privateKey} className="text-amber-300 text-[11px] truncate select-all">{item.privateKey}</span>
+            <button type="button" onClick={() => void handleCopyKey()} title="Copy Private Key" className="inline-flex items-center justify-center p-1 text-[10px] text-amber-200 bg-slate-950 border border-amber-500/40 rounded hover:bg-amber-950/60 cursor-pointer shrink-0">
+              {copiedKey ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            </button>
+          </div>
         </td>
         <td className="py-2.5 px-2 sm:px-3 text-right whitespace-nowrap align-middle">
           <div className="inline-flex items-center justify-end gap-1 shrink-0">
@@ -129,8 +141,8 @@ export const VanityResultTableRow = ({
             <button type="button" disabled={isGeneratorRunning || isChecking || remainingChecks <= 0} onClick={() => onCheckRow(item, rowChain)} title={`Check ${entry.name} (${entry.symbol}) balance`} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0">
               <RefreshCw className={`w-3 h-3 text-sky-400 shrink-0 ${isChecking ? 'animate-spin' : ''}`} /><span>Check</span>
             </button>
-            <button type="button" onClick={() => onToggleReveal(item.id)} title={isRevealed ? 'Hide Private Key' : 'Reveal Private Key (15s)'} className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${isRevealed ? 'bg-amber-950/80 border-amber-500/60 text-amber-200' : 'bg-slate-950 border-slate-800 text-amber-300 hover:bg-slate-800'}`}>
-              {isRevealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}<span>{isRevealed ? 'Hide' : 'Reveal'}</span>
+            <button type="button" onClick={() => onToggleReveal(item.id)} title={isRevealed ? 'Hide Full Key Panel' : 'Expand Full Key Panel'} className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${isRevealed ? 'bg-amber-950/80 border-amber-500/60 text-amber-200' : 'bg-slate-950 border-slate-800 text-amber-300 hover:bg-slate-800'}`}>
+              {isRevealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}<span>{isRevealed ? 'Hide' : 'Full Key'}</span>
             </button>
             <button type="button" onClick={() => void handleCopyAddress()} title="Copy address" className="inline-flex items-center justify-center p-1 text-[11px] text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer shrink-0">
               {copiedAddr ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
@@ -139,7 +151,7 @@ export const VanityResultTableRow = ({
           </div>
         </td>
       </tr>
-      {isRevealed && <RowSecretRevealPanel colSpan={7} secret={item.privateKey} label="Revealed Private Key (In-Memory Only)" onClose={onHideReveal} />}
+      {isRevealed && <RowSecretRevealPanel colSpan={7} secret={item.privateKey} label="Private Key (Saved in Database)" onClose={onHideReveal} />}
     </>
   )
 }

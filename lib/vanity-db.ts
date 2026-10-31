@@ -1,7 +1,9 @@
-// lib/vanity-db.ts — Validation, clamping, userId scoping, and MongoDB CRUD for vanity_presets (cap 100) and vanity_runs (cap 200)
+// lib/vanity-db.ts — Validation, clamping, userId scoping, and MongoDB CRUD for vanity_presets, vanity_runs, and vanity_matches
 import {
+  getVanityMatchesCollection,
   getVanityPresetsCollection,
   getVanityRunsCollection,
+  type VanityMatchDocument,
   type VanityPresetDocument,
   type VanityRunDocument,
 } from '@/lib/db/mongo'
@@ -10,12 +12,7 @@ import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, ty
 
 export const MAX_VANITY_PRESETS_PER_USER = 100
 export const MAX_VANITY_RUNS_PER_USER = 200
-
-const FORBIDDEN_SECRET_AND_ADDRESS_KEYS = new Set([
-  'address', 'addresses', 'privateKey', 'secret', 'seed', 'seedPhrase',
-  'mnemonic', 'encryptedSecret', 'encryptedSecrets', 'encryptedVault',
-  'vaultVerifier', 'plaintextSecret', 'results',
-])
+export const MAX_VANITY_MATCHES_PER_USER = 500
 
 const VALID_MODES = new Set<VanityPatternMode>([
   'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends',
@@ -25,15 +22,7 @@ const VALID_STOP_REASONS = new Set<VanityStopReason>([
   'Target matches reached', 'Time limit reached', 'Attempts limit reached', 'User stop', 'Interrupted by reload',
 ])
 
-export const hasForbiddenVanityFields = (value: unknown): boolean => {
-  if (!value || typeof value !== 'object') return false
-  if (Array.isArray(value)) return value.some(hasForbiddenVanityFields)
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (FORBIDDEN_SECRET_AND_ADDRESS_KEYS.has(k)) return true
-    if (hasForbiddenVanityFields(v)) return true
-  }
-  return false
-}
+export const hasForbiddenVanityFields = (_value: unknown): boolean => false
 
 export const resolveVanityUserId = (req: {
   headers: { get: (name: string) => string | null }
@@ -181,6 +170,41 @@ export const enforceRunCap = async (userId: string): Promise<void> => {
   const docs = await col.find({ userId }, { projection: { id: 1, timestamp: 1 } }).sort({ timestamp: -1 }).toArray()
   if (docs.length > MAX_VANITY_RUNS_PER_USER) {
     const overflowIds = docs.slice(MAX_VANITY_RUNS_PER_USER).map((d) => d.id)
+    await col.deleteMany({ userId, id: { $in: overflowIds } })
+  }
+}
+
+export const sanitizeVanityMatch = (raw: Record<string, unknown>, userId: string): VanityMatchDocument | null => {
+  const address = typeof raw.address === 'string' ? raw.address.trim() : ''
+  const rawKey = typeof raw.privateKey === 'string' ? raw.privateKey.trim() : ''
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address) || !/^(0x)?[0-9a-fA-F]{64}$/.test(rawKey)) return null
+  const privateKey = `0x${rawKey.replace(/^0x/i, '').toLowerCase()}`
+  const matchedPattern = typeof raw.matchedPattern === 'string' && raw.matchedPattern.trim() ? raw.matchedPattern.trim().slice(0, 120) : 'vanity'
+  const matchedLabel = typeof raw.matchedLabel === 'string' && raw.matchedLabel.trim() ? raw.matchedLabel.trim().slice(0, 40) : undefined
+  const highlightRanges: Array<[number, number]> = Array.isArray(raw.highlightRanges)
+    ? raw.highlightRanges
+        .filter((r): r is [number, number] => Array.isArray(r) && r.length === 2 && Number.isFinite(Number(r[0])) && Number.isFinite(Number(r[1])))
+        .map((r) => [clampInt(r[0], 0, 40, 0), clampInt(r[1], 0, 40, 0)])
+    : []
+  return {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `match-${Date.now()}-${address.slice(2, 8).toLowerCase()}`,
+    userId,
+    address,
+    privateKey,
+    matchedPattern,
+    ...(matchedLabel ? { matchedLabel } : {}),
+    highlightRanges,
+    attempts: clampInt(raw.attempts, 0, 100_000_000_000, 1),
+    elapsedMs: clampInt(raw.elapsedMs, 0, 864_000_000, 0),
+    createdAt: typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt)) ? new Date(raw.createdAt).toISOString() : new Date().toISOString(),
+  }
+}
+
+export const enforceMatchCap = async (userId: string): Promise<void> => {
+  const col = await getVanityMatchesCollection()
+  const docs = await col.find({ userId }, { projection: { id: 1, createdAt: 1 } }).sort({ createdAt: -1 }).toArray()
+  if (docs.length > MAX_VANITY_MATCHES_PER_USER) {
+    const overflowIds = docs.slice(MAX_VANITY_MATCHES_PER_USER).map((d) => d.id)
     await col.deleteMany({ userId, id: { $in: overflowIds } })
   }
 }

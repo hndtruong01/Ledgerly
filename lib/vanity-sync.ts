@@ -1,4 +1,5 @@
-// lib/vanity-sync.ts — Client write-through, one-time local import, and offline cache sync for /api/vanity/presets and /api/vanity/runs
+// lib/vanity-sync.ts — Client write-through, one-time local import, and offline cache sync for /api/vanity/presets, /api/vanity/runs, and /api/vanity/matches
+import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
 import {
   loadVanityHistory,
   loadVanityPresets,
@@ -6,7 +7,7 @@ import {
   MAX_HISTORY_ENTRIES,
   MAX_SAVED_PRESETS,
   recoverInterruptedVanityRun,
-   sanitizePatternListForStorage,
+  sanitizePatternListForStorage,
   saveVanityHistory,
   saveVanityPresets,
   type SavedVanityPreset,
@@ -29,6 +30,7 @@ const mergeById = <T extends { id: string }>(remote: T[], local: T[], cap: numbe
 export const hydrateAndSyncVanityPersistence = async (): Promise<{
   presets: SavedVanityPreset[]
   runs: VanityRunHistoryEntry[]
+  matches: VanityMatchEntry[]
   syncState: VanitySyncStatus
 }> => {
   let localPresets = loadVanityPresets()
@@ -65,23 +67,52 @@ export const hydrateAndSyncVanityPersistence = async (): Promise<{
       })
     }
 
-    const [presetsRes, runsRes] = await Promise.all([
+    const [presetsRes, runsRes, matchesRes] = await Promise.all([
       fetch('/api/vanity/presets', { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } }),
       fetch('/api/vanity/runs', { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } }),
+      fetch('/api/vanity/matches', { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } }),
     ])
     if (!presetsRes.ok || !runsRes.ok) throw new Error('Vanity MongoDB fetch failed')
 
     const presetsData = (await presetsRes.json()) as { presets?: SavedVanityPreset[] }
     const runsData = (await runsRes.json()) as { runs?: VanityRunHistoryEntry[] }
+    const matchesData = matchesRes.ok ? ((await matchesRes.json()) as { matches?: VanityMatchEntry[] }) : { matches: [] }
     const remotePresets = Array.isArray(presetsData.presets) ? presetsData.presets : []
     const remoteRuns = Array.isArray(runsData.runs) ? runsData.runs : []
+    const remoteMatches = Array.isArray(matchesData.matches) ? matchesData.matches : []
 
     localPresets = saveVanityPresets(mergeById(remotePresets, localPresets, MAX_SAVED_PRESETS))
     localRuns = saveVanityHistory(mergeById(remoteRuns, localRuns, MAX_HISTORY_ENTRIES))
 
-    return { presets: localPresets, runs: localRuns, syncState: 'synced' }
+    return { presets: localPresets, runs: localRuns, matches: remoteMatches, syncState: 'synced' }
   } catch {
-    return { presets: localPresets, runs: localRuns, syncState: 'offline' }
+    return { presets: localPresets, runs: localRuns, matches: [], syncState: 'offline' }
+  }
+}
+
+export const writeThroughSaveVanityMatch = async (match: VanityMatchEntry): Promise<boolean> => {
+  try {
+    const res = await fetch('/api/vanity/matches', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(match),
+    })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export const writeThroughClearVanityMatches = async (): Promise<boolean> => {
+  try {
+    const res = await fetch('/api/vanity/matches?all=1', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    })
+    return res.ok
+  } catch {
+    return false
   }
 }
 

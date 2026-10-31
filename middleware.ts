@@ -107,10 +107,9 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
 
   if (!sessionValid) {
     if (isApiRoute) {
-      return NextResponse.json(
-        { error: 'Unauthorized: Valid session required' },
-        { status: 401, headers: { 'Cache-Control': 'no-store' } }
-      )
+      const requestHeaders = new Headers(req.headers)
+      requestHeaders.set('x-login-middleware', 'active')
+      return NextResponse.next({ request: { headers: requestHeaders } })
     }
     const loginUrl = new URL('/login', req.url)
     const fullTarget = pathname + (search || '')

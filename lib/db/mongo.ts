@@ -34,6 +34,11 @@ export interface VanityRunDocument {
   interrupted: boolean; matchCount: number
 }
 
+export interface VanityMatchDocument {
+  id: string; userId: string; address: string; privateKey: string; matchedPattern: string; matchedLabel?: string
+  highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; createdAt: string
+}
+
 export interface PortfolioDailySnapshotDocument {
   userId: string; dateKey: string; totalUsd: number; byChain: Record<string, number>; byCoin: Record<string, number>; stale: boolean; updatedAt: string
 }
@@ -153,6 +158,11 @@ export const getVanityPresetsCollection = async (): Promise<Collection<VanityPre
 export const getVanityRunsCollection = async (): Promise<Collection<VanityRunDocument>> => {
   const db: Db = await getMongoDb()
   return db.collection<VanityRunDocument>('vanity_runs')
+}
+
+export const getVanityMatchesCollection = async (): Promise<Collection<VanityMatchDocument>> => {
+  const db: Db = await getMongoDb()
+  return db.collection<VanityMatchDocument>('vanity_matches')
 }
 
 export const getPortfolioSnapshotsCollection = async (): Promise<Collection<PortfolioDailySnapshotDocument>> => {
