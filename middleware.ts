@@ -1,5 +1,6 @@
 // middleware.ts — Global site authentication middleware protecting all pages and API routes except /login and /api/auth, with one-time login link redemption
 import { NextResponse, type NextRequest } from 'next/server'
+import { buildSessionCookieAttributes } from '@/lib/auth/cookie-policy'
 
 const SESSION_COOKIE_NAME = 'ledgerly_session'
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -15,6 +16,16 @@ const sanitizeRedirectTarget = (rawNext: string | null): string => {
 
 const isValidSessionTokenFormat = (val: string | undefined): val is string =>
   Boolean(val && val.length === 64 && /^[0-9a-fA-F]+$/.test(val))
+
+const parseRedeemResponse = async (res: Response): Promise<{ ok?: boolean; sessionToken?: string; error?: string }> => {
+  const raw: unknown = await res.json().catch(() => null)
+  if (typeof raw !== 'object' || raw === null) return {}
+  return {
+    ok: 'ok' in raw && typeof raw.ok === 'boolean' ? raw.ok : undefined,
+    sessionToken: 'sessionToken' in raw && typeof raw.sessionToken === 'string' ? raw.sessionToken : undefined,
+    error: 'error' in raw && typeof raw.error === 'string' ? raw.error : undefined,
+  }
+}
 
 export async function middleware(req: NextRequest): Promise<NextResponse> {
   const { pathname, search, searchParams } = req.nextUrl
@@ -57,23 +68,10 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
           body: JSON.stringify({ token: tokenParam }),
           cache: 'no-store',
         })
-        const data = (await redeemRes.json().catch(() => ({}))) as {
-          ok?: boolean
-          sessionToken?: string
-          error?: string
-        }
+        const data = await parseRedeemResponse(redeemRes)
         if (redeemRes.ok && data.ok && data.sessionToken) {
           const redirectRes = NextResponse.redirect(new URL(targetPath, req.url), 302)
-          redirectRes.cookies.set({
-            name: SESSION_COOKIE_NAME,
-            value: data.sessionToken,
-            httpOnly: true,
-            sameSite: 'strict',
-            secure: process.env.NODE_ENV === 'production',
-            path: '/',
-            maxAge: SESSION_TTL_SECONDS,
-            expires: new Date(Date.now() + SESSION_TTL_SECONDS * 1000),
-          })
+          redirectRes.cookies.set(buildSessionCookieAttributes(req, data.sessionToken, SESSION_TTL_SECONDS))
           return redirectRes
         }
         // Used, expired, or invalid token -> fall back to normal passcode form on /login with error
@@ -121,16 +119,7 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
     }
     const redirectRes = NextResponse.redirect(loginUrl, 302)
     if (rawSession) {
-      redirectRes.cookies.set({
-        name: SESSION_COOKIE_NAME,
-        value: '',
-        httpOnly: true,
-        sameSite: 'strict',
-        secure: process.env.NODE_ENV === 'production',
-        path: '/',
-        maxAge: 0,
-        expires: new Date(0),
-      })
+      redirectRes.cookies.set(buildSessionCookieAttributes(req, '', 0))
     }
     return redirectRes
   }

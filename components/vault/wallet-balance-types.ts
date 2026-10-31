@@ -166,7 +166,7 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       ...(tags.length > 0 ? { tags } : {}), ...(notes ? { notes } : {}),
       derivationPath: path, walletType, secretState, hasSecret: w.hasSecret,
       isSeedWallet: walletType === 'seed' && w.hasSecret, isTracked: Boolean(match?.tracked),
-      createdAt: w.createdAt, exportedAt: w.exportedAt ?? null, verifiedRestore: Boolean(w.verifiedRestore),
+      createdAt: w.createdAt, updatedAt: w.updatedAt ?? w.createdAt, exportedAt: w.exportedAt ?? null, verifiedRestore: Boolean(w.verifiedRestore),
       persistedBalance: pickNewerBalanceSnapshot(w.balance, match?.balance),
       persistedBalances,
     })
@@ -193,7 +193,7 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
         ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
         ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.note ? { notes: t.note } : {}),
         derivationPath: path, walletType: 'watch', secretState: 'watch-only', hasSecret: false,
-        isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt,
+        isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt, updatedAt: t.updatedAt ?? t.createdAt,
         exportedAt: null, verifiedRestore: false, persistedBalance: t.balance ?? null,
         persistedBalances: balances,
       })

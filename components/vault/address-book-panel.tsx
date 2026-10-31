@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, CheckCircle2, Plus, QrCode, RefreshCw, Trash2 } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
@@ -13,6 +14,15 @@ import {
 } from '@/lib/address-book'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { isValidBitcoinAddress } from '@/lib/btc'
+import {
+  compareAddressesHex,
+  compareDates,
+  compareStrings,
+  parseSortParam,
+  serializeSortParam,
+  type SortColumnComparatorMap,
+  type TableSortState,
+} from '@/lib/sortable-table'
 import { parseUrlStateForPage } from '@/lib/url-state'
 import { selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -22,16 +32,38 @@ const resolveEntryChain = (entry: AddressBookEntry): string => {
   return m?.[1]?.toLowerCase() ?? 'ethereum'
 }
 
+const parseAddressTypeFilterOption = (raw: string): AddressTypeFilterOption => {
+  if (raw === 'eoa' || raw === 'contract' || raw === 'btc-address' || raw === 'unknown') return raw
+  return 'all'
+}
+
+type AddressBookSortColumn = 'label' | 'group' | 'source' | 'address' | 'createdAt'
+
+const ADDRESS_BOOK_SORT_COLUMNS: readonly AddressBookSortColumn[] = ['label', 'group', 'source', 'address', 'createdAt']
+const DEFAULT_ADDRESS_BOOK_SORT: TableSortState<AddressBookSortColumn> = { column: 'createdAt', direction: 'desc' }
+
+const ADDRESS_BOOK_COMPARATORS: SortColumnComparatorMap<AddressBookEntry, AddressBookSortColumn> = {
+  label: (a, b) => compareStrings(a.label, b.label),
+  group: (a, b) => compareStrings(a.group, b.group),
+  source: (a, b) => compareStrings(a.source, b.source),
+  address: (a, b) => compareAddressesHex(a.address, b.address),
+  createdAt: (a, b) => compareDates(a.updatedAt, b.updatedAt),
+}
+
 export interface AddressBookPanelProps {
   initialAddress?: string
   initialLabel?: string
   initialChain?: string
+  sortParam?: string
+  onSortParamChange?: (next: string) => void
 }
 
 export const AddressBookPanel = ({
   initialAddress,
   initialLabel,
   initialChain,
+  sortParam,
+  onSortParamChange,
 }: AddressBookPanelProps = {}): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), tracked = useWalletStore(selectTrackedAddresses), rpcUrls = useWalletStore(selectRpcUrls)
 
@@ -68,6 +100,19 @@ export const AddressBookPanel = ({
     if (typeFilter === 'all') return entries
     return entries.filter((e) => matchesAddressTypeFilter(e.address, resolveEntryChain(e), typeFilter))
   }, [entries, typeFilter, typeTick])
+
+  const parsedSort = useMemo(
+    () => (sortParam ? parseSortParam(sortParam, ADDRESS_BOOK_SORT_COLUMNS, DEFAULT_ADDRESS_BOOK_SORT) : undefined),
+    [sortParam]
+  )
+
+  const { sortedRows, sortState, toggleSort } = useSortableTable<AddressBookEntry, AddressBookSortColumn>({
+    rows: visibleEntries,
+    comparators: ADDRESS_BOOK_COMPARATORS,
+    defaultSort: DEFAULT_ADDRESS_BOOK_SORT,
+    sortState: parsedSort,
+    onSortChange: onSortParamChange ? (next) => onSortParamChange(serializeSortParam(next)) : undefined,
+  })
 
   const handleCheckVisibleTypes = async (): Promise<void> => {
     if (checkingTypes || visibleEntries.length === 0) return
@@ -118,7 +163,7 @@ export const AddressBookPanel = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AddressTypeFilterOption)} aria-label="Filter Address Book by type" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+            <select value={typeFilter} onChange={(e) => setTypeFilter(parseAddressTypeFilterOption(e.target.value))} aria-label="Filter Address Book by type" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
               <option value="all">Type: All ({entries.length})</option>
               <option value="eoa">EOA only</option>
               <option value="contract">Contract only</option>
@@ -167,37 +212,60 @@ export const AddressBookPanel = ({
           </div>
         )}
 
-        <div className="divide-y divide-slate-800 text-xs">
-          {visibleEntries.length === 0 ? (
-            <p className="py-6 text-center text-slate-500 font-mono">No Address Book entries match your current filter.</p>
-          ) : (
-            visibleEntries.map((e) => {
-              const entryChain = resolveEntryChain(e)
-              return (
-                <div key={e.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="space-y-0.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-100">{e.label}</span>
-                      <span className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-300 font-mono">{e.group}</span>
-                      <span className="px-1.5 py-0.5 text-[10px] rounded bg-sky-950/60 text-sky-300 font-mono">{e.source}</span>
-                      <ActivityTypeBadge chain={entryChain} address={e.address} compact />
-                      <LookalikeBadge address={e.address} />
-                    </div>
-                    <div className="font-mono text-slate-400 break-all">{e.address}</div>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button type="button" onClick={() => setQrTarget({ address: e.address, label: e.label })} className="p-1.5 text-slate-300 hover:text-sky-300 hover:bg-slate-800 rounded cursor-pointer" title="Show QR Code">
-                      <QrCode className="w-3.5 h-3.5" />
-                    </button>
-                    <button type="button" onClick={() => void deleteAddressBookEntryClient(e.id)} className="p-1.5 text-rose-400 hover:bg-rose-950/50 rounded cursor-pointer" title="Delete entry">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              )
-            })
-          )}
-        </div>
+        {sortedRows.length === 0 ? (
+          <p className="py-6 text-center text-xs text-slate-500 font-mono">No Address Book entries match your current filter.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/50">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/90">
+                  <SortableColumnHeader column="label" label="Label" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                  <SortableColumnHeader column="group" label="Group" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                  <SortableColumnHeader column="source" label="Source" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                  <SortableColumnHeader column="address" label="Address (Hex)" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                  <SortableColumnHeader column="createdAt" label="Created" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/80">
+                {sortedRows.map((e) => {
+                  const entryChain = resolveEntryChain(e)
+                  return (
+                    <tr key={e.id} className="hover:bg-slate-900/50">
+                      <td className="py-2.5 px-3 font-semibold text-slate-100">{e.label}</td>
+                      <td className="py-2.5 px-3">
+                        <span className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-300 font-mono">{e.group}</span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="px-1.5 py-0.5 text-[10px] rounded bg-sky-950/60 text-sky-300 font-mono">{e.source}</span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-slate-300 break-all">
+                          <span>{e.address}</span>
+                          <ActivityTypeBadge chain={entryChain} address={e.address} compact />
+                          <LookalikeBadge address={e.address} />
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">
+                        {new Date(e.updatedAt).toLocaleDateString()}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button type="button" onClick={() => setQrTarget({ address: e.address, label: e.label })} className="p-1.5 text-slate-300 hover:text-sky-300 hover:bg-slate-800 rounded cursor-pointer" title="Show QR Code">
+                            <QrCode className="w-3.5 h-3.5" />
+                          </button>
+                          <button type="button" onClick={() => void deleteAddressBookEntryClient(e.id)} className="p-1.5 text-rose-400 hover:bg-rose-950/50 rounded cursor-pointer" title="Delete entry">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </section>
   )

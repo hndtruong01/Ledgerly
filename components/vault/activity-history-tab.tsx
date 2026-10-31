@@ -82,7 +82,7 @@ export const ActivityHistoryTab = ({
   }, [historyTxs, typeFilter, selectedChain, typeTick])
 
   const historyColumns = useMemo<ReadonlyArray<SortableColumnDef<HistoryTransactionItem, HistorySortCol>>>(() => [
-    { key: 'time', kind: 'number', defaultDirection: 'desc', getValue: (tx) => Number(tx.timeStamp) || Number(tx.blockNumber) || 0 },
+    { key: 'time', kind: 'number', defaultDirection: 'desc', getValue: (tx) => Number(tx.timestampSec) || Number(tx.blockNumber) || 0 },
     { key: 'hash', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.hash },
     { key: 'from', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.from },
     { key: 'to', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.to ?? '' },

@@ -37,6 +37,7 @@ export const HomeDashboard = (): React.ReactElement => {
     parseUrlStateForPage('home', typeof window !== 'undefined' ? window.location.search : '').state
   )
   const [activeTab, setActiveTab] = useState<HomeTabKey>(() => initUrl.tab || 'overview')
+  const [addressBookSortParam, setAddressBookSortParam] = useState<string>(() => initUrl.sort || 'createdAt:desc')
   const [prefillAddressBook, setPrefillAddressBook] = useState<{ addr: string; label: string; chain: string }>(() => ({
     addr: initUrl.addr || '',
     label: initUrl.label || '',
@@ -51,6 +52,7 @@ export const HomeDashboard = (): React.ReactElement => {
 
   const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'home'>) => {
     if (parsed.state.tab) setActiveTab(parsed.state.tab)
+    if (parsed.state.sort) setAddressBookSortParam(parsed.state.sort)
     if (parsed.state.addr) {
       setPrefillAddressBook({
         addr: parsed.state.addr,
@@ -63,11 +65,12 @@ export const HomeDashboard = (): React.ReactElement => {
   const homeUrlState = useMemo<Partial<HomeUrlState>>(
     () => ({
       tab: activeTab,
+      sort: addressBookSortParam,
       ...(activeTab === 'address_book' && prefillAddressBook.addr
         ? { addr: prefillAddressBook.addr, label: prefillAddressBook.label, chain: prefillAddressBook.chain }
         : {}),
     }),
-    [activeTab, prefillAddressBook]
+    [activeTab, addressBookSortParam, prefillAddressBook]
   )
   useUrlState('home', homeUrlState, handleInitialUrlLoad)
 
@@ -78,7 +81,7 @@ export const HomeDashboard = (): React.ReactElement => {
       setLastSyncIso(window.localStorage.getItem(LAST_SYNC_STORAGE_KEY))
       const rawWl = window.localStorage.getItem(WORDLIST_RUNS_STORAGE_KEY)
       if (rawWl) {
-        const parsed = JSON.parse(rawWl) as WordlistBatchRunSummary[]
+        const parsed: unknown = JSON.parse(rawWl)
         if (Array.isArray(parsed)) setWordlistRuns(parsed.slice(0, 5))
       }
       setHasLoginSession(document.cookie.includes('ledgerly') || window.location.protocol.startsWith('http'))
@@ -215,6 +218,8 @@ export const HomeDashboard = (): React.ReactElement => {
           initialAddress={prefillAddressBook.addr}
           initialLabel={prefillAddressBook.label}
           initialChain={prefillAddressBook.chain}
+          sortParam={addressBookSortParam}
+          onSortParamChange={setAddressBookSortParam}
         />
       )}
 

@@ -7,17 +7,21 @@ import {
   sortTableRows,
   type ColumnSortKind,
   type SortableColumnDef,
+  type SortColumnComparatorMap,
   type SortDirection,
   type SortState,
+  type TableSortState,
 } from '@/lib/sortable-table'
 
-export type { ColumnSortKind, SortableColumnDef, SortDirection, SortState }
+export type { ColumnSortKind, SortableColumnDef, SortColumnComparatorMap, SortDirection, SortState, TableSortState }
 
 export interface UseSortableTableOptions<T, K extends string> {
   rows: readonly T[]
-  columns: ReadonlyArray<SortableColumnDef<T, K>>
+  columns?: ReadonlyArray<SortableColumnDef<T, K>>
+  comparators?: SortColumnComparatorMap<T, K>
   defaultSort: SortState<K>
   externalSort?: SortState<K>
+  sortState?: SortState<K>
   onSortChange?: (next: SortState<K>) => void
   tieBreaker?: (a: T, b: T) => number
 }
@@ -25,6 +29,7 @@ export interface UseSortableTableOptions<T, K extends string> {
 export interface UseSortableTableResult<T, K extends string> {
   sortedRows: T[]
   sort: SortState<K>
+  sortState: SortState<K>
   setSort: (next: SortState<K>) => void
   toggleSort: (column: K) => void
 }
@@ -32,13 +37,15 @@ export interface UseSortableTableResult<T, K extends string> {
 export function useSortableTable<T, K extends string>({
   rows,
   columns,
+  comparators,
   defaultSort,
   externalSort,
+  sortState: controlledSortState,
   onSortChange,
   tieBreaker,
 }: UseSortableTableOptions<T, K>): UseSortableTableResult<T, K> {
   const [internalSort, setInternalSort] = useState<SortState<K>>(defaultSort)
-  const activeSort = externalSort ?? internalSort
+  const activeSort = externalSort ?? controlledSortState ?? internalSort
 
   const setSort = useCallback(
     (next: SortState<K>): void => {
@@ -50,7 +57,7 @@ export function useSortableTable<T, K extends string>({
 
   const toggleSort = useCallback(
     (column: K): void => {
-      const colDef = columns.find((c) => c.key === column)
+      const colDef = columns?.find((c) => c.key === column)
       const defaultDir: SortDirection =
         colDef?.defaultDirection ??
         (colDef?.kind === 'number' || colDef?.kind === 'date' ? 'desc' : 'asc')
@@ -66,14 +73,27 @@ export function useSortableTable<T, K extends string>({
     [activeSort, columns, onSortChange]
   )
 
-  const sortedRows = useMemo(
-    () => sortTableRows(rows, columns, activeSort, tieBreaker),
-    [rows, columns, activeSort, tieBreaker]
-  )
+  const sortedRows = useMemo(() => {
+    if (comparators) {
+      const cmpFn = comparators[activeSort.column]
+      if (!cmpFn || rows.length <= 1) return [...rows]
+      const factor = activeSort.direction === 'asc' ? 1 : -1
+      return [...rows].sort((a, b) => {
+        const res = cmpFn(a, b) * factor
+        if (res !== 0) return res
+        return tieBreaker ? tieBreaker(a, b) : 0
+      })
+    }
+    if (columns) {
+      return sortTableRows(rows, columns, activeSort, tieBreaker)
+    }
+    return [...rows]
+  }, [rows, columns, comparators, activeSort, tieBreaker])
 
   return {
     sortedRows,
     sort: activeSort,
+    sortState: activeSort,
     setSort,
     toggleSort,
   }
@@ -82,8 +102,11 @@ export function useSortableTable<T, K extends string>({
 export interface SortableColumnHeaderProps<K extends string> {
   column: K
   label: React.ReactNode
-  activeSort: SortState<K>
-  onToggleSort: (column: K) => void
+  activeSort?: SortState<K>
+  sortState?: SortState<K>
+  onToggleSort?: (column: K) => void
+  onToggle?: (column: K) => void
+  defaultDirection?: SortDirection
   align?: 'left' | 'right' | 'center'
   className?: string
   style?: React.CSSProperties
@@ -94,13 +117,17 @@ export function SortableColumnHeader<K extends string>({
   column,
   label,
   activeSort,
+  sortState,
   onToggleSort,
+  onToggle,
   align = 'left',
   className = 'py-2.5 px-2.5',
   style,
   title,
 }: SortableColumnHeaderProps<K>): React.ReactElement {
-  const isActive = activeSort.column === column
+  const resolvedSort = activeSort ?? sortState
+  const isActive = resolvedSort ? resolvedSort.column === column : false
+  const direction = resolvedSort?.direction ?? 'asc'
   const alignClass =
     align === 'right'
       ? 'text-right justify-end'
@@ -111,12 +138,15 @@ export function SortableColumnHeader<K extends string>({
   return (
     <th
       style={style}
-      aria-sort={isActive ? (activeSort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+      aria-sort={isActive ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}
       className={`${className} select-none`}
     >
       <button
         type="button"
-        onClick={() => onToggleSort(column)}
+        onClick={() => {
+          onToggleSort?.(column)
+          onToggle?.(column)
+        }}
         title={title ?? `Sort by ${typeof label === 'string' ? label : column}`}
         className={`group inline-flex items-center gap-1 w-full font-inherit cursor-pointer transition-colors ${alignClass} ${
           isActive ? 'text-sky-300 font-semibold' : 'text-slate-400 hover:text-slate-200'
@@ -124,7 +154,7 @@ export function SortableColumnHeader<K extends string>({
       >
         <span className="truncate">{label}</span>
         {isActive ? (
-          activeSort.direction === 'asc' ? (
+          direction === 'asc' ? (
             <ArrowUp className="w-3 h-3 text-sky-400 shrink-0" aria-label="Sorted ascending" />
           ) : (
             <ArrowDown className="w-3 h-3 text-sky-400 shrink-0" aria-label="Sorted descending" />

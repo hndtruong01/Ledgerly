@@ -7,6 +7,10 @@ export interface SortState<K extends string = string> {
   direction: SortDirection
 }
 
+export type TableSortState<K extends string = string> = SortState<K>
+
+export type SortColumnComparatorMap<T, K extends string = string> = Record<K, (a: T, b: T) => number>
+
 export type ColumnSortKind = 'string' | 'number' | 'address' | 'date'
 
 export type ColumnValue = string | number | bigint | boolean | null | undefined

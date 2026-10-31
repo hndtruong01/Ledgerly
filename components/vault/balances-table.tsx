@@ -4,16 +4,20 @@
 import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { Download, Filter, RefreshCw } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
 import { BalanceRow, type TargetEntry } from '@/components/vault/balance-row'
 import { buildBalanceCsvItemsFromRows, exportBalancesToCsv } from '@/lib/csv-export'
 import {
   consumeAddressCheckQuota, dedupeAddressCheck, enqueueBalanceRequest,
   fetchMulticall3TokenBalances, fetchNativeBalance, getAllChains, getEffectiveChainTokens, resolveChainConfig,
 } from '@/lib/rpc'
+import { compareAddressesHex, compareNumbers, compareStrings, type SortColumnComparatorMap } from '@/lib/sortable-table'
 import {
   selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore,
 } from '@/store/wallets'
 import type { AddressChainBalanceRow, ChainConfig, TokenBalanceEntry, TrackedAddress, Wallet } from '@/types/wallet'
+
+type BalancesSortColumn = 'label' | 'chain' | 'address' | 'balance' | 'block' | 'status'
 
 const collectTargets = (wallets: Wallet[], tracked: TrackedAddress[], chain: string): TargetEntry[] => {
   const list: TargetEntry[] = []
@@ -58,6 +62,27 @@ export const BalancesTable = (): React.ReactElement => {
       return !(nativeZero && tokensZero)
     })
   }, [targets, hideZero, rowsState])
+
+  const comparators = useMemo<SortColumnComparatorMap<TargetEntry, BalancesSortColumn>>(
+    () => ({
+      label: (a, b) => compareStrings(a.label, b.label),
+      chain: (a, b) => compareStrings(a.chain, b.chain),
+      address: (a, b) => compareAddressesHex(a.address, b.address),
+      balance: (a, b) =>
+        compareNumbers(rowsState[a.rowKey]?.nativeFormatted ?? 0, rowsState[b.rowKey]?.nativeFormatted ?? 0),
+      block: (a, b) =>
+        compareNumbers(rowsState[a.rowKey]?.blockNumber ?? 0, rowsState[b.rowKey]?.blockNumber ?? 0),
+      status: (a, b) =>
+        compareStrings(rowsState[a.rowKey]?.status ?? 'idle', rowsState[b.rowKey]?.status ?? 'idle'),
+    }),
+    [rowsState]
+  )
+
+  const { sortedRows, sortState, toggleSort } = useSortableTable<TargetEntry, BalancesSortColumn>({
+    rows: visibleTargets,
+    comparators,
+    defaultSort: { column: 'balance', direction: 'desc' },
+  })
 
   const refreshRow = useCallback(async (target: TargetEntry): Promise<void> => {
     const chainMeta = resolveChainConfig(target.chain, customChains)
@@ -118,10 +143,10 @@ export const BalancesTable = (): React.ReactElement => {
   }, [targets, isRefreshingAll, refreshRow])
 
   const handleExportCsv = (): void => {
-    exportBalancesToCsv(buildBalanceCsvItemsFromRows(visibleTargets, rowsState))
+    exportBalancesToCsv(buildBalanceCsvItemsFromRows(sortedRows, rowsState))
   }
 
-  const totalNative = useMemo(() => visibleTargets.reduce((acc, t) => acc + (parseFloat(rowsState[t.rowKey]?.nativeFormatted || '0') || 0), 0), [visibleTargets, rowsState])
+  const totalNative = useMemo(() => sortedRows.reduce((acc, t) => acc + (parseFloat(rowsState[t.rowKey]?.nativeFormatted || '0') || 0), 0), [sortedRows, rowsState])
 
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg overflow-hidden">
@@ -144,7 +169,7 @@ export const BalancesTable = (): React.ReactElement => {
             <option value="all">All Chains ({allChains.length})</option>
             {allChains.map((c) => (<option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>))}
           </select>
-          <button type="button" disabled={visibleTargets.length === 0} onClick={handleExportCsv} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 disabled:opacity-40 rounded-md cursor-pointer">
+          <button type="button" disabled={sortedRows.length === 0} onClick={handleExportCsv} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 disabled:opacity-40 rounded-md cursor-pointer">
             <Download className="w-3.5 h-3.5 text-emerald-400" />
             <span>Export CSV</span>
           </button>
@@ -154,7 +179,7 @@ export const BalancesTable = (): React.ReactElement => {
           </button>
         </div>
       </div>
-      {visibleTargets.length === 0 ? (
+      {sortedRows.length === 0 ? (
         <div className="p-10 text-center space-y-3">
           <p className="text-sm text-slate-300 font-medium">No wallets match the current filter</p>
           <div className="flex justify-center gap-3"><Link href="/wallets" className="px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 rounded-md">Add Wallet</Link></div>
@@ -164,30 +189,30 @@ export const BalancesTable = (): React.ReactElement => {
           <table className="w-full min-w-[580px] md:min-w-0 table-auto text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/60">
-                <th className="py-3 px-3 sm:px-4">Label</th>
-                <th className="py-3 px-2.5 sm:px-3">Chain</th>
-                <th className="py-3 px-3 sm:px-4">Public Address</th>
-                <th className="py-3 px-3 sm:px-4 text-right">Native {selectedChain !== 'all' ? `(${resolveChainConfig(selectedChain).symbol})` : 'Balance'}</th>
+                <SortableColumnHeader column="label" label="Label" sortState={sortState} onToggle={toggleSort} className="py-3 px-3 sm:px-4" />
+                <SortableColumnHeader column="chain" label="Chain" sortState={sortState} onToggle={toggleSort} className="py-3 px-2.5 sm:px-3" />
+                <SortableColumnHeader column="address" label="Public Address" sortState={sortState} onToggle={toggleSort} className="py-3 px-3 sm:px-4" />
+                <SortableColumnHeader column="balance" label={`Native ${selectedChain !== 'all' ? `(${resolveChainConfig(selectedChain).symbol})` : 'Balance'}`} align="right" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-3 px-3 sm:px-4" />
                 {relevantTokens.map((tok) => (<th key={tok.id} className="py-3 px-3 text-right">{tok.symbol}</th>))}
                 <th className="hidden lg:table-cell py-3 px-3">Endpoint Used</th>
-                <th className="hidden lg:table-cell py-3 px-3">Block #</th>
-                <th className="py-3 px-2.5 sm:px-3">Status</th>
+                <SortableColumnHeader column="block" label="Block #" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="hidden lg:table-cell py-3 px-3" />
+                <SortableColumnHeader column="status" label="Status" sortState={sortState} onToggle={toggleSort} className="py-3 px-2.5 sm:px-3" />
                 <th className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-sm">
-              {visibleTargets.map((target) => (
+              {sortedRows.map((target) => (
                 <BalanceRow key={target.rowKey} target={target} chainMeta={resolveChainConfig(target.chain, customChains)} tokens={relevantTokens} row={rowsState[target.rowKey]} onRefresh={(t) => void refreshRow(t)} />
               ))}
             </tbody>
             <tfoot className="border-t-2 border-slate-700 bg-slate-950/90 text-xs font-semibold text-slate-200">
               <tr>
-                <td className="py-3 px-4 text-sky-400">Total ({visibleTargets.length})</td>
+                <td className="py-3 px-4 text-sky-400">Total ({sortedRows.length})</td>
                 <td className="py-3 px-3"></td>
                 <td className="py-3 px-4"></td>
                 <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-100">{totalNative.toFixed(4)}</td>
                 {relevantTokens.map((tok) => {
-                  const sum = visibleTargets.reduce((acc, t) => {
+                  const sum = sortedRows.reduce((acc, t) => {
                     const tb = rowsState[t.rowKey]?.tokenBalances?.find((b) => b.tokenId === tok.id || b.contractAddress.toLowerCase() === tok.contractAddress.toLowerCase())
                     return acc + (parseFloat(tb?.formatted || '0') || 0)
                   }, 0)

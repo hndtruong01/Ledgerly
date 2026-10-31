@@ -1,26 +1,29 @@
 // app/api/auth/route.ts — Passcode login (timingSafeEqual against SITE_PASSCODE), one-time token redemption, and session verification
 import { NextRequest, NextResponse } from 'next/server'
+import {
+  buildSessionCookieAttributes,
+  diagnoseCookieEnvironment,
+  verifyCsrfOrigin,
+} from '@/lib/auth/cookie-policy'
 import { getClientIp } from '@/lib/auth/secret-auth'
 import {
   comparePasscodeTimingSafe,
   createSession,
   redeemOneTimeLoginToken,
   SESSION_COOKIE_NAME,
-  SESSION_TTL_SECONDS,
   validateSessionToken,
 } from '@/lib/auth/session'
 
-const setSessionCookie = (res: NextResponse, sessionToken: string): void => {
-  res.cookies.set({
-    name: SESSION_COOKIE_NAME,
-    value: sessionToken,
-    httpOnly: true,
-    sameSite: 'strict',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    maxAge: SESSION_TTL_SECONDS,
-    expires: new Date(Date.now() + SESSION_TTL_SECONDS * 1000),
-  })
+const setSessionCookie = (req: NextRequest, res: NextResponse, sessionToken: string): void => {
+  res.cookies.set(buildSessionCookieAttributes(req, sessionToken))
+}
+
+const parseAuthRequestBody = async (req: NextRequest): Promise<{ passcode?: string; token?: string }> => {
+  const raw: unknown = await req.json().catch(() => null)
+  if (typeof raw !== 'object' || raw === null) return {}
+  const passcode = 'passcode' in raw && typeof raw.passcode === 'string' ? raw.passcode : undefined
+  const token = 'token' in raw && typeof raw.token === 'string' ? raw.token : undefined
+  return { passcode, token }
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
@@ -40,7 +43,17 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
-    const body = (await req.json().catch(() => ({}))) as { passcode?: string; token?: string }
+    // Enforce Origin-header CSRF protection for both AI Studio preview and production
+    const csrfCheck = verifyCsrfOrigin(req)
+    if (!csrfCheck.ok) {
+      return NextResponse.json(
+        { ok: false, error: csrfCheck.error },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      )
+    }
+
+    const diag = diagnoseCookieEnvironment(req)
+    const body = await parseAuthRequestBody(req)
     const ip = getClientIp(req)
     const userAgent = req.headers.get('user-agent') || 'unknown'
 
@@ -52,10 +65,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
       const { token: sessionToken, session } = await createSession('site-owner', ip, userAgent)
       const res = NextResponse.json(
-        { ok: true, sessionToken, expiresAt: session.expiresAt.toISOString() },
+        {
+          ok: true,
+          sessionToken,
+          expiresAt: session.expiresAt.toISOString(),
+          ...(diag.plainHttpIframeBlocker
+            ? {
+                warning:
+                  'Preview is served over plain HTTP; browsers block SameSite=None; Secure cookies over HTTP. Open the preview/production URL directly in a top-level browser tab.',
+              }
+            : {}),
+        },
         { status: 200, headers: { 'Cache-Control': 'no-store' } }
       )
-      setSessionCookie(res, sessionToken)
+      setSessionCookie(req, res, sessionToken)
       return res
     }
 
@@ -71,8 +94,20 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     const { token: sessionToken, session } = await createSession('site-owner', ip, userAgent)
-    const res = NextResponse.json({ ok: true, expiresAt: session.expiresAt.toISOString() }, { status: 200, headers: { 'Cache-Control': 'no-store' } })
-    setSessionCookie(res, sessionToken)
+    const res = NextResponse.json(
+      {
+        ok: true,
+        expiresAt: session.expiresAt.toISOString(),
+        ...(diag.plainHttpIframeBlocker
+          ? {
+              warning:
+                'Preview is served over plain HTTP; browsers block SameSite=None; Secure cookies over HTTP. Open the preview/production URL directly in a top-level browser tab.',
+            }
+          : {}),
+      },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    )
+    setSessionCookie(req, res, sessionToken)
     return res
   } catch (err: unknown) {
     return NextResponse.json(

@@ -7,7 +7,7 @@ import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { type AddressLookupReport, inspectAddressOnChain } from '@/lib/activity-rpc'
 import { getEvmRegistryChains } from '@/lib/chains/registry'
-import { ETHERSCAN_V2_FREE_TIER_CHAIN_IDS, type ExplorerTxItem } from '@/lib/explorer-proxy'
+import { ETHERSCAN_V2_FREE_TIER_CHAIN_IDS, type ExplorerTransactionItem } from '@/lib/explorer-proxy'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -91,7 +91,7 @@ export const ActivityLookupTab = ({
   }
 
   const rawItems = useMemo(() => (report ? (activeSubTab === 'txlist' ? report.transactions : report.tokenTransfers) : []), [report, activeSubTab])
-  const lookupColumns = useMemo<ReadonlyArray<SortableColumnDef<ExplorerTxItem, LookupSortCol>>>(() => [
+  const lookupColumns = useMemo<ReadonlyArray<SortableColumnDef<ExplorerTransactionItem, LookupSortCol>>>(() => [
     { key: 'hash', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.hash },
     { key: 'block', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.blockNumber },
     { key: 'time', kind: 'number', defaultDirection: 'desc', getValue: (tx) => Number(tx.timeStamp) || 0 },

@@ -100,7 +100,7 @@ export const ActivityNetworkFeedTab = ({
     { key: 'dir', kind: 'string', defaultDirection: 'asc', getValue: (tx) => resolveDirLabel(tx) },
     { key: 'from', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.from },
     { key: 'to', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.to ?? '' },
-    { key: 'value', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.valueEth },
+    { key: 'value', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.valueEthNumeric },
     { key: 'type', kind: 'string', defaultDirection: 'asc', getValue: (tx) => tx.txType },
     { key: 'gwei', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.gasPriceGwei },
   ], [resolveDirLabel])

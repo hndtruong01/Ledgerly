@@ -10,9 +10,10 @@ import {
   formatCompactVolume,
   formatUsdPrice,
   type MarketApiResponse,
-  type MarketCoinRow,
 } from '@/lib/market-client'
 import { compareNumbers, compareStrings, type SortColumnComparatorMap } from '@/lib/sortable-table'
+
+type MarketCoinRow = MarketApiResponse['coins'][number]
 
 interface MarketOverviewTabProps {
   snapshot: MarketApiResponse | null
