@@ -3,18 +3,9 @@
 
 import { useMemo } from 'react'
 import { Clock, History, Layers, Trash2 } from 'lucide-react'
-import {
-  calculateStochRSI,
-  computeAtrVolatilityLevel,
-  computeVolumeTrendState,
-  type KlineCandle,
-} from '@/lib/indicators'
+import { calculateStochRSI, computeAtrVolatilityLevel, computeVolumeTrendState, type KlineCandle } from '@/lib/indicators'
 import { formatCompactVolume, formatUsdPrice } from '@/lib/market-client'
-import {
-  buildHistoricalCandleLookback,
-  buildMultiTimeframeConfluence,
-  type HistoricalCandleLookback,
-} from '@/lib/market-confluence'
+import { buildHistoricalCandleLookback, buildMultiTimeframeConfluence, type HistoricalCandleLookback } from '@/lib/market-confluence'
 
 interface MarketConfluencePanelProps {
   symbol: string
@@ -29,15 +20,8 @@ interface MarketConfluencePanelProps {
 }
 
 export const MarketConfluencePanel = ({
-  symbol,
-  activeInterval,
-  candlesActive,
-  candles1h,
-  candles4h,
-  candles1d,
-  selectedCandleTimes,
-  onSelectCandleTime,
-  onClearHistoricalLog,
+  symbol, activeInterval, candlesActive, candles1h, candles4h, candles1d,
+  selectedCandleTimes, onSelectCandleTime, onClearHistoricalLog,
 }: MarketConfluencePanelProps): React.ReactElement => {
   const lastIdx = Math.max(0, candlesActive.length - 1)
 
@@ -46,20 +30,9 @@ export const MarketConfluencePanel = ({
     return arr[lastIdx] ?? { k: null, d: null }
   }, [candlesActive, lastIdx])
 
-  const atrSummary = useMemo(
-    () => computeAtrVolatilityLevel(candlesActive, lastIdx, candles1d, 14),
-    [candlesActive, lastIdx, candles1d]
-  )
-
-  const volSummary = useMemo(
-    () => computeVolumeTrendState(candlesActive, lastIdx, 20),
-    [candlesActive, lastIdx]
-  )
-
-  const confluenceRows = useMemo(
-    () => buildMultiTimeframeConfluence(candles1h, candles4h, candles1d),
-    [candles1h, candles4h, candles1d]
-  )
+  const atrSummary = useMemo(() => computeAtrVolatilityLevel(candlesActive, lastIdx, candles1d, 14), [candlesActive, lastIdx, candles1d])
+  const volSummary = useMemo(() => computeVolumeTrendState(candlesActive, lastIdx, 20), [candlesActive, lastIdx])
+  const confluenceRows = useMemo(() => buildMultiTimeframeConfluence(candles1h, candles4h, candles1d), [candles1h, candles4h, candles1d])
 
   const historicalEntries = useMemo(() => {
     const out: HistoricalCandleLookback[] = []
@@ -71,74 +44,50 @@ export const MarketConfluencePanel = ({
       }
     }
     if (out.length === 0 && candlesActive.length > 5) {
-      const fallbackIdx = Math.max(0, candlesActive.length - 6)
-      const sample = buildHistoricalCandleLookback(candlesActive, fallbackIdx, candles1d)
+      const sample = buildHistoricalCandleLookback(candlesActive, Math.max(0, candlesActive.length - 6), candles1d)
       if (sample) out.push(sample)
     }
     return out
   }, [selectedCandleTimes, candlesActive, candles1d])
 
   const activeLookback = historicalEntries[0] ?? null
+  const stochZoneText = stochLatest.k === null ? 'Insufficient kline bars' : stochLatest.k >= 80 ? 'State: upper zone (>= 80)' : stochLatest.k <= 20 ? 'State: lower zone (<= 20)' : 'State: neutral zone (20–80)'
 
   return (
     <div className="space-y-4">
-      {/* Descriptive Indicator Cards: Stochastic RSI, ATR Volatility (vs 90d), Volume Trend (vs 20-SMA) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono">
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
-          <div className="text-[11px] font-sans font-semibold text-slate-400">
-            Stochastic RSI (14, 14, 3, 3) · {activeInterval}
-          </div>
+          <div className="text-[11px] font-sans font-semibold text-slate-400">Stochastic RSI (14, 14, 3, 3) · {activeInterval}</div>
           <div className="text-sm font-bold text-slate-100">
             %K: {stochLatest.k !== null ? stochLatest.k.toFixed(1) : '—'} · %D: {stochLatest.d !== null ? stochLatest.d.toFixed(1) : '—'}
           </div>
+          <p className="text-[11px] text-slate-400 font-sans">{stochZoneText}</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
+          <div className="text-[11px] font-sans font-semibold text-slate-400">ATR(14) Volatility Level (vs 90d History)</div>
+          <div className="text-sm font-bold text-slate-100">Level: {atrSummary ? atrSummary.level : '—'}</div>
           <p className="text-[11px] text-slate-400 font-sans">
-            {stochLatest.k === null
-              ? 'Insufficient kline bars'
-              : stochLatest.k >= 80
-                ? 'State: upper zone (>= 80)'
-                : stochLatest.k <= 20
-                  ? 'State: lower zone (<= 20)'
-                  : 'State: neutral zone (20–80)'}
+            {atrSummary ? `Current ATR/Price: ${atrSummary.currentAtrPct.toFixed(2)}% vs 90d avg ${atrSummary.avgAtrPct90d.toFixed(2)}% (${atrSummary.ratioTo90d.toFixed(2)}x)` : 'Insufficient kline history'}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
-          <div className="text-[11px] font-sans font-semibold text-slate-400">
-            ATR(14) Volatility Level (vs 90d History)
-          </div>
-          <div className="text-sm font-bold text-slate-100">
-            Level: {atrSummary ? atrSummary.level : '—'}
-          </div>
-          <p className="text-[11px] text-slate-400 font-sans">
-            {atrSummary
-              ? `Current ATR/Price: ${atrSummary.currentAtrPct.toFixed(2)}% vs 90d avg ${atrSummary.avgAtrPct90d.toFixed(2)}% (${atrSummary.ratioTo90d.toFixed(2)}x)`
-              : 'Insufficient kline history'}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
-          <div className="text-[11px] font-sans font-semibold text-slate-400">
-            Volume Trend (vs 20-Period Average) · {activeInterval}
-          </div>
+          <div className="text-[11px] font-sans font-semibold text-slate-400">Volume Trend (vs 20-Period Average) · {activeInterval}</div>
           <div className="text-sm font-bold text-slate-100">
             {volSummary ? `${volSummary.relation.toUpperCase()} 20-SMA (${volSummary.ratioToAvg.toFixed(2)}x)` : '—'}
           </div>
           <p className="text-[11px] text-slate-400 font-sans">
-            {volSummary
-              ? `Current: ${formatCompactVolume(volSummary.currentVolume)} vs 20-period avg ${formatCompactVolume(volSummary.avgVolume20)}`
-              : 'Insufficient kline history'}
+            {volSummary ? `Current: ${formatCompactVolume(volSummary.currentVolume)} vs 20-period avg ${formatCompactVolume(volSummary.avgVolume20)}` : 'Insufficient kline history'}
           </p>
         </div>
       </div>
 
-      {/* Multi-Timeframe Confluence Summary Table (1h, 4h, 1d simultaneously — purely factual, no score/verdict/color-coding) */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Layers className="w-4 h-4 text-slate-400 shrink-0" />
-            <h3 className="text-xs font-semibold text-slate-200">
-              Confluence Summary ({symbol}/USDT — Simultaneous 1h, 4h, 1d Factual States)
-            </h3>
+            <h3 className="text-xs font-semibold text-slate-200">Confluence Summary ({symbol}/USDT — Simultaneous 1h, 4h, 1d Factual States)</h3>
           </div>
           <span className="text-[10px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
             Descriptive only · No combined score or verdict
@@ -169,37 +118,25 @@ export const MarketConfluencePanel = ({
         </div>
       </div>
 
-      {/* Historical Indicator Lookback Log (Read-Only from Cached Klines) */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <History className="w-4 h-4 text-slate-400 shrink-0" />
-            <h3 className="text-xs font-semibold text-slate-200">
-              Historical Indicator State Log ({activeInterval} Cached Klines Lookback)
-            </h3>
+            <h3 className="text-xs font-semibold text-slate-200">Historical Indicator State Log ({activeInterval} Cached Klines Lookback)</h3>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Select historical candle timestamp"
               value={activeLookback?.time ?? ''}
-              onChange={(e) => {
-                const v = Number(e.target.value)
-                if (Number.isFinite(v) && v > 0) onSelectCandleTime(v)
-              }}
+              onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v > 0) onSelectCandleTime(v) }}
               className="px-2 py-1 text-[11px] font-mono bg-slate-950 border border-slate-800 rounded text-slate-200"
             >
               {candlesActive.slice(-60).reverse().map((c) => (
-                <option key={c.time} value={c.time}>
-                  {new Date(c.time * 1000).toLocaleString()} — Close {formatUsdPrice(c.close)}
-                </option>
+                <option key={c.time} value={c.time}>{new Date(c.time * 1000).toLocaleString()} — Close {formatUsdPrice(c.close)}</option>
               ))}
             </select>
             {selectedCandleTimes.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearHistoricalLog}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-slate-950 border border-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
-              >
+              <button type="button" onClick={onClearHistoricalLog} className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] bg-slate-950 border border-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer">
                 <Trash2 className="w-3 h-3" />
                 <span>Clear Log ({selectedCandleTimes.length})</span>
               </button>

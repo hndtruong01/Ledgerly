@@ -4,11 +4,7 @@
 import { useMemo, useState } from 'react'
 import { AlertCircle, History, RotateCcw } from 'lucide-react'
 import type { KlineCandle } from '@/lib/indicators'
-import {
-  type BacktestConfig,
-  DEFAULT_BACKTEST_CONFIG,
-  runAllHistoricalBacktests,
-} from '@/lib/market-backtest'
+import { type BacktestConfig, DEFAULT_BACKTEST_CONFIG, runAllHistoricalBacktests } from '@/lib/market-backtest'
 
 interface MarketBacktestTabProps {
   symbol: string
@@ -16,17 +12,19 @@ interface MarketBacktestTabProps {
   candles: KlineCandle[]
 }
 
-export const MarketBacktestTab = ({
-  symbol,
-  interval,
-  candles,
-}: MarketBacktestTabProps): React.ReactElement => {
-  const [config, setConfig] = useState<BacktestConfig>(DEFAULT_BACKTEST_CONFIG)
+const PARAM_FIELDS: Array<{ key: keyof BacktestConfig; label: string; min: number; max: number }> = [
+  { key: 'maShortPeriod', label: 'MA Short', min: 2, max: 100 },
+  { key: 'maLongPeriod', label: 'MA Long', min: 5, max: 180 },
+  { key: 'rsiOversold', label: 'RSI Oversold', min: 5, max: 49 },
+  { key: 'rsiOverbought', label: 'RSI Overbought', min: 51, max: 95 },
+  { key: 'rsiMaPeriod', label: 'RSI Trend MA', min: 5, max: 100 },
+  { key: 'rsiHoldingBars', label: 'Max Hold Bars', min: 2, max: 60 },
+  { key: 'divergenceLookback', label: 'Div Lookback', min: 2, max: 25 },
+]
 
-  const results = useMemo(
-    () => runAllHistoricalBacktests(candles, config),
-    [candles, config]
-  )
+export const MarketBacktestTab = ({ symbol, interval, candles }: MarketBacktestTabProps): React.ReactElement => {
+  const [config, setConfig] = useState<BacktestConfig>(DEFAULT_BACKTEST_CONFIG)
+  const results = useMemo(() => runAllHistoricalBacktests(candles, config), [candles, config])
 
   const periodRangeText = useMemo(() => {
     if (candles.length < 2) return 'Insufficient cached klines'
@@ -43,7 +41,6 @@ export const MarketBacktestTab = ({
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 space-y-4">
-      {/* Bold Top Label */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
         <div className="flex items-center gap-2">
           <History className="w-4 h-4 text-slate-300 shrink-0" />
@@ -56,7 +53,6 @@ export const MarketBacktestTab = ({
         </span>
       </div>
 
-      {/* Plain Disclaimer */}
       <div className="rounded-lg border border-slate-800 bg-slate-950/80 p-3 flex items-start gap-2.5 text-xs text-slate-300 leading-relaxed">
         <AlertCircle className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
         <p>
@@ -64,12 +60,9 @@ export const MarketBacktestTab = ({
         </p>
       </div>
 
-      {/* Configurable Strategy Parameters */}
       <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3 space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-slate-300">
-            Strategy Parameters (Read-Only Historical Replay)
-          </span>
+          <span className="text-xs font-semibold text-slate-300">Strategy Parameters (Read-Only Historical Replay)</span>
           <button
             type="button"
             onClick={() => setConfig(DEFAULT_BACKTEST_CONFIG)}
@@ -81,87 +74,22 @@ export const MarketBacktestTab = ({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-[11px] font-mono">
-          <label className="space-y-1 text-slate-400">
-            <span>MA Short</span>
-            <input
-              type="number"
-              min={2}
-              max={100}
-              value={config.maShortPeriod}
-              onChange={(e) => updateField('maShortPeriod', e.target.value)}
-              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </label>
-          <label className="space-y-1 text-slate-400">
-            <span>MA Long</span>
-            <input
-              type="number"
-              min={5}
-              max={180}
-              value={config.maLongPeriod}
-              onChange={(e) => updateField('maLongPeriod', e.target.value)}
-              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </label>
-          <label className="space-y-1 text-slate-400">
-            <span>RSI Oversold</span>
-            <input
-              type="number"
-              min={5}
-              max={49}
-              value={config.rsiOversold}
-              onChange={(e) => updateField('rsiOversold', e.target.value)}
-              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </label>
-          <label className="space-y-1 text-slate-400">
-            <span>RSI Overbought</span>
-            <input
-              type="number"
-              min={51}
-              max={95}
-              value={config.rsiOverbought}
-              onChange={(e) => updateField('rsiOverbought', e.target.value)}
-              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </label>
-          <label className="space-y-1 text-slate-400">
-            <span>RSI Trend MA</span>
-            <input
-              type="number"
-              min={5}
-              max={100}
-              value={config.rsiMaPeriod}
-              onChange={(e) => updateField('rsiMaPeriod', e.target.value)}
-              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </label>
-          <label className="space-y-1 text-slate-400">
-            <span>Max Hold Bars</span>
-            <input
-              type="number"
-              min={2}
-              max={60}
-              value={config.rsiHoldingBars}
-              onChange={(e) => updateField('rsiHoldingBars', e.target.value)}
-              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </label>
-          <label className="space-y-1 text-slate-400">
-            <span>Div Lookback</span>
-            <input
-              type="number"
-              min={2}
-              max={25}
-              value={config.divergenceLookback}
-              onChange={(e) => updateField('divergenceLookback', e.target.value)}
-              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200"
-            />
-          </label>
+          {PARAM_FIELDS.map((f) => (
+            <label key={f.key} className="space-y-1 text-slate-400">
+              <span>{f.label}</span>
+              <input
+                type="number"
+                min={f.min}
+                max={f.max}
+                value={config[f.key]}
+                onChange={(e) => updateField(f.key, e.target.value)}
+                className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200"
+              />
+            </label>
+          ))}
         </div>
       </div>
 
-      {/* Results Table */}
       <div className="overflow-x-auto rounded-lg border border-slate-800">
         <table className="w-full text-left border-collapse text-xs font-mono">
           <thead>
@@ -189,25 +117,15 @@ export const MarketBacktestTab = ({
                     <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-[10px]">
                       {r.volumeConfirmationLabel} volume confirmation
                     </span>
-                  ) : (
-                    '—'
-                  )}
+                  ) : '—'}
                 </td>
                 <td className="py-2.5 px-3">{r.tradesCount}</td>
                 <td className="py-2.5 px-3">{r.winRatePct.toFixed(1)}%</td>
-                <td className="py-2.5 px-3">
-                  {r.avgReturnPct >= 0 ? '+' : ''}{r.avgReturnPct.toFixed(2)}%
-                </td>
+                <td className="py-2.5 px-3">{r.avgReturnPct >= 0 ? '+' : ''}{r.avgReturnPct.toFixed(2)}%</td>
                 <td className="py-2.5 px-3">-{r.maxDrawdownPct.toFixed(2)}%</td>
-                <td className="py-2.5 px-3 font-semibold">
-                  {r.totalReturnPct >= 0 ? '+' : ''}{r.totalReturnPct.toFixed(2)}%
-                </td>
-                <td className="py-2.5 px-3 text-slate-300">
-                  {r.buyAndHoldReturnPct >= 0 ? '+' : ''}{r.buyAndHoldReturnPct.toFixed(2)}%
-                </td>
-                <td className="py-2.5 px-3 font-semibold text-slate-200">
-                  {r.vsBuyAndHoldPct >= 0 ? '+' : ''}{r.vsBuyAndHoldPct.toFixed(2)}%
-                </td>
+                <td className="py-2.5 px-3 font-semibold">{r.totalReturnPct >= 0 ? '+' : ''}{r.totalReturnPct.toFixed(2)}%</td>
+                <td className="py-2.5 px-3 text-slate-300">{r.buyAndHoldReturnPct >= 0 ? '+' : ''}{r.buyAndHoldReturnPct.toFixed(2)}%</td>
+                <td className="py-2.5 px-3 font-semibold text-slate-200">{r.vsBuyAndHoldPct >= 0 ? '+' : ''}{r.vsBuyAndHoldPct.toFixed(2)}%</td>
               </tr>
             ))}
           </tbody>

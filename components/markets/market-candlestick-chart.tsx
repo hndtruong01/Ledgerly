@@ -2,38 +2,16 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  CandlestickSeries,
-  ColorType,
-  CrosshairMode,
-  createChart,
-  createSeriesMarkers,
-  HistogramSeries,
-  type IChartApi,
-  LineSeries,
-  LineStyle,
-} from 'lightweight-charts'
+import type { IChartApi } from 'lightweight-charts'
 import { ChevronLeft, ChevronRight, MousePointerClick, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react'
 import { calculateEMA, calculateMACD, calculateRSI, calculateSMA, type KlineCandle } from '@/lib/indicators'
-import { buildLightweightChartDatasets, extractUnixSeconds } from '@/lib/lwc-helpers'
+import { buildLightweightChartDatasets, mountLightweightChartsGroup } from '@/lib/lwc-helpers'
 import { formatCompactVolume, formatUsdPrice } from '@/lib/market-client'
 
 interface MarketCandlestickChartProps {
   candles: KlineCandle[]
   symbol: string
   onSelectCandleTime?: (unixSec: number) => void
-}
-
-const BASE_LAYOUT = {
-  background: { type: ColorType.Solid, color: '#020617' },
-  textColor: '#94a3b8',
-  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-  fontSize: 10,
-}
-
-const BASE_GRID = {
-  vertLines: { color: '#0f172a' },
-  horzLines: { color: '#1e293b' },
 }
 
 export const MarketCandlestickChart = ({
@@ -72,111 +50,23 @@ export const MarketCandlestickChart = ({
   useEffect(() => {
     const mainEl = mainContainerRef.current
     if (!mainEl) return
-
-    const mainChart = createChart(mainEl, {
-      width: mainEl.clientWidth || 720,
-      height: 290,
-      layout: BASE_LAYOUT,
-      grid: BASE_GRID,
-      crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: '#1e293b' },
-      timeScale: { borderColor: '#1e293b', timeVisible: true, secondsVisible: false },
+    const { mainChart, cleanup } = mountLightweightChartsGroup({
+      mainEl,
+      rsiEl: rsiContainerRef.current,
+      macdEl: macdContainerRef.current,
+      datasets,
+      showMA,
+      showEMA,
+      showBB,
+      showDiv,
+      showRSI,
+      showMACD,
+      onHoverTime: setHoverTime,
+      onClickTime: onSelectCandleTime,
     })
     mainChartRef.current = mainChart
-
-    const candleSeries = mainChart.addSeries(CandlestickSeries, {
-      upColor: '#10b981', downColor: '#f43f5e',
-      borderUpColor: '#10b981', borderDownColor: '#f43f5e',
-      wickUpColor: '#10b981', wickDownColor: '#f43f5e',
-    })
-    candleSeries.setData(datasets.candleData)
-
-    const volSeries = mainChart.addSeries(HistogramSeries, {
-      priceFormat: { type: 'volume' },
-      priceScaleId: 'vol',
-    })
-    mainChart.priceScale('vol').applyOptions({ scaleMargins: { top: 0.78, bottom: 0 } })
-    volSeries.setData(datasets.volumeData)
-
-    if (showMA) {
-      const maSeries = mainChart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 2, priceLineVisible: false })
-      maSeries.setData(datasets.ma20Data)
-    }
-    if (showEMA) {
-      const emaSeries = mainChart.addSeries(LineSeries, { color: '#38bdf8', lineWidth: 2, priceLineVisible: false })
-      emaSeries.setData(datasets.ema25Data)
-    }
-    if (showBB) {
-      const bbUp = mainChart.addSeries(LineSeries, { color: '#8b5cf6', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false })
-      const bbLow = mainChart.addSeries(LineSeries, { color: '#8b5cf6', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false })
-      bbUp.setData(datasets.bbUpperData)
-      bbLow.setData(datasets.bbLowerData)
-    }
-    if (showDiv && datasets.divergenceMarkers.length > 0) {
-      createSeriesMarkers(candleSeries, datasets.divergenceMarkers)
-    }
-
-    let rsiChart: IChartApi | null = null
-    if (showRSI && rsiContainerRef.current) {
-      rsiChart = createChart(rsiContainerRef.current, {
-        width: rsiContainerRef.current.clientWidth || 720,
-        height: 92,
-        layout: BASE_LAYOUT,
-        grid: BASE_GRID,
-        rightPriceScale: { borderColor: '#1e293b' },
-        timeScale: { borderColor: '#1e293b', visible: false },
-      })
-      const rSeries = rsiChart.addSeries(LineSeries, { color: '#10b981', lineWidth: 2, priceLineVisible: false })
-      rSeries.setData(datasets.rsi14Data)
-    }
-
-    let macdChart: IChartApi | null = null
-    if (showMACD && macdContainerRef.current) {
-      macdChart = createChart(macdContainerRef.current, {
-        width: macdContainerRef.current.clientWidth || 720,
-        height: 100,
-        layout: BASE_LAYOUT,
-        grid: BASE_GRID,
-        rightPriceScale: { borderColor: '#1e293b' },
-        timeScale: { borderColor: '#1e293b', visible: false },
-      })
-      const histS = macdChart.addSeries(HistogramSeries, { priceLineVisible: false })
-      const macdS = macdChart.addSeries(LineSeries, { color: '#22d3ee', lineWidth: 1, priceLineVisible: false })
-      const sigS = macdChart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 1, priceLineVisible: false })
-      histS.setData(datasets.macdHistData)
-      macdS.setData(datasets.macdLineData)
-      sigS.setData(datasets.macdSignalData)
-    }
-
-    mainChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
-      if (!range) return
-      rsiChart?.timeScale().setVisibleLogicalRange(range)
-      macdChart?.timeScale().setVisibleLogicalRange(range)
-    })
-
-    mainChart.subscribeCrosshairMove((param) => {
-      const unix = extractUnixSeconds(param.time)
-      setHoverTime(unix)
-    })
-
-    mainChart.subscribeClick((param) => {
-      const unix = extractUnixSeconds(param.time)
-      if (unix !== null) onSelectCandleTime?.(unix)
-    })
-
-    const handleResize = (): void => {
-      const w = mainEl.clientWidth || 720
-      mainChart.applyOptions({ width: w })
-      rsiChart?.applyOptions({ width: w })
-      macdChart?.applyOptions({ width: w })
-    }
-    window.addEventListener('resize', handleResize)
-
     return () => {
-      window.removeEventListener('resize', handleResize)
-      rsiChart?.remove()
-      macdChart?.remove()
-      mainChart.remove()
+      cleanup()
       mainChartRef.current = null
     }
   }, [datasets, showMA, showEMA, showBB, showDiv, showRSI, showMACD, onSelectCandleTime])
