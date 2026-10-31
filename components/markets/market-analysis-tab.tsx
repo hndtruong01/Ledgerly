@@ -1,10 +1,11 @@
-// components/markets/market-analysis-tab.tsx — Markets Analysis tab with gainers/losers, volume leaders, SVG heatmap, 30d correlations, and AI Explain
+// components/markets/market-analysis-tab.tsx — Markets Analysis tab with Macro Context, gainers/losers, volume leaders, SVG heatmap, 30d correlations, and AI Explain
 'use client'
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowUpDown, Search, Star } from 'lucide-react'
 import { MarketAiExplainBox } from '@/components/markets/market-ai-explain-box'
+import { MarketMacroPanel } from '@/components/markets/market-macro-panel'
 import { formatCompactVolume, formatUsdPrice, type MarketCoinItem } from '@/lib/market-client'
 import { computeMarketAnalysisRows, type MultiTimeframeItem } from '@/lib/markets-data'
 import { loadMarketWatchlist } from '@/lib/markets-storage'
@@ -16,6 +17,18 @@ interface MarketAnalysisTabProps {
 }
 
 type SortKey = 'symbol' | 'price' | 'quoteVolume' | 'change1h' | 'change24h' | 'change7d' | 'change30d' | 'corrBtc30d' | 'corrEth30d'
+
+const SORT_COLUMNS: Array<{ key: SortKey; label: string }> = [
+  { key: 'symbol', label: 'Pair' },
+  { key: 'price', label: 'Price' },
+  { key: 'change1h', label: '1h %' },
+  { key: 'change24h', label: '24h %' },
+  { key: 'change7d', label: '7d %' },
+  { key: 'change30d', label: '30d %' },
+  { key: 'quoteVolume', label: '24h Vol' },
+  { key: 'corrBtc30d', label: '30d Corr BTC' },
+  { key: 'corrEth30d', label: '30d Corr ETH' },
+]
 
 export const MarketAnalysisTab = ({ coins, source, stale }: MarketAnalysisTabProps): React.ReactElement => {
   const [search, setSearch] = useState<string>('')
@@ -51,10 +64,11 @@ export const MarketAnalysisTab = ({ coins, source, stale }: MarketAnalysisTabPro
 
   return (
     <div className="space-y-5">
-      {/* Top Bar: Source, Stale Badge, Search, Mine Filter */}
+      <MarketMacroPanel />
+
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3 text-xs">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-slate-200">Market Breadth & Multi-Timeframe Analysis</span>
+          <span className="font-semibold text-slate-200">Market Breadth &amp; Multi-Timeframe Analysis</span>
           <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono text-[10px] text-slate-400">Source: {source}</span>
           {stale && <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-300 font-mono text-[10px]">Stale</span>}
         </div>
@@ -74,7 +88,6 @@ export const MarketAnalysisTab = ({ coins, source, stale }: MarketAnalysisTabPro
         </div>
       </div>
 
-      {/* Top Gainers, Top Losers, Volume Leaders */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono">
         {[
           { title: 'Top Gainers (24h)', list: gainers, accent: 'text-emerald-400' },
@@ -95,10 +108,9 @@ export const MarketAnalysisTab = ({ coins, source, stale }: MarketAnalysisTabPro
         ))}
       </div>
 
-      {/* SVG Volume-Sized & 24h-Change-Colored Heatmap */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-2">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-semibold text-slate-200">Allowlist Volume & 24h Change Heatmap (SVG)</span>
+          <span className="font-semibold text-slate-200">Allowlist Volume &amp; 24h Change Heatmap (SVG)</span>
           <span className="text-[11px] text-slate-400 font-mono">Tile width proportional to 24h Volume · Color by 24h %</span>
         </div>
         <svg viewBox="0 0 800 110" className="w-full h-28 rounded-lg overflow-hidden bg-slate-950 border border-slate-800">
@@ -125,18 +137,13 @@ export const MarketAnalysisTab = ({ coins, source, stale }: MarketAnalysisTabPro
         </svg>
       </div>
 
-      {/* Multi-Timeframe & 30d BTC/ETH Correlation Table */}
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 overflow-x-auto">
         <table className="w-full text-left border-collapse text-xs font-mono">
           <thead>
             <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/80 font-sans">
-              {[
-                ['symbol', 'Pair'], ['price', 'Price'], ['change1h', '1h %'], ['change24h', '24h %'],
-                ['change7d', '7d %'], ['change30d', '30d %'], ['quoteVolume', '24h Vol'],
-                ['corrBtc30d', '30d Corr BTC'], ['corrEth30d', '30d Corr ETH'],
-              ].map(([k, label]) => (
-                <th key={k} className="py-2.5 px-2.5 cursor-pointer hover:text-slate-200" onClick={() => toggleSort(k as SortKey)}>
-                  <span className="inline-flex items-center gap-1">{label}<ArrowUpDown className="w-3 h-3" /></span>
+              {SORT_COLUMNS.map((col) => (
+                <th key={col.key} className="py-2.5 px-2.5 cursor-pointer hover:text-slate-200" onClick={() => toggleSort(col.key)}>
+                  <span className="inline-flex items-center gap-1">{col.label}<ArrowUpDown className="w-3 h-3" /></span>
                 </th>
               ))}
             </tr>

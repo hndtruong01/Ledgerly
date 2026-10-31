@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { z } from 'zod'
 
-export const MARKETS_TABS = ['overview', 'chart', 'analysis', 'watchlist', 'alerts'] as const
+export const MARKETS_TABS = ['overview', 'chart', 'backtest', 'analysis', 'watchlist', 'alerts'] as const
 export type MarketsTab = (typeof MARKETS_TABS)[number]
 
 export const MARKET_INTERVALS = ['1m', '5m', '15m', '1h', '4h', '1d'] as const

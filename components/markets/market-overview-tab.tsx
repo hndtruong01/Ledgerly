@@ -3,6 +3,7 @@
 
 import Link from 'next/link'
 import { ExternalLink, RefreshCw } from 'lucide-react'
+import { MarketMacroPanel } from '@/components/markets/market-macro-panel'
 import {
   buildSparklineSvgPoints,
   formatCompactVolume,
@@ -33,6 +34,8 @@ export const MarketOverviewTab = ({
 
   return (
     <div className="space-y-4">
+      <MarketMacroPanel />
+
       <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/60 border border-slate-800 rounded-xl px-4 py-2.5 text-xs">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-slate-200">Top 20 Allowlisted USDT Spot Pairs</span>

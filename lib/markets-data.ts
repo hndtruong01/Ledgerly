@@ -12,16 +12,17 @@ export const MARKET_SYMBOL_ALLOWLIST = [
 
 export type AllowedMarketSymbol = (typeof MARKET_SYMBOL_ALLOWLIST)[number]
 
-const ALLOWLIST_SET = new Set<string>(MARKET_SYMBOL_ALLOWLIST)
+const isAllowedSymbol = (val: string): val is AllowedMarketSymbol =>
+  MARKET_SYMBOL_ALLOWLIST.some((s) => s === val)
 
 export const isValidMarketSymbol = (sym: string): boolean => {
   const clean = sym.trim().toUpperCase().replace(/USDT$/, '')
-  return ALLOWLIST_SET.has(clean)
+  return isAllowedSymbol(clean)
 }
 
 export const normalizeMarketSymbol = (sym: string): AllowedMarketSymbol => {
   const clean = sym.trim().toUpperCase().replace(/USDT$/, '')
-  return ALLOWLIST_SET.has(clean) ? (clean as AllowedMarketSymbol) : 'BTC'
+  return isAllowedSymbol(clean) ? clean : 'BTC'
 }
 
 const INTERVAL_SEC_MAP: Record<MarketInterval, number> = {
@@ -40,7 +41,7 @@ export const buildDeterministicKlines = (
   interval: MarketInterval,
   currentPrice: number,
   change24h = 1.5,
-  count = 80
+  count = 200
 ): KlineCandle[] => {
   const stepSec = INTERVAL_SEC_MAP[interval]
   const nowSec = Math.floor(Date.now() / 1000)
@@ -65,6 +66,20 @@ export const buildDeterministicKlines = (
   return candles
 }
 
+const parseBinanceKlineRow = (row: unknown): KlineCandle | null => {
+  if (!Array.isArray(row) || row.length < 6) return null
+  const t = Number(row[0])
+  const o = parseFloat(String(row[1]))
+  const h = parseFloat(String(row[2]))
+  const l = parseFloat(String(row[3]))
+  const c = parseFloat(String(row[4]))
+  const v = parseFloat(String(row[5]))
+  if (!Number.isFinite(t) || !Number.isFinite(o) || !Number.isFinite(h) || !Number.isFinite(l) || !Number.isFinite(c) || !Number.isFinite(v)) {
+    return null
+  }
+  return { time: Math.floor(t / 1000), open: o, high: h, low: l, close: c, volume: v }
+}
+
 export const fetchPairKlines = async (
   symbol: string,
   interval: MarketInterval,
@@ -81,26 +96,25 @@ export const fetchPairKlines = async (
   try {
     const binancePair = sym === 'POL' ? 'POLUSDT' : `${sym}USDT`
     const res = await fetch(
-      `https://api.binance.com/api/v3/klines?symbol=${binancePair}&interval=${interval}&limit=80`
+      `https://api.binance.com/api/v3/klines?symbol=${binancePair}&interval=${interval}&limit=200`
     )
     if (res.ok) {
-      const raw = (await res.json()) as Array<[number, string, string, string, string, string]>
+      const raw: unknown = await res.json()
       if (Array.isArray(raw) && raw.length >= 20) {
-        const candles: KlineCandle[] = raw.map((r) => ({
-          time: Math.floor(r[0] / 1000),
-          open: parseFloat(r[1]),
-          high: parseFloat(r[2]),
-          low: parseFloat(r[3]),
-          close: parseFloat(r[4]),
-          volume: parseFloat(r[5]),
-        }))
-        klineCache.set(cacheKey, { expiresAt: Date.now() + 45_000, candles })
-        return candles
+        const candles: KlineCandle[] = []
+        for (const item of raw) {
+          const parsed = parseBinanceKlineRow(item)
+          if (parsed) candles.push(parsed)
+        }
+        if (candles.length >= 20) {
+          klineCache.set(cacheKey, { expiresAt: Date.now() + 45_000, candles })
+          return candles
+        }
       }
     }
   } catch {}
 
-  const synth = buildDeterministicKlines(sym, interval, fallbackPrice, fallbackChange, 80)
+  const synth = buildDeterministicKlines(sym, interval, fallbackPrice, fallbackChange, 200)
   klineCache.set(cacheKey, { expiresAt: Date.now() + 30_000, candles: synth })
   return synth
 }

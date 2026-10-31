@@ -1,8 +1,8 @@
-// app/markets/page.tsx — Markets hub with URL-synced tabs: Overview, Chart, Analysis, Watchlist, and Alerts
+// app/markets/page.tsx — Markets hub with URL-synced tabs: Overview, Chart, Backtest, Analysis, Watchlist, and Alerts
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { Activity, BarChart2, Bell, LineChart, Star } from 'lucide-react'
+import { Activity, BarChart2, Bell, History, LineChart, Star } from 'lucide-react'
 import { MarketAlertsTab } from '@/components/markets/market-alerts-tab'
 import { MarketAnalysisTab } from '@/components/markets/market-analysis-tab'
 import { MarketOverviewTab } from '@/components/markets/market-overview-tab'
@@ -14,6 +14,7 @@ import { useMarketsUrlState, type MarketsTab } from '@/lib/url-state/markets-url
 const TAB_ITEMS: Array<{ id: MarketsTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'overview', label: 'Overview', icon: BarChart2 },
   { id: 'chart', label: 'Chart', icon: LineChart },
+  { id: 'backtest', label: 'Backtest', icon: History },
   { id: 'analysis', label: 'Analysis', icon: Activity },
   { id: 'watchlist', label: 'Watchlist', icon: Star },
   { id: 'alerts', label: 'Alerts', icon: Bell },
@@ -54,7 +55,7 @@ export default function MarketsPage(): React.ReactElement {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-100 tracking-tight">Markets Hub</h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Top 20 spot pairs, candlestick technicals (Recharts v3.8.0 MIT + SVG), 30d correlations, watchlist, and manual alerts
+            Top 20 spot pairs, candlestick technicals (TradingView Lightweight Charts™), 1h/4h/1d confluence, historical backtest, and macro correlations
           </p>
         </div>
       </div>
@@ -99,8 +100,21 @@ export default function MarketsPage(): React.ReactElement {
 
       {state.tab === 'chart' && (
         <MarketPairDetail
+          key="chart-view"
           symbol={state.symbol}
           interval={state.interval}
+          initialDetailTab="chart"
+          onSelectSymbol={(sym) => setSymbol(sym)}
+          onSelectInterval={(iv) => setIntervalVal(iv)}
+        />
+      )}
+
+      {state.tab === 'backtest' && (
+        <MarketPairDetail
+          key="backtest-view"
+          symbol={state.symbol}
+          interval={state.interval}
+          initialDetailTab="backtest"
           onSelectSymbol={(sym) => setSymbol(sym)}
           onSelectInterval={(iv) => setIntervalVal(iv)}
         />
