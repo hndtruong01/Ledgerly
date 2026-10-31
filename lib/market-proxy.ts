@@ -70,7 +70,7 @@ const SHARED_CACHE_TTL_MS = 10_000
 const KLINE_CACHE_TTL_MS = 300_000
 const EXCHANGE_INFO_TTL_MS = 24 * 60 * 60 * 1000
 const STALE_CACHE_MAX_AGE_MS = 60 * 60 * 1000
-const WEIGHT_GUARD_CEILING = 1100
+export const WEIGHT_GUARD_CEILING = 1100
 
 let verifiedSymbolsCache: { pairs: MarketCoinMetadata[]; expiresAt: number } | null = null
 const klineCache = new Map<string, { sparkline: number[]; expiresAt: number }>()
@@ -79,7 +79,7 @@ let inFlightMarketRequest: Promise<MarketApiResponse> | null = null
 let observedUsedWeight1m = 0
 let weightUpdatedAtMs = 0
 
-const recordBinanceWeightHeader = (headers: Headers, fallbackDelta: number): void => {
+export const recordBinanceWeightHeader = (headers: Headers, fallbackDelta: number): void => {
   const now = Date.now()
   if (now - weightUpdatedAtMs > 60_000) observedUsedWeight1m = 0
   const headerVal = headers.get('x-mbx-used-weight-1m') ?? headers.get('x-mbx-used-weight')

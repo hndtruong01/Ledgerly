@@ -91,8 +91,9 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
   const denoms = new Array<bigint>(BATCH_INVERSION_SIZE).fill(ZERO)
   const batchX = new Array<bigint>(BATCH_INVERSION_SIZE).fill(ZERO)
   const batchY = new Array<bigint>(BATCH_INVERSION_SIZE).fill(ZERO)
-  const pub64 = new Uint8Array(64)
+  const baseKeyBuf32 = new Uint8Array(32)
   const keccakHasher = createReusableKeccak256Pub64Hasher()
+  const pub64 = keccakHasher.inputBuffer64
   let bufIndex = BATCH_INVERSION_SIZE
 
   const reseed = (): void => {
@@ -109,7 +110,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
   }
 
   return {
-    getBaseKeyDigestHex: (): string => Array.from(keccak_256(scalarToBytes32(baseScalar)), (b) => HEX_TABLE[b]).join(''),
+    getBaseKeyDigestHex: (): string => Array.from(keccak_256(scalarToBytes32(baseScalar, baseKeyBuf32)), (b) => HEX_TABLE[b]).join(''),
     stepBatch: (patterns: ActiveWorkerPattern[], count: number) => {
       if (cachedPatternsRef !== patterns) {
         cachedPatternsRef = patterns
@@ -134,7 +135,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
 
         writeFieldElementBytes32(pub64, 0, batchX[ptIdx])
         writeFieldElementBytes32(pub64, 32, batchY[ptIdx])
-        const digest = keccakHasher.hashPub64View(pub64)
+        const digest = keccakHasher.hashInputBufferView()
 
         if (onCandidatePublicAddress) onCandidatePublicAddress(getAddress(`0x${digestToAddressLowerBody(digest)}`))
 

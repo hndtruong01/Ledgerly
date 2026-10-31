@@ -31,6 +31,16 @@ const DEFAULT_BENCH_PATTERNS: ActiveWorkerPattern[] = [
   { id: 'pat-1', mode: 'suffix', label: '…beef', cleanPrefix: '', cleanSuffix: 'beef', length: 4, freeChars: false, caseSensitive: true },
 ]
 
+// Preallocated worker batch buffers (zero per-attempt or per-benchmark buffer allocation)
+const PREALLOC_PUB_SLAB = new Uint8Array(BATCH_INVERSION_SIZE * 64)
+const PREALLOC_DIGEST_SLAB = new Uint8Array(BATCH_INVERSION_SIZE * 32)
+const PREALLOC_PUB_VIEWS: Uint8Array[] = Array.from({ length: BATCH_INVERSION_SIZE }, (_, i) =>
+  PREALLOC_PUB_SLAB.subarray(i * 64, (i + 1) * 64)
+)
+const PREALLOC_DIGEST_VIEWS: Uint8Array[] = Array.from({ length: BATCH_INVERSION_SIZE }, (_, i) =>
+  PREALLOC_DIGEST_SLAB.subarray(i * 32, (i + 1) * 32)
+)
+
 const buildReport = (
   mode: VanityStageBenchmarkReport['mode'], durationMs: number, attempts: number,
   totals: { baseKey: number; pointAdd: number; keccak: number; patternCompare: number; eip55: number; messagePassing: number }
@@ -103,23 +113,21 @@ export const runStageBenchmarkSync = (
     const G = secp256k1.ProjectivePoint.BASE
     const buf = new Uint8Array(32)
     let currentPoint = G, stepsSinceReseed = VANITY_RESEED_INTERVAL
-    const rawBatch: Uint8Array[] = new Array(64)
-    const digests: Uint8Array[] = Array.from({ length: 64 }, () => new Uint8Array(32))
     while (performance.now() - start < durationMs) {
       const t0 = performance.now()
       if (stepsSinceReseed >= VANITY_RESEED_INTERVAL) { globalThis.crypto.getRandomValues(buf); currentPoint = secp256k1.ProjectivePoint.fromPrivateKey(buf); stepsSinceReseed = 0 }
       const t1 = performance.now()
-      for (let i = 0; i < 64; i += 1) { currentPoint = currentPoint.add(G); rawBatch[i] = currentPoint.toRawBytes(false).subarray(1) }
+      for (let i = 0; i < 64; i += 1) { currentPoint = currentPoint.add(G); PREALLOC_PUB_VIEWS[i].set(currentPoint.toRawBytes(false).subarray(1)) }
       const t2 = performance.now()
-      for (let i = 0; i < 64; i += 1) keccakHasher.hashPub64Into(rawBatch[i], digests[i])
+      for (let i = 0; i < 64; i += 1) keccakHasher.hashPub64Into(PREALLOC_PUB_VIEWS[i], PREALLOC_DIGEST_VIEWS[i])
       const t3 = performance.now()
       const hitIndices: number[] = []
       for (let i = 0; i < 64; i += 1) {
-        const d = digests[i]; scoreDigestNibblePrefix(d, compiled)
+        const d = PREALLOC_DIGEST_VIEWS[i]; scoreDigestNibblePrefix(d, compiled)
         for (let p = 0; p < compiled.length; p += 1) if (checkDigestSinglePattern(d, compiled[p])) { hitIndices.push(i); break }
       }
       const t4 = performance.now()
-      for (let h = 0; h < hitIndices.length; h += 1) getAddress(`0x${digestToAddressLowerBody(digests[hitIndices[h]])}`)
+      for (let h = 0; h < hitIndices.length; h += 1) getAddress(`0x${digestToAddressLowerBody(PREALLOC_DIGEST_VIEWS[hitIndices[h]])}`)
       const t5 = performance.now()
       if (t5 - lastProgressMs >= 250) { lastProgressMs = t5; JSON.stringify({ type: 'progress', attempts, elapsedMs: Math.round(t5 - start) }) }
       const t6 = performance.now()
@@ -134,8 +142,6 @@ export const runStageBenchmarkSync = (
   const denoms = new Array<bigint>(BATCH_INVERSION_SIZE).fill(BigInt(0))
   const batchX = new Array<bigint>(BATCH_INVERSION_SIZE).fill(BigInt(0))
   const batchY = new Array<bigint>(BATCH_INVERSION_SIZE).fill(BigInt(0))
-  const pubBatch: Uint8Array[] = Array.from({ length: BATCH_INVERSION_SIZE }, () => new Uint8Array(64))
-  const digests: Uint8Array[] = Array.from({ length: BATCH_INVERSION_SIZE }, () => new Uint8Array(32))
 
   while (performance.now() - start < durationMs) {
     const t0 = performance.now()
@@ -143,22 +149,22 @@ export const runStageBenchmarkSync = (
     const t1 = performance.now()
     anchor = stepAffineBatch256(anchor, denoms, batchX, batchY)
     for (let i = 0; i < BATCH_INVERSION_SIZE; i += 1) {
-      const pub64 = pubBatch[i]
+      const pub64 = PREALLOC_PUB_VIEWS[i]
       writeFieldElementBytes32(pub64, 0, batchX[i])
       writeFieldElementBytes32(pub64, 32, batchY[i])
     }
     const t2 = performance.now()
     for (let i = 0; i < BATCH_INVERSION_SIZE; i += 1) {
-      keccakHasher.hashPub64Into(pubBatch[i], digests[i])
+      keccakHasher.hashPub64Into(PREALLOC_PUB_VIEWS[i], PREALLOC_DIGEST_VIEWS[i])
     }
     const t3 = performance.now()
     const hitIndices: number[] = []
     for (let i = 0; i < BATCH_INVERSION_SIZE; i += 1) {
-      const d = digests[i]; scoreDigestNibblePrefix(d, compiled)
+      const d = PREALLOC_DIGEST_VIEWS[i]; scoreDigestNibblePrefix(d, compiled)
       for (let p = 0; p < compiled.length; p += 1) if (checkDigestSinglePattern(d, compiled[p])) { hitIndices.push(i); break }
     }
     const t4 = performance.now()
-    for (let h = 0; h < hitIndices.length; h += 1) getAddress(`0x${digestToAddressLowerBody(digests[hitIndices[h]])}`)
+    for (let h = 0; h < hitIndices.length; h += 1) getAddress(`0x${digestToAddressLowerBody(PREALLOC_DIGEST_VIEWS[hitIndices[h]])}`)
     const t5 = performance.now()
     if (t5 - lastProgressMs >= 250) { lastProgressMs = t5; JSON.stringify({ type: 'progress', attempts, elapsedMs: Math.round(t5 - start) }) }
     const t6 = performance.now()

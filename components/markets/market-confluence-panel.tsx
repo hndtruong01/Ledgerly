@@ -3,6 +3,12 @@
 
 import { useMemo } from 'react'
 import { Clock, History, Layers, Trash2 } from 'lucide-react'
+import {
+  AtrVolatilityGauge,
+  ConfluenceStateVisual,
+  RsiZeroToHundredGauge,
+  VolumeTrendGauge,
+} from '@/components/markets/market-confluence-visuals'
 import { calculateStochRSI, computeAtrVolatilityLevel, computeVolumeTrendState, type KlineCandle } from '@/lib/indicators'
 import { formatCompactVolume, formatUsdPrice } from '@/lib/market-client'
 import { buildHistoricalCandleLookback, buildMultiTimeframeConfluence, type HistoricalCandleLookback } from '@/lib/market-confluence'
@@ -56,26 +62,31 @@ export const MarketConfluencePanel = ({
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1.5">
           <div className="text-[11px] font-sans font-semibold text-slate-400">Stochastic RSI (14, 14, 3, 3) · {activeInterval}</div>
-          <div className="text-sm font-bold text-slate-100">
-            %K: {stochLatest.k !== null ? stochLatest.k.toFixed(1) : '—'} · %D: {stochLatest.d !== null ? stochLatest.d.toFixed(1) : '—'}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-slate-100">
+            <span>%K: {stochLatest.k !== null ? stochLatest.k.toFixed(1) : '—'} · %D: {stochLatest.d !== null ? stochLatest.d.toFixed(1) : '—'}</span>
+            <RsiZeroToHundredGauge value={stochLatest.k} />
           </div>
           <p className="text-[11px] text-slate-400 font-sans">{stochZoneText}</p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1.5">
           <div className="text-[11px] font-sans font-semibold text-slate-400">ATR(14) Volatility Level (vs 90d History)</div>
-          <div className="text-sm font-bold text-slate-100">Level: {atrSummary ? atrSummary.level : '—'}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-slate-100">
+            <span>Level: {atrSummary ? atrSummary.level : '—'}</span>
+            {atrSummary && <AtrVolatilityGauge currentAtrPct={atrSummary.currentAtrPct} avgAtrPct90d={atrSummary.avgAtrPct90d} />}
+          </div>
           <p className="text-[11px] text-slate-400 font-sans">
             {atrSummary ? `Current ATR/Price: ${atrSummary.currentAtrPct.toFixed(2)}% vs 90d avg ${atrSummary.avgAtrPct90d.toFixed(2)}% (${atrSummary.ratioTo90d.toFixed(2)}x)` : 'Insufficient kline history'}
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3 space-y-1.5">
           <div className="text-[11px] font-sans font-semibold text-slate-400">Volume Trend (vs 20-Period Average) · {activeInterval}</div>
-          <div className="text-sm font-bold text-slate-100">
-            {volSummary ? `${volSummary.relation.toUpperCase()} 20-SMA (${volSummary.ratioToAvg.toFixed(2)}x)` : '—'}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-slate-100">
+            <span>{volSummary ? `${volSummary.relation.toUpperCase()} 20-SMA (${volSummary.ratioToAvg.toFixed(2)}x)` : '—'}</span>
+            {volSummary && <VolumeTrendGauge ratioToAvg={volSummary.ratioToAvg} />}
           </div>
           <p className="text-[11px] text-slate-400 font-sans">
             {volSummary ? `Current: ${formatCompactVolume(volSummary.currentVolume)} vs 20-period avg ${formatCompactVolume(volSummary.avgVolume20)}` : 'Insufficient kline history'}
@@ -107,10 +118,16 @@ export const MarketConfluencePanel = ({
             <tbody className="divide-y divide-slate-800/60 text-slate-200">
               {confluenceRows.map((row) => (
                 <tr key={row.id} className="hover:bg-slate-900/40">
-                  <td className="py-2 px-2.5 font-semibold text-slate-300">{row.indicator}</td>
-                  <td className="py-2 px-2.5 text-slate-200">{row.state1h}</td>
-                  <td className="py-2 px-2.5 text-slate-200">{row.state4h}</td>
-                  <td className="py-2 px-2.5 text-slate-200">{row.state1d}</td>
+                  <td className="py-2 px-2.5 font-semibold text-slate-300 whitespace-nowrap">{row.indicator}</td>
+                  <td className="py-2 px-2.5 text-slate-200">
+                    <ConfluenceStateVisual indicatorId={row.id} stateLabel={row.state1h} />
+                  </td>
+                  <td className="py-2 px-2.5 text-slate-200">
+                    <ConfluenceStateVisual indicatorId={row.id} stateLabel={row.state4h} />
+                  </td>
+                  <td className="py-2 px-2.5 text-slate-200">
+                    <ConfluenceStateVisual indicatorId={row.id} stateLabel={row.state1d} />
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -165,16 +182,21 @@ export const MarketConfluencePanel = ({
         )}
 
         {activeLookback && (
-          <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3 space-y-2">
+          <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono border-b border-slate-800/80 pb-2 text-slate-300">
               <span>Timestamp: <strong>{activeLookback.isoTime}</strong> (Candle #{activeLookback.index + 1}/{candlesActive.length})</span>
               <span>Close: <strong>{formatUsdPrice(activeLookback.close)}</strong> · Vol: <strong>{formatCompactVolume(activeLookback.volume)}</strong></span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
+            <div className="grid grid-cols-1 xl:grid-cols-2 auto-rows-fr gap-2 text-xs font-mono">
               {activeLookback.states.map((st) => (
-                <div key={st.id} className="flex items-center justify-between gap-2 bg-slate-900/50 border border-slate-800/70 rounded px-2.5 py-1.5">
-                  <span className="text-slate-400">{st.indicator}</span>
-                  <span className="text-slate-200 text-right">{st.stateLabel}</span>
+                <div
+                  key={st.id}
+                  className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center sm:justify-between min-h-[48px] h-full bg-slate-900/50 border border-slate-800/70 rounded px-3 py-2"
+                >
+                  <span className="text-slate-400 font-sans font-medium shrink-0">{st.indicator}</span>
+                  <div className="text-slate-200 sm:text-right flex flex-wrap items-center sm:justify-end gap-1.5">
+                    <ConfluenceStateVisual indicatorId={st.id} stateLabel={st.stateLabel} />
+                  </div>
                 </div>
               ))}
             </div>

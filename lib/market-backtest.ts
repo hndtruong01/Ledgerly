@@ -10,6 +10,9 @@ export interface BacktestConfig {
   rsiOverbought: number
   rsiMaPeriod: number
   rsiHoldingBars: number
+  macdFastPeriod: number
+  macdSlowPeriod: number
+  macdSignalPeriod: number
   divergenceLookback: number
 }
 
@@ -20,6 +23,9 @@ export const DEFAULT_BACKTEST_CONFIG: BacktestConfig = {
   rsiOverbought: 70,
   rsiMaPeriod: 20,
   rsiHoldingBars: 15,
+  macdFastPeriod: 12,
+  macdSlowPeriod: 26,
+  macdSignalPeriod: 9,
   divergenceLookback: 5,
 }
 
@@ -133,8 +139,8 @@ const runRsiMeanReversionTrades = (
   return trades
 }
 
-const runMacdCrossoverTrades = (candles: KlineCandle[]): CompletedTrade[] => {
-  const macd = calculateMACD(candles.map((c) => c.close), 12, 26, 9)
+const runMacdCrossoverTrades = (candles: KlineCandle[], fastP = 12, slowP = 26, sigP = 9): CompletedTrade[] => {
+  const macd = calculateMACD(candles.map((c) => c.close), fastP, slowP, sigP)
   const trades: CompletedTrade[] = []
   let entryIdx: number | null = null
   for (let i = 1; i < candles.length; i++) {
@@ -177,6 +183,9 @@ export const runAllHistoricalBacktests = (
   const shortP = Math.max(2, Math.min(100, config.maShortPeriod))
   const longP = Math.max(shortP + 1, Math.min(180, config.maLongPeriod))
   const holdBars = Math.max(2, Math.min(60, config.rsiHoldingBars))
+  const fastM = Math.max(2, Math.min(50, config.macdFastPeriod ?? 12))
+  const slowM = Math.max(fastM + 1, Math.min(100, config.macdSlowPeriod ?? 26))
+  const sigM = Math.max(2, Math.min(40, config.macdSignalPeriod ?? 9))
   const divLb = Math.max(2, Math.min(25, config.divergenceLookback))
 
   return [
@@ -191,9 +200,9 @@ export const runAllHistoricalBacktests = (
       candles, runRsiMeanReversionTrades(candles, config.rsiOversold, config.rsiOverbought, config.rsiMaPeriod, holdBars)
     ),
     computeMetricsFromTrades(
-      'macd-crossover', 'MACD Crossover (12, 26, 9)',
-      'Enter on bullish MACD line cross above 9-period EMA line; exit on bearish line cross below 9-period EMA line.',
-      candles, runMacdCrossoverTrades(candles)
+      'macd-crossover', `MACD Crossover (${fastM}, ${slowM}, ${sigM})`,
+      `Enter on bullish MACD(${fastM},${slowM}) line cross above ${sigM}-period EMA line; exit on downward cross.`,
+      candles, runMacdCrossoverTrades(candles, fastM, slowM, sigM)
     ),
     computeMetricsFromTrades(
       'rsi-div-with-vol', 'RSI Divergence (with volume confirmation)',

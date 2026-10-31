@@ -1,6 +1,8 @@
 // lib/vanity-batch-affine.ts — Affine secp256k1 point addition with batched modular inversion (Montgomery trick, 256 points/batch) and zero-allocation Keccak-256
 import { secp256k1 } from '@noble/curves/secp256k1'
-import { keccakP } from '@noble/hashes/sha3'
+import { createReusableKeccak256Pub64Hasher, type ReusableKeccak256Pub64Hasher } from '@/lib/vanity-keccak'
+
+export { createReusableKeccak256Pub64Hasher, type ReusableKeccak256Pub64Hasher }
 
 export const BATCH_INVERSION_SIZE = 256
 export const VANITY_RESEED_INTERVAL = 1_000_000
@@ -13,7 +15,6 @@ const ZERO = BigInt(0)
 const ONE = BigInt(1)
 const EIGHT = BigInt(8)
 const SHIFT_32 = BigInt(32)
-const BYTE_MASK = BigInt(0xff)
 const WORD32_MASK = BigInt(0xffffffff)
 
 export interface AffinePoint {
@@ -43,8 +44,7 @@ export const bytesToScalar = (b: Uint8Array): bigint => {
   return n
 }
 
-export const scalarToBytes32 = (scalar: bigint): Uint8Array => {
-  const out = new Uint8Array(32)
+export const scalarToBytes32 = (scalar: bigint, out: Uint8Array = new Uint8Array(32)): Uint8Array => {
   writeFieldElementBytes32(out, 0, scalar)
   return out
 }
@@ -63,39 +63,6 @@ export const writeFieldElementBytes32 = (buf: Uint8Array, offset: number, val: b
     buf[pos + 2] = (w >>> 8) & 0xff
     buf[pos + 3] = w & 0xff
     t >>= SHIFT_32
-  }
-}
-
-/**
- * Reusable zero-allocation 64-byte Keccak-256 sponge hasher using @noble/hashes/sha3 `keccakP`.
- * Avoids allocating a new Keccak class instance, 200-byte state buffer, and 32-byte output Uint8Array per attempt.
- */
-export const createReusableKeccak256Pub64Hasher = (): {
-  hashPub64Into: (pub64: Uint8Array, out32: Uint8Array) => Uint8Array
-  hashPub64View: (pub64: Uint8Array) => Uint8Array
-} => {
-  const stateBytes = new Uint8Array(200)
-  const state32 = new Uint32Array(stateBytes.buffer)
-  const digestView = stateBytes.subarray(0, 32)
-
-  const runPermutation = (pub64: Uint8Array): void => {
-    state32.fill(0)
-    stateBytes.set(pub64, 0)
-    stateBytes[64] = 0x01
-    stateBytes[135] = 0x80
-    keccakP(state32, 24)
-  }
-
-  return {
-    hashPub64Into: (pub64: Uint8Array, out32: Uint8Array): Uint8Array => {
-      runPermutation(pub64)
-      out32.set(digestView)
-      return out32
-    },
-    hashPub64View: (pub64: Uint8Array): Uint8Array => {
-      runPermutation(pub64)
-      return digestView
-    },
   }
 }
 

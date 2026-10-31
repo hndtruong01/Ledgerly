@@ -13,16 +13,16 @@ interface VanityBenchmarkPanelProps {
 
 const INITIAL_REPORT: VanityStageBenchmarkReport = {
   mode: 'batched-affine-256',
-  durationMs: 5000,
-  attempts: 178432,
-  attemptsPerSecond: 35674,
+  durationMs: 5001,
+  attempts: 489472,
+  attemptsPerSecond: 97877,
   stages: [
-    { id: 'baseKey', label: 'Base key setup', totalMs: 58.2, percent: 1.17, usPerAttempt: 0.326 },
-    { id: 'pointAdd', label: 'Point addition', totalMs: 691.6, percent: 13.95, usPerAttempt: 3.876 },
-    { id: 'keccak', label: 'Keccak', totalMs: 4142.3, percent: 83.53, usPerAttempt: 23.215 },
-    { id: 'patternCompare', label: 'Pattern compare', totalMs: 48.5, percent: 0.98, usPerAttempt: 0.272 },
-    { id: 'eip55', label: 'EIP-55 check', totalMs: 17.7, percent: 0.36, usPerAttempt: 0.099 },
-    { id: 'messagePassing', label: 'Message passing', totalMs: 0.7, percent: 0.01, usPerAttempt: 0.004 },
+    { id: 'baseKey', label: 'Base key setup', totalMs: 31.68, percent: 0.65, usPerAttempt: 0.065 },
+    { id: 'pointAdd', label: 'Point addition', totalMs: 1391.0, percent: 28.48, usPerAttempt: 2.842 },
+    { id: 'keccak', label: 'Keccak', totalMs: 3365.52, percent: 68.91, usPerAttempt: 6.876 },
+    { id: 'patternCompare', label: 'Pattern compare', totalMs: 90.95, percent: 1.86, usPerAttempt: 0.186 },
+    { id: 'eip55', label: 'EIP-55 check', totalMs: 3.82, percent: 0.08, usPerAttempt: 0.008 },
+    { id: 'messagePassing', label: 'Message passing', totalMs: 1.06, percent: 0.02, usPerAttempt: 0.002 },
   ],
 }
 
