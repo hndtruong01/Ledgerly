@@ -1,24 +1,33 @@
 // components/vault/activity-lookup-tab.tsx — Address Lookup tab showing balance, contract/EOA type (eth_getCode), first/last tx time, last 25 txs/tokentx, and Add to Wallets
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowRight, CheckCircle2, Clock, Code2, Coins, Plus, Search, Wallet as WalletIcon } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { type AddressLookupReport, inspectAddressOnChain } from '@/lib/activity-rpc'
 import { getEvmRegistryChains } from '@/lib/chains/registry'
-import { ETHERSCAN_V2_FREE_TIER_CHAIN_IDS } from '@/lib/explorer-proxy'
+import { ETHERSCAN_V2_FREE_TIER_CHAIN_IDS, type ExplorerTxItem } from '@/lib/explorer-proxy'
+import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectWallets, useWalletStore } from '@/store/wallets'
+
+type LookupSortCol = 'hash' | 'block' | 'time' | 'from' | 'amount'
+const LOOKUP_SORT_COLS: readonly LookupSortCol[] = ['hash', 'block', 'time', 'from', 'amount']
 
 interface ActivityLookupTabProps {
   initialAddress?: string
   initialChain?: string
   lookupNonce?: number
+  sortParam?: string
+  onSortParamChange?: (next: string) => void
 }
 
 export const ActivityLookupTab = ({
   initialAddress,
   initialChain,
   lookupNonce,
+  sortParam,
+  onSortParamChange,
 }: ActivityLookupTabProps): React.ReactElement => {
   const wallets = useWalletStore(selectWallets)
   const customChains = useWalletStore(selectCustomChains)
@@ -80,6 +89,23 @@ export const ActivityLookupTab = ({
       setAddedMsg(err instanceof Error ? err.message : 'Could not add to Wallets')
     }
   }
+
+  const rawItems = useMemo(() => (report ? (activeSubTab === 'txlist' ? report.transactions : report.tokenTransfers) : []), [report, activeSubTab])
+  const lookupColumns = useMemo<ReadonlyArray<SortableColumnDef<ExplorerTxItem, LookupSortCol>>>(() => [
+    { key: 'hash', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.hash },
+    { key: 'block', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.blockNumber },
+    { key: 'time', kind: 'number', defaultDirection: 'desc', getValue: (tx) => Number(tx.timeStamp) || 0 },
+    { key: 'from', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.from },
+    { key: 'amount', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.formattedValue },
+  ], [])
+  const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, LOOKUP_SORT_COLS, { column: 'time', direction: 'desc' }) : undefined, [sortParam])
+  const { sortedRows: sortedItems, sort: activeSort, toggleSort } = useSortableTable({
+    rows: rawItems,
+    columns: lookupColumns,
+    defaultSort: { column: 'time', direction: 'desc' },
+    externalSort,
+    onSortChange: (next) => onSortParamChange?.(serializeSortParam(next)),
+  })
 
   return (
     <div className="space-y-5">
@@ -169,11 +195,15 @@ export const ActivityLookupTab = ({
               <table className="w-full text-left text-xs font-mono border-collapse">
                 <thead>
                   <tr className="border-b border-slate-800 text-slate-400 bg-slate-950">
-                    <th className="py-2.5 px-3">Tx Hash</th><th className="py-2.5 px-3">Block</th><th className="py-2.5 px-3">Time</th><th className="py-2.5 px-3">From → To</th><th className="py-2.5 px-3 text-right">Amount</th>
+                    <SortableColumnHeader column="hash" label="Tx Hash" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                    <SortableColumnHeader column="block" label="Block" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                    <SortableColumnHeader column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                    <SortableColumnHeader column="from" label="From → To" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                    <SortableColumnHeader column="amount" label="Amount" align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80">
-                  {(activeSubTab === 'txlist' ? report.transactions : report.tokenTransfers).map((tx, idx) => (
+                  {sortedItems.map((tx, idx) => (
                     <tr key={`${tx.hash}-${idx}`} className="hover:bg-slate-900/60">
                       <td className="py-2 px-3 text-sky-400">{tx.hash.slice(0, 10)}…{tx.hash.slice(-6)}</td>
                       <td className="py-2 px-3 text-slate-300">#{tx.blockNumber}</td>
@@ -188,7 +218,7 @@ export const ActivityLookupTab = ({
                       </td>
                     </tr>
                   ))}
-                  {(activeSubTab === 'txlist' ? report.transactions : report.tokenTransfers).length === 0 && (
+                  {sortedItems.length === 0 && (
                     <tr><td colSpan={5} className="py-6 text-center text-slate-500">No {activeSubTab === 'txlist' ? 'transactions' : 'token transfers'} returned for this address window.</td></tr>
                   )}
                 </tbody>

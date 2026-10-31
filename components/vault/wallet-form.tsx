@@ -14,6 +14,7 @@ import { saveWalletsChunkedBulk, type BulkSaveProgress } from '@/lib/bulk-sync-c
 import { CHAIN_COMPATIBILITY_SPECS, deriveFirstAddressForCompat, getChainCompatibility } from '@/lib/chains/compatibility'
 import { checkTonNativeSeedVersion, generateTonMnemonic, type TonMnemonicSchemeOption } from '@/lib/chains/ton'
 import { DEFAULT_DERIVATION_PATH, previewDerivation } from '@/lib/derive'
+import { applySourcePrefixToLabel, parseTagsInput, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { useWalletStore } from '@/store/wallets'
 import type { DerivedWalletPreview, MnemonicWordCount, SupportedChain } from '@/types/wallet'
@@ -27,13 +28,18 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
   const addWallet = useWalletStore((state) => state.addWallet), isUnlocked = useWalletStore((state) => state.isUnlocked)
   const [mode, setMode] = useState<'generate' | 'import'>(initialMode), [wordCount, setWordCount] = useState<MnemonicWordCount>(12)
   const [mnemonic, setMnemonic] = useState<string>(''), [label, setLabel] = useState<string>(''), [chain, setChain] = useState<SupportedChain>('ethereum')
+  const [sourcePrefix, setSourcePrefix] = useState<string>(() => readSourcePrefix(initialMode === 'import' ? 'import' : 'wordlist'))
+  const [tagsInput, setTagsInput] = useState<string>('')
   const [derivationPath, setDerivationPath] = useState<string>(DEFAULT_DERIVATION_PATH), [tonScheme, setTonScheme] = useState<TonMnemonicSchemeOption>('auto')
   const [verifiedNonEvm, setVerifiedNonEvm] = useState<boolean>(false), [isSaving, setIsSaving] = useState<boolean>(false)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [formMessage, setFormMessage] = useState<{ text: string; isError?: boolean } | null>(null)
   const [importKeyOpen, setImportKeyOpen] = useState<boolean>(false), [importKeyMode, setImportKeyMode] = useState<ImportKeyDialogMode>('evm')
   const [watchDialogOpen, setWatchDialogOpen] = useState<boolean>(false), [watchDialogTab, setWatchDialogTab] = useState<'single' | 'bulk'>('single')
 
-  useEffect(() => { setMode(initialMode) }, [initialMode])
+  useEffect(() => {
+    setMode(initialMode)
+    setSourcePrefix(readSourcePrefix(initialMode === 'import' ? 'import' : 'wordlist'))
+  }, [initialMode])
   useEffect(() => { queueMicrotask(() => setMnemonic(generate(12))) }, [])
 
   const normalizedPhrase = normalizeMnemonic(mnemonic), currentWords = getWordCount(normalizedPhrase)
@@ -71,6 +77,7 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
 
   const handleModeSwitch = (nextMode: 'generate' | 'import'): void => {
     setMode(nextMode); setVerifiedNonEvm(false); setFormMessage(null)
+    setSourcePrefix(readSourcePrefix(nextMode === 'import' ? 'import' : 'wordlist'))
     if (nextMode === 'generate' && !isMnemonicValid) setMnemonic(rollPhrase(wordCount))
     else if (nextMode === 'import') setMnemonic('')
   }
@@ -84,19 +91,22 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
     if (!canSave || !derivation.address) {
       setFormMessage({ text: isNonEvm && !verifiedNonEvm ? 'Verify this address in the official wallet before saving.' : (derivation.error ?? 'Valid mnemonic required.'), isError: true }); return
     }
-    const prefix = label.trim().replace(/[-_\s]+$/, '') || (mode === 'import' ? 'Import-Seed' : 'Seed-Vault')
+    const defaultBase = mode === 'import' ? 'Import-Seed' : 'Seed-Vault'
+    const prefix = applySourcePrefixToLabel(label, sourcePrefix, defaultBase).replace(/[-_\s]+$/, '') || defaultBase
+    const parsedTags = parseTagsInput(tagsInput)
     const batchId = createBatchId(), canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1), family = inferChainFamily({ chain })
     setIsSaving(true); setBulkProgress(null)
     try {
       const created = await addWallet({
         label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain, chainFamily: family,
         address: derivation.address, derivationPath: derivation.derivationPath, type: 'seed', seedPhrase: normalizedPhrase,
-        privateKey: compatDetails?.privateKeyExport, secret: normalizedPhrase, skipRemoteSync: true,
+        privateKey: compatDetails?.privateKeyExport, secret: normalizedPhrase,
+        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
       })
       await saveWalletsChunkedBulk([
-        { id: created.id, label: created.label, chain, family, address: derivation.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: normalizedPhrase, derivationPath: derivation.derivationPath },
+        { id: created.id, label: created.label, chain, family, address: derivation.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: normalizedPhrase, derivationPath: derivation.derivationPath, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
       ], setBulkProgress)
-      setLabel(''); setVerifiedNonEvm(false); setMnemonic(mode === 'generate' ? rollPhrase(wordCount) : '')
+      setLabel(''); setTagsInput(''); setVerifiedNonEvm(false); setMnemonic(mode === 'generate' ? rollPhrase(wordCount) : '')
       const msg = `Saved ${canonicalLabel} (${chain.toUpperCase()}) · Encrypted locally.`
       setFormMessage({ text: msg }); onSavedToast?.(msg)
       setTimeout(() => setFormMessage(null), 4000)
@@ -146,10 +156,25 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-5">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
             <div>
-              <label htmlFor="wallet-label" className="block text-xs font-medium text-slate-300 mb-1.5">Wallet Label Prefix</label>
+              <label htmlFor="wallet-source-prefix" className="block text-xs font-medium text-slate-300 mb-1.5" title="Default I- for Import, W- for Generate. Auto-prepended unless cleared.">
+                Source Prefix ({mode === 'import' ? 'I-' : 'W-'})
+              </label>
+              <input
+                id="wallet-source-prefix" type="text" value={sourcePrefix}
+                onChange={(e) => setSourcePrefix(writeSourcePrefix(mode === 'import' ? 'import' : 'wordlist', e.target.value))}
+                placeholder={mode === 'import' ? 'I- (clear to omit)' : 'W- (clear to omit)'}
+                className="w-full px-3 py-2 text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              />
+            </div>
+            <div>
+              <label htmlFor="wallet-label" className="block text-xs font-medium text-slate-300 mb-1.5">Wallet Label</label>
               <input id="wallet-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Treasury" className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
+            </div>
+            <div>
+              <label htmlFor="wallet-tags" className="block text-xs font-medium text-slate-300 mb-1.5">Tags (comma-separated)</label>
+              <input id="wallet-tags" type="text" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="e.g. defi, cold" className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
             </div>
             <div>
               <label htmlFor="wallet-chain" className="block text-xs font-medium text-slate-300 mb-1.5">Target Network</label>

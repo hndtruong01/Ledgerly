@@ -3,11 +3,18 @@
 
 import { useMemo, useState } from 'react'
 import { BookmarkPlus, History, RotateCcw, Trash2 } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
+import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import { MAX_HISTORY_ENTRIES, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { VanityStopReason } from '@/lib/vanity-rules'
 
+type RunHistSortCol = 'time' | 'pattern' | 'workers' | 'attempts' | 'duration' | 'speed' | 'reason' | 'matches'
+const RUN_HIST_SORT_COLS: readonly RunHistSortCol[] = ['time', 'pattern', 'workers', 'attempts', 'duration', 'speed', 'reason', 'matches']
+
 interface VanityHistoryTabProps {
   history: VanityRunHistoryEntry[]
+  sortParam?: string
+  onSortParamChange?: (next: string) => void
   onRerunEntry: (entry: VanityRunHistoryEntry) => void
   onSaveEntryAsPreset: (entry: VanityRunHistoryEntry) => void
   onDeleteEntry: (id: string) => void
@@ -15,7 +22,7 @@ interface VanityHistoryTabProps {
 }
 
 export const VanityHistoryTab = ({
-  history, onRerunEntry, onSaveEntryAsPreset, onDeleteEntry, onClearHistory,
+  history, sortParam, onSortParamChange, onRerunEntry, onSaveEntryAsPreset, onDeleteEntry, onClearHistory,
 }: VanityHistoryTabProps): React.ReactElement => {
   const [reasonFilter, setReasonFilter] = useState<'all' | VanityStopReason>('all')
   const [searchQuery, setSearchQuery] = useState<string>('')
@@ -36,6 +43,26 @@ export const VanityHistoryTab = ({
       return true
     })
   }, [history, reasonFilter, searchQuery])
+
+  const histColumns = useMemo<ReadonlyArray<SortableColumnDef<VanityRunHistoryEntry, RunHistSortCol>>>(() => [
+    { key: 'time', kind: 'date', defaultDirection: 'desc', getValue: (e) => e.timestamp },
+    { key: 'pattern', kind: 'string', defaultDirection: 'asc', getValue: (e) => e.patternSummary },
+    { key: 'workers', kind: 'number', defaultDirection: 'desc', getValue: (e) => e.workerCount },
+    { key: 'attempts', kind: 'number', defaultDirection: 'desc', getValue: (e) => e.attempts },
+    { key: 'duration', kind: 'number', defaultDirection: 'desc', getValue: (e) => e.durationMs },
+    { key: 'speed', kind: 'number', defaultDirection: 'desc', getValue: (e) => e.speed },
+    { key: 'reason', kind: 'string', defaultDirection: 'asc', getValue: (e) => e.stopReason },
+    { key: 'matches', kind: 'number', defaultDirection: 'desc', getValue: (e) => e.matchCount },
+  ], [])
+
+  const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, RUN_HIST_SORT_COLS, { column: 'time', direction: 'desc' }) : undefined, [sortParam])
+  const { sortedRows, sort: activeSort, toggleSort } = useSortableTable({
+    rows: filtered,
+    columns: histColumns,
+    defaultSort: { column: 'time', direction: 'desc' },
+    externalSort,
+    onSortChange: (next) => onSortParamChange?.(serializeSortParam(next)),
+  })
 
   return (
     <section className="p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">
@@ -69,7 +96,7 @@ export const VanityHistoryTab = ({
         <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Filter by pattern or mode…" className="w-60 px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
       </div>
 
-      {filtered.length === 0 ? (
+      {sortedRows.length === 0 ? (
         <div className="p-8 text-center text-xs text-slate-400 border border-dashed border-slate-800 rounded-md">
           No vanity runs recorded matching the current filter.
         </div>
@@ -78,19 +105,19 @@ export const VanityHistoryTab = ({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-800 bg-slate-950 text-slate-400 font-medium">
-                <th className="py-2.5 px-3">Time</th>
-                <th className="py-2.5 px-3">Patterns & Mode</th>
-                <th className="py-2.5 px-3">Workers</th>
-                <th className="py-2.5 px-3">Attempts</th>
-                <th className="py-2.5 px-3">Duration</th>
-                <th className="py-2.5 px-3">Speed</th>
-                <th className="py-2.5 px-3">Stop Reason</th>
-                <th className="py-2.5 px-3">Matches</th>
+                <SortableColumnHeader column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="pattern" label="Patterns & Mode" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="workers" label="Workers" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="attempts" label="Attempts" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="duration" label="Duration" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="speed" label="Speed" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="reason" label="Stop Reason" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="matches" label="Matches" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
                 <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80 font-mono">
-              {filtered.map((entry) => (
+              {sortedRows.map((entry) => (
                 <tr key={entry.id} className="hover:bg-slate-900/70">
                   <td className="py-2.5 px-3 whitespace-nowrap text-slate-300">{new Date(entry.timestamp).toLocaleString()}</td>
                   <td className="py-2.5 px-3">

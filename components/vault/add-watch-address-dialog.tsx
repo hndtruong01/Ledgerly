@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, FileSpreadsheet, Plus, ShieldCheck, X } from 'lucide-react'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { getAllRegistryChains } from '@/lib/chains/registry'
+import { applySourcePrefixToLabel, parseTagsInput, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import { MAX_BULK_WATCH_LINES, parseBulkWatchAddresses, validateWatchEvmAddress } from '@/lib/watch-address-utils'
 import { selectCustomChains, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -22,11 +23,12 @@ export const AddWatchAddressDialog = ({
   const addWatchAddress = useWalletStore((s) => s.addWatchAddress)
 
   const [tab, setTab] = useState<'single' | 'bulk'>(initialTab), [chain, setChain] = useState<string>('ethereum'), [tag, setTag] = useState<string>('Watch')
+  const [sourcePrefix, setSourcePrefix] = useState<string>(() => readSourcePrefix('add')), [tagsInput, setTagsInput] = useState<string>('')
   const [trackOnSave, setTrackOnSave] = useState<boolean>(true), [singleAddress, setSingleAddress] = useState<string>(''), [singleLabel, setSingleLabel] = useState<string>('')
   const [bulkText, setBulkText] = useState<string>(''), [bulkLabelPrefix, setBulkLabelPrefix] = useState<string>('Watch-')
   const [isSaving, setIsSaving] = useState<boolean>(false), [statusMsg, setStatusMsg] = useState<string | null>(null)
 
-  useEffect(() => { if (open) setTab(initialTab) }, [open, initialTab])
+  useEffect(() => { if (open) { setTab(initialTab); setSourcePrefix(readSourcePrefix('add')) } }, [open, initialTab])
 
   const allChains = useMemo(() => getAllRegistryChains(customChains), [customChains])
   const currentTrackedCount = useMemo(() => trackedAddresses.filter((t) => t.tracked).length, [trackedAddresses])
@@ -39,8 +41,13 @@ export const AddWatchAddressDialog = ({
     return set
   }, [wallets, trackedAddresses])
 
+  const effectiveBulkPrefix = useMemo(() => {
+    const base = bulkLabelPrefix.trim() || 'Watch-'
+    return sourcePrefix.trim() ? applySourcePrefixToLabel(base, sourcePrefix, 'Watch-') : base
+  }, [bulkLabelPrefix, sourcePrefix])
+
   const singleValidation = useMemo(() => validateWatchEvmAddress(singleAddress, chain, existingKeysLower), [singleAddress, chain, existingKeysLower])
-  const bulkSummary = useMemo(() => parseBulkWatchAddresses({ rawText: bulkText, defaultChain: chain, defaultLabelPrefix: bulkLabelPrefix, defaultTag: tag, existingKeysLower }), [bulkText, chain, bulkLabelPrefix, tag, existingKeysLower])
+  const bulkSummary = useMemo(() => parseBulkWatchAddresses({ rawText: bulkText, defaultChain: chain, defaultLabelPrefix: effectiveBulkPrefix, defaultTag: tag, existingKeysLower }), [bulkText, chain, effectiveBulkPrefix, tag, existingKeysLower])
 
   if (!open) return null
 
@@ -58,10 +65,13 @@ export const AddWatchAddressDialog = ({
     setIsSaving(true); setStatusMsg(null)
     try {
       const canTrack = trackOnSave && currentTrackedCount < MAX_WATCHLIST_WALLETS
-      const savedLabel = singleLabel.trim() || `Watch ${singleValidation.normalizedAddress.slice(0, 6)}`
+      const fallbackBase = `Watch ${singleValidation.normalizedAddress.slice(0, 6)}`
+      const savedLabel = applySourcePrefixToLabel(singleLabel, sourcePrefix, fallbackBase)
+      const parsedTags = parseTagsInput(tagsInput)
       await addWatchAddress({
         address: singleValidation.normalizedAddress, label: savedLabel, chain, chainFamily: singleValidation.chainFamily,
-        ...(singleValidation.addressType ? { addressType: singleValidation.addressType } : {}), batchTag: tag, track: canTrack,
+        ...(singleValidation.addressType ? { addressType: singleValidation.addressType } : {}),
+        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), batchTag: tag, track: canTrack,
       })
       setSingleAddress(''); setSingleLabel(''); setStatusMsg('Watch-only address saved and synced to /api/addresses.')
       onSavedToast?.(`Saved watch address ${savedLabel} (${chain.toUpperCase()})`)
@@ -75,12 +85,15 @@ export const AddWatchAddressDialog = ({
     setIsSaving(true); setStatusMsg(null)
     try {
       let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - currentTrackedCount)
+      const parsedTags = parseTagsInput(tagsInput)
       for (const row of validRows) {
         const shouldTrack = trackOnSave && slotsLeft > 0
         if (shouldTrack) slotsLeft -= 1
+        const rowLabel = applySourcePrefixToLabel(row.label, sourcePrefix, row.label)
         await addWatchAddress({
-          address: row.normalizedAddress!, label: row.label, chain: row.chain, chainFamily: row.chainFamily,
-          ...(row.addressType ? { addressType: row.addressType } : {}), batchTag: row.tag, track: shouldTrack,
+          address: row.normalizedAddress!, label: rowLabel, chain: row.chain, chainFamily: row.chainFamily,
+          ...(row.addressType ? { addressType: row.addressType } : {}),
+          ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), batchTag: row.tag, track: shouldTrack,
         })
       }
       setBulkText(''); setStatusMsg(`Imported ${validRows.length} watch-only address${validRows.length === 1 ? '' : 'es'}.`)
@@ -113,16 +126,24 @@ export const AddWatchAddressDialog = ({
             </label>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">Chain</label>
-              <select value={chain} onChange={(e) => setChain(e.target.value)} className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
+              <select value={chain} onChange={(e) => setChain(e.target.value)} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
                 {allChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
               </select>
             </div>
             <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1" title="Default A- for Add/Watch. Auto-prepended unless cleared.">Source Prefix (A-)</label>
+              <input type="text" value={sourcePrefix} onChange={(e) => setSourcePrefix(writeSourcePrefix('add', e.target.value))} placeholder="A- (clear to omit)" className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
+            </div>
+            <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">Batch Tag</label>
-              <input type="text" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="e.g. Watch, Treasury, Cold-BTC" className="w-full px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
+              <input type="text" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="e.g. Watch, Treasury" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Tags (comma-separated)</label>
+              <input type="text" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="e.g. cold, multisig" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
           </div>
 

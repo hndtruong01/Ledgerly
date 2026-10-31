@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertCircle, Bot, CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { ActivityCapabilityBadges } from '@/components/vault/activity-capability-badges'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
@@ -10,17 +11,25 @@ import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { fetchAccountTransactions, type HistoryTransactionItem } from '@/lib/activity-history'
 import { getAllRegistryChains } from '@/lib/chains/registry'
+import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import { selectCustomChains, selectRpcUrls, selectWallets, useWalletStore } from '@/store/wallets'
+
+type HistorySortCol = 'time' | 'hash' | 'from' | 'to' | 'value'
+const HISTORY_SORT_COLS: readonly HistorySortCol[] = ['time', 'hash', 'from', 'to', 'value']
 
 interface ActivityHistoryTabProps {
   initialAddress?: string
   initialChain?: string
+  sortParam?: string
+  onSortParamChange?: (next: string) => void
   onAddressChainChange?: (address: string, chain: string) => void
 }
 
 export const ActivityHistoryTab = ({
   initialAddress,
   initialChain,
+  sortParam,
+  onSortParamChange,
   onAddressChainChange,
 }: ActivityHistoryTabProps = {}): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), customChains = useWalletStore(selectCustomChains), rpcUrls = useWalletStore(selectRpcUrls)
@@ -72,11 +81,28 @@ export const ActivityHistoryTab = ({
     })
   }, [historyTxs, typeFilter, selectedChain, typeTick])
 
+  const historyColumns = useMemo<ReadonlyArray<SortableColumnDef<HistoryTransactionItem, HistorySortCol>>>(() => [
+    { key: 'time', kind: 'number', defaultDirection: 'desc', getValue: (tx) => Number(tx.timeStamp) || Number(tx.blockNumber) || 0 },
+    { key: 'hash', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.hash },
+    { key: 'from', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.from },
+    { key: 'to', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.to ?? '' },
+    { key: 'value', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.formattedValue },
+  ], [])
+
+  const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, HISTORY_SORT_COLS, { column: 'time', direction: 'desc' }) : undefined, [sortParam])
+  const { sortedRows: sortedTxs, sort: activeSort, toggleSort } = useSortableTable({
+    rows: visibleTxs,
+    columns: historyColumns,
+    defaultSort: { column: 'time', direction: 'desc' },
+    externalSort,
+    onSortChange: (next) => onSortParamChange?.(serializeSortParam(next)),
+  })
+
   const handleCheckVisibleTypes = async (): Promise<void> => {
-    if (checkingTypes || visibleTxs.length === 0) return
+    if (checkingTypes || sortedTxs.length === 0) return
     setCheckingTypes(true)
     try {
-      const addrs = visibleTxs.slice(0, 25).flatMap((tx) => [tx.from, ...(tx.to ? [tx.to] : [])])
+      const addrs = sortedTxs.slice(0, 25).flatMap((tx) => [tx.from, ...(tx.to ? [tx.to] : [])])
       await classifyBatch(addrs, selectedChain, { max: 25, userRpcMap: rpcUrls })
     } finally { setCheckingTypes(false) }
   }
@@ -143,7 +169,7 @@ export const ActivityHistoryTab = ({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <button type="button" onClick={() => void handleCheckVisibleTypes()} disabled={checkingTypes || visibleTxs.length === 0} title="Batch classify visible addresses (max 25 per click)" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50">
+          <button type="button" onClick={() => void handleCheckVisibleTypes()} disabled={checkingTypes || sortedTxs.length === 0} title="Batch classify visible addresses (max 25 per click)" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50">
             {checkingTypes ? <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" /> : <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />}
             <span>Check visible types (max 25)</span>
           </button>
@@ -170,21 +196,21 @@ export const ActivityHistoryTab = ({
         <table className="w-full text-left border-collapse min-w-[700px]">
           <thead>
             <tr className="border-b border-slate-800 text-[11px] font-semibold text-slate-400 bg-slate-900/80">
-              <th className="py-2.5 px-2">Block</th>
-              <th className="py-2.5 px-2">Tx Hash</th>
-              <th className="py-2.5 px-2">From</th>
-              <th className="py-2.5 px-2">To</th>
-              <th className="py-2.5 px-2 text-right">Value ({chainEntry.symbol})</th>
+              <SortableColumnHeader column="time" label="Block / Age" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="hash" label="Tx Hash" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="from" label="From" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="to" label="To" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="value" label={`Value (${chainEntry.symbol})`} align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
               <th className="py-2.5 px-2 text-center">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">
             {loading ? (
               <tr><td colSpan={6} className="py-8 text-center text-slate-400"><Loader2 className="w-5 h-5 animate-spin mx-auto mb-2 text-sky-400" />Loading history...</td></tr>
-            ) : visibleTxs.length === 0 ? (
+            ) : sortedTxs.length === 0 ? (
               <tr><td colSpan={6} className="py-8 text-center text-slate-400">No transactions match current filters.</td></tr>
             ) : (
-              visibleTxs.map((tx) => (
+              sortedTxs.map((tx) => (
                 <tr key={tx.hash} className="hover:bg-slate-900/60 transition-colors">
                   <td className="py-2 px-2 text-xs font-mono text-slate-400">{tx.blockNumber}</td>
                   <td className="py-2 px-2 text-xs font-mono">

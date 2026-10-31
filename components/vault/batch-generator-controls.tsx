@@ -193,10 +193,12 @@ export const BatchGeneratorControls = ({
         </div>
 
         <div className="lg:col-span-2">
-          <label className="block text-xs font-medium text-slate-300 mb-1.5">Label Prefix</label>
+          <label className="block text-xs font-medium text-slate-300 mb-1.5" title="Default W- for Wordlist. Auto-prepended to wallet labels unless cleared.">
+            Source Prefix (W-)
+          </label>
           <input
             type="text" disabled={isRunning} value={labelPrefix}
-            onChange={(e) => setLabelPrefix(e.target.value)} placeholder="Batch-Wallet-"
+            onChange={(e) => setLabelPrefix(e.target.value)} placeholder="W- (clear to omit)"
             className="w-full h-10 sm:h-9 px-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500 disabled:opacity-50"
           />
         </div>

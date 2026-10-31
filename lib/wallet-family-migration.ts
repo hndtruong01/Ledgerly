@@ -132,6 +132,7 @@ export const mergeChainTypesMaps = (
 export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; counts: MigrationResultCounts } => {
   const map = new Map<string, Wallet>()
   let mergedDuplicatesCount = 0
+  const fallbackNow = new Date().toISOString()
 
   for (const w of wallets) {
     const family = w.chainFamily ?? inferChainFamily(w)
@@ -139,6 +140,8 @@ export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; count
     const key = getFamilyAddressKey(family, w.address)
     const existing = map.get(key)
     const cleanedChains = sanitizeLegacyAutoExpandedChains(w.chains, normChain, w.balances, w.chainTypes)
+    const wCreated = w.createdAt && w.createdAt.trim() ? w.createdAt : fallbackNow
+    const wUpdated = w.updatedAt && w.updatedAt.trim() ? w.updatedAt : wCreated
 
     if (!existing) {
       const balances = mergeBalancesMaps(w.balances, undefined, w.balance, normChain)
@@ -148,6 +151,8 @@ export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; count
         : [normChain]
       map.set(key, {
         ...w,
+        createdAt: wCreated,
+        updatedAt: wUpdated,
         chainFamily: family,
         chain: normChain,
         chains,
@@ -165,10 +170,14 @@ export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; count
       ])
       const mergedNotes = mergeNotes(existing.notes, w.notes)
       const mergedTags = mergeTags(existing.tags, w.tags)
+      const earliestCreated = existing.createdAt <= wCreated ? existing.createdAt : wCreated
+      const latestUpdated = (existing.updatedAt ?? existing.createdAt) >= wUpdated ? (existing.updatedAt ?? existing.createdAt) : wUpdated
 
       map.set(key, {
         ...existing,
         label: existing.label || w.label,
+        createdAt: earliestCreated,
+        updatedAt: latestUpdated,
         chains: mergedChains,
         balances: mergedBalances,
         ...(mergedNotes ? { notes: mergedNotes } : {}),
@@ -192,6 +201,7 @@ export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; count
 export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged: TrackedAddress[]; counts: MigrationResultCounts } => {
   const map = new Map<string, TrackedAddress>()
   let mergedDuplicatesCount = 0
+  const fallbackNow = new Date().toISOString()
 
   for (const t of tracked) {
     const family = t.chainFamily ?? inferChainFamily(t)
@@ -199,6 +209,8 @@ export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged
     const key = getFamilyAddressKey(family, t.address)
     const existing = map.get(key)
     const cleanedChains = sanitizeLegacyAutoExpandedChains(t.chains, normChain, t.balances, t.chainTypes)
+    const tCreated = t.createdAt && t.createdAt.trim() ? t.createdAt : fallbackNow
+    const tUpdated = t.updatedAt && t.updatedAt.trim() ? t.updatedAt : tCreated
 
     if (!existing) {
       const balances = mergeBalancesMaps(t.balances, undefined, t.balance, normChain)
@@ -208,6 +220,8 @@ export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged
         : [normChain]
       map.set(key, {
         ...t,
+        createdAt: tCreated,
+        updatedAt: tUpdated,
         chainFamily: family,
         chain: normChain,
         chains,
@@ -225,10 +239,14 @@ export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged
       ])
       const mergedNotes = mergeNotes(existing.note, t.note)
       const mergedTags = mergeTags(existing.tags, t.tags)
+      const earliestCreated = existing.createdAt <= tCreated ? existing.createdAt : tCreated
+      const latestUpdated = (existing.updatedAt ?? existing.createdAt) >= tUpdated ? (existing.updatedAt ?? existing.createdAt) : tUpdated
 
       map.set(key, {
         ...existing,
         label: existing.label || t.label,
+        createdAt: earliestCreated,
+        updatedAt: latestUpdated,
         chains: mergedChains,
         balances: mergedBalances,
         tracked: existing.tracked || t.tracked,

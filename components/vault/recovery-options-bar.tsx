@@ -17,6 +17,7 @@ interface RecoveryOptionsBarProps {
   selectedPresetIds: DerivationPresetId[]; onChangeSelectedPresetIds: (ids: DerivationPresetId[]) => void
   indexFrom: number; indexTo: number; onChangeIndexRange: (from: number, to: number) => void
   passphrase: string; onChangePassphrase: (val: string) => void
+  sourcePrefix: string; onChangeSourcePrefix: (val: string) => void
   activeSampleId: RecoverySampleId | null; onSelectSample: (sampleId: RecoverySampleId) => void
   disabled: boolean
 }
@@ -25,7 +26,7 @@ export const RecoveryOptionsBar = ({
   wordCount, onChangeWordCount, targetAddress, onChangeTargetAddress,
   mode, onChangeMode, wrongWordPosition, onChangeWrongWordPosition,
   selectedPresetIds, onChangeSelectedPresetIds, indexFrom, indexTo, onChangeIndexRange,
-  passphrase, onChangePassphrase, activeSampleId, onSelectSample, disabled,
+  passphrase, onChangePassphrase, sourcePrefix, onChangeSourcePrefix, activeSampleId, onSelectSample, disabled,
 }: RecoveryOptionsBarProps): React.ReactElement => {
   const [showPassphrase, setShowPassphrase] = useState<boolean>(false)
   const maxIdx = mode === 'word-pool' ? 5 : 20
@@ -41,19 +42,28 @@ export const RecoveryOptionsBar = ({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-800/80">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label htmlFor="recovery-sample-select" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300">
-            <FlaskConical className="w-3.5 h-3.5 text-sky-400" />
-            <span>Load sample</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <label htmlFor="recovery-sample-select" className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-300">
+              <FlaskConical className="w-3.5 h-3.5 text-sky-400" />
+              <span>Load sample</span>
+            </label>
+            <select
+              id="recovery-sample-select" aria-label="Load sample" disabled={disabled} value={activeSampleId ?? ''}
+              onChange={(e) => { if (e.target.value) onSelectSample(e.target.value as RecoverySampleId) }}
+              className="px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+            >
+              <option value="">Load sample...</option>
+              {RECOVERY_SAMPLE_FIXTURES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+          </div>
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-300" title="Default R- for Recover. Auto-prepended to saved wallet labels unless cleared.">
+            <span className="text-slate-400">Source Prefix (R-):</span>
+            <input
+              type="text" disabled={disabled} value={sourcePrefix} onChange={(e) => onChangeSourcePrefix(e.target.value)}
+              placeholder="R- (clear to omit)" className="w-24 px-2 py-1 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+            />
           </label>
-          <select
-            id="recovery-sample-select" aria-label="Load sample" disabled={disabled} value={activeSampleId ?? ''}
-            onChange={(e) => { if (e.target.value) onSelectSample(e.target.value as RecoverySampleId) }}
-            className="px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
-          >
-            <option value="">Load sample...</option>
-            {RECOVERY_SAMPLE_FIXTURES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
         </div>
 
         {activeSampleId && (

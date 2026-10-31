@@ -9,6 +9,7 @@ import { addressFromPrivateKeyBytes, BITCOIN_ADDRESS_TYPE_LABELS, type BitcoinAd
 import { saveWalletsChunkedBulk, type BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
 import { deriveAddressFromPrivateKey, isValidSecp256k1Scalar } from '@/lib/secp256k1-key'
+import { applySourcePrefixToLabel, parseTagsInput, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import { selectCustomChains, selectWallets, useWalletStore } from '@/store/wallets'
 
 export type ImportKeyDialogMode = 'evm' | 'wif'
@@ -33,7 +34,9 @@ export const ImportPrivateKeyDialog = ({
   const [mode, setMode] = useState<ImportKeyDialogMode>(initialMode)
   const [privateKeyInput, setPrivateKeyInput] = useState<string>('')
   const [showKey, setShowKey] = useState<boolean>(false)
+  const [sourcePrefix, setSourcePrefix] = useState<string>(() => readSourcePrefix('import'))
   const [label, setLabel] = useState<string>('')
+  const [tagsInput, setTagsInput] = useState<string>('')
   const [batchTag, setBatchTag] = useState<string>('Import-Key')
   const [chain, setChain] = useState<string>('ethereum')
   const [btcAddressType, setBtcAddressType] = useState<BitcoinAddressType>('p2wpkh')
@@ -44,6 +47,7 @@ export const ImportPrivateKeyDialog = ({
   useEffect(() => {
     if (open) {
       setMode(initialMode)
+      setSourcePrefix(readSourcePrefix('import'))
       setBatchTag(initialMode === 'wif' ? 'Import-WIF' : 'Import-Key')
     }
   }, [open, initialMode])
@@ -91,7 +95,7 @@ export const ImportPrivateKeyDialog = ({
   if (!open) return null
 
   const handleClose = (): void => {
-    setPrivateKeyInput(''); setShowKey(false); setLabel(''); setFeedback(null); setBulkProgress(null); onClose()
+    setPrivateKeyInput(''); setShowKey(false); setLabel(''); setTagsInput(''); setFeedback(null); setBulkProgress(null); onClose()
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
@@ -103,7 +107,9 @@ export const ImportPrivateKeyDialog = ({
     setIsSaving(true); setFeedback(null); setBulkProgress(null)
     try {
       const defaultTag = mode === 'wif' ? 'Import-WIF' : 'Import-Key'
-      const prefix = (label.trim() || batchTag.trim() || defaultTag).replace(/[-_\s]+$/, '')
+      const rawBase = label.trim() || batchTag.trim() || defaultTag
+      const prefix = applySourcePrefixToLabel(rawBase, sourcePrefix, defaultTag).replace(/[-_\s]+$/, '') || defaultTag
+      const parsedTags = parseTagsInput(tagsInput)
       const batchId = createBatchId()
       const canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1)
       if (mode === 'wif') {
@@ -111,22 +117,24 @@ export const ImportPrivateKeyDialog = ({
           label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix,
           chain: 'bitcoin', chainFamily: 'bitcoin', addressType: btcAddressType,
           address: validation.derivedAddress, derivationPath: `wif/${btcAddressType}`,
-          type: 'key', wif: validation.canonicalSecret, skipRemoteSync: true,
+          type: 'key', wif: validation.canonicalSecret,
+          ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
         })
         await saveWalletsChunkedBulk([
-          { id: created.id, label: created.label, chain: 'bitcoin', family: 'bitcoin', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'wif', secret: validation.canonicalSecret, addressType: btcAddressType, derivationPath: `wif/${btcAddressType}` },
+          { id: created.id, label: created.label, chain: 'bitcoin', family: 'bitcoin', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'wif', secret: validation.canonicalSecret, addressType: btcAddressType, derivationPath: `wif/${btcAddressType}`, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
         ], setBulkProgress)
       } else {
         const created = await addWallet({
           label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain,
           chainFamily: 'evm', address: validation.derivedAddress, derivationPath: 'key/secp256k1', type: 'key',
-          privateKey: validation.canonicalSecret, skipRemoteSync: true,
+          privateKey: validation.canonicalSecret,
+          ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
         })
         await saveWalletsChunkedBulk([
-          { id: created.id, label: created.label, chain, family: 'evm', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'key', secret: validation.canonicalSecret, derivationPath: 'key/secp256k1' },
+          { id: created.id, label: created.label, chain, family: 'evm', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'key', secret: validation.canonicalSecret, derivationPath: 'key/secp256k1', ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
         ], setBulkProgress)
       }
-      setPrivateKeyInput(''); setShowKey(false); setLabel('')
+      setPrivateKeyInput(''); setShowKey(false); setLabel(''); setTagsInput('')
       setFeedback({ type: 'ok', text: `Saved ${canonicalLabel} (${validation.derivedAddress.slice(0, 10)}…) via bulk sync.` })
     } catch (err: unknown) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : 'Failed to import key' })
@@ -189,11 +197,18 @@ export const ImportPrivateKeyDialog = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label htmlFor="pk-label" className="block text-xs font-medium text-slate-300 mb-1">Label Prefix</label>
+              <label htmlFor="pk-source-prefix" className="block text-xs font-medium text-slate-300 mb-1" title="Default I- for Import. Auto-prepended unless cleared.">Source Prefix (I-)</label>
+              <input id="pk-source-prefix" type="text" value={sourcePrefix} onChange={(e) => setSourcePrefix(writeSourcePrefix('import', e.target.value))} placeholder="I- (clear to omit)" className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
+            </div>
+            <div>
+              <label htmlFor="pk-label" className="block text-xs font-medium text-slate-300 mb-1">Wallet Label</label>
               <input id="pk-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={mode === 'wif' ? 'e.g. BTC-Cold' : 'e.g. Deployer'} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               {mode === 'wif' ? (
                 <>
@@ -214,6 +229,10 @@ export const ImportPrivateKeyDialog = ({
             <div>
               <label htmlFor="pk-batch" className="block text-xs font-medium text-slate-300 mb-1">Batch Tag</label>
               <input id="pk-batch" type="text" value={batchTag} onChange={(e) => setBatchTag(e.target.value)} placeholder={mode === 'wif' ? 'Import-WIF' : 'Import-Key'} className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
+            </div>
+            <div>
+              <label htmlFor="pk-tags" className="block text-xs font-medium text-slate-300 mb-1">Tags (comma-separated)</label>
+              <input id="pk-tags" type="text" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="e.g. hot, hardware" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
           </div>
 

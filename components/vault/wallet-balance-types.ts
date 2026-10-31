@@ -2,6 +2,8 @@
 import { getCachedAddressClassification, matchesAddressTypeFilter } from '@/lib/address-type'
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
 import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
+import { compareAddressesHex, compareDates, compareNumbers, compareStrings, parseSortParam, type SortState } from '@/lib/sortable-table'
+import type { WalletsUrlState } from '@/lib/url-state/schemas'
 import { inferBitcoinAddressType, inferChainFamily, migrateWalletChainSlug, pickNewerBalanceSnapshot } from '@/lib/wallet-store-helpers'
 import { getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
 import type { ChainConfig, ChainFamily, PersistedBalanceSnapshot, RowBalanceState, SecretStorageState, ShortBalanceStatus, TrackedAddress, UnifiedWalletRow, Wallet } from '@/types/wallet'
@@ -11,9 +13,48 @@ export { fetchAddressBalanceQueued, hasPositiveBalance }
 export type { RowBalanceState, ShortBalanceStatus, UnifiedWalletRow }
 
 export type BalanceFilterStatus = 'all' | 'funded' | 'zero' | 'empty' | 'not-checked' | 'unchecked' | 'errors' | 'tracked'
-export type BalanceSortField = 'default' | 'newest' | 'oldest' | 'label' | 'balance' | 'eth_desc' | 'eth_asc' | 'usdt_desc' | 'usdc_desc'
+export type WalletSortColumn = 'createdAt' | 'label' | 'chain' | 'batch' | 'address' | 'balance' | 'secret'
+export type BalanceSortField = WalletsUrlState['sort']
 export type WalletTypeFilter = 'all' | 'seed' | 'key' | 'watch' | 'eoa' | 'contract' | 'btc-address' | 'unknown'
 export type SecretStateFilter = 'all' | SecretStorageState
+
+export const WALLET_SORT_COLUMNS: readonly WalletSortColumn[] = ['createdAt', 'label', 'chain', 'batch', 'address', 'balance', 'secret']
+
+const WALLET_LEGACY_SORT_ALIASES: Readonly<Record<string, SortState<WalletSortColumn>>> = {
+  newest: { column: 'createdAt', direction: 'desc' },
+  default: { column: 'createdAt', direction: 'desc' },
+  oldest: { column: 'createdAt', direction: 'asc' },
+  label: { column: 'label', direction: 'asc' },
+  balance: { column: 'balance', direction: 'desc' },
+  eth_desc: { column: 'balance', direction: 'desc' },
+  eth_asc: { column: 'balance', direction: 'asc' },
+  usdt_desc: { column: 'balance', direction: 'desc' },
+  usdc_desc: { column: 'balance', direction: 'desc' },
+}
+
+export const resolveWalletSortState = (sortBy: BalanceSortField): SortState<WalletSortColumn> =>
+  parseSortParam(sortBy, WALLET_SORT_COLUMNS, { column: 'createdAt', direction: 'desc' }, WALLET_LEGACY_SORT_ALIASES)
+
+export const walletSortStateToParam = (state: SortState<WalletSortColumn>): BalanceSortField => {
+  const key = `${state.column}:${state.direction}`
+  switch (key) {
+    case 'createdAt:desc': return 'createdAt:desc'
+    case 'createdAt:asc': return 'createdAt:asc'
+    case 'label:asc': return 'label:asc'
+    case 'label:desc': return 'label:desc'
+    case 'chain:asc': return 'chain:asc'
+    case 'chain:desc': return 'chain:desc'
+    case 'batch:asc': return 'batch:asc'
+    case 'batch:desc': return 'batch:desc'
+    case 'address:asc': return 'address:asc'
+    case 'address:desc': return 'address:desc'
+    case 'balance:desc': return 'balance:desc'
+    case 'balance:asc': return 'balance:asc'
+    case 'secret:asc': return 'secret:asc'
+    case 'secret:desc': return 'secret:desc'
+    default: return 'createdAt:desc'
+  }
+}
 
 export const persistedSnapshotToRowBalance = (snap: PersistedBalanceSnapshot, chainSlug?: string): RowBalanceState => {
   const eth = typeof snap.eth === 'string' ? snap.eth : snap.eth.formatted, usdt = typeof snap.usdt === 'string' ? snap.usdt : snap.usdt.formatted, usdc = typeof snap.usdc === 'string' ? snap.usdc : snap.usdc.formatted
@@ -198,15 +239,19 @@ export const filterAndSortWalletRows = (params: {
     if (normStatus !== 'all' && classifyWalletBalance(resolvedBalances[row.rowKey], row.chainFamily, row.chain, customChains).filterCategory !== normStatus) return false
     return true
   })
-  if (sortBy === 'default' || sortBy === 'newest') return list
+  const sortState = resolveWalletSortState(sortBy)
+  const dir = sortState.direction === 'asc' ? 1 : -1
   return [...list].sort((a, b) => {
-    if (sortBy === 'oldest') return a.createdAt.localeCompare(b.createdAt)
-    if (sortBy === 'label') return a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
     const ba = resolvedBalances[a.rowKey], bb = resolvedBalances[b.rowKey]
-    if (sortBy === 'balance' || sortBy === 'eth_desc') return (parseFloat(bb?.eth || '0') || 0) - (parseFloat(ba?.eth || '0') || 0)
-    if (sortBy === 'eth_asc') return (parseFloat(ba?.eth || '0') || 0) - (parseFloat(bb?.eth || '0') || 0)
-    if (sortBy === 'usdt_desc') return (parseFloat(bb?.usdt || '0') || 0) - (parseFloat(ba?.usdt || '0') || 0)
-    if (sortBy === 'usdc_desc') return (parseFloat(bb?.usdc || '0') || 0) - (parseFloat(ba?.usdc || '0') || 0)
+    if (sortBy === 'usdt_desc') return compareNumbers(bb?.usdt ?? '0', ba?.usdt ?? '0')
+    if (sortBy === 'usdc_desc') return compareNumbers(bb?.usdc ?? '0', ba?.usdc ?? '0')
+    if (sortState.column === 'createdAt') return compareDates(a.createdAt, b.createdAt) * dir
+    if (sortState.column === 'label') return compareStrings(a.label, b.label) * dir
+    if (sortState.column === 'chain') return compareStrings(a.chain, b.chain) * dir
+    if (sortState.column === 'batch') return compareStrings(a.batchTag, b.batchTag) * dir
+    if (sortState.column === 'address') return compareAddressesHex(a.address, b.address) * dir
+    if (sortState.column === 'balance') return compareNumbers(ba?.eth ?? '0', bb?.eth ?? '0') * dir
+    if (sortState.column === 'secret') return compareStrings(a.secretState, b.secretState) * dir
     return 0
   })
 }

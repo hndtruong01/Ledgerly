@@ -29,6 +29,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const addressLower = family === 'evm' ? parsed.data.address.trim().toLowerCase() : parsed.data.address.trim()
     const duplicate = await col.findOne({ $or: [{ id: parsed.data.id?.trim() }, { chainFamily: family, addressLower }, { chain: chainClean, addressLower }] })
 
+    const nowIso = new Date().toISOString()
+
     if (duplicate) {
       const mergedChains = mergeChainsList(duplicate.chains, parsed.data.chains, chainClean)
       const mergedBalances = mergeBalancesMaps(duplicate.balances, parsed.data.balances, duplicate.balance, duplicate.chain, parsed.data.balance, chainClean)
@@ -41,6 +43,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         chains: mergedChains,
         chainFamily: family,
         balances: mergedBalances,
+        updatedAt: nowIso,
         ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),
         ...(mergedTags.length ? { tags: mergedTags } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
@@ -56,7 +59,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const doc: WalletAddressDocument = {
       id: parsed.data.id ?? crypto.randomUUID(), label: parsed.data.label.trim(), chain: chainClean,
       chains: initialChains, chainFamily: family, address: parsed.data.address.trim(), addressLower,
-      ...(parsed.data.type ? { type: parsed.data.type } : {}), tracked: parsed.data.tracked, createdAt: new Date().toISOString(),
+      ...(parsed.data.type ? { type: parsed.data.type } : {}), tracked: parsed.data.tracked, createdAt: nowIso, updatedAt: nowIso,
       ...(parsed.data.tags ? { tags: mergeTags([], parsed.data.tags) } : {}),
       ...(parsed.data.note ? { note: parsed.data.note.trim() } : {}),
       ...(parsed.data.contractType ? { contractType: parsed.data.contractType } : {}),
@@ -84,6 +87,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     const addressTrimmed = parsed.data.address?.trim()
     const family = parsed.data.chainFamily ?? (addressTrimmed ? inferChainFamily({ chain: chainClean, address: addressTrimmed }) : 'evm')
     const addressLower = addressTrimmed ? (family === 'evm' ? addressTrimmed.toLowerCase() : addressTrimmed) : undefined
+    const nowIso = new Date().toISOString()
 
     let existing = parsed.data.id ? await col.findOne({ id: parsed.data.id.trim() }) : null
     if (!existing && addressLower) existing = await col.findOne({ $or: [{ chainFamily: family, addressLower }, { chain: chainClean, addressLower }] })
@@ -94,7 +98,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       const newDoc: WalletAddressDocument = {
         id: parsed.data.id?.trim() || crypto.randomUUID(), label: parsed.data.label?.trim() || `Wallet ${addressTrimmed.slice(0, 6)}`,
         chain: chainClean, chains: initialChains, chainFamily: family, address: addressTrimmed, addressLower,
-        ...(parsed.data.type ? { type: parsed.data.type } : {}), tracked: parsed.data.tracked ?? false, createdAt: new Date().toISOString(),
+        ...(parsed.data.type ? { type: parsed.data.type } : {}), tracked: parsed.data.tracked ?? false, createdAt: nowIso, updatedAt: nowIso,
         ...(parsed.data.tags ? { tags: mergeTags([], parsed.data.tags) } : {}),
         ...(parsed.data.note ? { note: parsed.data.note.trim() } : {}),
         ...(parsed.data.contractType ? { contractType: parsed.data.contractType } : {}),
@@ -110,14 +114,18 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     const mergedChains = mergeChainsList(existing.chains, parsed.data.chains, chainClean)
     const mergedBalances = mergeBalancesMaps(existing.balances, parsed.data.balances, existing.balance, existing.chain, parsed.data.balance, chainClean)
     const mergedChainTypes = mergeChainTypesMaps(existing.chainTypes, parsed.data.chainTypes)
+    const resolvedTags = parsed.data.tags !== undefined
+      ? (parsed.data.replaceTags ? mergeTags([], parsed.data.tags) : mergeTags(existing.tags, parsed.data.tags))
+      : undefined
     const updateFields: Partial<WalletAddressDocument> = {
       chains: mergedChains,
       chainFamily: family,
       balances: mergedBalances,
+      updatedAt: nowIso,
       ...(parsed.data.label !== undefined ? { label: parsed.data.label.trim() } : {}),
       ...(parsed.data.type !== undefined ? { type: parsed.data.type } : {}),
       ...(parsed.data.tracked !== undefined ? { tracked: parsed.data.tracked } : {}),
-      ...(parsed.data.tags !== undefined ? { tags: mergeTags(existing.tags, parsed.data.tags) } : {}),
+      ...(resolvedTags !== undefined ? { tags: resolvedTags } : {}),
       ...(parsed.data.note !== undefined ? { note: parsed.data.note.trim() } : {}),
       ...(parsed.data.contractType !== undefined ? { contractType: parsed.data.contractType } : {}),
       ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),

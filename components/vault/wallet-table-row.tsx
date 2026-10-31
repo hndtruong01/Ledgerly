@@ -6,6 +6,7 @@ import { BookmarkCheck, Edit3, ExternalLink, Info, ShieldCheck } from 'lucide-re
 import { RowSecretRevealPanel } from '@/components/vault/row-secret-reveal-panel'
 import { classifyWalletBalance, hasPositiveBalance, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { WalletChainChips } from '@/components/vault/wallet-chain-chips'
+import { WalletRowTags } from '@/components/vault/wallet-row-tags'
 import { WalletTableRowMenu } from '@/components/vault/wallet-table-row-menu'
 import { getChainRegistryEntry } from '@/lib/chains/registry'
 import { classify } from '@/lib/address-type'
@@ -26,6 +27,7 @@ interface WalletTableRowProps {
   onHideReveal: () => void
   onDeriveNextAddress: (row: UnifiedWalletRow) => Promise<void>
   onSaveLabel: (walletId: string, newLabel: string) => Promise<void>
+  onSaveTags?: (walletId: string, tags: string[]) => Promise<void>
   onToggleTrack: (row: UnifiedWalletRow) => void
   onCheckRow: (row: UnifiedWalletRow, targetChain?: string) => void
   onCheckAllChains: (row: UnifiedWalletRow) => void
@@ -35,7 +37,7 @@ interface WalletTableRowProps {
 
 export const WalletTableRow = ({
   row, balance, chainBalancesMap, evmChains, selected, isRevealed, revealedSecret, isWatchlistFull = false,
-  onToggleSelect, onToggleReveal, onHideReveal, onDeriveNextAddress, onSaveLabel, onToggleTrack, onCheckRow, onCheckAllChains, onDeleteRow, onCopyAddressNotice,
+  onToggleSelect, onToggleReveal, onHideReveal, onDeriveNextAddress, onSaveLabel, onSaveTags, onToggleTrack, onCheckRow, onCheckAllChains, onDeleteRow, onCopyAddressNotice,
 }: WalletTableRowProps): React.ReactElement => {
   const [copied, setCopied] = useState<boolean>(false)
   const [copyNotice, setCopyNotice] = useState<boolean>(false)
@@ -119,11 +121,14 @@ export const WalletTableRow = ({
           <input type="checkbox" checked={selected} onChange={() => onToggleSelect(row.rowKey)} aria-label={`Select ${row.label}`} className="rounded border-slate-700 bg-slate-950 text-sky-400 focus:ring-0 cursor-pointer" />
         </td>
 
-        <td className="py-2.5 px-2 sm:px-2.5 min-w-[120px] max-w-[180px] align-middle">
+        <td className="py-2.5 px-2 sm:px-2.5 min-w-[140px] max-w-[230px] align-middle">
           {isEditing && editableId ? (
-            <div className="flex items-center gap-1">
-              <input type="text" value={labelDraft} onChange={(e) => setLabelDraft(e.target.value)} className="w-24 px-1.5 py-0.5 text-xs bg-slate-950 border border-sky-500 rounded text-slate-100" />
-              <button type="button" onClick={() => void handleCommitLabel()} className="wallets-btn-press px-1.5 py-0.5 text-[11px] bg-sky-400 text-slate-950 font-semibold rounded cursor-pointer">Save</button>
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-1">
+                <input type="text" value={labelDraft} onChange={(e) => setLabelDraft(e.target.value)} className="w-24 px-1.5 py-0.5 text-xs bg-slate-950 border border-sky-500 rounded text-slate-100" />
+                <button type="button" onClick={() => void handleCommitLabel()} className="wallets-btn-press px-1.5 py-0.5 text-[11px] bg-sky-400 text-slate-950 font-semibold rounded cursor-pointer">Save</button>
+              </div>
+              <WalletRowTags row={row} editableId={editableId} onSaveTags={onSaveTags} />
             </div>
           ) : (
             <div className="flex flex-col gap-0.5 min-w-0">
@@ -136,6 +141,7 @@ export const WalletTableRow = ({
                 {row.verifiedRestore && <span title="Restore verified by user" className="inline-flex items-center gap-0.5 px-1 py-0.2 text-[9px] font-mono uppercase rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shrink-0"><ShieldCheck className="w-2.5 h-2.5" /><span>Verified</span></span>}
                 {editableId && <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="wallets-btn-press text-slate-500 hover:text-slate-300 cursor-pointer shrink-0" title="Edit label"><Edit3 className="w-3 h-3" /></button>}
               </div>
+              <WalletRowTags row={row} editableId={editableId} onSaveTags={onSaveTags} />
               <span className="text-[10px] font-mono text-slate-400 md:hidden truncate" title={row.address}>{row.address.slice(0, 6)}…{row.address.slice(-4)}</span>
             </div>
           )}

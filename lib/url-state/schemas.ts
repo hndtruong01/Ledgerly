@@ -19,6 +19,7 @@ export const homeUrlSchema = z.object({
   addr: z.string().max(128),
   label: z.string().max(64),
   chain: z.string().max(32),
+  sort: z.string().max(40).default('createdAt:desc'),
 })
 export type HomeUrlState = z.infer<typeof homeUrlSchema>
 
@@ -28,6 +29,7 @@ export const DEFAULT_HOME_URL_STATE: HomeUrlState = {
   addr: '',
   label: '',
   chain: 'ethereum',
+  sort: 'createdAt:desc',
 }
 
 export const vanityPatternItemSchema = z.object({
@@ -54,6 +56,8 @@ export const vanityUrlSchema = z.object({
   save: z.boolean(),
   autostart: z.boolean(),
   delay: z.number().int().min(1).max(3600),
+  sort: z.string().max(40).default('attempts:asc'),
+  histSort: z.string().max(40).default('time:desc'),
 })
 export type VanityUrlState = z.infer<typeof vanityUrlSchema>
 
@@ -62,6 +66,7 @@ export const DEFAULT_VANITY_URL_STATE: VanityUrlState = {
   patterns: [{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }],
   workers: 4, stop: 'matches', n: 5, secs: 30, t: 10, max: 50_000_000,
   preset: '', save: false, autostart: false, delay: 30,
+  sort: 'attempts:asc', histSort: 'time:desc',
 }
 
 export const wordlistUrlSchema = z.object({
@@ -72,7 +77,7 @@ export const wordlistUrlSchema = z.object({
   mode: z.enum(['qty', 'secs', 'until']).default('qty'),
   qty: z.number().int().min(1).max(1000).default(50),
   secs: z.number().int().min(1).max(60).default(10),
-  prefix: z.string().max(30).default('Batch-Wallet-'),
+  prefix: z.string().max(30).default('W-'),
   throttle: z.enum(['low', 'medium', 'high']).default('medium'),
   source: z.enum(['full', 'pool']).default('full'),
   effects: z.boolean().default(true),
@@ -80,13 +85,15 @@ export const wordlistUrlSchema = z.object({
   autosave: z.boolean().default(false),
   autostart: z.boolean().default(false),
   delay: z.number().int().min(1).max(3600).default(30),
+  sort: z.string().max(40).default('index:asc'),
 })
 export type WordlistUrlState = z.infer<typeof wordlistUrlSchema>
 
 export const DEFAULT_WORDLIST_URL_STATE: WordlistUrlState = {
   v: 1, tab: 'generate', type: 'seed', words: 12, mode: 'qty', qty: 50, secs: 10,
-  prefix: 'Batch-Wallet-', throttle: 'medium', source: 'full', effects: true,
+  prefix: 'W-', throttle: 'medium', source: 'full', effects: true,
   history: true, autosave: false, autostart: false, delay: 30,
+  sort: 'index:asc',
 }
 
 export const recoverUrlSchema = z.object({
@@ -104,15 +111,24 @@ export const DEFAULT_RECOVER_URL_STATE: RecoverUrlState = {
   v: 1, target: '', mode: 'missing-words', missing: 1, preset: 'ethereum', from: 0, to: 20,
 }
 
+export const WALLETS_SORT_VALUES = [
+  'newest', 'default', 'oldest', 'label', 'balance', 'eth_desc', 'eth_asc', 'usdt_desc', 'usdc_desc',
+  'createdAt:desc', 'createdAt:asc', 'label:asc', 'label:desc', 'chain:asc', 'chain:desc',
+  'batch:asc', 'batch:desc', 'address:asc', 'address:desc', 'balance:desc', 'balance:asc',
+  'secret:asc', 'secret:desc',
+] as const
+
 export const walletsUrlSchema = z.object({
   v: z.literal(1).default(1),
   tab: z.enum(['my-wallets', 'create-import', 'batches', 'compatibility']).default('my-wallets'),
   q: z.string().max(80),
   batch: z.string().max(64),
+  tag: z.string().max(40).default('all'),
   type: z.enum(['all', 'seed', 'key', 'watch', 'eoa', 'contract', 'btc-address', 'unknown']),
   chain: z.string().max(32),
   filter: z.enum(['all', 'funded', 'empty', 'zero', 'unchecked', 'not-checked', 'errors', 'tracked']),
-  sort: z.enum(['newest', 'default', 'oldest', 'label', 'balance', 'eth_desc', 'eth_asc', 'usdt_desc', 'usdc_desc']),
+  sort: z.enum(WALLETS_SORT_VALUES),
+  batchSort: z.string().max(40).default('createdAt:desc'),
   page: z.number().int().min(1).max(10_000),
   bal: z.boolean(),
 })
@@ -123,10 +139,12 @@ export const DEFAULT_WALLETS_URL_STATE: WalletsUrlState = {
   tab: 'my-wallets',
   q: '',
   batch: 'all',
+  tag: 'all',
   type: 'all',
   chain: 'all',
   filter: 'all',
   sort: 'newest',
+  batchSort: 'createdAt:desc',
   page: 1,
   bal: true,
 }
@@ -144,12 +162,14 @@ export const activityUrlSchema = z.object({
   addr: z.string().max(128),
   autostart: z.boolean(),
   delay: z.number().int().min(1).max(3600),
+  sort: z.string().max(40).default('time:desc'),
 })
 export type ActivityUrlState = z.infer<typeof activityUrlSchema>
 
 export const DEFAULT_ACTIVITY_URL_STATE: ActivityUrlState = {
   v: 1, chain: 'ethereum', tab: 'feed', blocks: 5, dir: 'ALL', mine: false,
   min: 0, hideContract: false, contains: '', addr: '', autostart: false, delay: 30,
+  sort: 'time:desc',
 }
 
 export const settingsUrlSchema = z.object({

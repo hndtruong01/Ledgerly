@@ -1,8 +1,12 @@
 // components/vault/activity-counterparties-panel.tsx — Counterparties panel in Activity History: unique addresses ranked by total value and count, In/Out totals, first/last time, Mine badge, click-to-filter, and Add to watchlist
 'use client'
 
+import { useMemo } from 'react'
 import { CheckCircle2, Copy, Eye, Filter, Users, X } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import type { CounterpartySummary } from '@/lib/activity-history'
+
+type CpSortCol = 'address' | 'count' | 'inTotal' | 'outTotal' | 'lastTime'
 
 interface ActivityCounterpartiesPanelProps {
   counterparties: CounterpartySummary[]
@@ -28,6 +32,19 @@ export const ActivityCounterpartiesPanel = ({
   onAddToWatchlist,
   onCopyAddress,
 }: ActivityCounterpartiesPanelProps): React.ReactElement => {
+  const columns = useMemo<ReadonlyArray<SortableColumnDef<CounterpartySummary, CpSortCol>>>(() => [
+    { key: 'address', kind: 'address', defaultDirection: 'asc', getValue: (cp) => cp.address },
+    { key: 'count', kind: 'number', defaultDirection: 'desc', getValue: (cp) => cp.txCount },
+    { key: 'inTotal', kind: 'number', defaultDirection: 'desc', getValue: (cp) => cp.inTotal },
+    { key: 'outTotal', kind: 'number', defaultDirection: 'desc', getValue: (cp) => cp.outTotal },
+    { key: 'lastTime', kind: 'number', defaultDirection: 'desc', getValue: (cp) => cp.lastTimeSec },
+  ], [])
+  const { sortedRows, sort: activeSort, toggleSort } = useSortableTable({
+    rows: counterparties,
+    columns,
+    defaultSort: { column: 'count', direction: 'desc' },
+  })
+
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-950 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800 bg-slate-900/70">
@@ -57,16 +74,16 @@ export const ActivityCounterpartiesPanel = ({
           <table className="w-full text-left text-xs font-mono border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950 sticky top-0">
-                <th className="py-2 px-3">Counterparty Address (Click to filter)</th>
-                <th className="py-2 px-2 text-right">Count</th>
-                <th className="py-2 px-2 text-right">In Total</th>
-                <th className="py-2 px-2 text-right">Out Total</th>
-                <th className="py-2 px-2">First / Last</th>
-                <th className="py-2 px-3 text-right">Watchlist</th>
+                <SortableColumnHeader column="address" label="Counterparty Address (Click to filter)" activeSort={activeSort} onToggleSort={toggleSort} className="py-2 px-3 bg-slate-950 sticky top-0" />
+                <SortableColumnHeader column="count" label="Count" align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2 px-2 bg-slate-950 sticky top-0" />
+                <SortableColumnHeader column="inTotal" label="In Total" align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2 px-2 bg-slate-950 sticky top-0" />
+                <SortableColumnHeader column="outTotal" label="Out Total" align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2 px-2 bg-slate-950 sticky top-0" />
+                <SortableColumnHeader column="lastTime" label="First / Last" activeSort={activeSort} onToggleSort={toggleSort} className="py-2 px-2 bg-slate-950 sticky top-0" />
+                <th className="py-2 px-3 text-right bg-slate-950 sticky top-0">Watchlist</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
-              {counterparties.map((cp) => {
+              {sortedRows.map((cp) => {
                 const lower = cp.address.toLowerCase()
                 const mineLabel = myAddressLabels.get(lower)
                 const isTracked = trackedAddressSet.has(lower)

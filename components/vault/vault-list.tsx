@@ -2,6 +2,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { SortableColumnHeader, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { LoadedFromLinkBanner } from '@/components/ui/url-state-bar'
 import { AddWatchAddressDialog } from '@/components/vault/add-watch-address-dialog'
 import { BulkDeleteDialog, BulkDeleteUndoToast } from '@/components/vault/bulk-delete-dialog'
@@ -10,7 +11,7 @@ import { CopyAddressBackupModal } from '@/components/vault/copy-address-backup-m
 import { ImportPrivateKeyDialog, type ImportKeyDialogMode } from '@/components/vault/import-private-key-dialog'
 import { UploadSecretsDialog } from '@/components/vault/upload-secrets-dialog'
 import { type ChainFilterOption, VaultListPagination, VaultListToolbar } from '@/components/vault/vault-list-toolbar'
-import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, fetchAddressBalanceQueued, filterAndSortWalletRows, hasPositiveBalance, persistedSnapshotToRowBalance, type RowBalanceState, type SecretStateFilter, type UnifiedWalletRow, type WalletTypeFilter } from '@/components/vault/wallet-balance-types'
+import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, fetchAddressBalanceQueued, filterAndSortWalletRows, hasPositiveBalance, persistedSnapshotToRowBalance, resolveWalletSortState, type RowBalanceState, type SecretStateFilter, type UnifiedWalletRow, walletSortStateToParam, type WalletSortColumn, type WalletTypeFilter } from '@/components/vault/wallet-balance-types'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
 import { MAX_WATCHLIST_WALLETS, WATCHLIST_BATCH_SIZE, WatchlistRefreshBar, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
 import { classifyBatch, subscribeAddressTypes } from '@/lib/address-type'
@@ -121,6 +122,24 @@ export const VaultList = ({
   }, [allRows, balances])
 
   const baseRows = viewMode === 'watchlist' ? trackedRows : allRows
+  const activeWalletSort = useMemo(() => resolveWalletSortState(sortBy), [sortBy])
+  const walletColumns = useMemo<ReadonlyArray<SortableColumnDef<UnifiedWalletRow, WalletSortColumn>>>(() => [
+    { key: 'createdAt', kind: 'date', defaultDirection: 'desc', getValue: (r) => r.createdAt },
+    { key: 'label', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.label },
+    { key: 'chain', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.chain },
+    { key: 'batch', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.batchTag },
+    { key: 'address', kind: 'address', defaultDirection: 'asc', getValue: (r) => r.address },
+    { key: 'balance', kind: 'number', defaultDirection: 'desc', getValue: (r) => resolvedBalances[r.rowKey]?.eth ?? '0' },
+    { key: 'secret', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.secretState },
+  ], [resolvedBalances])
+  const handleToggleColumnSort = useCallback((col: WalletSortColumn): void => {
+    const colDef = walletColumns.find((c) => c.key === col)
+    const defaultDir: 'asc' | 'desc' = colDef?.defaultDirection ?? 'desc'
+    const nextDir: 'asc' | 'desc' = activeWalletSort.direction === 'asc' ? 'desc' : 'asc'
+    const nextState = activeWalletSort.column === col ? { column: col, direction: nextDir } : { column: col, direction: defaultDir }
+    setSortBy(walletSortStateToParam(nextState))
+    setPage(1)
+  }, [activeWalletSort, walletColumns])
   const filteredAndSortedRows = useMemo(() => { void typeTick; return filterAndSortWalletRows({ rows: baseRows, searchQuery, chainFilter, typeFilter, secretStateFilter, batchFilter, statusFilter, sortBy, resolvedBalances, customChains }) }, [baseRows, searchQuery, chainFilter, typeFilter, secretStateFilter, batchFilter, statusFilter, sortBy, resolvedBalances, customChains, typeTick])
   const totalPages = Math.max(1, Math.ceil(filteredAndSortedRows.length / PAGE_SIZE)), safePage = Math.min(page, totalPages)
   const pageRows = useMemo(() => filteredAndSortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [filteredAndSortedRows, safePage])
@@ -303,7 +322,13 @@ export const VaultList = ({
             <thead>
               <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/70">
                 <th className="py-2.5 px-2 sm:px-2.5 w-8 sm:w-9"><input type="checkbox" aria-label="Select all rows on current page" checked={allCurrentPageSelected} onChange={() => setSelectedKeys((prev) => { const n = new Set(prev); for (const r of pageRows) { if (allCurrentPageSelected) n.delete(r.rowKey); else n.add(r.rowKey) }; return n })} title="Select all rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-                <th className="py-2.5 px-2 sm:px-2.5">Label</th><th className="py-2.5 px-2">Chain / Type</th><th className="hidden xl:table-cell py-2.5 px-2.5">Batch</th><th className="hidden md:table-cell py-2.5 px-2.5">Address</th><th className="py-2.5 px-2 sm:px-2.5">Balance</th><th className="py-2.5 px-2">Secret</th><th className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap">Actions</th>
+                <SortableColumnHeader column="label" label="Label" activeSort={activeWalletSort} onToggleSort={handleToggleColumnSort} className="py-2.5 px-2 sm:px-2.5" />
+                <SortableColumnHeader column="chain" label="Chain / Type" activeSort={activeWalletSort} onToggleSort={handleToggleColumnSort} className="py-2.5 px-2" />
+                <SortableColumnHeader column="batch" label="Batch" activeSort={activeWalletSort} onToggleSort={handleToggleColumnSort} className="hidden xl:table-cell py-2.5 px-2.5" />
+                <SortableColumnHeader column="address" label="Address" activeSort={activeWalletSort} onToggleSort={handleToggleColumnSort} className="hidden md:table-cell py-2.5 px-2.5" />
+                <SortableColumnHeader column="balance" label="Balance" activeSort={activeWalletSort} onToggleSort={handleToggleColumnSort} className="py-2.5 px-2 sm:px-2.5" />
+                <SortableColumnHeader column="secret" label="Secret" activeSort={activeWalletSort} onToggleSort={handleToggleColumnSort} className="py-2.5 px-2" />
+                <SortableColumnHeader column="createdAt" label="Created" activeSort={activeWalletSort} onToggleSort={handleToggleColumnSort} align="right" className="py-2.5 px-2 sm:px-2.5 whitespace-nowrap" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800">

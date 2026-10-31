@@ -4,18 +4,30 @@
 import Link from 'next/link'
 import { ExternalLink, RefreshCw } from 'lucide-react'
 import { MarketMacroPanel } from '@/components/markets/market-macro-panel'
+import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
 import {
   buildSparklineSvgPoints,
   formatCompactVolume,
   formatUsdPrice,
   type MarketApiResponse,
+  type MarketCoinRow,
 } from '@/lib/market-client'
+import { compareNumbers, compareStrings, type SortColumnComparatorMap } from '@/lib/sortable-table'
 
 interface MarketOverviewTabProps {
   snapshot: MarketApiResponse | null
   isLoading: boolean
   onRefresh: () => void
   onOpenChartForSymbol: (symbol: string) => void
+}
+
+type MarketOverviewSortColumn = 'symbol' | 'price' | 'change24h' | 'volume'
+
+const MARKET_OVERVIEW_COMPARATORS: SortColumnComparatorMap<MarketCoinRow, MarketOverviewSortColumn> = {
+  symbol: (a, b) => compareStrings(a.symbol, b.symbol),
+  price: (a, b) => compareNumbers(a.price, b.price),
+  change24h: (a, b) => compareNumbers(a.change24h, b.change24h),
+  volume: (a, b) => compareNumbers(a.quoteVolume, b.quoteVolume),
 }
 
 export const MarketOverviewTab = ({
@@ -25,6 +37,12 @@ export const MarketOverviewTab = ({
   onOpenChartForSymbol,
 }: MarketOverviewTabProps): React.ReactElement => {
   const coins = snapshot?.coins ?? []
+  const { sortedRows, sortState, toggleSort } = useSortableTable<MarketCoinRow, MarketOverviewSortColumn>({
+    rows: coins,
+    comparators: MARKET_OVERVIEW_COMPARATORS,
+    defaultSort: { column: 'volume', direction: 'desc' },
+  })
+
   const sourceLabel =
     snapshot?.source === 'coingecko'
       ? 'CoinGecko Fallback'
@@ -64,16 +82,16 @@ export const MarketOverviewTab = ({
         <table className="w-full text-left border-collapse text-xs font-mono">
           <thead>
             <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/80 font-sans">
-              <th className="py-2.5 px-3">Pair</th>
-              <th className="py-2.5 px-3 text-right">Last Price</th>
-              <th className="py-2.5 px-3 text-right">24h Change</th>
-              <th className="py-2.5 px-3 text-right">24h Volume</th>
+              <SortableColumnHeader column="symbol" label="Pair" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="price" label="Last Price" align="right" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="change24h" label="24h Change" align="right" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="volume" label="24h Volume" align="right" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
               <th className="py-2.5 px-3 text-center">Sparkline</th>
               <th className="py-2.5 px-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">
-            {coins.map((c) => {
+            {sortedRows.map((c) => {
               const isUp = c.change24h >= 0
               const pts = buildSparklineSvgPoints(c.sparkline ?? [c.price, c.price], 96, 24)
               return (

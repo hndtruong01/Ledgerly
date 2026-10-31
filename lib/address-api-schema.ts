@@ -108,6 +108,7 @@ export const updateAddressSchema = z
     type: z.enum(['watch', 'seed', 'key']).optional(),
     tracked: z.boolean().optional(),
     tags: z.array(z.string().max(40)).max(20).optional(),
+    replaceTags: z.boolean().optional(),
     note: z.string().max(500).optional(),
     contractType: z.enum(['EOA', 'Contract']).optional(),
     chainTypes: z.record(z.string(), z.enum(['EOA', 'Contract'])).optional(),

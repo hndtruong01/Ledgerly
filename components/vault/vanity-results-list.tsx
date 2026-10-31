@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, CheckCircle2, PlusCircle, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popover'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
@@ -14,6 +15,7 @@ import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
+import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
 
@@ -23,12 +25,16 @@ export interface VanityMatchEntry {
 }
 
 interface VanityResultsListProps {
-  results: VanityMatchEntry[]; isGeneratorRunning?: boolean; onClearResults: () => void
+  results: VanityMatchEntry[]; isGeneratorRunning?: boolean
+  sortParam?: string; onSortParamChange?: (next: string) => void
+  onClearResults: () => void
 }
 
 const MAX_CHECK_PER_CLICK = 20, ROW_HEIGHT_PX = 52, OVERSCAN_ROWS = 6, VIEWPORT_HEIGHT_PX = 480
+type VanityMatchSortCol = 'address' | 'attempts' | 'time' | 'balance'
+const VANITY_MATCH_SORT_COLS: readonly VanityMatchSortCol[] = ['address', 'attempts', 'time', 'balance']
 
-export const VanityResultsList = ({ results, isGeneratorRunning = false, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
+export const VanityResultsList = ({ results, isGeneratorRunning = false, sortParam, onSortParamChange, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
   const addWallet = useWalletStore((s) => s.addWallet), toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
   const trackedAddresses = useWalletStore(selectTrackedAddresses), customChains = useWalletStore(selectCustomChains)
   const tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
@@ -65,11 +71,27 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
     return next
   }, [results, balances, chain, rowKeyFor])
 
-  const sortedResults = useMemo(() => {
+  const filteredResults = useMemo(() => {
     void typeTick
-    const list = typeFilter === 'all' ? results : results.filter((r) => matchesAddressTypeFilter(r.address, chain, typeFilter))
-    return [...list].sort((a, b) => (hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0) - (hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0))
-  }, [results, resolvedBalances, rowKeyFor, typeFilter, chain, typeTick])
+    return typeFilter === 'all' ? results : results.filter((r) => matchesAddressTypeFilter(r.address, chain, typeFilter))
+  }, [results, typeFilter, chain, typeTick])
+
+  const matchColumns = useMemo<ReadonlyArray<SortableColumnDef<VanityMatchEntry, VanityMatchSortCol>>>(() => [
+    { key: 'address', kind: 'address', defaultDirection: 'asc', getValue: (r) => r.address },
+    { key: 'attempts', kind: 'number', defaultDirection: 'asc', getValue: (r) => r.attempts },
+    { key: 'time', kind: 'number', defaultDirection: 'asc', getValue: (r) => r.elapsedMs },
+    { key: 'balance', kind: 'number', defaultDirection: 'desc', getValue: (r) => resolvedBalances[rowKeyFor(r.address)]?.eth ?? '0' },
+  ], [resolvedBalances, rowKeyFor])
+
+  const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, VANITY_MATCH_SORT_COLS, { column: 'attempts', direction: 'asc' }) : undefined, [sortParam])
+  const { sortedRows: sortedResults, sort: activeSort, toggleSort } = useSortableTable({
+    rows: filteredResults,
+    columns: matchColumns,
+    defaultSort: { column: 'attempts', direction: 'asc' },
+    externalSort,
+    onSortChange: (next) => onSortParamChange?.(serializeSortParam(next)),
+    tieBreaker: (a, b) => (hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0) - (hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0),
+  })
 
   // Virtualized DOM windowing: only visible rows + overscan are rendered in the DOM regardless of 10,000-20,000 buffer size
   const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT_PX) - OVERSCAN_ROWS)
@@ -190,9 +212,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, onClear
           <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
             <tr>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3 w-8 sm:w-10"><input type="checkbox" checked={allTopSelected} onChange={() => setSelectedIds(allTopSelected ? new Set() : new Set(top20.map((r) => r.id)))} title="Select up to 20 rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3">Matched Address &amp; Rule</th>
-              <th style={stickyHeaderStyle} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2.5 px-2.5">Attempts</th><th style={stickyHeaderStyle} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2.5 px-2.5">Time</th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-2.5">Balance</th><th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-2.5">Private Key</th>
+              <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Matched Address & Rule" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3" />
+              <SortableColumnHeader style={stickyHeaderStyle} column="attempts" label="Attempts" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2.5 px-2.5" />
+              <SortableColumnHeader style={stickyHeaderStyle} column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2.5 px-2.5" />
+              <SortableColumnHeader style={stickyHeaderStyle} column="balance" label="Balance" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-2.5" />
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-2.5">Private Key</th>
               <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3 text-right whitespace-nowrap">Actions</th>
             </tr>
           </thead>

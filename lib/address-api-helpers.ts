@@ -91,6 +91,7 @@ export const toPublicDto = (doc: WalletAddressDocument): RemoteAddressDto => ({
   ...(doc.type ? { type: doc.type } : {}),
   tracked: doc.tracked,
   createdAt: doc.createdAt,
+  updatedAt: doc.updatedAt ?? doc.createdAt,
   ...(doc.tags && doc.tags.length > 0 ? { tags: doc.tags } : {}),
   ...(doc.note ? { note: doc.note } : {}),
   ...(doc.contractType ? { contractType: doc.contractType } : {}),

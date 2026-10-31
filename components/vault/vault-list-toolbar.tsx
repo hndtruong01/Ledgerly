@@ -55,13 +55,13 @@ export const VaultListToolbar = ({
     if (secretStateFilter !== 'all') count += 1
     if (batchFilter !== 'all') count += 1
     if (statusFilter !== 'all') count += 1
-    if (sortBy !== 'newest' && sortBy !== 'default') count += 1
+    if (sortBy !== 'newest' && sortBy !== 'default' && sortBy !== 'createdAt:desc') count += 1
     return count
   }, [chainFilter, typeFilter, secretStateFilter, batchFilter, statusFilter, sortBy])
 
   const handleResetFilters = (): void => {
     onChainFilterChange('all'); onTypeFilterChange('all'); onSecretStateFilterChange('all')
-    onBatchFilterChange('all'); onStatusFilterChange('all'); onSortChange('newest')
+    onBatchFilterChange('all'); onStatusFilterChange('all'); onSortChange('createdAt:desc')
   }
 
   return (
@@ -154,10 +154,21 @@ export const VaultListToolbar = ({
                   <label className="space-y-1">
                     <span className="text-[11px] text-slate-400 block">Sort</span>
                     <select value={sortBy} onChange={(e) => onSortChange(e.target.value as BalanceSortField)} aria-label="Sort wallets" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
-                      <option value="newest">Newest (Default)</option><option value="default">Default Order</option><option value="oldest">Oldest First</option>
-                      <option value="label">Label (A → Z)</option><option value="balance">Balance High → Low</option>
-                      <option value="eth_desc">Native High → Low</option><option value="eth_asc">Native Low → High</option>
-                      <option value="usdt_desc">USDT High → Low</option><option value="usdc_desc">USDC High → Low</option>
+                      <option value="createdAt:desc">Created (Newest First)</option>
+                      <option value="createdAt:asc">Created (Oldest First)</option>
+                      <option value="newest">Newest (Legacy)</option>
+                      <option value="oldest">Oldest (Legacy)</option>
+                      <option value="label:asc">Label (A → Z)</option>
+                      <option value="label:desc">Label (Z → A)</option>
+                      <option value="address:asc">Address (Hex Asc)</option>
+                      <option value="address:desc">Address (Hex Desc)</option>
+                      <option value="balance:desc">Balance High → Low</option>
+                      <option value="balance:asc">Balance Low → High</option>
+                      <option value="chain:asc">Chain (A → Z)</option>
+                      <option value="batch:asc">Batch (A → Z)</option>
+                      <option value="secret:asc">Secret State</option>
+                      <option value="usdt_desc">USDT High → Low</option>
+                      <option value="usdc_desc">USDC High → Low</option>
                     </select>
                   </label>
                 </div>

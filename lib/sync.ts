@@ -33,6 +33,7 @@ export interface UpdateRemoteAddressInput {
   type?: 'watch' | 'seed' | 'key'
   tracked?: boolean
   tags?: string[]
+  replaceTags?: boolean
   note?: string
   contractType?: 'EOA' | 'Contract'
   seenIn?: SeenInEntry[]
@@ -135,6 +136,7 @@ export const patchRemoteAddress = async (input: UpdateRemoteAddressInput): Promi
     ...(input.type ? { type: input.type } : {}),
     ...(input.tracked !== undefined ? { tracked: Boolean(input.tracked) } : {}),
     ...(input.tags !== undefined ? { tags: input.tags.slice(0, 20) } : {}),
+    ...(input.replaceTags !== undefined ? { replaceTags: Boolean(input.replaceTags) } : {}),
     ...(input.note !== undefined ? { note: input.note.trim() } : {}),
     ...(input.contractType ? { contractType: input.contractType } : {}),
     ...(input.seenIn !== undefined ? { seenIn: input.seenIn.slice(0, 20) } : {}),

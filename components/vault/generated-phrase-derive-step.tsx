@@ -6,6 +6,7 @@ import { ArrowRight, Check, Copy, KeyRound, Save } from 'lucide-react'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { DEFAULT_PATH_TEMPLATE, derive, resolvePathFromTemplate } from '@/lib/derive'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
+import { applySourcePrefixToLabel, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import { useWalletStore } from '@/store/wallets'
 
 export interface GeneratedPhraseDeriveStepProps {
@@ -26,7 +27,8 @@ export const GeneratedPhraseDeriveStep = ({
   const [resolvedPath, setResolvedPath] = useState<string | null>(null)
   const [deriveError, setDeriveError] = useState<string | null>(null)
   const [copiedAddr, setCopiedAddr] = useState<boolean>(false)
-  const [walletLabel, setWalletLabel] = useState<string>('')
+  const [sourcePrefix, setSourcePrefix] = useState<string>(() => readSourcePrefix('wordlist'))
+  const [walletLabel, setWalletLabel] = useState<string>('Wordlist')
   const [selectedChain, setSelectedChain] = useState<string>('ethereum')
   const [isSaving, setIsSaving] = useState<boolean>(false)
   const [savedSuccess, setSavedSuccess] = useState<boolean>(false)
@@ -56,8 +58,8 @@ export const GeneratedPhraseDeriveStep = ({
   const handleSaveToVault = async (): Promise<void> => {
     onActivity()
     if (!derivedAddress || !resolvedPath) return
-    const cleanPrefix = walletLabel.trim().replace(/[-_\s]+$/, '')
-    if (!cleanPrefix) { setDeriveError('Wallet label prefix is required to save to the encrypted vault.'); return }
+    const prefixed = applySourcePrefixToLabel(walletLabel, sourcePrefix, 'Wordlist')
+    const cleanPrefix = prefixed.trim().replace(/[-_\s]+$/, '') || 'Wordlist'
     if (!generatedPhrase.trim()) { setDeriveError('Refusing to save: Secret seed phrase is missing (never saving a Watch record).'); return }
     if (!isUnlocked) { setDeriveError('Vault must be unlocked to encrypt and save this wallet.'); return }
     setDeriveError(null); setIsSaving(true)
@@ -121,8 +123,12 @@ export const GeneratedPhraseDeriveStep = ({
           </div>
 
           <div className="flex flex-wrap items-end gap-3 pt-3 border-t border-slate-800/80">
-            <div className="flex-1 min-w-[180px] space-y-1">
-              <label className="block text-xs text-slate-400">Wallet Label Prefix (Required)</label>
+            <div className="w-28 space-y-1">
+              <label className="block text-xs text-slate-400">Source Prefix</label>
+              <input type="text" value={sourcePrefix} onChange={(e) => { onActivity(); setSourcePrefix(writeSourcePrefix('wordlist', e.target.value)); setSavedSuccess(false) }} placeholder="W-" className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
+            </div>
+            <div className="flex-1 min-w-[160px] space-y-1">
+              <label className="block text-xs text-slate-400">Wallet Label</label>
               <input type="text" value={walletLabel} onChange={(e) => { onActivity(); setWalletLabel(e.target.value); setSavedSuccess(false) }} placeholder="e.g. Primary-Account" className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
             </div>
             <div className="space-y-1">
@@ -131,7 +137,7 @@ export const GeneratedPhraseDeriveStep = ({
                 {SUPPORTED_CHAINS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
-            <button type="button" disabled={!isUnlocked || !walletLabel.trim() || isSaving || savedSuccess} onClick={() => void handleSaveToVault()} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 rounded-md hover:bg-emerald-300 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0">
+            <button type="button" disabled={!isUnlocked || isSaving || savedSuccess} onClick={() => void handleSaveToVault()} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 rounded-md hover:bg-emerald-300 disabled:opacity-40 transition-colors cursor-pointer whitespace-nowrap shrink-0">
               <Save className="w-3.5 h-3.5" /><span>{savedSuccess ? 'Saved to Vault' : isSaving ? 'Encrypting...' : 'Save to vault'}</span>
             </button>
           </div>

@@ -3,21 +3,29 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { ActivityFeedControls, type AddressTypeFilter, type DirectionFilter } from '@/components/vault/activity-feed-controls'
 import { ActivityTransferRow } from '@/components/vault/activity-transfer-row'
 import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes } from '@/lib/address-type'
-import { fetchNetworkFeedSnapshot, validateActivityBlockDepth, type ActivityBlockDepth, type NetworkFeedSnapshot } from '@/lib/activity-rpc'
+import { fetchNetworkFeedSnapshot, validateActivityBlockDepth, type ActivityBlockDepth, type ActivityTransferItem, type NetworkFeedSnapshot } from '@/lib/activity-rpc'
 import { getEvmRegistryChains } from '@/lib/chains/registry'
 import { getKnownAddressLabel } from '@/lib/known-labels'
+import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import { selectCustomChains, selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 const POLL_INTERVAL_MS = 12_000, AUTO_STOP_SEC = 300, PAGE_SIZE = 25
+type FeedSortCol = 'time' | 'hash' | 'dir' | 'from' | 'to' | 'value' | 'type' | 'gwei'
+const FEED_SORT_COLS: readonly FeedSortCol[] = ['time', 'hash', 'dir', 'from', 'to', 'value', 'type', 'gwei']
 
 export const ActivityNetworkFeedTab = ({
   onLookupAddress,
+  sortParam,
+  onSortParamChange,
 }: {
   onLookupAddress?: (addr: string, chain: string) => void
+  sortParam?: string
+  onSortParamChange?: (next: string) => void
 }): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), trackedAddresses = useWalletStore(selectTrackedAddresses)
   const customChains = useWalletStore(selectCustomChains), userRpcMap = useWalletStore(selectRpcUrls)
@@ -81,8 +89,33 @@ export const ActivityNetworkFeedTab = ({
     })
   }, [snapshot, hideCalls, myMap, mineOnly, direction, typeFilter, chain, typeTick])
 
-  const totalPages = Math.max(1, Math.ceil(filteredTxs.length / PAGE_SIZE))
-  const pageTxs = useMemo(() => filteredTxs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [filteredTxs, page])
+  const resolveDirLabel = useCallback((tx: ActivityTransferItem): string => {
+    const f = myMap.has(tx.from.toLowerCase()), t = Boolean(tx.to && myMap.has(tx.to.toLowerCase()))
+    return f ? (t ? 'SELF' : 'OUT') : t ? 'IN' : 'EXTERNAL'
+  }, [myMap])
+
+  const feedColumns = useMemo<ReadonlyArray<SortableColumnDef<ActivityTransferItem, FeedSortCol>>>(() => [
+    { key: 'time', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.timestampSec || tx.blockNumber },
+    { key: 'hash', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.hash },
+    { key: 'dir', kind: 'string', defaultDirection: 'asc', getValue: (tx) => resolveDirLabel(tx) },
+    { key: 'from', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.from },
+    { key: 'to', kind: 'address', defaultDirection: 'asc', getValue: (tx) => tx.to ?? '' },
+    { key: 'value', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.valueEth },
+    { key: 'type', kind: 'string', defaultDirection: 'asc', getValue: (tx) => tx.txType },
+    { key: 'gwei', kind: 'number', defaultDirection: 'desc', getValue: (tx) => tx.gasPriceGwei },
+  ], [resolveDirLabel])
+
+  const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, FEED_SORT_COLS, { column: 'time', direction: 'desc' }) : undefined, [sortParam])
+  const { sortedRows: sortedTxs, sort: activeSort, toggleSort } = useSortableTable({
+    rows: filteredTxs,
+    columns: feedColumns,
+    defaultSort: { column: 'time', direction: 'desc' },
+    externalSort,
+    onSortChange: (next) => { onSortParamChange?.(serializeSortParam(next)); setPage(1) },
+  })
+
+  const totalPages = Math.max(1, Math.ceil(sortedTxs.length / PAGE_SIZE))
+  const pageTxs = useMemo(() => sortedTxs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [sortedTxs, page])
 
   const handleCheckVisibleTypes = async (): Promise<void> => {
     setIsCheckingTypes(true)
@@ -120,14 +153,14 @@ export const ActivityNetworkFeedTab = ({
         <table className="w-full text-left border-collapse min-w-[700px]">
           <thead>
             <tr className="border-b border-slate-800 text-[11px] font-semibold text-slate-400 bg-slate-900/80">
-              <th className="py-2.5 px-2">Age</th>
-              <th className="py-2.5 px-2">Tx Hash</th>
-              <th className="py-2.5 px-2">Dir</th>
-              <th className="py-2.5 px-2">From</th>
-              <th className="py-2.5 px-2">To</th>
-              <th className="py-2.5 px-2 text-right">Value</th>
-              <th className="py-2.5 px-2">Type</th>
-              <th className="py-2.5 px-2 text-right">Gwei</th>
+              <SortableColumnHeader column="time" label="Age" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="hash" label="Tx Hash" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="dir" label="Dir" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="from" label="From" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="to" label="To" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="value" label="Value" align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="type" label="Type" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="gwei" label="Gwei" align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">

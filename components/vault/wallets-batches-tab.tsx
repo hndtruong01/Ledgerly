@@ -15,12 +15,16 @@ const UNDO_SECONDS = 10
 export interface WalletsBatchesTabProps {
   activeBatchFilter: string
   onSelectBatchFilter: (batchTag: string) => void
+  sortParam?: string
+  onSortParamChange?: (next: string) => void
   onToast?: (kind: 'saved' | 'deleted' | 'checked', message: string) => void
 }
 
 export const WalletsBatchesTab = ({
   activeBatchFilter,
   onSelectBatchFilter,
+  sortParam,
+  onSortParamChange,
   onToast,
 }: WalletsBatchesTabProps): React.ReactElement => {
   const wallets = useWalletStore(selectWallets)
@@ -113,6 +117,8 @@ export const WalletsBatchesTab = ({
         balances={resolvedBalances}
         activeBatchFilter={activeBatchFilter}
         onSelectBatchFilter={onSelectBatchFilter}
+        sortParam={sortParam}
+        onSortParamChange={onSortParamChange}
         onExportBackup={handleExportVaultBackup}
         onConfirmCleanupDelete={handleConfirmCleanupDelete}
       />

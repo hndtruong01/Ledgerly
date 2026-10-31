@@ -18,6 +18,7 @@ import {
 } from '@/lib/recovery-helpers'
 import { getRecoverySampleById, type RecoverySampleId } from '@/lib/recovery-samples'
 import { parseUrlStateForPage, type ParsedUrlStateResult, type RecoverUrlState, useUrlState } from '@/lib/url-state'
+import { readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000
 
@@ -33,6 +34,7 @@ export const RecoveryPanel = (): React.ReactElement => {
   const [indexFrom, setIndexFrom] = useState<number>(() => initUrl.from || 0)
   const [indexTo, setIndexTo] = useState<number>(() => initUrl.to ?? 0)
   const [passphrase, setPassphrase] = useState<string>('')
+  const [sourcePrefix, setSourcePrefix] = useState<string>(() => readSourcePrefix('recover'))
   const [words, setWords] = useState<string[]>(() => Array.from({ length: 12 }, () => ''))
   const [poolText, setPoolText] = useState<string>('')
   const [hints, setHints] = useState<Record<number, RecoveryCellHint>>({})
@@ -167,6 +169,7 @@ export const RecoveryPanel = (): React.ReactElement => {
           selectedPresetIds={selectedPresetIds} onChangeSelectedPresetIds={setSelectedPresetIds}
           indexFrom={indexFrom} indexTo={indexTo} onChangeIndexRange={(from, to) => { setIndexFrom(from); setIndexTo(to) }}
           passphrase={passphrase} onChangePassphrase={setPassphrase}
+          sourcePrefix={sourcePrefix} onChangeSourcePrefix={(v) => setSourcePrefix(writeSourcePrefix('recover', v))}
           activeSampleId={activeSampleId} onSelectSample={handleSelectSample} disabled={isSearching || isBenchmarking}
         />
 
@@ -230,7 +233,7 @@ export const RecoveryPanel = (): React.ReactElement => {
         )}
       </div>
 
-      {foundResult && <RecoveryResultCard {...foundResult} />}
+      {foundResult && <RecoveryResultCard {...foundResult} sourcePrefix={sourcePrefix} onChangeSourcePrefix={(v) => setSourcePrefix(writeSourcePrefix('recover', v))} />}
       {noMatchStats && <RecoveryNoMatchCard tested={noMatchStats.tested} elapsedMs={noMatchStats.elapsedMs} />}
     </div>
   )

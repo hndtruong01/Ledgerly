@@ -17,6 +17,8 @@ interface VanityLinkBarProps {
     maxRunMinutes: number
     maxAttemptsCap: number
     autoSaveMatches?: boolean
+    sort?: string
+    histSort?: string
   }
   savedPresets: SavedVanityPreset[]
   onApplyParsedUrl: (state: Partial<VanityUrlState>) => void
@@ -50,6 +52,8 @@ export const VanityLinkBar = ({
       t: shareState.maxRunMinutes,
       max: shareState.maxAttemptsCap,
       save: Boolean(shareState.autoSaveMatches),
+      ...(shareState.sort ? { sort: shareState.sort } : {}),
+      ...(shareState.histSort ? { histSort: shareState.histSort } : {}),
     }),
     [shareState]
   )

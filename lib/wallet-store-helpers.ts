@@ -194,7 +194,14 @@ export const syncOfflineBalanceSnapshotsToRemote = async (
     const key = `${slug}:${w.address.trim().toLowerCase()}`
     if (!remoteKeys.has(key)) {
       remoteKeys.add(key)
-      tasks.push(postRemoteAddress({ id: w.id, label: w.label, chain: slug, address: w.address, tracked: false, balance: w.balance ?? null }).catch(() => {}))
+      tasks.push(
+        postRemoteAddress({
+          id: w.id, label: w.label, chain: slug, address: w.address, type: w.type, tracked: false,
+          ...(w.tags && w.tags.length > 0 ? { tags: w.tags } : {}),
+          ...(w.notes ? { note: w.notes } : {}),
+          balance: w.balance ?? null,
+        }).catch(() => {})
+      )
     }
   }
   for (const t of trackedAddresses) {
@@ -243,6 +250,8 @@ export const mergeRemoteDocsIntoState = (params: {
     const existingT = trackedByFamilyAddr.get(familyKey)
     const mergedBalance = pickNewerBalanceSnapshot(existingW?.balance ?? existingT?.balance, doc.balance)
     const addressType = inferBitcoinAddressType({ chainFamily, chain: chainSlug, address: doc.address, addressType: existingW?.addressType ?? existingT?.addressType })
+    const canonicalCreatedAt = doc.createdAt || existingW?.createdAt || existingT?.createdAt || new Date().toISOString()
+    const canonicalUpdatedAt = doc.updatedAt ?? existingW?.updatedAt ?? existingT?.updatedAt ?? canonicalCreatedAt
 
     if (existingW || encryptedSecrets[doc.id]) {
       const targetId = existingW?.id ?? doc.id
@@ -253,16 +262,17 @@ export const mergeRemoteDocsIntoState = (params: {
         ? mergePerChainBalancesMap(existingW?.balances, chainSlug, mergedBalance, existingW?.balance, existingW?.chain)
         : existingW?.balances
       const chainTypes = mergeChainTypesMaps(existingW?.chainTypes, doc.chainTypes, doc.contractType, chainSlug)
+      const resolvedTags = doc.tags !== undefined ? doc.tags : existingW?.tags
       const mergedW: Wallet = {
         id: targetId, label: doc.label || existingW?.label || 'Wallet',
         ...(existingW?.batchId ? { batchId: existingW.batchId } : {}), ...(existingW?.batchTag ? { batchTag: existingW.batchTag } : {}),
         chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}), address: doc.address,
         derivationPath: existingW?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH),
-        type: existingW?.type ?? 'seed', createdAt: doc.createdAt, hasSecret: hasSec,
+        type: existingW?.type ?? 'seed', createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt, hasSecret: hasSec,
         ...(existingW?.exportedAt !== undefined ? { exportedAt: existingW.exportedAt } : {}),
         ...(existingW?.verifiedRestore !== undefined ? { verifiedRestore: existingW.verifiedRestore } : {}),
         ...(existingW?.notes || doc.note ? { notes: mergeNotes(existingW?.notes, doc.note) } : {}),
-        ...(existingW?.tags || doc.tags ? { tags: mergeTags(existingW?.tags, doc.tags) } : {}),
+        ...(resolvedTags && resolvedTags.length > 0 ? { tags: resolvedTags } : {}),
         ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
         ...(mergedBalance ? { balance: mergedBalance } : {}),
         ...(balances ? { balances } : {}),
@@ -272,7 +282,7 @@ export const mergeRemoteDocsIntoState = (params: {
     } else {
       const tIdx = nextTracked.findIndex((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) === familyKey)
       const mergedSeenIn = mergeSeenInList(existingT?.seenIn, doc.seenIn)
-      const mergedTags = mergeTags(existingT?.tags, doc.tags)
+      const mergedTags = doc.tags !== undefined ? doc.tags : (existingT?.tags ?? [])
       const mergedNote = mergeNotes(existingT?.note, doc.note)
       const defaultPath = mergedSeenIn.length > 0 ? 'watch:ActivityFeed' : 'watch:Watch'
       const mergedChains = mergeChainsList(existingT?.chains, doc.chains, chainSlug)
@@ -283,7 +293,7 @@ export const mergeRemoteDocsIntoState = (params: {
       const trackedEntry: TrackedAddress = {
         id: doc.id, label: doc.label, chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}),
         address: doc.address, type: 'watch', derivationPath: existingT?.derivationPath ?? defaultPath,
-        tracked: doc.tracked, createdAt: doc.createdAt,
+        tracked: doc.tracked, createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt,
         ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
         ...(Object.keys(chainTypes).length > 0 ? { chainTypes, contractType: chainTypes[chainSlug] ?? existingT?.contractType ?? doc.contractType } : {}),

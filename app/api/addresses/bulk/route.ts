@@ -66,6 +66,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           address: d.address.trim(),
           addressLower: canonicalAddr,
           tracked: d.tracked ?? false,
+          updatedAt: nowIso,
           ...(batchId ? { batchId } : {}),
           ...(d.type ? { type: d.type } : {}),
           ...(d.tags ? { tags: mergeTags([], d.tags) } : {}),

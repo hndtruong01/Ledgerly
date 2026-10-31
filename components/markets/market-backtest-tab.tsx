@@ -3,13 +3,43 @@
 
 import { useMemo, useState } from 'react'
 import { AlertCircle, History, RotateCcw } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
 import type { KlineCandle } from '@/lib/indicators'
-import { type BacktestConfig, DEFAULT_BACKTEST_CONFIG, runAllHistoricalBacktests } from '@/lib/market-backtest'
+import {
+  type BacktestConfig,
+  type BacktestStrategyResult,
+  DEFAULT_BACKTEST_CONFIG,
+  runAllHistoricalBacktests,
+} from '@/lib/market-backtest'
+import { compareNumbers, compareStrings, type SortColumnComparatorMap } from '@/lib/sortable-table'
 
 interface MarketBacktestTabProps {
   symbol: string
   interval: string
   candles: KlineCandle[]
+}
+
+type BacktestSortColumn =
+  | 'strategy'
+  | 'volumeFilter'
+  | 'trades'
+  | 'winRate'
+  | 'avgReturn'
+  | 'maxDrawdown'
+  | 'totalReturn'
+  | 'buyAndHold'
+  | 'vsBuyAndHold'
+
+const BACKTEST_COMPARATORS: SortColumnComparatorMap<BacktestStrategyResult, BacktestSortColumn> = {
+  strategy: (a, b) => compareStrings(a.strategyName, b.strategyName),
+  volumeFilter: (a, b) => compareStrings(a.volumeConfirmationLabel ?? '', b.volumeConfirmationLabel ?? ''),
+  trades: (a, b) => compareNumbers(a.tradesCount, b.tradesCount),
+  winRate: (a, b) => compareNumbers(a.winRatePct, b.winRatePct),
+  avgReturn: (a, b) => compareNumbers(a.avgReturnPct, b.avgReturnPct),
+  maxDrawdown: (a, b) => compareNumbers(a.maxDrawdownPct, b.maxDrawdownPct),
+  totalReturn: (a, b) => compareNumbers(a.totalReturnPct, b.totalReturnPct),
+  buyAndHold: (a, b) => compareNumbers(a.buyAndHoldReturnPct, b.buyAndHoldReturnPct),
+  vsBuyAndHold: (a, b) => compareNumbers(a.vsBuyAndHoldPct, b.vsBuyAndHoldPct),
 }
 
 const PARAM_FIELDS: Array<{ key: keyof BacktestConfig; label: string; min: number; max: number }> = [
@@ -25,6 +55,12 @@ const PARAM_FIELDS: Array<{ key: keyof BacktestConfig; label: string; min: numbe
 export const MarketBacktestTab = ({ symbol, interval, candles }: MarketBacktestTabProps): React.ReactElement => {
   const [config, setConfig] = useState<BacktestConfig>(DEFAULT_BACKTEST_CONFIG)
   const results = useMemo(() => runAllHistoricalBacktests(candles, config), [candles, config])
+
+  const { sortedRows, sortState, toggleSort } = useSortableTable<BacktestStrategyResult, BacktestSortColumn>({
+    rows: results,
+    comparators: BACKTEST_COMPARATORS,
+    defaultSort: { column: 'totalReturn', direction: 'desc' },
+  })
 
   const periodRangeText = useMemo(() => {
     if (candles.length < 2) return 'Insufficient cached klines'
@@ -94,19 +130,19 @@ export const MarketBacktestTab = ({ symbol, interval, candles }: MarketBacktestT
         <table className="w-full text-left border-collapse text-xs font-mono">
           <thead>
             <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/90 font-sans">
-              <th className="py-2.5 px-3">Strategy</th>
-              <th className="py-2.5 px-3">Volume Filter</th>
-              <th className="py-2.5 px-3">Trades</th>
-              <th className="py-2.5 px-3">Win Rate</th>
-              <th className="py-2.5 px-3">Avg Return / Trade</th>
-              <th className="py-2.5 px-3">Max Drawdown</th>
-              <th className="py-2.5 px-3">Total Return</th>
-              <th className="py-2.5 px-3">Buy &amp; Hold</th>
-              <th className="py-2.5 px-3">vs Buy &amp; Hold</th>
+              <SortableColumnHeader column="strategy" label="Strategy" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="volumeFilter" label="Volume Filter" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="trades" label="Trades" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="winRate" label="Win Rate" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="avgReturn" label="Avg Return / Trade" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="maxDrawdown" label="Max Drawdown" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="totalReturn" label="Total Return" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="buyAndHold" label="Buy & Hold" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+              <SortableColumnHeader column="vsBuyAndHold" label="vs Buy & Hold" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/70 text-slate-200">
-            {results.map((r) => (
+            {sortedRows.map((r) => (
               <tr key={r.id} className="hover:bg-slate-900/50">
                 <td className="py-2.5 px-3">
                   <div className="font-semibold text-slate-100 font-sans">{r.strategyName}</div>

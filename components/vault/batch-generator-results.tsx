@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { BatchResultRow } from '@/components/vault/batch-generator-row'
 import { BatchGeneratorToolbar, MAX_GENERATE_CHECK_PER_CLICK, type BatchExportAction } from '@/components/vault/batch-generator-toolbar'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
@@ -16,20 +17,24 @@ import type { BitcoinAddressType } from '@/lib/btc'
 import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { getChainRegistryEntry, getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
+import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 import { saveWordlistWallets } from '@/store/wordlist-save'
 import type { ChainFamily } from '@/types/wallet'
 
 const IDLE_AUTO_CLEAR_MS = 5 * 60 * 1000, PAGE_SIZE = 25
+type WordlistSortCol = 'index' | 'address' | 'balance' | 'secret'
+const WORDLIST_SORT_COLS: readonly WordlistSortCol[] = ['index', 'address', 'balance', 'secret']
 
 export interface BatchGeneratorResultsProps {
   items: GeneratedWalletResult[]; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
   totalGeneratedCount?: number; isGeneratorRunning?: boolean; labelPrefix?: string; batchId?: string
+  sortParam?: string; onSortParamChange?: (next: string) => void
   onPinnedIndicesChange?: (pinned: ReadonlySet<number>) => void; onDeleteItem?: (index: number) => void; onClear: () => void
 }
 
 export const BatchGeneratorResults = ({
-  items, chainFamily = 'evm', addressType = 'p2wpkh', totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', batchId, onPinnedIndicesChange, onDeleteItem, onClear,
+  items, chainFamily = 'evm', addressType = 'p2wpkh', totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', batchId, sortParam, onSortParamChange, onPinnedIndicesChange, onDeleteItem, onClear,
 }: BatchGeneratorResultsProps): React.ReactElement => {
   const isUnlocked = useWalletStore((state) => state.isUnlocked), storedWallets = useWalletStore((state) => state.wallets)
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
@@ -102,12 +107,30 @@ export const BatchGeneratorResults = ({
     return typeFilter === 'all' ? byAddr : byAddr.filter((item) => matchesAddressTypeFilter(item.address, effectiveChain, typeFilter))
   }, [visibleItems, searchQuery, typeFilter, effectiveChain, typeTick])
 
-  const sortedItems = useMemo(() => [...filteredItems].sort((a, b) => {
+  const priorityPinnedItems = useMemo(() => [...filteredItems].sort((a, b) => {
     const aMatched = a.matchedTarget ? 1 : 0, bMatched = b.matchedTarget ? 1 : 0
     if (aMatched !== bMatched) return bMatched - aMatched
     const aFunded = hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0, bFunded = hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0
     return aFunded !== bFunded ? bFunded - aFunded : a.index - b.index
   }), [filteredItems, resolvedBalances, rowKeyFor])
+
+  const wordlistColumns = useMemo<ReadonlyArray<SortableColumnDef<GeneratedWalletResult, WordlistSortCol>>>(() => [
+    { key: 'index', kind: 'number', defaultDirection: 'asc', getValue: (i) => i.index },
+    { key: 'address', kind: 'address', defaultDirection: 'asc', getValue: (i) => i.address },
+    { key: 'balance', kind: 'number', defaultDirection: 'desc', getValue: (i) => resolvedBalances[rowKeyFor(i.address)]?.eth ?? '0' },
+    { key: 'secret', kind: 'string', defaultDirection: 'asc', getValue: (i) => i.secretType },
+  ], [resolvedBalances, rowKeyFor])
+
+  const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, WORDLIST_SORT_COLS, { column: 'index', direction: 'asc' }) : undefined, [sortParam])
+  const { sortedRows: tableSortedItems, sort: activeSort, toggleSort } = useSortableTable({
+    rows: priorityPinnedItems,
+    columns: wordlistColumns,
+    defaultSort: { column: 'index', direction: 'asc' },
+    externalSort,
+    onSortChange: (next) => { onSortParamChange?.(serializeSortParam(next)); setCurrentPage(1) },
+    tieBreaker: (a, b) => a.index - b.index,
+  })
+  const sortedItems = activeSort.column === 'index' && activeSort.direction === 'asc' ? priorityPinnedItems : tableSortedItems
 
   // Virtualized DOM windowing: only the 25 visible rows on safePage are mounted in the DOM regardless of 10,000-20,000 buffer size
   const totalPages = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE)), safePage = Math.min(currentPage, totalPages)
@@ -225,10 +248,10 @@ export const BatchGeneratorResults = ({
             <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 text-slate-400 border-b border-slate-700">
               <tr>
                 <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-7 sm:w-9"><input type="checkbox" aria-label="Tick rows on this page" checked={allPageSelected} onChange={toggleSelectPage} title="Select rows on this page" className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" /></th>
-                <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1 sm:px-2 w-10 sm:w-14">#</th>
-                <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5">Address &amp; Format</th>
-                {showBalance && <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5">Balance ({effectiveSymbol})</th>}
-                <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5">Secret</th>
+                <SortableColumnHeader style={stickyHeaderStyle} column="index" label="#" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-1 sm:px-2 w-10 sm:w-14" />
+                <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Address & Format" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5" />
+                {showBalance && <SortableColumnHeader style={stickyHeaderStyle} column="balance" label={`Balance (${effectiveSymbol})`} activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5" />}
+                <SortableColumnHeader style={stickyHeaderStyle} column="secret" label="Secret" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5" />
                 <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>

@@ -13,12 +13,14 @@ export const ActivityPanel = (): React.ReactElement => {
     parseUrlStateForPage('activity', typeof window !== 'undefined' ? window.location.search : '').state
   )
   const [activeTab, setActiveTab] = useState<'feed' | 'history' | 'lookup'>(() => initUrl.tab || 'feed')
+  const [sortParam, setSortParam] = useState<string>(() => initUrl.sort || 'time:desc')
   const [lookupTarget, setLookupTarget] = useState<{ address: string; chain: string; nonce: number } | null>(() =>
     initUrl.addr ? { address: initUrl.addr, chain: initUrl.chain || 'ethereum', nonce: 1 } : null
   )
 
   const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'activity'>) => {
     if (parsed.state.tab) setActiveTab(parsed.state.tab)
+    if (parsed.state.sort) setSortParam(parsed.state.sort)
     if (parsed.state.addr) {
       setLookupTarget({
         address: parsed.state.addr,
@@ -31,9 +33,10 @@ export const ActivityPanel = (): React.ReactElement => {
   const activityUrlState = useMemo<Partial<ActivityUrlState>>(
     () => ({
       tab: activeTab,
+      sort: sortParam,
       ...(lookupTarget?.address ? { addr: lookupTarget.address, chain: lookupTarget.chain } : {}),
     }),
-    [activeTab, lookupTarget]
+    [activeTab, sortParam, lookupTarget]
   )
   useUrlState('activity', activityUrlState, handleInitialUrlLoad)
 
@@ -86,11 +89,19 @@ export const ActivityPanel = (): React.ReactElement => {
         </div>
       </div>
 
-      {activeTab === 'feed' && <ActivityNetworkFeedTab onLookupAddress={handleLookupFromFeed} />}
+      {activeTab === 'feed' && (
+        <ActivityNetworkFeedTab
+          onLookupAddress={handleLookupFromFeed}
+          sortParam={sortParam}
+          onSortParamChange={setSortParam}
+        />
+      )}
       {activeTab === 'history' && (
         <ActivityHistoryTab
           initialAddress={lookupTarget?.address}
           initialChain={lookupTarget?.chain}
+          sortParam={sortParam}
+          onSortParamChange={setSortParam}
           onAddressChainChange={(addr, chain) => setLookupTarget({ address: addr, chain, nonce: Date.now() })}
         />
       )}
@@ -99,6 +110,8 @@ export const ActivityPanel = (): React.ReactElement => {
           initialAddress={lookupTarget?.address}
           initialChain={lookupTarget?.chain}
           lookupNonce={lookupTarget?.nonce}
+          sortParam={sortParam}
+          onSortParamChange={setSortParam}
         />
       )}
     </section>

@@ -8,6 +8,7 @@ import QRCode from 'qrcode'
 import { CompatibilityPanel } from '@/components/vault/compatibility-panel'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { deriveFirstAddressForCompat, getChainCompatibility } from '@/lib/chains/compatibility'
+import { applySourcePrefixToLabel, readSourcePrefix } from '@/lib/wallet-naming'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { useWalletStore } from '@/store/wallets'
 
@@ -61,14 +62,16 @@ export const SafeWalletComplete = ({ address, mnemonic, onFinishAndWipe }: Props
       if (saveToWallets) {
         const family = inferChainFamily({ chain: selectedChain })
         if (includeSecret) {
+          const baseLbl = `Safe Wallet ${activeAddress.slice(0, 6)}`
           await addWallet({
-            label: `Safe Wallet ${activeAddress.slice(0, 6)}`,
+            label: applySourcePrefixToLabel(baseLbl, readSourcePrefix('wordlist'), baseLbl),
             chain: selectedChain, chainFamily: family, address: activeAddress,
             seedPhrase: mnemonic, derivationPath: selectedPath,
           })
         } else {
+          const baseLbl = `Safe Watch ${activeAddress.slice(0, 6)}`
           await addWatchAddress({
-            address: activeAddress, label: `Safe Watch ${activeAddress.slice(0, 6)}`, chain: selectedChain, track: false,
+            address: activeAddress, label: applySourcePrefixToLabel(baseLbl, readSourcePrefix('add'), baseLbl), chain: selectedChain, track: false,
           })
         }
       }

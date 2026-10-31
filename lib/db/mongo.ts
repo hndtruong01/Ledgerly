@@ -5,7 +5,7 @@ import type { ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, Persisted
 export interface WalletAddressDocument {
   id: string; userId?: string; family?: ChainFamily; chainFamily?: ChainFamily; batchId?: string
   label: string; chain: string; chains?: string[]; address: string; addressLower: string
-  type?: 'watch' | 'seed' | 'key'; tracked: boolean; createdAt: string; tags?: string[]; note?: string
+  type?: 'watch' | 'seed' | 'key'; tracked: boolean; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
 }
@@ -99,6 +99,21 @@ export const ensureWalletAddressStartupIndexes = async (col: Collection<WalletAd
         { name: 'idx_wallet_addresses_user_tracked' }
       ),
     ])
+    const missingDocs = await col
+      .find({ $or: [{ createdAt: { $exists: false } }, { createdAt: '' }, { updatedAt: { $exists: false } }, { updatedAt: '' }] })
+      .toArray()
+    for (const doc of missingDocs) {
+      const fallbackCreated = doc.createdAt && doc.createdAt.trim().length > 0
+        ? doc.createdAt
+        : doc._id.getTimestamp().toISOString()
+      const fallbackUpdated = doc.updatedAt && doc.updatedAt.trim().length > 0
+        ? doc.updatedAt
+        : fallbackCreated
+      await col.updateOne(
+        { _id: doc._id },
+        { $set: { createdAt: fallbackCreated, updatedAt: fallbackUpdated } }
+      )
+    }
     cache.walletAddressIndexesEnsured = true
   } catch {}
 }

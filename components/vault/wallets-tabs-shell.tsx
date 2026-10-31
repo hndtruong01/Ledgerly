@@ -39,6 +39,7 @@ export const WalletsTabsShell = (): React.ReactElement => {
   const [activeTab, setActiveTab] = useState<WalletsTabId>(() => initUrl.tab || 'my-wallets')
   const [createMode, setCreateMode] = useState<'generate' | 'import'>('generate')
   const [selectedBatchFilter, setSelectedBatchFilter] = useState<string>(() => initUrl.batch || 'all')
+  const [batchSortParam, setBatchSortParam] = useState<string>(() => initUrl.batchSort || 'createdAt:desc')
   const [toasts, setToasts] = useState<WalletActionToast[]>([])
 
   const pushToast = useCallback((kind: 'saved' | 'deleted' | 'checked', message: string): void => {
@@ -52,12 +53,13 @@ export const WalletsTabsShell = (): React.ReactElement => {
   const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'wallets'>) => {
     if (parsed.state.tab) setActiveTab(parsed.state.tab)
     if (parsed.state.batch) setSelectedBatchFilter(parsed.state.batch)
+    if (parsed.state.batchSort) setBatchSortParam(parsed.state.batchSort)
   }, [])
 
   // When on non-My-Wallets tabs, sync tab & batch to URL via shared lib/url-state
   const shellUrlState = useMemo<Partial<WalletsUrlState>>(
-    () => ({ tab: activeTab, batch: selectedBatchFilter }),
-    [activeTab, selectedBatchFilter]
+    () => ({ tab: activeTab, batch: selectedBatchFilter, batchSort: batchSortParam }),
+    [activeTab, selectedBatchFilter, batchSortParam]
   )
   useUrlState('wallets', shellUrlState, handleInitialUrlLoad)
 
@@ -149,6 +151,8 @@ export const WalletsTabsShell = (): React.ReactElement => {
             <LazyBatchesTab
               activeBatchFilter={selectedBatchFilter}
               onSelectBatchFilter={handleSelectBatchFromRegistry}
+              sortParam={batchSortParam}
+              onSortParamChange={setBatchSortParam}
               onToast={pushToast}
             />
           )}

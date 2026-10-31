@@ -1,10 +1,20 @@
-// components/vault/batches-cleanup-bar.tsx — Batches registry cards (count, funded count, backup status, Export backup) and Watch-only batch Cleanup dialog
+// components/vault/batches-cleanup-bar.tsx — Batches registry sortable table (count, funded count, backup status, Export backup) and Watch-only batch Cleanup dialog
 'use client'
 
 import { useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Layers, ShieldAlert, Sparkles, Trash2, X } from 'lucide-react'
+import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
 import { hasPositiveBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { type CleanupBatchGroup, downloadCleanupAddressesCsv, groupWatchOnlyBatchCleanupCandidates } from '@/lib/batch-registry'
+import {
+  compareDates,
+  compareNumbers,
+  compareStrings,
+  parseSortParam,
+  serializeSortParam,
+  type SortColumnComparatorMap,
+  type TableSortState,
+} from '@/lib/sortable-table'
 import type { WalletBatchRecord } from '@/types/wallet'
 
 interface BatchesCleanupBarProps {
@@ -13,22 +23,37 @@ interface BatchesCleanupBarProps {
   balances: Record<string, RowBalanceState>
   activeBatchFilter: string
   onSelectBatchFilter: (batchTag: string) => void
+  sortParam?: string
+  onSortParamChange?: (next: string) => void
   onExportBackup: (batchId?: string) => void
   onConfirmCleanupDelete: (rowsToDelete: UnifiedWalletRow[]) => void
 }
 
+type EnrichedBatchRow = WalletBatchRecord & { fundedCount: number; liveCount: number }
+type BatchSortColumn = 'name' | 'secretType' | 'count' | 'fundedCount' | 'backupStatus' | 'createdAt'
+
+const BATCH_SORT_COLUMNS: readonly BatchSortColumn[] = ['name', 'secretType', 'count', 'fundedCount', 'backupStatus', 'createdAt']
+const DEFAULT_BATCH_SORT: TableSortState<BatchSortColumn> = { column: 'createdAt', direction: 'desc' }
+
+const BATCH_COMPARATORS: SortColumnComparatorMap<EnrichedBatchRow, BatchSortColumn> = {
+  name: (a, b) => compareStrings(a.name, b.name),
+  secretType: (a, b) => compareStrings(a.secretType, b.secretType),
+  count: (a, b) => compareNumbers(a.count, b.count),
+  fundedCount: (a, b) => compareNumbers(a.fundedCount, b.fundedCount),
+  backupStatus: (a, b) => compareStrings(a.backupStatus, b.backupStatus),
+  createdAt: (a, b) => compareDates(a.createdAt, b.createdAt),
+}
+
 export const BatchesCleanupBar = ({
-  batches, allRows, balances, activeBatchFilter, onSelectBatchFilter, onExportBackup, onConfirmCleanupDelete,
+  batches, allRows, balances, activeBatchFilter, onSelectBatchFilter, sortParam, onSortParamChange, onExportBackup, onConfirmCleanupDelete,
 }: BatchesCleanupBarProps): React.ReactElement => {
   const [cleanupOpen, setCleanupOpen] = useState<boolean>(false)
   const [deleteTyped, setDeleteTyped] = useState<string>('')
   const [csvExported, setCsvExported] = useState<boolean>(false)
 
-  const enrichedBatches = useMemo(() => {
-    const map = new Map<string, WalletBatchRecord & { fundedCount: number; liveCount: number }>()
-    for (const b of batches) {
-      map.set(b.id, { ...b, fundedCount: 0, liveCount: 0 })
-    }
+  const enrichedBatches = useMemo((): EnrichedBatchRow[] => {
+    const map = new Map<string, EnrichedBatchRow>()
+    for (const b of batches) map.set(b.id, { ...b, fundedCount: 0, liveCount: 0 })
     for (const r of allRows) {
       if (!r.hasSecret && r.walletType === 'watch') continue
       const key = r.batchId || r.batchTag
@@ -39,25 +64,28 @@ export const BatchesCleanupBar = ({
         if (isFunded) existing.fundedCount += 1
       } else {
         map.set(key, {
-          id: key,
-          name: r.batchTag || key,
-          createdAt: r.createdAt,
-          count: 1,
-          liveCount: 1,
-          fundedCount: isFunded ? 1 : 0,
-          secretType: r.walletType === 'key' ? 'key' : 'seed',
-          chainFamily: r.chainFamily,
-          ...(r.addressType ? { addressType: r.addressType } : {}),
-          backupStatus: r.exportedAt ? 'exported' : 'not_backed_up',
-          exportedAt: r.exportedAt ?? null,
+          id: key, name: r.batchTag || key, createdAt: r.createdAt, count: 1, liveCount: 1,
+          fundedCount: isFunded ? 1 : 0, secretType: r.walletType === 'key' ? 'key' : 'seed',
+          chainFamily: r.chainFamily, ...(r.addressType ? { addressType: r.addressType } : {}),
+          backupStatus: r.exportedAt ? 'exported' : 'not_backed_up', exportedAt: r.exportedAt ?? null,
         })
       }
     }
-    return Array.from(map.values()).map((item) => ({
-      ...item,
-      count: Math.max(item.liveCount, item.count),
-    }))
+    return Array.from(map.values()).map((item) => ({ ...item, count: Math.max(item.liveCount, item.count) }))
   }, [batches, allRows, balances])
+
+  const parsedSort = useMemo(
+    () => (sortParam ? parseSortParam(sortParam, BATCH_SORT_COLUMNS, DEFAULT_BATCH_SORT) : undefined),
+    [sortParam]
+  )
+
+  const { sortedRows, sortState, toggleSort } = useSortableTable<EnrichedBatchRow, BatchSortColumn>({
+    rows: enrichedBatches,
+    comparators: BATCH_COMPARATORS,
+    defaultSort: DEFAULT_BATCH_SORT,
+    sortState: parsedSort,
+    onSortChange: onSortParamChange ? (next) => onSortParamChange(serializeSortParam(next)) : undefined,
+  })
 
   const cleanupGroups: CleanupBatchGroup[] = useMemo(
     () => groupWatchOnlyBatchCleanupCandidates(allRows, balances),
@@ -70,9 +98,7 @@ export const BatchesCleanupBar = ({
   )
 
   const handleOpenCleanup = (): void => {
-    setDeleteTyped('')
-    setCsvExported(false)
-    setCleanupOpen(true)
+    setDeleteTyped(''); setCsvExported(false); setCleanupOpen(true)
   }
 
   const handleExportCsvFirst = (): void => {
@@ -83,8 +109,7 @@ export const BatchesCleanupBar = ({
   const handleConfirmCleanup = (): void => {
     if (deleteTyped !== 'DELETE' || cleanupRows.length === 0) return
     onConfirmCleanupDelete(cleanupRows)
-    setDeleteTyped('')
-    setCleanupOpen(false)
+    setDeleteTyped(''); setCleanupOpen(false)
   }
 
   return (
@@ -93,7 +118,7 @@ export const BatchesCleanupBar = ({
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100">
             <Layers className="w-4 h-4 text-sky-400" />
-            <span>Batches Registry ({enrichedBatches.length})</span>
+            <span>Batches Registry ({sortedRows.length})</span>
           </span>
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 text-[11px] font-mono rounded bg-sky-950/70 text-sky-300 border border-sky-500/40">
             <ShieldAlert className="w-3 h-3 text-sky-400 shrink-0" />
@@ -101,74 +126,87 @@ export const BatchesCleanupBar = ({
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleOpenCleanup}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-200 bg-amber-950/70 hover:bg-amber-900/70 border border-amber-500/50 rounded-md cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Cleanup Watch-only Batch Wallets ({cleanupRows.length})</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleOpenCleanup}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-200 bg-amber-950/70 hover:bg-amber-900/70 border border-amber-500/50 rounded-md cursor-pointer"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+          <span>Cleanup Watch-only Batch Wallets ({cleanupRows.length})</span>
+        </button>
       </div>
 
-      {enrichedBatches.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {enrichedBatches.slice(0, 6).map((b) => {
-            const isExported = b.backupStatus === 'exported' && Boolean(b.exportedAt)
-            const isSelected = activeBatchFilter === b.name || activeBatchFilter === b.id
-            return (
-              <div
-                key={b.id}
-                className={`p-3 rounded-md border transition-colors flex flex-col justify-between gap-2 ${
-                  isSelected ? 'border-sky-500/70 bg-sky-950/20' : 'border-slate-800 bg-slate-900/70'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onSelectBatchFilter(isSelected ? 'all' : b.name)}
-                    className="text-left group cursor-pointer min-w-0"
-                  >
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-semibold text-slate-100 group-hover:text-sky-300 truncate">{b.name}</span>
-                      <span className="text-[10px] font-mono text-slate-400">({b.id})</span>
-                      <span className={`px-1.5 py-0.2 text-[10px] font-mono uppercase rounded border ${b.secretType === 'key' ? 'bg-violet-500/15 text-violet-300 border-violet-500/40' : 'bg-sky-500/15 text-sky-300 border-sky-500/40'}`}>
+      {sortedRows.length === 0 ? (
+        <div className="p-6 text-center text-xs text-slate-500 font-mono border border-slate-800 rounded-md">
+          No batches registered yet.
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/60">
+          <table className="w-full text-left border-collapse text-xs font-mono">
+            <thead>
+              <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/80 font-sans">
+                <SortableColumnHeader column="name" label="Batch Name" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="secretType" label="Type" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="count" label="Count" align="right" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="fundedCount" label="Funded" align="right" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="backupStatus" label="Backup Status" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                <SortableColumnHeader column="createdAt" label="Created" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                <th className="py-2.5 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70">
+              {sortedRows.map((b) => {
+                const isExported = b.backupStatus === 'exported' && Boolean(b.exportedAt)
+                const isSelected = activeBatchFilter === b.name || activeBatchFilter === b.id
+                return (
+                  <tr key={b.id} className={isSelected ? 'bg-sky-950/25' : 'hover:bg-slate-900/50'}>
+                    <td className="py-2.5 px-3">
+                      <button
+                        type="button"
+                        onClick={() => onSelectBatchFilter(isSelected ? 'all' : b.name)}
+                        className="text-left group cursor-pointer"
+                      >
+                        <span className="font-semibold text-slate-100 group-hover:text-sky-300 font-sans">{b.name}</span>
+                        <span className="ml-1.5 text-[10px] text-slate-400">({b.id})</span>
+                      </button>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span className={`px-1.5 py-0.5 text-[10px] uppercase rounded border ${b.secretType === 'key' ? 'bg-violet-500/15 text-violet-300 border-violet-500/40' : 'bg-sky-500/15 text-sky-300 border-sky-500/40'}`}>
                         {b.secretType}
                       </span>
-                    </div>
-                    <p className="text-[11px] font-mono text-slate-400 mt-0.5 tabular-nums">
-                      Count: <strong className="text-slate-200">{b.count}</strong> · Funded: <strong className={b.fundedCount > 0 ? 'text-emerald-400' : 'text-slate-400'}>{b.fundedCount}</strong>
-                    </p>
-                  </button>
-
-                  {isExported ? (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                      <span>Exported {new Date(b.exportedAt!).toLocaleDateString()}</span>
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono font-semibold rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
-                      Not backed up
-                    </span>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-[11px]">
-                  <span className="text-slate-500 font-mono truncate">Created {new Date(b.createdAt).toLocaleDateString()}</span>
-                  <button
-                    type="button"
-                    onClick={() => onExportBackup(b.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer shrink-0"
-                  >
-                    <Download className="w-3 h-3" />
-                    <span>Export backup</span>
-                  </button>
-                </div>
-              </div>
-            )
-          })}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-200 font-semibold">{b.count}</td>
+                    <td className={`py-2.5 px-3 text-right tabular-nums font-semibold ${b.fundedCount > 0 ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      {b.fundedCount}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      {isExported && b.exportedAt ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                          <span>Exported {new Date(b.exportedAt).toLocaleDateString()}</span>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                          Not backed up
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-400">{new Date(b.createdAt).toLocaleDateString()}</td>
+                    <td className="py-2.5 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onExportBackup(b.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-sans font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" />
+                        <span>Export backup</span>
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 

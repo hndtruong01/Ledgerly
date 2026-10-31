@@ -7,6 +7,7 @@ import { BITCOIN_DEFAULT_PATHS, isValidWif, type BitcoinAddressType } from '@/li
 import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import { SOLANA_DEFAULT_PATH } from '@/lib/chains/solana'
 import { TRON_DEFAULT_PATH } from '@/lib/chains/tron'
+import { applySourcePrefixToLabel } from '@/lib/wallet-naming'
 import { useWalletStore } from '@/store/wallets'
 import type { ChainFamily, PersistedBalanceSnapshot } from '@/types/wallet'
 
@@ -68,7 +69,7 @@ export const saveWordlistWallets = async (
     }
   }
 
-  const cleanPrefix = input.labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Batch-Wallet'
+  const cleanPrefix = applySourcePrefixToLabel(input.labelPrefix, input.labelPrefix, 'Wordlist').replace(/[-_\s]+$/, '') || 'Wordlist'
   const bulkItems: BulkWalletSaveItem[] = []
   const savedIndices: number[] = []
   let skipped = 0

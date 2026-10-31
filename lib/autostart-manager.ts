@@ -1,6 +1,7 @@
 // lib/autostart-manager.ts — URL autostart parser, Settings permission guard, rolling buffer cap + 300MB RAM guard, Wordlist config, Wake Lock, and auto-save queue
 import { postRemoteAddress } from '@/lib/sync'
 import type { BatchRunMode, BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
+import { DEFAULT_SOURCE_PREFIXES, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import type { MnemonicWordCount } from '@/types/wallet'
 
 export const ALLOW_LINK_AUTOSTART_KEY = 'ledgerly.allow_link_autostart'
@@ -25,7 +26,7 @@ export interface WordlistPersistedConfig {
 }
 
 export const DEFAULT_WORDLIST_PERSISTED_CONFIG: WordlistPersistedConfig = {
-  secretType: 'seed', words: 12, runMode: 'quantity', quantity: 50, seconds: 10, labelPrefix: 'Batch-Wallet-', autoSave: false, throttle: 'Medium',
+  secretType: 'seed', words: 12, runMode: 'quantity', quantity: 50, seconds: 10, labelPrefix: DEFAULT_SOURCE_PREFIXES.wordlist, autoSave: false, throttle: 'Medium',
 }
 
 export interface AutostartQueryParams { autostart: boolean; delay: number; save: boolean }
@@ -98,14 +99,16 @@ export const readWordlistRunConfig = (): WordlistPersistedConfig => {
   try {
     const raw = window.localStorage.getItem(WORDLIST_CONFIG_STORAGE_KEY)
     const fallbackAutoSave = readStoredPref(WORDLIST_AUTO_SAVE_KEY, DEFAULT_WORDLIST_PERSISTED_CONFIG.autoSave)
-    if (!raw) return { ...DEFAULT_WORDLIST_PERSISTED_CONFIG, autoSave: fallbackAutoSave }
+    const defaultPrefix = readSourcePrefix('wordlist')
+    if (!raw) return { ...DEFAULT_WORDLIST_PERSISTED_CONFIG, labelPrefix: defaultPrefix, autoSave: fallbackAutoSave }
     const parsed = JSON.parse(raw) as Partial<WordlistPersistedConfig>
     const secretType: BatchSecretType = parsed.secretType === 'private-key' ? 'private-key' : 'seed'
     const words: MnemonicWordCount = parsed.words === 24 ? 24 : 12
     const runMode: BatchRunMode = parsed.runMode === 'duration' || parsed.runMode === 'until-stopped' ? parsed.runMode : 'quantity'
     const quantity = typeof parsed.quantity === 'number' && Number.isFinite(parsed.quantity) ? Math.max(1, Math.min(1000, Math.round(parsed.quantity))) : DEFAULT_WORDLIST_PERSISTED_CONFIG.quantity
     const seconds = typeof parsed.seconds === 'number' && Number.isFinite(parsed.seconds) ? Math.max(1, Math.min(60, Math.round(parsed.seconds))) : DEFAULT_WORDLIST_PERSISTED_CONFIG.seconds
-    const labelPrefix = typeof parsed.labelPrefix === 'string' && parsed.labelPrefix.trim().length > 0 ? parsed.labelPrefix.slice(0, 30) : DEFAULT_WORDLIST_PERSISTED_CONFIG.labelPrefix
+    const rawLabelPrefix = typeof parsed.labelPrefix === 'string' ? parsed.labelPrefix : defaultPrefix
+    const labelPrefix = rawLabelPrefix === 'Batch-Wallet-' ? defaultPrefix : rawLabelPrefix.slice(0, 30)
     const autoSave = typeof parsed.autoSave === 'boolean' ? parsed.autoSave : fallbackAutoSave
     const throttle: BatchThrottle = parsed.throttle === 'Low' || parsed.throttle === 'High' ? parsed.throttle : 'Medium'
     return { secretType, words, runMode, quantity, seconds, labelPrefix, autoSave, throttle }
@@ -117,6 +120,7 @@ export const writeWordlistRunConfig = (patch: Partial<WordlistPersistedConfig>):
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(WORDLIST_CONFIG_STORAGE_KEY, JSON.stringify(next))
+      if (patch.labelPrefix !== undefined) writeSourcePrefix('wordlist', patch.labelPrefix)
       if (patch.autoSave !== undefined) writeStoredPref(WORDLIST_AUTO_SAVE_KEY, next.autoSave)
     } catch {}
   }

@@ -5,11 +5,13 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, CheckCircle2, Copy, Eye, EyeOff, PlusCircle, ShieldCheck } from 'lucide-react'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { formatCanonicalWalletLabel } from '@/lib/batch-registry'
+import { applySourcePrefixToLabel, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import { useWalletStore } from '@/store/wallets'
 
 interface RecoveryResultCardProps {
   phrase: string; recoveredWords: Array<{ index: number; word: string }>
   address: string; matchedPath: string; matchedIndex: number; tested: number; elapsedMs: number
+  sourcePrefix?: string; onChangeSourcePrefix?: (val: string) => void
 }
 
 const REVEAL_DURATION_SEC = 15
@@ -50,12 +52,15 @@ export const RecoveryNoMatchCard = ({ tested, elapsedMs }: { tested: number; ela
 )
 
 export const RecoveryResultCard = ({
-  phrase, recoveredWords, address, matchedPath, matchedIndex, tested, elapsedMs,
+  phrase, recoveredWords, address, matchedPath, matchedIndex, tested, elapsedMs, sourcePrefix: externalPrefix, onChangeSourcePrefix,
 }: RecoveryResultCardProps): React.ReactElement => {
   const addWallet = useWalletStore((state) => state.addWallet)
   const [isRevealed, setIsRevealed] = useState<boolean>(false), [secondsLeft, setSecondsLeft] = useState<number>(0)
   const [copiedType, setCopiedType] = useState<'phrase' | null>(null), [savedSuccess, setSavedSuccess] = useState<boolean>(false)
   const [isSaving, setIsSaving] = useState<boolean>(false), [saveError, setSaveError] = useState<string | null>(null)
+  const [localPrefix, setLocalPrefix] = useState<string>(() => readSourcePrefix('recover'))
+  const [walletLabel, setWalletLabel] = useState<string>('Recovered')
+  const activePrefix = externalPrefix !== undefined ? externalPrefix : localPrefix
 
   useEffect(() => {
     if (!isRevealed) return
@@ -82,8 +87,9 @@ export const RecoveryResultCard = ({
     setIsSaving(true); setSaveError(null)
     try {
       const batchId = address.slice(2, 8).toLowerCase() || 'rec01'
-      const canonicalLabel = formatCanonicalWalletLabel('Recovered', batchId, matchedIndex + 1)
-      await addWallet({ label: canonicalLabel, labelPrefix: 'Recovered', batchId, index: matchedIndex + 1, batchTag: 'Recovered', chain: 'ethereum', address, derivationPath: matchedPath, type: 'seed', seedPhrase: phrase })
+      const prefixed = applySourcePrefixToLabel(walletLabel, activePrefix, 'Recovered').replace(/[-_\s]+$/, '') || 'Recovered'
+      const canonicalLabel = formatCanonicalWalletLabel(prefixed, batchId, matchedIndex + 1)
+      await addWallet({ label: canonicalLabel, labelPrefix: prefixed, batchId, index: matchedIndex + 1, batchTag: prefixed, chain: 'ethereum', address, derivationPath: matchedPath, type: 'seed', seedPhrase: phrase })
       setSavedSuccess(true)
     } catch (err: unknown) { setSaveError(err instanceof Error ? err.message : 'Failed to save recovered wallet') }
     finally { setIsSaving(false) }
@@ -156,6 +162,22 @@ export const RecoveryResultCard = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            value={activePrefix}
+            onChange={(e) => { const c = writeSourcePrefix('recover', e.target.value); setLocalPrefix(c); onChangeSourcePrefix?.(c) }}
+            placeholder="R- (clear to omit)"
+            title="Source prefix (default R-)"
+            className="w-20 px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100"
+          />
+          <input
+            type="text"
+            value={walletLabel}
+            onChange={(e) => setWalletLabel(e.target.value)}
+            placeholder="Recovered"
+            title="Wallet label base"
+            className="w-28 px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100"
+          />
           <button
             type="button"
             onClick={() => void handleCopyPhrase()}
