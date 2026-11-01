@@ -4,9 +4,10 @@ import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
 import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
 import { compareAddressesHex, compareDates, compareNumbers, compareStrings, parseSortParam, type SortState } from '@/lib/sortable-table'
 import type { WalletsUrlState } from '@/lib/url-state/schemas'
+import { matchesWalletGroup } from '@/lib/wallet-groups'
 import { inferBitcoinAddressType, inferChainFamily, migrateWalletChainSlug, pickNewerBalanceSnapshot } from '@/lib/wallet-store-helpers'
 import { getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
-import type { ChainConfig, ChainFamily, PersistedBalanceSnapshot, RowBalanceState, SecretStorageState, ShortBalanceStatus, TrackedAddress, UnifiedWalletRow, Wallet } from '@/types/wallet'
+import type { ChainConfig, ChainFamily, PersistedBalanceSnapshot, RowBalanceState, SecretStorageState, ShortBalanceStatus, TrackedAddress, UnifiedWalletRow, Wallet, WalletBatchRecord } from '@/types/wallet'
 import { hasPositiveBalance } from '@/types/wallet'
 
 export { fetchAddressBalanceQueued, hasPositiveBalance }
@@ -206,8 +207,9 @@ export const filterAndSortWalletRows = (params: {
   rows: UnifiedWalletRow[]; searchQuery: string; chainFilter: string; typeFilter: WalletTypeFilter
   secretStateFilter?: SecretStateFilter; batchFilter: string; statusFilter: BalanceFilterStatus
   sortBy: BalanceSortField; resolvedBalances?: Record<string, RowBalanceState>; customChains?: ChainConfig[]
+  batches?: readonly WalletBatchRecord[]
 }): UnifiedWalletRow[] => {
-  const { rows, searchQuery, chainFilter, typeFilter, secretStateFilter = 'all', batchFilter, statusFilter, sortBy, resolvedBalances = {}, customChains = [] } = params
+  const { rows, searchQuery, chainFilter, typeFilter, secretStateFilter = 'all', batchFilter, statusFilter, sortBy, resolvedBalances = {}, customChains = [], batches = [] } = params
   const q = searchQuery.trim().toLowerCase()
   const normStatus = statusFilter === 'empty' ? 'zero' : statusFilter === 'unchecked' ? 'not-checked' : statusFilter
   const normChainFilter = chainFilter === 'all' ? 'all' : normalizeChainSlug(chainFilter)
@@ -233,7 +235,7 @@ export const filterAndSortWalletRows = (params: {
       } else if (!matchesAddressTypeFilter(row.address, targetChain, typeFilter)) return false
     }
     if (secretStateFilter !== 'all' && row.secretState !== secretStateFilter) return false
-    if (batchFilter !== 'all' && row.batchTag !== batchFilter && row.batchId !== batchFilter) return false
+    if (!matchesWalletGroup(row, batchFilter, batches)) return false
     if (q && !row.label.toLowerCase().includes(q) && !row.address.toLowerCase().includes(q) && !row.batchTag.toLowerCase().includes(q) && !(row.batchId?.toLowerCase().includes(q))) return false
     if (normStatus === 'tracked') return row.isTracked
     if (normStatus !== 'all' && classifyWalletBalance(resolvedBalances[row.rowKey], row.chainFamily, row.chain, customChains).filterCategory !== normStatus) return false

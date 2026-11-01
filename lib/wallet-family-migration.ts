@@ -176,6 +176,7 @@ export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; count
       map.set(key, {
         ...existing,
         label: existing.label || w.label,
+        ...(existing.runId || w.runId ? { runId: existing.runId ?? w.runId } : {}),
         createdAt: earliestCreated,
         updatedAt: latestUpdated,
         chains: mergedChains,
@@ -245,6 +246,7 @@ export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged
       map.set(key, {
         ...existing,
         label: existing.label || t.label,
+        ...(existing.runId || t.runId ? { runId: existing.runId ?? t.runId } : {}),
         createdAt: earliestCreated,
         updatedAt: latestUpdated,
         chains: mergedChains,

@@ -20,6 +20,7 @@ interface VaultListToolbarProps {
   sortBy: BalanceSortField; onSortChange: (s: BalanceSortField) => void
   shareUrl?: string; isCheckingPageTypes?: boolean; onCheckPageTypes?: () => void
   onSelectAllMatching: () => void; onSelectBatch: () => void; onClearSelection: () => void
+  onCheckSelected?: () => void; onExportScope?: () => void
   onOpenDeleteSelected: () => void; onOpenAddAddress: () => void
   onOpenImportKey: () => void; onOpenImportWif: () => void; onOpenUploadSecrets?: () => void
   onOpenGenerateNew?: () => void; onOpenImportSeed?: () => void; onOpenBulkImport?: () => void
@@ -30,7 +31,7 @@ export const VaultListToolbar = ({
   chainFilter, chainOptions, onChainFilterChange, typeFilter, onTypeFilterChange,
   secretStateFilter, onSecretStateFilterChange, batchFilter, batchTags, onBatchFilterChange,
   statusFilter, onStatusFilterChange, sortBy, onSortChange, shareUrl, isCheckingPageTypes = false, onCheckPageTypes,
-  onSelectAllMatching, onSelectBatch, onClearSelection, onOpenDeleteSelected,
+  onSelectAllMatching, onSelectBatch, onClearSelection, onCheckSelected, onExportScope, onOpenDeleteSelected,
   onOpenAddAddress, onOpenImportKey, onOpenImportWif, onOpenUploadSecrets,
   onOpenGenerateNew, onOpenImportSeed, onOpenBulkImport,
 }: VaultListToolbarProps): React.ReactElement => {
@@ -137,10 +138,11 @@ export const VaultListToolbar = ({
                     </select>
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400 block">Batch</span>
-                    <select value={batchFilter} onChange={(e) => onBatchFilterChange(e.target.value)} aria-label="Filter by batch" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
-                      <option value="all">All Batches ({batchTags.length})</option>
+                    <span className="text-[11px] text-slate-400 block">Group / Batch</span>
+                    <select value={batchFilter} onChange={(e) => onBatchFilterChange(e.target.value)} aria-label="Filter by group or batch" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+                      <option value="all">All groups ({batchTags.length})</option>
                       {batchTags.map((tag) => (<option key={tag} value={tag}>{tag}</option>))}
+                      <option value="ungrouped">Ungrouped</option>
                     </select>
                   </label>
                   <label className="space-y-1">
@@ -217,9 +219,15 @@ export const VaultListToolbar = ({
                       <span>Include tokens (EVM Multicall3)</span>
                     </label>
                   )}
-                  <button type="button" disabled={!targetBatchLabel} onClick={() => { setOpenMenu(null); onSelectBatch() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
-                    <Layers className="w-3.5 h-3.5 text-sky-400" /><span>Select batch{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span>
+                  <button type="button" disabled={!targetBatchLabel && visibleCount === 0} onClick={() => { setOpenMenu(null); onSelectBatch() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
+                    <Layers className="w-3.5 h-3.5 text-sky-400" /><span>Select group{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span>
                   </button>
+                  {onExportScope && (
+                    <button type="button" disabled={visibleCount === 0} onClick={() => { setOpenMenu(null); onExportScope() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Export {selectedCount > 0 ? `selected (${selectedCount})` : batchFilter !== 'all' ? `group (${batchFilter})` : 'all'}</span>
+                    </button>
+                  )}
                   {onCheckPageTypes && (
                     <button type="button" disabled={isCheckingPageTypes || visibleCount === 0} onClick={() => { setOpenMenu(null); onCheckPageTypes() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
                       <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingPageTypes ? 'animate-spin' : ''}`} />
@@ -252,10 +260,25 @@ export const VaultListToolbar = ({
             <button type="button" onClick={onSelectAllMatching} className="text-sky-400 hover:text-sky-300 underline underline-offset-2 font-medium cursor-pointer">
               Select all {visibleCount} matching filters
             </button>
+            {selectedCount > 0 && (
+              <button type="button" onClick={onClearSelection} className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer">Clear selection</button>
+            )}
           </div>
-          {selectedCount > 0 && (
-            <button type="button" onClick={onClearSelection} className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer">Clear selection</button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {onCheckSelected && (
+              <button type="button" disabled={selectedCount === 0} onClick={onCheckSelected} className="px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 font-medium cursor-pointer">
+                Check selected ({selectedCount})
+              </button>
+            )}
+            {onExportScope && (
+              <button type="button" onClick={onExportScope} className="px-2.5 py-1 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-900/70 font-medium cursor-pointer">
+                Export ({selectedCount > 0 ? selectedCount : visibleCount})
+              </button>
+            )}
+            <button type="button" disabled={selectedCount === 0} onClick={onOpenDeleteSelected} className="px-2.5 py-1 rounded bg-rose-950/80 border border-rose-500/40 text-rose-200 hover:bg-rose-900/70 disabled:opacity-40 font-medium cursor-pointer">
+              Delete ({selectedCount})
+            </button>
+          </div>
         </div>
       )}
     </div>

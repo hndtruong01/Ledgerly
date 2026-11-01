@@ -52,7 +52,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         const chainClean = d.chain.trim().toLowerCase()
         const family: ChainFamily = d.chainFamily ?? inferChainFamily({ chain: chainClean, address: d.address })
         const canonicalAddr = family === 'evm' ? d.address.trim().toLowerCase() : d.address.trim()
-        const batchId = typeof (rawItem as { batchId?: unknown })?.batchId === 'string' ? (rawItem as { batchId: string }).batchId.trim() : undefined
+        const batchId = d.batchId?.trim() || (typeof (rawItem as { batchId?: unknown })?.batchId === 'string' ? (rawItem as { batchId: string }).batchId.trim() : undefined)
+        const runId = d.runId?.trim() || (typeof (rawItem as { runId?: unknown })?.runId === 'string' ? (rawItem as { runId: string }).runId.trim() : undefined)
         const docId = d.id?.trim() || crypto.randomUUID()
         const initialChains = d.chains?.length ? d.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
 
@@ -68,6 +69,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           tracked: d.tracked ?? false,
           updatedAt: nowIso,
           ...(batchId ? { batchId } : {}),
+          ...(runId ? { runId } : {}),
           ...(d.type ? { type: d.type } : {}),
           ...(d.tags ? { tags: mergeTags([], d.tags) } : {}),
           ...(d.note ? { note: d.note.trim() } : {}),

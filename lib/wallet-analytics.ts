@@ -1,4 +1,9 @@
-// lib/wallet-analytics.ts — Cohort intersection engine (Shared by ALL vs 1-of-1 Unique), 40-slot heatmap, and character distribution
+// lib/wallet-analytics.ts — Cohort intersection engine (Shared by ALL vs 1-of-1 Unique), 40-slot heatmap, character distribution, and descriptive analytics
+import {
+  buildChainFamilyBreakdown,
+  buildFundingRatioBreakdown,
+  buildPrefixClusterReport,
+} from '@/lib/wallet-analytics-descriptive'
 import { buildWalletAddressProfile } from '@/lib/wallet-analytics-traits'
 import {
   HEX_ALPHABET,
@@ -14,6 +19,7 @@ import {
 } from '@/lib/wallet-analytics-types'
 
 export * from '@/lib/wallet-analytics-types'
+export * from '@/lib/wallet-analytics-descriptive'
 export * from '@/lib/wallet-analytics-traits'
 
 const NGRAM_LENGTHS: readonly NgramLength[] = [1, 2, 3, 4]
@@ -66,16 +72,9 @@ const collectGlobalNgramsForLength = (
   for (const [token, rec] of tokenMap.entries()) {
     const walletCount = rec.ownerIds.length
     const stat: TokenCohortStat = {
-      token,
-      displayLabel: token.toUpperCase(),
-      length: k,
-      isPositional: false,
-      positionIndex: null,
-      walletCount,
-      coverageRatio: walletCount / n,
-      ownerWalletIds: rec.ownerIds,
-      ownerLabels: rec.ownerLabels,
-      spansByWalletId: rec.spansByWalletId,
+      token, displayLabel: token.toUpperCase(), length: k, isPositional: false, positionIndex: null,
+      walletCount, coverageRatio: walletCount / n, ownerWalletIds: rec.ownerIds,
+      ownerLabels: rec.ownerLabels, spansByWalletId: rec.spansByWalletId,
     }
     if (walletCount === n) sharedByAll.push(stat)
     if (walletCount === 1 && n > 1) onlyOneHas.push(stat)
@@ -111,7 +110,6 @@ export const analyzeWalletCohort = (inputs: AnalyzableWalletInput[]): CohortAnal
     topSharedByLength[k] = res.topShared
   }
 
-  // Populate each wallet's 1-of-1 unique token badges (prioritizing shortest distinctive tokens 1..3)
   const uniqueTokensByWallet = new Map<string, string[]>()
   for (const k of [1, 2, 3] as const) {
     for (const stat of onlyOneHasByLength[k]) {
@@ -132,7 +130,6 @@ export const analyzeWalletCohort = (inputs: AnalyzableWalletInput[]): CohortAnal
     }
   }
 
-  // 40-position heatmap & positional intersection across EVM 40-hex addresses
   const positionalHeatmap: PositionalSlotStat[] = []
   const positionalSharedByAll: TokenCohortStat[] = []
   const positionalOnlyOneHas: TokenCohortStat[] = []
@@ -147,50 +144,29 @@ export const analyzeWalletCohort = (inputs: AnalyzableWalletInput[]): CohortAnal
         const ch = ep.normalizedBody[pos]
         countsByChar[ch] = (countsByChar[ch] ?? 0) + 1
         const rec = ownersByChar.get(ch)
-        if (rec) {
-          rec.ids.push(ep.id)
-          rec.labels.push(ep.label)
-        } else {
-          ownersByChar.set(ch, { ids: [ep.id], labels: [ep.label] })
-        }
+        if (rec) { rec.ids.push(ep.id); rec.labels.push(ep.label) }
+        else ownersByChar.set(ch, { ids: [ep.id], labels: [ep.label] })
       }
 
-      let dominantChar = '0'
-      let dominantCount = -1
-      let distinctCharsAtSlot = 0
+      let dominantChar = '0', dominantCount = -1, distinctCharsAtSlot = 0
       for (const hexCh of HEX_ALPHABET) {
         const c = countsByChar[hexCh] ?? 0
         if (c > 0) distinctCharsAtSlot += 1
-        if (c > dominantCount) {
-          dominantCount = c
-          dominantChar = hexCh
-        }
+        if (c > dominantCount) { dominantCount = c; dominantChar = hexCh }
       }
 
       positionalHeatmap.push({
-        position: pos,
-        countsByChar,
-        dominantChar,
-        dominantCount,
-        dominantRatio: dominantCount / evmCount,
-        isUnanimous: dominantCount === evmCount,
-        distinctCharsAtSlot,
+        position: pos, countsByChar, dominantChar, dominantCount,
+        dominantRatio: dominantCount / evmCount, isUnanimous: dominantCount === evmCount, distinctCharsAtSlot,
       })
 
       for (const [ch, rec] of ownersByChar.entries()) {
         const spansByWalletId: Record<string, HighlightSpan[]> = {}
         for (const wid of rec.ids) spansByWalletId[wid] = [{ start: pos, end: pos + 1 }]
         const stat: TokenCohortStat = {
-          token: `pos[${pos}]=${ch}`,
-          displayLabel: `#${pos}:${ch.toUpperCase()}`,
-          length: 1,
-          isPositional: true,
-          positionIndex: pos,
-          walletCount: rec.ids.length,
-          coverageRatio: rec.ids.length / evmCount,
-          ownerWalletIds: rec.ids,
-          ownerLabels: rec.labels,
-          spansByWalletId,
+          token: `pos[${pos}]=${ch}`, displayLabel: `#${pos}:${ch.toUpperCase()}`, length: 1,
+          isPositional: true, positionIndex: pos, walletCount: rec.ids.length,
+          coverageRatio: rec.ids.length / evmCount, ownerWalletIds: rec.ids, ownerLabels: rec.labels, spansByWalletId,
         }
         if (rec.ids.length === evmCount) positionalSharedByAll.push(stat)
         else if (rec.ids.length === 1 && evmCount > 1) positionalOnlyOneHas.push(stat)
@@ -202,53 +178,31 @@ export const analyzeWalletCohort = (inputs: AnalyzableWalletInput[]): CohortAnal
     .sort((a, b) => b.dominantCount - a.dominantCount || a.position - b.position)
     .slice(0, 8)
 
-  // Character distribution across hex alphabet (0-9, a-f)
   const totalCharsAnalyzed = profiles.reduce((acc, p) => acc + p.charLength, 0)
   const charDistribution: CharFrequencyItem[] = HEX_ALPHABET.map((ch) => {
-    let totalOccurrences = 0
-    let walletsContainingCount = 0
+    let totalOccurrences = 0, walletsContainingCount = 0
     for (const p of profiles) {
       let inWallet = 0
-      for (let i = 0; i < p.normalizedBody.length; i += 1) {
-        if (p.normalizedBody[i] === ch) inWallet += 1
-      }
+      for (let i = 0; i < p.normalizedBody.length; i += 1) if (p.normalizedBody[i] === ch) inWallet += 1
       totalOccurrences += inWallet
       if (inWallet > 0) walletsContainingCount += 1
     }
     return {
-      char: ch,
-      isDigit: ch >= '0' && ch <= '9',
-      totalOccurrences,
+      char: ch, isDigit: ch >= '0' && ch <= '9', totalOccurrences,
       frequencyRatio: totalCharsAnalyzed > 0 ? totalOccurrences / totalCharsAnalyzed : 0,
-      walletsContainingCount,
-      walletCoverageRatio: scopedCount > 0 ? walletsContainingCount / scopedCount : 0,
+      walletsContainingCount, walletCoverageRatio: scopedCount > 0 ? walletsContainingCount / scopedCount : 0,
     }
   })
 
-  const missingFromAllHexChars = charDistribution
-    .filter((item) => item.walletsContainingCount === 0)
-    .map((item) => item.char.toUpperCase())
-
-  const meanEntropy =
-    scopedCount > 0
-      ? Math.round((profiles.reduce((s, p) => s + p.shannonEntropy, 0) / scopedCount) * 1000) / 1000
-      : 0
-  const meanDigitRatio =
-    scopedCount > 0 ? profiles.reduce((s, p) => s + p.digitRatio, 0) / scopedCount : 0
+  const missingFromAllHexChars = charDistribution.filter((i) => i.walletsContainingCount === 0).map((i) => i.char.toUpperCase())
+  const meanEntropy = scopedCount > 0 ? Math.round((profiles.reduce((s, p) => s + p.shannonEntropy, 0) / scopedCount) * 1000) / 1000 : 0
+  const meanDigitRatio = scopedCount > 0 ? profiles.reduce((s, p) => s + p.digitRatio, 0) / scopedCount : 0
   const totalLeadingZeroAddresses = profiles.filter((p) => p.leadingZeroNibbles >= 1).length
   const totalCalldataZeroBytes = profiles.reduce((s, p) => s + p.calldataZeroBytes, 0)
 
   const traitCountsByKind: Record<TraitKind, number> = {
-    repeat: 0,
-    sequence_asc: 0,
-    sequence_desc: 0,
-    palindrome: 0,
-    mirror_ends: 0,
-    same_ends: 0,
-    leet_word: 0,
-    leading_zeros: 0,
-    numeric_heavy: 0,
-    alpha_heavy: 0,
+    repeat: 0, sequence_asc: 0, sequence_desc: 0, palindrome: 0, mirror_ends: 0,
+    same_ends: 0, leet_word: 0, leading_zeros: 0, numeric_heavy: 0, alpha_heavy: 0,
   }
   for (const p of profiles) {
     const seenKinds = new Set<TraitKind>()
@@ -256,30 +210,16 @@ export const analyzeWalletCohort = (inputs: AnalyzableWalletInput[]): CohortAnal
     for (const k of seenKinds) traitCountsByKind[k] += 1
   }
 
-  const topSpecialWallet =
-    profiles.length > 0
-      ? [...profiles].sort((a, b) => b.specialnessScore - a.specialnessScore)[0]
-      : null
+  const topSpecialWallet = profiles.length > 0 ? [...profiles].sort((a, b) => b.specialnessScore - a.specialnessScore)[0] : null
+  const chainFamilyBreakdown = buildChainFamilyBreakdown(inputs)
+  const fundingBreakdown = buildFundingRatioBreakdown(inputs)
+  const defaultPrefixClusterReport = buildPrefixClusterReport(profiles, 3)
 
   return {
-    scopedCount,
-    evmCount,
-    nonEvmCount,
-    profiles,
-    sharedByAllByLength,
-    onlyOneHasByLength,
-    topSharedByLength,
-    positionalSharedByAll,
-    positionalOnlyOneHas: positionalOnlyOneHas.slice(0, 120),
-    missingFromAllHexChars,
-    charDistribution,
-    positionalHeatmap,
-    highestCollisionSlots,
-    meanEntropy,
-    meanDigitRatio,
-    totalLeadingZeroAddresses,
-    totalCalldataZeroBytes,
-    traitCountsByKind,
-    topSpecialWallet,
+    scopedCount, evmCount, nonEvmCount, profiles, sharedByAllByLength, onlyOneHasByLength,
+    topSharedByLength, positionalSharedByAll, positionalOnlyOneHas: positionalOnlyOneHas.slice(0, 120),
+    missingFromAllHexChars, charDistribution, positionalHeatmap, highestCollisionSlots,
+    meanEntropy, meanDigitRatio, totalLeadingZeroAddresses, totalCalldataZeroBytes,
+    traitCountsByKind, topSpecialWallet, chainFamilyBreakdown, fundingBreakdown, defaultPrefixClusterReport,
   }
 }

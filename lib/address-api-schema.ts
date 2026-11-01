@@ -80,6 +80,8 @@ export const seenInEntrySchema = z
 export const createAddressSchema = z
   .object({
     id: z.string().min(1).optional(),
+    batchId: z.string().max(80).optional(),
+    runId: z.string().max(80).optional(),
     label: z.string().min(1).max(120),
     chain: z.string().min(1).max(60),
     chains: z.array(z.string().max(60)).max(20).optional(),
@@ -100,6 +102,8 @@ export const createAddressSchema = z
 export const updateAddressSchema = z
   .object({
     id: z.string().min(1).optional(),
+    batchId: z.string().max(80).optional(),
+    runId: z.string().max(80).optional(),
     chain: z.string().min(1).max(60).optional(),
     chains: z.array(z.string().max(60)).max(20).optional(),
     chainFamily: z.enum(['evm', 'bitcoin', 'solana', 'tron']).optional(),

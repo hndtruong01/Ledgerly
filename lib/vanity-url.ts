@@ -1,11 +1,11 @@
 // lib/vanity-url.ts — Query parameter parser and URL serializer for Vanity form (patterns & settings only, never keys/addresses)
-import { getDefaultWorkerCount } from '@/lib/vanity'
+import { getDefaultWorkerCount, parseCharCountSpec, serializeCharCountSpec, type VanityCharCountComparator } from '@/lib/vanity'
 import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityStopMode } from '@/lib/vanity-rules'
 import type { SavedVanityPreset } from '@/lib/vanity-presets'
 
 export const WARN_URL_LENGTH = 1500
 const KNOWN_PARAMS = new Set(['p', 'w', 'stop', 'n', 't', 'max', 'preset', 'autostart', 'delay', 'save'])
-const VALID_MODES = new Set(['prefix', 'suffix', 'contains', 'both', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends'])
+const VALID_MODES = new Set(['prefix', 'suffix', 'contains', 'both', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count'])
 
 export const VANITY_URL_DEFAULTS = {
   stopMode: 'matches' as VanityStopMode, targetMatches: 5, maxRunMinutes: 10, maxAttemptsCap: 50_000_000,
@@ -87,16 +87,23 @@ export const parseVanitySearchParams = (
         if (!modeRaw || !VALID_MODES.has(modeRaw)) { ignored.push(`p[${idx + 1}]="${tok}" (unsupported mode)`); return }
         if (validPatterns.length >= MAX_VANITY_PATTERNS) { ignored.push(`p[${idx + 1}]="${tok}" (exceeds max ${MAX_VANITY_PATTERNS})`); return }
 
-        let core = parts[1].trim(), isCase = false, freeChars = false, length: number | undefined, label: string | undefined
+        let core = parts[1].trim(), isCase = false, freeChars = false, length: number | undefined, label: string | undefined, cmp: VanityCharCountComparator = 'at-least'
         if (core.endsWith('!')) { isCase = true; core = core.slice(0, -1).trim() }
         for (let j = 2; j < parts.length; j += 1) {
           const flag = parts[j].trim()
           if (flag === 'cs' || flag === 'cs!') isCase = true
           else if (flag === 'free') freeChars = true
+          else if (flag === 'exact') cmp = 'exact'
           else if (flag.startsWith('len=')) { const n = Number(flag.slice(4)); if (Number.isFinite(n)) length = Math.max(1, Math.min(8, Math.floor(n))) }
           else if (flag.startsWith('lbl=')) { const rawLbl = flag.slice(4); try { label = decodeURIComponent(rawLbl).trim().slice(0, 30) } catch { label = rawLbl.trim().slice(0, 30) } }
         }
 
+        if (modeRaw === 'char-count') {
+          const targets = parseCharCountSpec(core.replace(/~/g, ':'), undefined, isCase)
+          if (targets.length === 0) { ignored.push(`p[${idx + 1}]="${tok}" (invalid char-count spec)`); return }
+          validPatterns.push({ id: `url-pat-${validPatterns.length}`, mode: 'char-count', prefix: serializeCharCountSpec(targets), suffix: '', charCounts: targets, charCountComparator: cmp, caseSensitive: isCase, ...(label ? { label } : {}) })
+          return
+        }
         if (modeRaw === 'both') {
           const bParts = core.includes('..') ? core.split('..') : core.split('~')
           if (bParts.length !== 2) { ignored.push(`p[${idx + 1}]="${tok}" (expected both:PREFIX~SUFFIX)`); return }
@@ -160,6 +167,15 @@ export const buildVanityShareQuery = (state: VanityShareableState): string => {
   for (const pat of state.patterns.slice(0, MAX_VANITY_PATTERNS)) {
     const mode = pat.mode ?? 'prefix', isCase = Boolean(pat.caseSensitive), bang = isCase ? '!' : ''
     const lbl = pat.label?.trim() ? `:lbl=${encodeURIComponent(pat.label.trim().slice(0, 30)).replace(/!/g, '%21').replace(/~/g, '%7E')}` : ''
+    if (mode === 'char-count') {
+      const targets = parseCharCountSpec(pat.prefix, pat.charCounts, isCase)
+      if (targets.length > 0) {
+        const spec = targets.map((t) => `${t.char}~${t.count}`).join('+')
+        const exactPart = pat.charCountComparator === 'exact' ? ':exact' : ''
+        serializedPatterns.push(`char-count:${spec}${bang}${exactPart}${lbl}`)
+      }
+      continue
+    }
     const pRaw = cleanHex(pat.prefix), sRaw = cleanHex(pat.suffix)
     const p = isCase ? pRaw : pRaw.toLowerCase(), s = isCase ? sRaw : sRaw.toLowerCase()
     if (mode === 'prefix' && p) serializedPatterns.push(`prefix:${p}${bang}${lbl}`)

@@ -84,6 +84,7 @@ export const mergePersistedBalanceSnapshot = (
 export const toPublicDto = (doc: WalletAddressDocument): RemoteAddressDto => ({
   id: doc.id,
   label: doc.label,
+  ...(doc.runId ? { runId: doc.runId } : {}),
   chain: doc.chain,
   ...(doc.chains && doc.chains.length > 0 ? { chains: doc.chains } : {}),
   ...(doc.chainFamily ? { chainFamily: doc.chainFamily } : {}),

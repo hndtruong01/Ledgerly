@@ -7,6 +7,7 @@ import {
   type VanityPresetDocument,
   type VanityRunDocument,
 } from '@/lib/db/mongo'
+import { parseCharCountSpec, serializeCharCountSpec, type VanityCharCountComparator, type VanityCharCountTarget } from '@/lib/vanity-char-count'
 import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPatternMode, type VanityStopMode, type VanityStopReason } from '@/lib/vanity-rules'
 
@@ -15,7 +16,7 @@ export const MAX_VANITY_RUNS_PER_USER = 200
 export const MAX_VANITY_MATCHES_PER_USER = 500
 
 const VALID_MODES = new Set<VanityPatternMode>([
-  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends',
+  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count',
 ])
 const VALID_STOP_MODES = new Set<VanityStopMode>(['matches', 'duration', 'manual'])
 const VALID_STOP_REASONS = new Set<VanityStopReason>([
@@ -51,15 +52,27 @@ export const sanitizeVanityPatterns = (raw: unknown): VanityPatternInput[] => {
       ? (item.mode as VanityPatternMode)
       : 'prefix'
     const caseSensitive = Boolean(item.caseSensitive)
-    const rawPre = typeof item.prefix === 'string' ? item.prefix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH) : ''
+    const rawPre = typeof item.prefix === 'string'
+      ? modeRaw === 'char-count'
+        ? item.prefix.slice(0, 64)
+        : item.prefix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH)
+      : ''
     const rawSuf = typeof item.suffix === 'string' ? item.suffix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH) : ''
     const rawLabel = typeof item.label === 'string' ? item.label.trim().slice(0, 30) : ''
+    const charCounts = modeRaw === 'char-count'
+      ? parseCharCountSpec(rawPre, Array.isArray(item.charCounts) ? (item.charCounts as VanityCharCountTarget[]) : undefined, caseSensitive)
+      : undefined
+    const charCountComparator: VanityCharCountComparator | undefined = modeRaw === 'char-count'
+      ? (item.charCountComparator === 'exact' ? 'exact' : 'at-least')
+      : undefined
     out.push({
       id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `pat-${i}`,
       mode: modeRaw,
-      prefix: caseSensitive ? rawPre : rawPre.toLowerCase(),
+      prefix: modeRaw === 'char-count' && charCounts ? serializeCharCountSpec(charCounts) : caseSensitive ? rawPre : rawPre.toLowerCase(),
       suffix: caseSensitive ? rawSuf : rawSuf.toLowerCase(),
       ...(item.length !== undefined ? { length: clampInt(item.length, 1, 8, 4) } : {}),
+      ...(charCounts ? { charCounts } : {}),
+      ...(charCountComparator ? { charCountComparator } : {}),
       freeChars: Boolean(item.freeChars),
       caseSensitive,
       ...(rawLabel ? { label: rawLabel } : {}),
@@ -82,6 +95,8 @@ export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: str
     patterns: patterns.map((p) => ({
       id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
       ...(p.length !== undefined ? { length: p.length } : {}),
+      ...(p.charCounts ? { charCounts: p.charCounts } : {}),
+      ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
       ...(p.label ? { label: p.label } : {}),
     })),
@@ -120,6 +135,8 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
     patterns: patterns.map((p) => ({
       id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
       ...(p.length !== undefined ? { length: p.length } : {}),
+      ...(p.charCounts ? { charCounts: p.charCounts } : {}),
+      ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
       ...(p.label ? { label: p.label } : {}),
     })),

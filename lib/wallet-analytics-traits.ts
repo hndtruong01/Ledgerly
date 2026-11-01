@@ -1,8 +1,14 @@
-// lib/wallet-analytics-traits.ts — Single-address normalization, Shannon entropy, special numbers, runs, palindromes, mirrors, and profile builder
+// lib/wallet-analytics-traits.ts — Single-address normalization, Shannon entropy, special numbers, runs, palindromes, mirrors, real probabilities, and profile builder
+import {
+  computeRealTraitProbabilityOneIn,
+  formatOneInProbabilityReadout,
+  resolveWalletFundingState,
+} from '@/lib/wallet-analytics-descriptive'
 import {
   CURATED_HEX_WORDS,
   HEX_ALPHABET,
   type AnalyzableWalletInput,
+  type TraitKind,
   type WalletAddressProfile,
   type WalletSpecialTrait,
 } from '@/lib/wallet-analytics-types'
@@ -51,29 +57,51 @@ const hexCharVal = (ch: string): number => {
   return -99
 }
 
+const makeTrait = (params: {
+  id: string
+  kind: TraitKind
+  label: string
+  matchedText: string
+  startIndex: number
+  endIndex: number
+  rarityPoints: number
+  patternLen: number
+  bodyLen: number
+  description: string
+}): WalletSpecialTrait => {
+  const probabilityOneIn = computeRealTraitProbabilityOneIn(params.kind, params.patternLen, params.bodyLen)
+  return {
+    id: params.id,
+    kind: params.kind,
+    label: params.label,
+    matchedText: params.matchedText,
+    startIndex: params.startIndex,
+    endIndex: params.endIndex,
+    rarityPoints: params.rarityPoints,
+    probabilityOneIn,
+    probabilityReadout: formatOneInProbabilityReadout(probabilityOneIn),
+    description: params.description,
+  }
+}
+
 export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecialTrait[] => {
   const traits: WalletSpecialTrait[] = []
   const len = body.length
   if (len === 0) return traits
 
-  // 1. Leading Zeros (EVM gas efficiency / vanity prefix)
   let leadZeros = 0
   while (leadZeros < len && body[leadZeros] === '0') leadZeros += 1
   if (leadZeros >= 2) {
     const zeroBytes = Math.floor(leadZeros / 2)
-    traits.push({
-      id: `lead-zero-${leadZeros}`,
-      kind: 'leading_zeros',
-      label: `${leadZeros} Leading Zeros (0×${leadZeros})`,
-      matchedText: body.slice(0, leadZeros),
-      startIndex: 0,
-      endIndex: leadZeros,
-      rarityPoints: Math.min(45, leadZeros * 8),
+    traits.push(makeTrait({
+      id: `lead-zero-${leadZeros}`, kind: 'leading_zeros',
+      label: `${leadZeros} Leading Zeros (0×${leadZeros})`, matchedText: body.slice(0, leadZeros),
+      startIndex: 0, endIndex: leadZeros, rarityPoints: Math.min(45, leadZeros * 8),
+      patternLen: leadZeros, bodyLen: len,
       description: zeroBytes > 0 ? `Saves ${zeroBytes * 12} EVM calldata gas (${zeroBytes} zero byte${zeroBytes > 1 ? 's' : ''})` : 'Starts with double zero nibbles',
-    })
+    }))
   }
 
-  // 2. Repeating Digits / Characters (length >= 3, e.g., 777, 8888, 0000, ffff)
   let idx = 0
   while (idx < len) {
     let end = idx + 1
@@ -82,21 +110,17 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
     if (runLen >= 3 && !(idx === 0 && body[idx] === '0')) {
       const ch = body[idx]
       const isDigit = ch >= '0' && ch <= '9'
-      traits.push({
-        id: `repeat-${idx}-${end}`,
-        kind: 'repeat',
-        label: `${runLen}× '${ch.toUpperCase()}' (${body.slice(idx, end)})`,
-        matchedText: body.slice(idx, end),
-        startIndex: idx,
-        endIndex: end,
-        rarityPoints: Math.min(40, (runLen - 2) * (isDigit ? 11 : 9)),
+      traits.push(makeTrait({
+        id: `repeat-${idx}-${end}`, kind: 'repeat',
+        label: `${runLen}× '${ch.toUpperCase()}' (${body.slice(idx, end)})`, matchedText: body.slice(idx, end),
+        startIndex: idx, endIndex: end, rarityPoints: Math.min(40, (runLen - 2) * (isDigit ? 11 : 9)),
+        patternLen: runLen, bodyLen: len,
         description: `${runLen} identical ${isDigit ? 'digits' : 'hex letters'} in a row at pos ${idx}..${end - 1}`,
-      })
+      }))
     }
     idx = end
   }
 
-  // 3. Sequential Ascending & Descending Runs (length >= 4, or >= 3 at start/end, e.g. 1234, 9876, abcd)
   if (isHex) {
     for (const step of [1, -1] as const) {
       let s = 0
@@ -106,94 +130,77 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
         const seqLen = e - s
         if (seqLen >= 4 || (seqLen === 3 && (s === 0 || e === len))) {
           const slice = body.slice(s, e)
-          traits.push({
+          traits.push(makeTrait({
             id: `seq-${step > 0 ? 'asc' : 'desc'}-${s}-${e}`,
             kind: step > 0 ? 'sequence_asc' : 'sequence_desc',
-            label: `${step > 0 ? 'Asc' : 'Desc'} Run ${slice.toUpperCase()}`,
-            matchedText: slice,
-            startIndex: s,
-            endIndex: e,
-            rarityPoints: Math.min(36, (seqLen - 2) * 9),
+            label: `${step > 0 ? 'Asc' : 'Desc'} Run ${slice.toUpperCase()}`, matchedText: slice,
+            startIndex: s, endIndex: e, rarityPoints: Math.min(36, (seqLen - 2) * 9),
+            patternLen: seqLen, bodyLen: len,
             description: `${seqLen}-char ${step > 0 ? 'ascending' : 'descending'} sequence at pos ${s}..${e - 1}`,
-          })
+          }))
         }
         s = Math.max(s + 1, e - 1)
       }
     }
   }
 
-  // 4. Mirror Bookends & Same Bookends (Prefix/Suffix symmetry)
   let mirrorLen = 0
   while (mirrorLen < Math.floor(len / 2) && body[mirrorLen] === body[len - 1 - mirrorLen]) mirrorLen += 1
   if (mirrorLen >= 2) {
-    traits.push({
-      id: `mirror-ends-${mirrorLen}`,
-      kind: 'mirror_ends',
+    traits.push(makeTrait({
+      id: `mirror-ends-${mirrorLen}`, kind: 'mirror_ends',
       label: `Mirror Ends (${body.slice(0, mirrorLen)}…${body.slice(len - mirrorLen)})`,
       matchedText: `${body.slice(0, mirrorLen)}…${body.slice(len - mirrorLen)}`,
-      startIndex: 0,
-      endIndex: mirrorLen,
-      rarityPoints: mirrorLen * 9,
+      startIndex: 0, endIndex: mirrorLen, rarityPoints: mirrorLen * 9,
+      patternLen: mirrorLen, bodyLen: len,
       description: `First ${mirrorLen} and last ${mirrorLen} characters are true mirror reflections`,
-    })
+    }))
   } else {
     for (let k = 4; k >= 2; k -= 1) {
       if (len >= k * 2 && body.slice(0, k) === body.slice(len - k)) {
-        traits.push({
-          id: `same-ends-${k}`,
-          kind: 'same_ends',
-          label: `Same Bookends (${body.slice(0, k)}…${body.slice(len - k)})`,
-          matchedText: body.slice(0, k),
-          startIndex: 0,
-          endIndex: k,
-          rarityPoints: k * 8,
+        traits.push(makeTrait({
+          id: `same-ends-${k}`, kind: 'same_ends',
+          label: `Same Bookends (${body.slice(0, k)}…${body.slice(len - k)})`, matchedText: body.slice(0, k),
+          startIndex: 0, endIndex: k, rarityPoints: k * 8,
+          patternLen: k, bodyLen: len,
           description: `Starts and ends with identical ${k}-char sequence '${body.slice(0, k)}'`,
-        })
+        }))
         break
       }
     }
   }
 
-  // 5. Internal Palindromes (length >= 5, non-uniform characters like 12321, abccba)
   for (let pLen = 7; pLen >= 5; pLen -= 1) {
     for (let start = 0; start <= len - pLen; start += 1) {
       const sub = body.slice(start, start + pLen)
-      const uniqueInSub = new Set(sub.split('')).size
-      if (uniqueInSub < 2) continue
+      if (new Set(sub.split('')).size < 2) continue
       let isPal = true
       for (let k = 0; k < Math.floor(pLen / 2); k += 1) {
         if (sub[k] !== sub[pLen - 1 - k]) { isPal = false; break }
       }
       if (isPal && !traits.some((t) => t.kind === 'palindrome' && start >= t.startIndex && start + pLen <= t.endIndex)) {
-        traits.push({
-          id: `pal-${start}-${start + pLen}`,
-          kind: 'palindrome',
-          label: `Palindrome ${sub.toUpperCase()}`,
-          matchedText: sub,
-          startIndex: start,
-          endIndex: start + pLen,
-          rarityPoints: (pLen - 3) * 7,
+        traits.push(makeTrait({
+          id: `pal-${start}-${start + pLen}`, kind: 'palindrome',
+          label: `Palindrome ${sub.toUpperCase()}`, matchedText: sub,
+          startIndex: start, endIndex: start + pLen, rarityPoints: (pLen - 3) * 7,
+          patternLen: pLen, bodyLen: len,
           description: `${pLen}-char symmetric palindrome at pos ${start}..${start + pLen - 1}`,
-        })
+        }))
       }
     }
   }
 
-  // 6. Curated Hex & Leet Words
   if (isHex) {
     for (const entry of CURATED_HEX_WORDS) {
       const pos = body.indexOf(entry.word)
       if (pos !== -1 && !traits.some((t) => t.kind === 'leet_word' && pos >= t.startIndex && pos + entry.word.length <= t.endIndex)) {
-        traits.push({
-          id: `word-${entry.word}-${pos}`,
-          kind: 'leet_word',
-          label: `Word '${entry.word.toUpperCase()}'`,
-          matchedText: entry.word,
-          startIndex: pos,
-          endIndex: pos + entry.word.length,
-          rarityPoints: entry.points,
+        traits.push(makeTrait({
+          id: `word-${entry.word}-${pos}`, kind: 'leet_word',
+          label: `Word '${entry.word.toUpperCase()}'`, matchedText: entry.word,
+          startIndex: pos, endIndex: pos + entry.word.length, rarityPoints: entry.points,
+          patternLen: entry.word.length, bodyLen: len,
           description: `${entry.meaning} at pos ${pos}..${pos + entry.word.length - 1}`,
-        })
+        }))
       }
     }
   }
@@ -204,15 +211,11 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
 export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletAddressProfile => {
   const { prefix, rawBody, normalizedBody, isEvmHex } = normalizeAddressParts(input.address, input.chainFamily)
   const charLength = normalizedBody.length
-  let digitCount = 0
-  let letterCount = 0
-  let uppercaseCount = 0
-  let lowercaseCount = 0
+  let digitCount = 0, letterCount = 0, uppercaseCount = 0, lowercaseCount = 0
   const charCounts = new Map<string, number>()
 
   for (let i = 0; i < charLength; i += 1) {
-    const ch = normalizedBody[i]
-    const rawCh = rawBody[i] ?? ch
+    const ch = normalizedBody[i], rawCh = rawBody[i] ?? ch
     if (ch >= '0' && ch <= '9') digitCount += 1
     else letterCount += 1
     if (rawCh >= 'A' && rawCh <= 'Z') uppercaseCount += 1
@@ -242,60 +245,36 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
   const traits = detectSpecialTraits(normalizedBody, isEvmHex)
 
   if (charLength > 0 && digitRatio >= 0.72) {
-    traits.push({
-      id: 'numeric-heavy',
-      kind: 'numeric_heavy',
-      label: `${Math.round(digitRatio * 100)}% Digits`,
-      matchedText: `${digitCount}/${charLength}`,
-      startIndex: 0,
-      endIndex: 0,
-      rarityPoints: Math.round((digitRatio - 0.65) * 80),
+    traits.push(makeTrait({
+      id: 'numeric-heavy', kind: 'numeric_heavy',
+      label: `${Math.round(digitRatio * 100)}% Digits`, matchedText: `${digitCount}/${charLength}`,
+      startIndex: 0, endIndex: 0, rarityPoints: Math.round((digitRatio - 0.65) * 80),
+      patternLen: digitCount, bodyLen: charLength,
       description: `Unusually high numeric density (${digitCount} digits vs ${letterCount} letters)`,
-    })
+    }))
   } else if (charLength > 0 && digitRatio <= 0.35 && isEvmHex) {
-    traits.push({
-      id: 'alpha-heavy',
-      kind: 'alpha_heavy',
-      label: `${Math.round((1 - digitRatio) * 100)}% Hex Letters`,
-      matchedText: `${letterCount}/${charLength}`,
-      startIndex: 0,
-      endIndex: 0,
-      rarityPoints: Math.round((0.42 - digitRatio) * 80),
+    traits.push(makeTrait({
+      id: 'alpha-heavy', kind: 'alpha_heavy',
+      label: `${Math.round((1 - digitRatio) * 100)}% Hex Letters`, matchedText: `${letterCount}/${charLength}`,
+      startIndex: 0, endIndex: 0, rarityPoints: Math.round((0.42 - digitRatio) * 80),
+      patternLen: letterCount, bodyLen: charLength,
       description: `Unusually high hex letter density (${letterCount} letters vs ${digitCount} digits)`,
-    })
+    }))
   }
 
   const rawPoints = traits.reduce((sum, t) => sum + t.rarityPoints, 0) + (missingHexChars.length >= 4 ? (missingHexChars.length - 3) * 4 : 0)
   const specialnessScore = Math.min(100, Math.round(rawPoints))
+  const rarestTrait = [...traits].sort((a, b) => b.probabilityOneIn - a.probabilityOneIn)[0]
+  const traitProbabilityOneIn = rarestTrait ? rarestTrait.probabilityOneIn : 1
+  const traitProbabilityReadout = formatOneInProbabilityReadout(traitProbabilityOneIn)
 
   return {
-    id: input.id,
-    label: input.label,
-    address: input.address,
-    prefix,
-    normalizedBody,
-    rawBody,
-    isEvmHex,
-    chain: input.chain,
-    chainFamily: input.chainFamily,
-    source: input.source,
-    batchId: input.batchId ?? null,
-    batchTag: input.batchTag ?? null,
-    charLength,
-    digitCount,
-    letterCount,
-    digitRatio,
-    uppercaseCount,
-    lowercaseCount,
-    leadingZeroNibbles,
-    leadingZeroBytes,
-    calldataZeroBytes,
-    shannonEntropy,
-    distinctCharCount: charCounts.size,
-    mostFrequentChar,
-    missingHexChars,
-    uniqueOneOfOneTokens: [],
-    traits,
-    specialnessScore,
+    id: input.id, label: input.label, address: input.address, prefix, normalizedBody, rawBody, isEvmHex,
+    chain: input.chain, chainFamily: input.chainFamily, source: input.source,
+    createdAt: input.createdAt ?? null, fundingState: resolveWalletFundingState(input),
+    batchId: input.batchId ?? null, batchTag: input.batchTag ?? null, charLength, digitCount, letterCount,
+    digitRatio, uppercaseCount, lowercaseCount, leadingZeroNibbles, leadingZeroBytes, calldataZeroBytes,
+    shannonEntropy, distinctCharCount: charCounts.size, mostFrequentChar, missingHexChars,
+    uniqueOneOfOneTokens: [], traits, specialnessScore, traitProbabilityOneIn, traitProbabilityReadout,
   }
 }

@@ -11,6 +11,11 @@ import {
   type CompiledNibblePattern, compileNibblePatterns, digestToAddressLowerBody,
   matchDigestAgainstCompiled, scoreDigestNibblePrefix,
 } from '@/lib/vanity-byte-matcher'
+import {
+  computeMultinomialCharCountProbability, parseCharCountSpec, serializeCharCountSpec,
+  validateCharCountTargets, verifyAddressCharCounts,
+  type VanityCharCountComparator, type VanityCharCountTarget,
+} from '@/lib/vanity-char-count'
 import { createPatternCounters, matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
 import {
   compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
@@ -23,14 +28,16 @@ import {
 } from '@/lib/vanity-rules'
 
 export {
-  BATCH_INVERSION_SIZE, compileVanityConfig, CONFIRM_EXPECTED_SECONDS, createPatternCounters,
-  formatDurationEta, formatProbabilityReadout, matchAddressAgainstRules,
-  MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS,
-  scoreCandidatePrefix, VANITY_RESEED_INTERVAL, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
-  type CompiledVanityPattern, type VanityMatchMode, type VanityPatternCounter,
-  type VanityPatternInput, type VanityPatternMatchResult, type VanityPatternMode,
-  type VanityPerPatternCounters, type VanitySearchConfigValidation,
-  type VanityStopMode, type VanityStopReason,
+  BATCH_INVERSION_SIZE, compileVanityConfig, computeMultinomialCharCountProbability,
+  CONFIRM_EXPECTED_SECONDS, createPatternCounters, formatDurationEta, formatProbabilityReadout,
+  matchAddressAgainstRules, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH,
+  MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, parseCharCountSpec, scoreCandidatePrefix,
+  serializeCharCountSpec, validateCharCountTargets, VANITY_RESEED_INTERVAL, verifyAddressCharCounts,
+  WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
+  type CompiledVanityPattern, type VanityCharCountComparator, type VanityCharCountTarget,
+  type VanityMatchMode, type VanityPatternCounter, type VanityPatternInput,
+  type VanityPatternMatchResult, type VanityPatternMode, type VanityPerPatternCounters,
+  type VanitySearchConfigValidation, type VanityStopMode, type VanityStopReason,
 }
 
 export const MIN_VANITY_WORKERS = 1
@@ -50,7 +57,7 @@ export interface VanityCandidateSample {
 
 export type ActiveWorkerPattern = Pick<
   CompiledVanityPattern,
-  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'
+  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator'
 >
 
 export type VanityWorkerCommand = { type: 'start'; patterns: ActiveWorkerPattern[] } | { type: 'stop' }
@@ -70,10 +77,28 @@ export const clampWorkerCount = (count?: number): number => {
 
 export const getDefaultWorkerCount = (): number => clampWorkerCount()
 
-export const verifyAndFormatMatch = (privateKey: `0x${string}`, expectedAddressLower: string): string => {
+export const verifyAndFormatMatch = (
+  privateKey: `0x${string}`,
+  expectedAddressLower: string,
+  patterns?: ActiveWorkerPattern[]
+): string => {
   const recomputed = privateKeyToAddress(privateKey)
   if (recomputed.toLowerCase() !== expectedAddressLower.toLowerCase()) {
     throw new Error('Address verification mismatch against viem privateKeyToAddress')
+  }
+  if (patterns && patterns.length > 0) {
+    const ruleHit = matchAddressAgainstRules(recomputed.slice(2).toLowerCase(), patterns, () => recomputed.slice(2))
+    if (!ruleHit) {
+      throw new Error('Recomputed address failed pattern rule verification')
+    }
+    const charCountPats = patterns.filter((p) => p.mode === 'char-count' && ruleHit.matchedPatternIds.includes(p.id))
+    for (const pat of charCountPats) {
+      const targets = parseCharCountSpec(pat.cleanPrefix, pat.charCounts, Boolean(pat.caseSensitive))
+      const directCheck = verifyAddressCharCounts(recomputed, targets, pat.charCountComparator ?? 'at-least', Boolean(pat.caseSensitive))
+      if (!directCheck.matches) {
+        throw new Error('Direct character-count verification failed on recomputed address')
+      }
+    }
   }
   return recomputed
 }
@@ -154,7 +179,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
         if (matched) {
           const matchedScalar = (baseScalar + BigInt(offset)) % CURVE_N
           const privateKey = `0x${matchedScalar.toString(16).padStart(64, '0')}` as `0x${string}`
-          const verifiedAddress = verifyAndFormatMatch(privateKey, `0x${matched.bodyLower}`)
+          const verifiedAddress = verifyAndFormatMatch(privateKey, `0x${matched.bodyLower}`, patterns)
           matches.push({
             address: verifiedAddress, privateKey, matchedPattern: matched.hit.label,
             ...(matched.hit.customLabel ? { matchedLabel: matched.hit.customLabel } : {}),

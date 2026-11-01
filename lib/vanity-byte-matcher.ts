@@ -1,9 +1,11 @@
 // lib/vanity-byte-matcher.ts — Precomputed byte/nibble mask matcher on 32-byte Keccak digests (cheapest pattern first)
 import { getAddress } from 'viem'
 import type { ActiveWorkerPattern, VanityPatternMatchResult, VanityPerPatternCounters } from '@/lib/vanity'
+import { parseCharCountSpec } from '@/lib/vanity-char-count'
 import { matchAddressAgainstRules } from '@/lib/vanity-matcher'
 
 const HEX_TABLE: string[] = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
+const SCRATCH_NIBBLE_COUNTS = new Uint8Array(16)
 
 export interface CompiledNibblePattern {
   raw: ActiveWorkerPattern
@@ -17,10 +19,13 @@ export interface CompiledNibblePattern {
   hasByteMask: boolean
   length: number
   fixedNibble: number
+  charCountNibbles: Uint8Array
+  charCountMinima: Uint8Array
+  charCountExact: boolean
 }
 
 const hexToNibbles = (hex: string): Uint8Array => {
-  const clean = hex.toLowerCase()
+  const clean = hex.toLowerCase().replace(/[^0-9a-f]/g, '')
   const out = new Uint8Array(clean.length)
   for (let i = 0; i < clean.length; i += 1) {
     const code = clean.charCodeAt(i)
@@ -66,8 +71,8 @@ export const digestToAddressLowerBody = (digest: Uint8Array): string => {
 
 export const compileNibblePatterns = (patterns: ActiveWorkerPattern[]): CompiledNibblePattern[] => {
   const list = patterns.map((p, idx): CompiledNibblePattern => {
-    const pNib = hexToNibbles(p.cleanPrefix)
-    let sNib = hexToNibbles(p.cleanSuffix)
+    const pNib = p.mode === 'char-count' ? new Uint8Array(0) : hexToNibbles(p.cleanPrefix)
+    let sNib = p.mode === 'char-count' ? new Uint8Array(0) : hexToNibbles(p.cleanSuffix)
     if (p.mode === 'same-ends' && !p.freeChars && sNib.length === 0) sNib = pNib
     const len = p.length || 4
     const fixedNibble = !p.freeChars && pNib.length > 0 ? pNib[0] : -1
@@ -75,8 +80,22 @@ export const compileNibblePatterns = (patterns: ActiveWorkerPattern[]): Compiled
     const { maskIndices, maskValues, maskTargets } = hasByteMask
       ? buildByteMasks(p.mode === 'suffix' ? new Uint8Array(0) : pNib, p.mode === 'prefix' ? new Uint8Array(0) : sNib)
       : { maskIndices: new Uint8Array(0), maskValues: new Uint8Array(0), maskTargets: new Uint8Array(0) }
-    const costScore = hasByteMask ? 10 + maskIndices.length : p.mode === 'repeat-start' ? 30 + len : p.mode === 'mirror' || p.mode === 'same-ends' ? 50 + len : 100 + len
-    return { raw: p, id: p.id || `pat-${idx}`, costScore, prefixNibbles: pNib, suffixNibbles: sNib, maskIndices, maskValues, maskTargets, hasByteMask, length: len, fixedNibble }
+
+    const ccTargets = p.mode === 'char-count' ? parseCharCountSpec(p.cleanPrefix, p.charCounts, false) : []
+    const charCountNibbles = new Uint8Array(ccTargets.length)
+    const charCountMinima = new Uint8Array(ccTargets.length)
+    for (let i = 0; i < ccTargets.length; i += 1) {
+      const code = ccTargets[i].char.toLowerCase().charCodeAt(0)
+      charCountNibbles[i] = code >= 97 ? code - 87 : code - 48
+      charCountMinima[i] = ccTargets[i].count
+    }
+    const charCountExact = p.charCountComparator === 'exact' && !p.caseSensitive
+    const costScore = hasByteMask ? 10 + maskIndices.length : p.mode === 'repeat-start' ? 30 + len : p.mode === 'mirror' || p.mode === 'same-ends' ? 50 + len : p.mode === 'char-count' ? 75 + ccTargets.length : 100 + len
+    return {
+      raw: p, id: p.id || `pat-${idx}`, costScore, prefixNibbles: pNib, suffixNibbles: sNib,
+      maskIndices, maskValues, maskTargets, hasByteMask, length: len, fixedNibble,
+      charCountNibbles, charCountMinima, charCountExact,
+    }
   })
   return list.sort((a, b) => a.costScore - b.costScore)
 }
@@ -98,6 +117,21 @@ export const checkDigestSinglePattern = (digest: Uint8Array, pat: CompiledNibble
     return true
   }
   const mode = pat.raw.mode
+  if (mode === 'char-count') {
+    const nibs = pat.charCountNibbles, mins = pat.charCountMinima
+    if (nibs.length === 0) return false
+    SCRATCH_NIBBLE_COUNTS.fill(0)
+    for (let b = 12; b < 32; b += 1) {
+      const byteVal = digest[b]
+      SCRATCH_NIBBLE_COUNTS[byteVal >> 4] += 1
+      SCRATCH_NIBBLE_COUNTS[byteVal & 0x0f] += 1
+    }
+    for (let i = 0; i < nibs.length; i += 1) {
+      const c = SCRATCH_NIBBLE_COUNTS[nibs[i]]
+      if (pat.charCountExact ? c !== mins[i] : c < mins[i]) return false
+    }
+    return true
+  }
   if (mode === 'repeat-start') return isNibbleRun(digest, 0, pat.length, pat.fixedNibble)
   if (mode === 'repeat-anywhere') {
     for (let st = 0; st <= 40 - pat.length; st += 1) if (isNibbleRun(digest, st, pat.length, pat.fixedNibble)) return true
@@ -149,6 +183,25 @@ export const scoreDigestNibblePrefix = (digest: Uint8Array, compiled: CompiledNi
   let bestLen = 0, bestTarget = 4
   for (let i = 0; i < compiled.length; i += 1) {
     const cp = compiled[i]
+    if (cp.raw.mode === 'char-count') {
+      const nibs = cp.charCountNibbles, mins = cp.charCountMinima
+      if (nibs.length === 0) continue
+      SCRATCH_NIBBLE_COUNTS.fill(0)
+      for (let b = 12; b < 32; b += 1) {
+        const byteVal = digest[b]
+        SCRATCH_NIBBLE_COUNTS[byteVal >> 4] += 1
+        SCRATCH_NIBBLE_COUNTS[byteVal & 0x0f] += 1
+      }
+      let matchedTotal = 0, targetTotal = 0
+      for (let k = 0; k < nibs.length; k += 1) {
+        targetTotal += mins[k]
+        matchedTotal += Math.min(mins[k], SCRATCH_NIBBLE_COUNTS[nibs[k]])
+      }
+      if (matchedTotal > bestLen || (matchedTotal === bestLen && targetTotal < bestTarget)) {
+        bestLen = matchedTotal; bestTarget = targetTotal
+      }
+      continue
+    }
     const nibs = cp.prefixNibbles.length > 0 ? cp.prefixNibbles : cp.suffixNibbles
     if (nibs.length === 0) continue
     let m = 0

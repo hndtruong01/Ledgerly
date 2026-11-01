@@ -46,7 +46,7 @@ export interface WalletBatchRecord {
 }
 
 export interface Wallet {
-  id: string; label: string; batchId?: string; batchTag?: string
+  id: string; label: string; batchId?: string; batchTag?: string; runId?: string
   chain: string; chains?: string[]; chainFamily: ChainFamily; addressType?: BitcoinAddressType
   address: string; derivationPath: string; type: WalletType
   createdAt: string; updatedAt?: string; hasSecret: boolean
@@ -66,7 +66,7 @@ export interface SeenInEntry {
 
 export interface TrackedAddress {
   id: string; label: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
-  addressType?: BitcoinAddressType; address: string; type?: 'watch'
+  addressType?: BitcoinAddressType; address: string; type?: 'watch'; runId?: string
   derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
   tracked: boolean; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
@@ -75,7 +75,7 @@ export interface TrackedAddress {
 
 export interface RemoteAddressDto {
   id: string; label: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
-  address: string; type?: 'watch' | 'seed' | 'key'; tracked: boolean
+  address: string; type?: 'watch' | 'seed' | 'key'; runId?: string; tracked: boolean
   createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
@@ -94,7 +94,7 @@ export interface WalletSecretPayload {
 }
 
 export interface CreateWalletInput {
-  id?: string; label: string; labelPrefix?: string; batchId?: string; index?: number; batchTag?: string
+  id?: string; label: string; labelPrefix?: string; batchId?: string; runId?: string; index?: number; batchTag?: string
   chain: string; chains?: string[]; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
   address: string; derivationPath?: string; type?: WalletType; secret?: string
   seedPhrase?: string; privateKey?: string; wif?: string
@@ -120,7 +120,7 @@ export interface RowBalanceState {
 
 export interface UnifiedWalletRow {
   rowKey: string; walletId: string | null; trackedId: string | null; label: string
-  batchId: string | null; batchTag: string; address: string; chain: string; chains?: string[]
+  batchId: string | null; batchTag: string; runId?: string | null; address: string; chain: string; chains?: string[]
   chainFamily: ChainFamily; addressType?: BitcoinAddressType; chainTypes?: Record<string, 'EOA' | 'Contract'>
   notes?: string; tags?: string[]; derivationPath: string; walletType: 'seed' | 'key' | 'watch'
   secretState: SecretStorageState; hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean
@@ -173,7 +173,7 @@ export interface WalletStoreState {
   addWallet: (input: CreateWalletInput) => Promise<Wallet>
   addWatchAddress: (input: {
     label: string; chain: string; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
-    address: string; batchTag?: string; track?: boolean; balance?: PersistedBalanceSnapshot | null
+    address: string; batchTag?: string; runId?: string; track?: boolean; balance?: PersistedBalanceSnapshot | null
     tags?: string[]; note?: string; contractType?: 'EOA' | 'Contract'
     seenIn?: SeenInEntry[]; sourceWalletId?: string
   }) => Promise<TrackedAddress>
@@ -189,7 +189,7 @@ export interface WalletStoreState {
   softDeleteBulk: (walletIds: string[], trackedIds: string[]) => SoftDeletedWalletBatch
   restoreSoftDeletedBulk: (snapshot: SoftDeletedWalletBatch) => Promise<void>
   toggleTrackedAddress: (input: {
-    address: string; chain: string; label: string; derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
+    address: string; chain: string; label: string; derivationPath?: string; derivationIndex?: number; sourceWalletId?: string; runId?: string
   }) => void
   removeTrackedAddress: (id: string) => void
   markBackupExported: (batchId?: string) => string

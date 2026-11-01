@@ -1,8 +1,11 @@
 // lib/wallet-analytics-types.ts — Domain types, constants, and curated hex/leet vocabulary for Wallet Address & Character Analytics
+import type { PersistedBalanceSnapshot } from '@/types/wallet'
 
 export type AnalyticsScopeMode = 'all' | 'vault' | 'watchlist' | 'batch' | 'selected'
 export type AnalyticsChainFilter = 'all' | 'evm' | 'non-evm'
 export type NgramLength = 1 | 2 | 3 | 4
+export type CreatedAtGranularity = 'daily' | 'weekly'
+export type WalletFundingState = 'funded' | 'watch' | 'not_checked' | 'checked_zero'
 
 export type TraitKind =
   | 'repeat'
@@ -29,6 +32,8 @@ export interface WalletSpecialTrait {
   startIndex: number
   endIndex: number
   rarityPoints: number
+  probabilityOneIn: number
+  probabilityReadout: string
   description: string
 }
 
@@ -62,6 +67,11 @@ export interface AnalyzableWalletInput {
   chain: string
   chainFamily: string
   source: 'vault' | 'watchlist'
+  createdAt?: string
+  hasSecret?: boolean
+  tracked?: boolean
+  balance?: PersistedBalanceSnapshot | null
+  balances?: Record<string, PersistedBalanceSnapshot>
   batchId?: string
   batchTag?: string
   tags?: string[]
@@ -78,6 +88,8 @@ export interface WalletAddressProfile {
   chain: string
   chainFamily: string
   source: 'vault' | 'watchlist'
+  createdAt: string | null
+  fundingState: WalletFundingState
   batchId: string | null
   batchTag: string | null
   charLength: number
@@ -96,6 +108,8 @@ export interface WalletAddressProfile {
   uniqueOneOfOneTokens: string[]
   traits: WalletSpecialTrait[]
   specialnessScore: number
+  traitProbabilityOneIn: number
+  traitProbabilityReadout: string
 }
 
 export interface CharFrequencyItem {
@@ -105,6 +119,55 @@ export interface CharFrequencyItem {
   frequencyRatio: number
   walletsContainingCount: number
   walletCoverageRatio: number
+}
+
+export interface CreatedAtBucket {
+  periodKey: string
+  label: string
+  totalCount: number
+  vaultCount: number
+  watchlistCount: number
+}
+
+export interface ChainFamilyStat {
+  family: 'evm' | 'bitcoin' | 'solana' | 'tron' | 'other'
+  label: string
+  count: number
+  ratio: number
+  colorHex: string
+}
+
+export interface FundingRatioBreakdown {
+  fundedCount: number
+  watchCount: number
+  notCheckedCount: number
+  checkedZeroCount: number
+  totalCount: number
+  fundedRatio: number
+  watchRatio: number
+  notCheckedRatio: number
+}
+
+export interface PrefixClusterItem {
+  prefix: string
+  count: number
+  expectedCount: number
+  zScore: number
+  isStatisticallyElevated: boolean
+  walletIds: string[]
+  walletLabels: string[]
+  guardNote: string | null
+}
+
+export interface PrefixClusterReport {
+  prefixLength: number
+  totalEvaluated: number
+  bucketSpace: number
+  expectedPerBucket: number
+  thresholdCount: number
+  clusters: PrefixClusterItem[]
+  elevatedClusterCount: number
+  guardReferenceNote: string
 }
 
 export interface CohortAnalyticsReport {
@@ -127,6 +190,9 @@ export interface CohortAnalyticsReport {
   totalCalldataZeroBytes: number
   traitCountsByKind: Record<TraitKind, number>
   topSpecialWallet: WalletAddressProfile | null
+  chainFamilyBreakdown: ChainFamilyStat[]
+  fundingBreakdown: FundingRatioBreakdown
+  defaultPrefixClusterReport: PrefixClusterReport
 }
 
 export const HEX_ALPHABET: readonly string[] = [

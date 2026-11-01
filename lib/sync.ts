@@ -14,6 +14,7 @@ import type {
 export interface CreateRemoteAddressInput {
   id: string
   label: string
+  runId?: string
   chain: string
   address: string
   type?: 'watch' | 'seed' | 'key'
@@ -27,6 +28,7 @@ export interface CreateRemoteAddressInput {
 
 export interface UpdateRemoteAddressInput {
   id: string
+  runId?: string
   chain?: string
   address?: string
   label?: string
@@ -68,6 +70,7 @@ export const buildSafeAddressPostBody = (input: CreateRemoteAddressInput): strin
   const safePayload: CreateRemoteAddressInput = {
     id: input.id.trim(),
     label: input.label.trim(),
+    ...(input.runId ? { runId: input.runId.trim() } : {}),
     chain: input.chain.trim().toLowerCase(),
     address: cleanAddress,
     ...(input.type ? { type: input.type } : {}),

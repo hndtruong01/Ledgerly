@@ -139,7 +139,7 @@ export const createVanityWorkerPool = (
       } else if (ev.type === 'found') {
         if (stopMode === 'matches' && seenAddresses.size >= maxMatches) return
         try {
-          const verified = verifyAndFormatMatch(ev.privateKey, ev.address)
+          const verified = verifyAndFormatMatch(ev.privateKey, ev.address, params.patterns)
           const lower = verified.toLowerCase()
           if (seenAddresses.has(lower)) return
           attemptsByWorker[idx] = ev.attempts

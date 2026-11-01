@@ -44,6 +44,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         chainFamily: family,
         balances: mergedBalances,
         updatedAt: nowIso,
+        ...(parsed.data.runId ? { runId: parsed.data.runId.trim() } : {}),
         ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),
         ...(mergedTags.length ? { tags: mergedTags } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
@@ -58,6 +59,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const initialChains = parsed.data.chains?.length ? parsed.data.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
     const doc: WalletAddressDocument = {
       id: parsed.data.id ?? crypto.randomUUID(), label: parsed.data.label.trim(), chain: chainClean,
+      ...(parsed.data.runId ? { runId: parsed.data.runId.trim() } : {}),
       chains: initialChains, chainFamily: family, address: parsed.data.address.trim(), addressLower,
       ...(parsed.data.type ? { type: parsed.data.type } : {}), tracked: parsed.data.tracked, createdAt: nowIso, updatedAt: nowIso,
       ...(parsed.data.tags ? { tags: mergeTags([], parsed.data.tags) } : {}),

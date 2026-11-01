@@ -12,6 +12,7 @@ export interface BulkWalletSaveItem {
   family: ChainFamily
   address: string
   batchId?: string
+  runId?: string
   tracked?: boolean
   type: 'watch' | 'seed' | 'key'
   secretType?: 'seed' | 'key' | 'wif'
@@ -51,7 +52,8 @@ export const saveWalletsChunkedBulk = async (
       chain: it.chain,
       chainFamily: it.family,
       address: it.address,
-      batchId: it.batchId,
+      ...(it.batchId ? { batchId: it.batchId } : {}),
+      ...(it.runId ? { runId: it.runId } : {}),
       tracked: Boolean(it.tracked),
       type: it.type,
       ...(it.tags ? { tags: it.tags } : {}),

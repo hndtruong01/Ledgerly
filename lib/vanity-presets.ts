@@ -103,7 +103,9 @@ export interface VanityRunHistoryEntry {
 
 export const formatSinglePatternRule = (p: VanityPatternInput): string => {
   const mode = p.mode ?? 'prefix'
-  const rawRule = mode === 'both' ? `both:${p.prefix}..${p.suffix}` : mode === 'suffix' ? `suffix:${p.suffix || p.prefix}` : mode === 'contains' ? `contains:${p.prefix || p.suffix}` : mode === 'repeat-start' || mode === 'repeat-anywhere' ? `${mode}:${p.freeChars ? 'any' : p.prefix || 'any'}x${p.length ?? 4}` : mode === 'mirror' || mode === 'same-ends' ? `${mode}:${p.freeChars ? `free(${p.length ?? 4})` : p.prefix}` : `prefix:${p.prefix}`
+  const rawRule = mode === 'char-count'
+    ? `char-count:${p.charCountComparator === 'exact' ? 'exact:' : ''}${(p.charCounts ?? []).map((t) => `${t.char}x${t.count}`).join('+') || p.prefix}`
+    : mode === 'both' ? `both:${p.prefix}..${p.suffix}` : mode === 'suffix' ? `suffix:${p.suffix || p.prefix}` : mode === 'contains' ? `contains:${p.prefix || p.suffix}` : mode === 'repeat-start' || mode === 'repeat-anywhere' ? `${mode}:${p.freeChars ? 'any' : p.prefix || 'any'}x${p.length ?? 4}` : mode === 'mirror' || mode === 'same-ends' ? `${mode}:${p.freeChars ? `free(${p.length ?? 4})` : p.prefix}` : `prefix:${p.prefix}`
   const custom = p.label?.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH)
   return custom ? `${custom} (${rawRule})` : rawRule
 }
@@ -113,11 +115,19 @@ export const formatVanityPatternSummary = (patterns: VanityPatternInput[]): stri
 export const sanitizePatternListForStorage = (patterns: VanityPatternInput[]): VanityPatternInput[] =>
   patterns.slice(0, MAX_VANITY_PATTERNS).map((p, idx) => {
     const cleanLabel = typeof p.label === 'string' && p.label.trim() ? p.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : undefined
+    const mode = (p.mode ?? 'prefix') as VanityPatternMode
+    const cleanCharCounts = Array.isArray(p.charCounts)
+      ? p.charCounts
+          .filter((t) => t && typeof t.char === 'string' && /^[0-9a-fA-F]$/.test(t.char) && Number.isFinite(t.count) && t.count >= 1 && t.count <= 40)
+          .map((t) => ({ char: Boolean(p.caseSensitive) ? t.char : t.char.toLowerCase(), count: Math.floor(t.count) }))
+      : undefined
     return {
-      id: p.id || `pat-${idx}`, mode: (p.mode ?? 'prefix') as VanityPatternMode,
-      prefix: (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
+      id: p.id || `pat-${idx}`, mode,
+      prefix: mode === 'char-count' ? (p.prefix || '').slice(0, 64) : (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
       suffix: (p.suffix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
       ...(p.length !== undefined ? { length: p.length } : {}),
+      ...(cleanCharCounts ? { charCounts: cleanCharCounts } : {}),
+      ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive), ...(cleanLabel ? { label: cleanLabel } : {}),
     }
   })

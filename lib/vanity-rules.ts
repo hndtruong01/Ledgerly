@@ -1,4 +1,14 @@
 // lib/vanity-rules.ts — Per-pattern vanity modes, EIP-55 odds, highlight ranges, and probability helpers
+import {
+  parseCharCountSpec,
+  serializeCharCountSpec,
+  validateCharCountTargets,
+  type VanityCharCountComparator,
+  type VanityCharCountTarget,
+} from '@/lib/vanity-char-count'
+
+export type { VanityCharCountComparator, VanityCharCountTarget }
+
 export const WARN_VANITY_HEX_LENGTH = 8
 export const WARN_EXPECTED_SECONDS = 36_000 // 10 hours
 export const CONFIRM_EXPECTED_SECONDS = 86_400 // 24 hours
@@ -7,18 +17,20 @@ export const MAX_VANITY_HEX_LENGTH = 12
 export const MAX_VANITY_PATTERNS = 30
 export const MAX_VANITY_PATTERN_LABEL_LENGTH = 30
 
-export type VanityPatternMode = 'prefix' | 'suffix' | 'both' | 'contains' | 'repeat-start' | 'repeat-anywhere' | 'mirror' | 'same-ends'
+export type VanityPatternMode = 'prefix' | 'suffix' | 'both' | 'contains' | 'repeat-start' | 'repeat-anywhere' | 'mirror' | 'same-ends' | 'char-count'
 export type VanityMatchMode = VanityPatternMode | 'either'
 export type VanityStopMode = 'matches' | 'duration' | 'manual'
 export type VanityStopReason = 'Target matches reached' | 'Time limit reached' | 'Attempts limit reached' | 'User stop' | 'Interrupted by reload'
 
 export interface VanityPatternInput {
   id: string; mode?: VanityPatternMode; prefix: string; suffix: string; length?: number; freeChars?: boolean; caseSensitive?: boolean; label?: string
+  charCounts?: VanityCharCountTarget[]; charCountComparator?: VanityCharCountComparator
 }
 
 export interface CompiledVanityPattern {
   id: string; mode: VanityPatternMode; label: string; customLabel?: string; cleanPrefix: string; cleanSuffix: string
   length: number; freeChars: boolean; caseSensitive: boolean; alphaCount: number; effectiveHexChars: number; probability: number; oddsOneIn: number
+  charCounts?: VanityCharCountTarget[]; charCountComparator?: VanityCharCountComparator; warning?: string | null
 }
 
 export interface VanityPatternCounter { tested: number; hits: number }
@@ -35,6 +47,7 @@ export interface VanitySearchConfigValidation {
   combinedExpectedAttempts: number
   maxHexChars: number
   exceedsWarningThreshold: boolean
+  nearImpossibleWarnings?: string[]
   error: string | null
 }
 
@@ -77,6 +90,7 @@ export const compileVanityConfig = (params: {
     }
   }
   const compiled: CompiledVanityPattern[] = []
+  const nearImpossibleWarnings: string[] = []
   let maxHexChars = 0
 
   for (let i = 0; i < patterns.length; i += 1) {
@@ -84,6 +98,31 @@ export const compileVanityConfig = (params: {
     const mode: VanityPatternMode = pat.mode ?? defaultMode
     const caseSensitive = Boolean(pat.caseSensitive)
     const freeChars = Boolean(pat.freeChars)
+
+    if (mode === 'char-count') {
+      const comparator: VanityCharCountComparator = pat.charCountComparator === 'exact' ? 'exact' : 'at-least'
+      const targets = parseCharCountSpec(pat.prefix, pat.charCounts, caseSensitive)
+      const val = validateCharCountTargets(targets, comparator, caseSensitive)
+      if (!val.valid) {
+        return {
+          valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
+          maxHexChars, exceedsWarningThreshold: false, error: `Pattern #${i + 1}: ${val.error ?? 'Invalid character count rule.'}`,
+        }
+      }
+      if (val.warning) nearImpossibleWarnings.push(`Pattern #${i + 1}: ${val.warning}`)
+      if (val.effectiveHexChars > maxHexChars) maxHexChars = val.effectiveHexChars
+      const specText = targets.map((t) => `${comparator === 'exact' ? '=' : '≥'}${t.count}×'${t.char}'`).join(' & ')
+      const customLabel = typeof pat.label === 'string' && pat.label.trim() ? pat.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : undefined
+      compiled.push({
+        id: pat.id || `pat-${i}`, mode, label: `Char count (${specText})`, ...(customLabel ? { customLabel } : {}),
+        cleanPrefix: serializeCharCountSpec(targets), cleanSuffix: '', length: val.totalRequestedPositions,
+        freeChars: false, caseSensitive, alphaCount: targets.reduce((acc, t) => acc + (/[a-fA-F]/.test(t.char) ? t.count : 0), 0),
+        effectiveHexChars: val.effectiveHexChars, probability: val.probability, oddsOneIn: val.oddsOneIn,
+        charCounts: targets, charCountComparator: comparator, warning: val.warning,
+      })
+      continue
+    }
+
     const rawP = stripHexKeepCase(pat.prefix)
     const rawS = stripHexKeepCase(pat.suffix)
     if (!/^[0-9a-fA-F]*$/.test(rawP) || !/^[0-9a-fA-F]*$/.test(rawS)) {
@@ -172,6 +211,8 @@ export const compileVanityConfig = (params: {
   return {
     valid: true, compiledPatterns: compiled, combinedProbability: sumProb,
     combinedExpectedAttempts: Math.max(1, Math.round(1 / sumProb)),
-    maxHexChars, exceedsWarningThreshold: maxHexChars > WARN_VANITY_HEX_LENGTH, error: null,
+    maxHexChars, exceedsWarningThreshold: maxHexChars > WARN_VANITY_HEX_LENGTH || nearImpossibleWarnings.length > 0,
+    ...(nearImpossibleWarnings.length > 0 ? { nearImpossibleWarnings } : {}),
+    error: null,
   }
 }

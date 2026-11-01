@@ -3,7 +3,7 @@ import { Collection, Db, MongoClient } from 'mongodb'
 import type { ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, SeenInEntry } from '@/types/wallet'
 
 export interface WalletAddressDocument {
-  id: string; userId?: string; family?: ChainFamily; chainFamily?: ChainFamily; batchId?: string
+  id: string; userId?: string; family?: ChainFamily; chainFamily?: ChainFamily; batchId?: string; runId?: string
   label: string; chain: string; chains?: string[]; address: string; addressLower: string
   type?: 'watch' | 'seed' | 'key'; tracked: boolean; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
@@ -35,7 +35,7 @@ export interface VanityRunDocument {
 }
 
 export interface VanityMatchDocument {
-  id: string; userId: string; address: string; privateKey: string; matchedPattern: string; matchedLabel?: string
+  id: string; userId: string; runId?: string; address: string; privateKey: string; matchedPattern: string; matchedLabel?: string
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; createdAt: string
 }
 

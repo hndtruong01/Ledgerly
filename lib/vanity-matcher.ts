@@ -1,5 +1,11 @@
 // lib/vanity-matcher.ts — Multi-pattern vanity matcher (tests all patterns per candidate, merges multi-pattern hits & per-pattern counters)
+import { parseCharCountSpec, verifyAddressCharCounts } from '@/lib/vanity-char-count'
 import type { CompiledVanityPattern, VanityPatternMatchResult, VanityPerPatternCounters } from '@/lib/vanity-rules'
+
+export type MatchablePattern = Pick<
+  CompiledVanityPattern,
+  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator'
+>
 
 const isRun = (body: string, start: number, len: number, fixedCh: string): boolean => {
   const ch = body[start]
@@ -10,7 +16,7 @@ const isRun = (body: string, start: number, len: number, fixedCh: string): boole
 
 const checkSinglePattern = (
   body: string,
-  pat: Pick<CompiledVanityPattern, 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars'>,
+  pat: Pick<MatchablePattern, 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'charCounts' | 'charCountComparator'>,
   useLower: boolean
 ): { label: string; highlightRanges: Array<[number, number]> } | null => {
   const p = useLower ? pat.cleanPrefix.toLowerCase() : pat.cleanPrefix
@@ -18,6 +24,13 @@ const checkSinglePattern = (
   const len = pat.length || 4
   const mode = pat.mode
 
+  if (mode === 'char-count') {
+    const targets = parseCharCountSpec(pat.cleanPrefix, pat.charCounts, !useLower)
+    if (targets.length === 0) return null
+    const res = verifyAddressCharCounts(body, targets, pat.charCountComparator ?? 'at-least', !useLower)
+    if (!res.matches) return null
+    return { label: pat.label, highlightRanges: res.highlightRanges }
+  }
   if (mode === 'prefix') {
     if (p && body.startsWith(p)) return { label: pat.label, highlightRanges: [[0, p.length]] }
     return null
@@ -40,43 +53,30 @@ const checkSinglePattern = (
   }
   if (mode === 'repeat-start') {
     const fixedCh = !pat.freeChars && p ? p[0] : ''
-    if (isRun(body, 0, len, fixedCh)) {
-      return { label: `${pat.label} ('${body[0]}')`, highlightRanges: [[0, len]] }
-    }
+    if (isRun(body, 0, len, fixedCh)) return { label: `${pat.label} ('${body[0]}')`, highlightRanges: [[0, len]] }
     return null
   }
   if (mode === 'repeat-anywhere') {
     const fixedCh = !pat.freeChars && p ? p[0] : ''
-    const maxStart = 40 - len
-    for (let start = 0; start <= maxStart; start += 1) {
-      if (isRun(body, start, len, fixedCh)) {
-        return { label: `${pat.label} ('${body[start]}')`, highlightRanges: [[start, start + len]] }
-      }
+    for (let start = 0; start <= 40 - len; start += 1) {
+      if (isRun(body, start, len, fixedCh)) return { label: `${pat.label} ('${body[start]}')`, highlightRanges: [[start, start + len]] }
     }
     return null
   }
   if (mode === 'mirror') {
     if (pat.freeChars) {
-      for (let j = 0; j < len; j += 1) {
-        if (body[j] !== body[39 - j]) return null
-      }
+      for (let j = 0; j < len; j += 1) if (body[j] !== body[39 - j]) return null
       return { label: `${pat.label} (0x${body.slice(0, len)}…${body.slice(40 - len)})`, highlightRanges: [[0, len], [40 - len, 40]] }
     }
-    if (p && s && body.startsWith(p) && body.endsWith(s)) {
-      return { label: pat.label, highlightRanges: [[0, p.length], [40 - s.length, 40]] }
-    }
+    if (p && s && body.startsWith(p) && body.endsWith(s)) return { label: pat.label, highlightRanges: [[0, p.length], [40 - s.length, 40]] }
     return null
   }
   if (mode === 'same-ends') {
     if (pat.freeChars) {
-      for (let j = 0; j < len; j += 1) {
-        if (body[j] !== body[40 - len + j]) return null
-      }
+      for (let j = 0; j < len; j += 1) if (body[j] !== body[40 - len + j]) return null
       return { label: `${pat.label} (0x${body.slice(0, len)}…${body.slice(40 - len)})`, highlightRanges: [[0, len], [40 - len, 40]] }
     }
-    if (p && body.startsWith(p) && body.endsWith(p)) {
-      return { label: pat.label, highlightRanges: [[0, p.length], [40 - p.length, 40]] }
-    }
+    if (p && body.startsWith(p) && body.endsWith(p)) return { label: pat.label, highlightRanges: [[0, p.length], [40 - p.length, 40]] }
     return null
   }
   return null
@@ -90,7 +90,7 @@ export const createPatternCounters = (patterns: Array<Pick<CompiledVanityPattern
 
 export const matchAddressAgainstRules = (
   addrBodyOrFull: string,
-  patterns: Array<Pick<CompiledVanityPattern, 'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'>>,
+  patterns: MatchablePattern[],
   getEip55Body?: () => string,
   counters?: VanityPerPatternCounters
 ): VanityPatternMatchResult | null => {
@@ -132,15 +132,25 @@ export const matchAddressAgainstRules = (
 
 export const scoreCandidatePrefix = (
   addrBodyLower: string,
-  patterns: Array<Pick<CompiledVanityPattern, 'mode' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars'>>
+  patterns: Array<Pick<MatchablePattern, 'mode' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'charCounts'>>
 ): { matchedPrefixLen: number; targetLen: number; isNearMiss: boolean; highlightRange: [number, number] } => {
-  let bestLen = 0
-  let bestTarget = 4
-  let bestRange: [number, number] = [0, 0]
+  let bestLen = 0, bestTarget = 4, bestRange: [number, number] = [0, 0]
 
   for (let i = 0; i < patterns.length; i += 1) {
-    const pat = patterns[i]
-    const mode = pat.mode
+    const pat = patterns[i], mode = pat.mode
+    if (mode === 'char-count') {
+      const targets = parseCharCountSpec(pat.cleanPrefix, pat.charCounts, false)
+      const tLen = targets.reduce((acc, t) => acc + t.count, 0)
+      if (tLen === 0) continue
+      let matchedTotal = 0
+      for (const t of targets) {
+        let cnt = 0
+        for (let k = 0; k < addrBodyLower.length; k += 1) if (addrBodyLower[k] === t.char) cnt += 1
+        matchedTotal += Math.min(t.count, cnt)
+      }
+      if (matchedTotal > bestLen) { bestLen = matchedTotal; bestTarget = tLen; bestRange = [0, Math.min(40, matchedTotal)] }
+      continue
+    }
     if (mode === 'repeat-start' || mode === 'repeat-anywhere') {
       const tLen = pat.length || 4
       let run = 1
@@ -156,13 +166,11 @@ export const scoreCandidatePrefix = (
       continue
     }
     if (mode === 'both' || ((mode === 'mirror' || mode === 'same-ends') && !pat.freeChars)) {
-      const p = pat.cleanPrefix.toLowerCase()
-      const s = (pat.cleanSuffix || (mode === 'mirror' ? p.split('').reverse().join('') : p)).toLowerCase()
+      const p = pat.cleanPrefix.toLowerCase(), s = (pat.cleanSuffix || (mode === 'mirror' ? p.split('').reverse().join('') : p)).toLowerCase()
       const tLen = p.length + s.length
       if (tLen === 0) continue
-      let mp = 0
+      let mp = 0, ms = 0
       while (mp < p.length && addrBodyLower[mp] === p[mp]) mp += 1
-      let ms = 0
       while (ms < s.length && addrBodyLower[39 - ms] === s[s.length - 1 - ms]) ms += 1
       const m = mp + ms
       if (m > bestLen || (m === bestLen && tLen < bestTarget)) {
@@ -172,14 +180,12 @@ export const scoreCandidatePrefix = (
     }
     const tok = (pat.cleanPrefix || pat.cleanSuffix).toLowerCase()
     if (!tok) continue
-    let m = 0
-    let range: [number, number] = [0, 0]
+    let m = 0, range: [number, number] = [0, 0]
     if (mode === 'suffix') {
       while (m < tok.length && addrBodyLower[39 - m] === tok[tok.length - 1 - m]) m += 1
       range = [40 - m, 40]
     } else if (mode === 'contains') {
-      const maxStart = 40 - tok.length
-      for (let st = 0; st <= maxStart; st += 1) {
+      for (let st = 0; st <= 40 - tok.length; st += 1) {
         let cur = 0
         while (cur < tok.length && addrBodyLower[st + cur] === tok[cur]) cur += 1
         if (cur > m) { m = cur; range = [st, st + cur] }
@@ -192,6 +198,5 @@ export const scoreCandidatePrefix = (
       bestLen = m; bestTarget = tok.length; bestRange = range
     }
   }
-  const isNearMiss = bestTarget >= 2 && bestLen >= bestTarget - 1
-  return { matchedPrefixLen: bestLen, targetLen: bestTarget, isNearMiss, highlightRange: bestRange }
+  return { matchedPrefixLen: bestLen, targetLen: bestTarget, isNearMiss: bestTarget >= 2 && bestLen >= bestTarget - 1, highlightRange: bestRange }
 }
