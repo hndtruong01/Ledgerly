@@ -166,7 +166,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
     checkUnknownAndSecrets(new Set(['v', 'tab', 'q', 'batch', 'tag', 'type', 'chain', 'filter', 'sort', 'batchSort', 'page', 'bal']))
     const st: WalletsUrlState = { ...DEFAULT_WALLETS_URL_STATE }, rawTab = params.get('tab')?.trim().toLowerCase() ?? null, rawType = params.get('type'), rawFilter = params.get('filter'), rawSort = params.get('sort'), rawBatchSort = params.get('batchSort'), rawPage = params.get('page'), rawBal = parseBool(params.get('bal'))
     if (rawTab !== null) {
-      if (rawTab === 'my-wallets' || rawTab === 'create-import' || rawTab === 'batches' || rawTab === 'compatibility') { st.tab = rawTab; applied.push(`tab=${rawTab}`) }
+      if (rawTab === 'my-wallets' || rawTab === 'create-import' || rawTab === 'batches' || rawTab === 'compatibility' || rawTab === 'analytics') { st.tab = rawTab; applied.push(`tab=${rawTab}`) }
       else ignored.push('tab')
     }
     for (const [k, maxLen] of [['q', 80], ['batch', 64], ['tag', 40], ['chain', 32]] as const) { const raw = params.get(k); if (raw !== null) { st[k] = raw.slice(0, maxLen); applied.push(`${k}=${st[k]}`) } }

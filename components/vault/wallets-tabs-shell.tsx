@@ -1,8 +1,8 @@
-// components/vault/wallets-tabs-shell.tsx — Wallets page 4-tab container (My Wallets, Create / Import, Batches, Compatibility) with URL sync, lazy loading, 150ms crossfade, and action toasts
+// components/vault/wallets-tabs-shell.tsx — Wallets page 5-tab container (My Wallets, Create / Import, Batches, Compatibility, Analytics) with URL sync, lazy loading, 150ms crossfade, and action toasts
 'use client'
 
 import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react'
-import { CheckCircle2, Layers, PlusCircle, RefreshCw, SlidersHorizontal, Trash2, WalletCards, X } from 'lucide-react'
+import { BarChart3, CheckCircle2, Layers, PlusCircle, RefreshCw, SlidersHorizontal, Trash2, WalletCards, X } from 'lucide-react'
 import { parseUrlStateForPage, type ParsedUrlStateResult, useUrlState, type WalletsTabId, type WalletsUrlState } from '@/lib/url-state'
 import { selectBatches, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -10,6 +10,7 @@ const LazyVaultList = lazy(() => import('@/components/vault/vault-list').then((m
 const LazyWalletForm = lazy(() => import('@/components/vault/wallet-form').then((m) => ({ default: m.WalletForm })))
 const LazyBatchesTab = lazy(() => import('@/components/vault/wallets-batches-tab').then((m) => ({ default: m.WalletsBatchesTab })))
 const LazyCompatibilityTab = lazy(() => import('@/components/vault/wallets-compatibility-tab').then((m) => ({ default: m.WalletsCompatibilityTab })))
+const LazyAnalyticsTab = lazy(() => import('@/components/vault/wallets-analytics-tab').then((m) => ({ default: m.WalletsAnalyticsTab })))
 
 export interface WalletActionToast {
   id: string
@@ -26,6 +27,7 @@ const TAB_ITEMS: Array<{
   { id: 'create-import', label: 'Create / Import', icon: PlusCircle },
   { id: 'batches', label: 'Batches', icon: Layers },
   { id: 'compatibility', label: 'Compatibility', icon: SlidersHorizontal },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
 ]
 
 export const WalletsTabsShell = (): React.ReactElement => {
@@ -88,7 +90,7 @@ export const WalletsTabsShell = (): React.ReactElement => {
           const Icon = item.icon
           const isActive = activeTab === item.id
           const badgeCount =
-            item.id === 'my-wallets'
+            item.id === 'my-wallets' || item.id === 'analytics'
               ? totalCount
               : item.id === 'batches'
                 ? batchesCount
@@ -158,6 +160,8 @@ export const WalletsTabsShell = (): React.ReactElement => {
           )}
 
           {activeTab === 'compatibility' && <LazyCompatibilityTab />}
+
+          {activeTab === 'analytics' && <LazyAnalyticsTab />}
         </Suspense>
       </div>
 

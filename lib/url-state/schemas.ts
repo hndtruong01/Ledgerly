@@ -10,7 +10,7 @@ export const SECRET_KEY_DENYLIST = [
 ]
 
 export type UrlPageId = 'home' | 'vanity' | 'wordlist' | 'recover' | 'wallets' | 'activity' | 'settings'
-export type WalletsTabId = 'my-wallets' | 'create-import' | 'batches' | 'compatibility'
+export type WalletsTabId = 'my-wallets' | 'create-import' | 'batches' | 'compatibility' | 'analytics'
 export type HomeTabId = 'overview' | 'portfolio' | 'alerts' | 'address_book'
 
 export const homeUrlSchema = z.object({
@@ -120,7 +120,7 @@ export const WALLETS_SORT_VALUES = [
 
 export const walletsUrlSchema = z.object({
   v: z.literal(1).default(1),
-  tab: z.enum(['my-wallets', 'create-import', 'batches', 'compatibility']).default('my-wallets'),
+  tab: z.enum(['my-wallets', 'create-import', 'batches', 'compatibility', 'analytics']).default('my-wallets'),
   q: z.string().max(80),
   batch: z.string().max(64),
   tag: z.string().max(40).default('all'),
