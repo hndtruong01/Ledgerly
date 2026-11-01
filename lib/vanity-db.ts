@@ -8,6 +8,7 @@ import {
   type VanityRunDocument,
 } from '@/lib/db/mongo'
 import { parseCharCountSpec, serializeCharCountSpec, type VanityCharCountComparator, type VanityCharCountTarget } from '@/lib/vanity-char-count'
+import { clampPalindromeOddLength, type VanityPalindromeLengthMode } from '@/lib/vanity-palindrome'
 import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPatternMode, type VanityStopMode, type VanityStopReason } from '@/lib/vanity-rules'
 
@@ -16,7 +17,7 @@ export const MAX_VANITY_RUNS_PER_USER = 200
 export const MAX_VANITY_MATCHES_PER_USER = 500
 
 const VALID_MODES = new Set<VanityPatternMode>([
-  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count',
+  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count', 'palindrome-anywhere',
 ])
 const VALID_STOP_MODES = new Set<VanityStopMode>(['matches', 'duration', 'manual'])
 const VALID_STOP_REASONS = new Set<VanityStopReason>([
@@ -65,14 +66,21 @@ export const sanitizeVanityPatterns = (raw: unknown): VanityPatternInput[] => {
     const charCountComparator: VanityCharCountComparator | undefined = modeRaw === 'char-count'
       ? (item.charCountComparator === 'exact' ? 'exact' : 'at-least')
       : undefined
+    const palindromeLengthMode: VanityPalindromeLengthMode | undefined = modeRaw === 'palindrome-anywhere'
+      ? (item.palindromeLengthMode === 'min' ? 'min' : 'exact')
+      : undefined
+    const length = modeRaw === 'palindrome-anywhere'
+      ? clampPalindromeOddLength(typeof item.length === 'number' ? item.length : Number(item.prefix) || 7)
+      : item.length !== undefined ? clampInt(item.length, 1, 8, 4) : undefined
     out.push({
       id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `pat-${i}`,
       mode: modeRaw,
       prefix: modeRaw === 'char-count' && charCounts ? serializeCharCountSpec(charCounts) : caseSensitive ? rawPre : rawPre.toLowerCase(),
       suffix: caseSensitive ? rawSuf : rawSuf.toLowerCase(),
-      ...(item.length !== undefined ? { length: clampInt(item.length, 1, 8, 4) } : {}),
+      ...(length !== undefined ? { length } : {}),
       ...(charCounts ? { charCounts } : {}),
       ...(charCountComparator ? { charCountComparator } : {}),
+      ...(palindromeLengthMode ? { palindromeLengthMode } : {}),
       freeChars: Boolean(item.freeChars),
       caseSensitive,
       ...(rawLabel ? { label: rawLabel } : {}),
@@ -90,22 +98,19 @@ export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: str
     : 'matches'
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `pr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    userId,
-    name,
+    userId, name,
     patterns: patterns.map((p) => ({
       id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
       ...(p.length !== undefined ? { length: p.length } : {}),
       ...(p.charCounts ? { charCounts: p.charCounts } : {}),
       ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
+      ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
       ...(p.label ? { label: p.label } : {}),
     })),
-    workerCount: clampInt(raw.workerCount, 1, 8, 4),
-    stopMode,
-    targetMatches: clampInt(raw.targetMatches, 1, 50, 5),
-    targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
-    maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10),
-    maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
+    workerCount: clampInt(raw.workerCount, 1, 8, 4), stopMode,
+    targetMatches: clampInt(raw.targetMatches, 1, 50, 5), targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
+    maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10), maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
     updatedAt: typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt)) ? new Date(raw.updatedAt).toISOString() : new Date().toISOString(),
   }
 }
@@ -137,22 +142,16 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
       ...(p.length !== undefined ? { length: p.length } : {}),
       ...(p.charCounts ? { charCounts: p.charCounts } : {}),
       ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
+      ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
       ...(p.label ? { label: p.label } : {}),
     })),
-    patternSummary,
-    mode,
-    workerCount: clampInt(raw.workerCount, 1, 8, 4),
-    stopMode,
-    targetMatches: clampInt(raw.targetMatches, 1, 50, 5),
-    targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
-    maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10),
-    maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
-    attempts: clampInt(raw.attempts, 0, 100_000_000_000, 0),
-    durationMs: clampInt(raw.durationMs, 0, 864_000_000, 0),
-    speed: clampInt(raw.speed, 0, 100_000_000, 0),
-    stopReason,
-    interrupted,
+    patternSummary, mode,
+    workerCount: clampInt(raw.workerCount, 1, 8, 4), stopMode,
+    targetMatches: clampInt(raw.targetMatches, 1, 50, 5), targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
+    maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10), maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
+    attempts: clampInt(raw.attempts, 0, 100_000_000_000, 0), durationMs: clampInt(raw.durationMs, 0, 864_000_000, 0),
+    speed: clampInt(raw.speed, 0, 100_000_000, 0), stopReason, interrupted,
     matchCount: clampInt(raw.matchCount, 0, 10_000, 0),
   }
 }
@@ -177,8 +176,7 @@ export const enforcePresetCap = async (userId: string): Promise<void> => {
   const col = await getVanityPresetsCollection()
   const docs = await col.find({ userId }, { projection: { id: 1, updatedAt: 1 } }).sort({ updatedAt: -1 }).toArray()
   if (docs.length > MAX_VANITY_PRESETS_PER_USER) {
-    const overflowIds = docs.slice(MAX_VANITY_PRESETS_PER_USER).map((d) => d.id)
-    await col.deleteMany({ userId, id: { $in: overflowIds } })
+    await col.deleteMany({ userId, id: { $in: docs.slice(MAX_VANITY_PRESETS_PER_USER).map((d) => d.id) } })
   }
 }
 
@@ -186,8 +184,7 @@ export const enforceRunCap = async (userId: string): Promise<void> => {
   const col = await getVanityRunsCollection()
   const docs = await col.find({ userId }, { projection: { id: 1, timestamp: 1 } }).sort({ timestamp: -1 }).toArray()
   if (docs.length > MAX_VANITY_RUNS_PER_USER) {
-    const overflowIds = docs.slice(MAX_VANITY_RUNS_PER_USER).map((d) => d.id)
-    await col.deleteMany({ userId, id: { $in: overflowIds } })
+    await col.deleteMany({ userId, id: { $in: docs.slice(MAX_VANITY_RUNS_PER_USER).map((d) => d.id) } })
   }
 }
 
@@ -198,6 +195,7 @@ export const sanitizeVanityMatch = (raw: Record<string, unknown>, userId: string
   const privateKey = `0x${rawKey.replace(/^0x/i, '').toLowerCase()}`
   const matchedPattern = typeof raw.matchedPattern === 'string' && raw.matchedPattern.trim() ? raw.matchedPattern.trim().slice(0, 120) : 'vanity'
   const matchedLabel = typeof raw.matchedLabel === 'string' && raw.matchedLabel.trim() ? raw.matchedLabel.trim().slice(0, 40) : undefined
+  const runId = typeof raw.runId === 'string' && raw.runId.trim() ? raw.runId.trim().slice(0, 80) : undefined
   const highlightRanges: Array<[number, number]> = Array.isArray(raw.highlightRanges)
     ? raw.highlightRanges
         .filter((r): r is [number, number] => Array.isArray(r) && r.length === 2 && Number.isFinite(Number(r[0])) && Number.isFinite(Number(r[1])))
@@ -205,14 +203,8 @@ export const sanitizeVanityMatch = (raw: Record<string, unknown>, userId: string
     : []
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `match-${Date.now()}-${address.slice(2, 8).toLowerCase()}`,
-    userId,
-    address,
-    privateKey,
-    matchedPattern,
-    ...(matchedLabel ? { matchedLabel } : {}),
-    highlightRanges,
-    attempts: clampInt(raw.attempts, 0, 100_000_000_000, 1),
-    elapsedMs: clampInt(raw.elapsedMs, 0, 864_000_000, 0),
+    userId, ...(runId ? { runId } : {}), address, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}),
+    highlightRanges, attempts: clampInt(raw.attempts, 0, 100_000_000_000, 1), elapsedMs: clampInt(raw.elapsedMs, 0, 864_000_000, 0),
     createdAt: typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt)) ? new Date(raw.createdAt).toISOString() : new Date().toISOString(),
   }
 }
@@ -221,7 +213,6 @@ export const enforceMatchCap = async (userId: string): Promise<void> => {
   const col = await getVanityMatchesCollection()
   const docs = await col.find({ userId }, { projection: { id: 1, createdAt: 1 } }).sort({ createdAt: -1 }).toArray()
   if (docs.length > MAX_VANITY_MATCHES_PER_USER) {
-    const overflowIds = docs.slice(MAX_VANITY_MATCHES_PER_USER).map((d) => d.id)
-    await col.deleteMany({ userId, id: { $in: overflowIds } })
+    await col.deleteMany({ userId, id: { $in: docs.slice(MAX_VANITY_MATCHES_PER_USER).map((d) => d.id) } })
   }
 }

@@ -272,7 +272,7 @@ export const Header = (): React.ReactElement => {
             <button
               type="button"
               disabled={syncStatus === 'syncing'}
-              onClick={() => void syncWithMongo()}
+              onClick={() => void syncWithMongo({ force: true })}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-lg hover:bg-slate-800 disabled:opacity-40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               title="Manual write-through sync with MongoDB"
             >

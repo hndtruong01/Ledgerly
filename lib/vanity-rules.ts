@@ -1,4 +1,4 @@
-// lib/vanity-rules.ts — Per-pattern vanity modes, EIP-55 odds, highlight ranges, and probability helpers
+// lib/vanity-rules.ts — Per-pattern vanity modes (including char-count and palindrome-anywhere), EIP-55 odds, and probability helpers
 import {
   parseCharCountSpec,
   serializeCharCountSpec,
@@ -6,31 +6,54 @@ import {
   type VanityCharCountComparator,
   type VanityCharCountTarget,
 } from '@/lib/vanity-char-count'
+import {
+  computePalindromeAnywhereProbability,
+  DEFAULT_PALINDROME_ODD_LENGTH,
+  validatePalindromeOddLength,
+  type VanityPalindromeLengthMode,
+} from '@/lib/vanity-palindrome'
 
-export type { VanityCharCountComparator, VanityCharCountTarget }
+export type { VanityCharCountComparator, VanityCharCountTarget, VanityPalindromeLengthMode }
 
 export const WARN_VANITY_HEX_LENGTH = 8
-export const WARN_EXPECTED_SECONDS = 36_000 // 10 hours
-export const CONFIRM_EXPECTED_SECONDS = 86_400 // 24 hours
-export const MAX_ALLOWED_EXPECTED_SECONDS = 2_592_000 // 30 days
+export const WARN_EXPECTED_SECONDS = 36_000
+export const CONFIRM_EXPECTED_SECONDS = 86_400
+export const MAX_ALLOWED_EXPECTED_SECONDS = 2_592_000
 export const MAX_VANITY_HEX_LENGTH = 12
 export const MAX_VANITY_PATTERNS = 30
 export const MAX_VANITY_PATTERN_LABEL_LENGTH = 30
 
-export type VanityPatternMode = 'prefix' | 'suffix' | 'both' | 'contains' | 'repeat-start' | 'repeat-anywhere' | 'mirror' | 'same-ends' | 'char-count'
+export type VanityPatternMode =
+  | 'prefix'
+  | 'suffix'
+  | 'both'
+  | 'contains'
+  | 'repeat-start'
+  | 'repeat-anywhere'
+  | 'mirror'
+  | 'same-ends'
+  | 'char-count'
+  | 'palindrome-anywhere'
 export type VanityMatchMode = VanityPatternMode | 'either'
 export type VanityStopMode = 'matches' | 'duration' | 'manual'
-export type VanityStopReason = 'Target matches reached' | 'Time limit reached' | 'Attempts limit reached' | 'User stop' | 'Interrupted by reload'
+export type VanityStopReason =
+  | 'Target matches reached'
+  | 'Time limit reached'
+  | 'Attempts limit reached'
+  | 'User stop'
+  | 'Interrupted by reload'
 
 export interface VanityPatternInput {
   id: string; mode?: VanityPatternMode; prefix: string; suffix: string; length?: number; freeChars?: boolean; caseSensitive?: boolean; label?: string
   charCounts?: VanityCharCountTarget[]; charCountComparator?: VanityCharCountComparator
+  palindromeLengthMode?: VanityPalindromeLengthMode
 }
 
 export interface CompiledVanityPattern {
   id: string; mode: VanityPatternMode; label: string; customLabel?: string; cleanPrefix: string; cleanSuffix: string
   length: number; freeChars: boolean; caseSensitive: boolean; alphaCount: number; effectiveHexChars: number; probability: number; oddsOneIn: number
-  charCounts?: VanityCharCountTarget[]; charCountComparator?: VanityCharCountComparator; warning?: string | null
+  charCounts?: VanityCharCountTarget[]; charCountComparator?: VanityCharCountComparator
+  palindromeLengthMode?: VanityPalindromeLengthMode; warning?: string | null
 }
 
 export interface VanityPatternCounter { tested: number; hits: number }
@@ -41,14 +64,9 @@ export interface VanityPatternMatchResult {
 }
 
 export interface VanitySearchConfigValidation {
-  valid: boolean
-  compiledPatterns: CompiledVanityPattern[]
-  combinedProbability: number
-  combinedExpectedAttempts: number
-  maxHexChars: number
-  exceedsWarningThreshold: boolean
-  nearImpossibleWarnings?: string[]
-  error: string | null
+  valid: boolean; compiledPatterns: CompiledVanityPattern[]; combinedProbability: number
+  combinedExpectedAttempts: number; maxHexChars: number; exceedsWarningThreshold: boolean
+  nearImpossibleWarnings?: string[]; error: string | null
 }
 
 const stripHexKeepCase = (val: string): string => {
@@ -98,6 +116,7 @@ export const compileVanityConfig = (params: {
     const mode: VanityPatternMode = pat.mode ?? defaultMode
     const caseSensitive = Boolean(pat.caseSensitive)
     const freeChars = Boolean(pat.freeChars)
+    const customLabel = typeof pat.label === 'string' && pat.label.trim() ? pat.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : undefined
 
     if (mode === 'char-count') {
       const comparator: VanityCharCountComparator = pat.charCountComparator === 'exact' ? 'exact' : 'at-least'
@@ -112,13 +131,38 @@ export const compileVanityConfig = (params: {
       if (val.warning) nearImpossibleWarnings.push(`Pattern #${i + 1}: ${val.warning}`)
       if (val.effectiveHexChars > maxHexChars) maxHexChars = val.effectiveHexChars
       const specText = targets.map((t) => `${comparator === 'exact' ? '=' : '≥'}${t.count}×'${t.char}'`).join(' & ')
-      const customLabel = typeof pat.label === 'string' && pat.label.trim() ? pat.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : undefined
       compiled.push({
         id: pat.id || `pat-${i}`, mode, label: `Char count (${specText})`, ...(customLabel ? { customLabel } : {}),
         cleanPrefix: serializeCharCountSpec(targets), cleanSuffix: '', length: val.totalRequestedPositions,
         freeChars: false, caseSensitive, alphaCount: targets.reduce((acc, t) => acc + (/[a-fA-F]/.test(t.char) ? t.count : 0), 0),
         effectiveHexChars: val.effectiveHexChars, probability: val.probability, oddsOneIn: val.oddsOneIn,
         charCounts: targets, charCountComparator: comparator, warning: val.warning,
+      })
+      continue
+    }
+
+    if (mode === 'palindrome-anywhere') {
+      const lengthMode: VanityPalindromeLengthMode = pat.palindromeLengthMode === 'min' ? 'min' : 'exact'
+      const pVal = validatePalindromeOddLength(pat.length ?? DEFAULT_PALINDROME_ODD_LENGTH)
+      if (!pVal.valid) {
+        return {
+          valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
+          maxHexChars, exceedsWarningThreshold: false, error: `Pattern #${i + 1}: ${pVal.error ?? 'Invalid palindrome length.'}`,
+        }
+      }
+      if (pVal.warning) nearImpossibleWarnings.push(`Pattern #${i + 1}: ${pVal.warning}`)
+      const oddLen = pVal.oddLength
+      const prob = computePalindromeAnywhereProbability(oddLen, caseSensitive)
+      const effHex = Number((Math.log(1 / prob) / Math.log(16)).toFixed(2))
+      if (effHex > maxHexChars) maxHexChars = effHex
+      compiled.push({
+        id: pat.id || `pat-${i}`, mode,
+        label: `Palindrome (${lengthMode === 'min' ? `≥${oddLen}` : `${oddLen}`} chars anywhere${caseSensitive ? ', EIP-55' : ''})`,
+        ...(customLabel ? { customLabel } : {}),
+        cleanPrefix: String(oddLen), cleanSuffix: '', length: oddLen,
+        freeChars: true, caseSensitive, alphaCount: 0, effectiveHexChars: effHex,
+        probability: prob, oddsOneIn: Math.max(1, Math.round(1 / prob)),
+        palindromeLengthMode: lengthMode, warning: pVal.warning,
       })
       continue
     }
@@ -163,8 +207,7 @@ export const compileVanityConfig = (params: {
       cleanP = tok; cleanS = ''
       alpha = caseSensitive ? countAlpha(tok) : 0
       effHex = tok.length + alpha * 0.25
-      const windows = Math.max(1, 40 - tok.length + 1)
-      prob = Math.min(1, windows * Math.pow(16, -tok.length) * Math.pow(2, -alpha))
+      prob = Math.min(1, Math.max(1, 40 - tok.length + 1) * Math.pow(16, -tok.length) * Math.pow(2, -alpha))
       label = `Contains "${tok}"${caseSensitive && alpha ? ' (EIP-55)' : ''}`
     } else if (mode === 'repeat-start' || mode === 'repeat-anywhere') {
       const fixedCh = !freeChars && p.length > 0 ? p[0] : ''
@@ -178,8 +221,7 @@ export const compileVanityConfig = (params: {
     } else if (mode === 'mirror' || mode === 'same-ends') {
       len = endLen
       if (freeChars) {
-        effHex = endLen
-        prob = Math.pow(16, -endLen)
+        effHex = endLen; prob = Math.pow(16, -endLen)
         label = `${mode === 'mirror' ? 'Mirror' : 'Same ends'} (free ${endLen} chars)`
       } else {
         if (!p) continue
@@ -190,9 +232,6 @@ export const compileVanityConfig = (params: {
         label = `${mode === 'mirror' ? 'Mirror' : 'Same ends'} 0x${p}…${cleanS}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
       }
     }
-    const customLabel = typeof pat.label === 'string' && pat.label.trim()
-      ? pat.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH)
-      : undefined
     if (effHex > maxHexChars) maxHexChars = effHex
     compiled.push({
       id: pat.id || `pat-${i}`, mode, label, ...(customLabel ? { customLabel } : {}),

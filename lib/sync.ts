@@ -19,6 +19,7 @@ export interface CreateRemoteAddressInput {
   address: string
   type?: 'watch' | 'seed' | 'key'
   tracked: boolean
+  trackedAt?: string | null
   tags?: string[]
   note?: string
   contractType?: 'EOA' | 'Contract'
@@ -34,6 +35,7 @@ export interface UpdateRemoteAddressInput {
   label?: string
   type?: 'watch' | 'seed' | 'key'
   tracked?: boolean
+  trackedAt?: string | null
   tags?: string[]
   replaceTags?: boolean
   note?: string
@@ -75,6 +77,7 @@ export const buildSafeAddressPostBody = (input: CreateRemoteAddressInput): strin
     address: cleanAddress,
     ...(input.type ? { type: input.type } : {}),
     tracked: Boolean(input.tracked),
+    ...(input.trackedAt !== undefined ? { trackedAt: input.trackedAt } : {}),
     ...(input.tags && input.tags.length > 0 ? { tags: input.tags.slice(0, 20) } : {}),
     ...(input.note !== undefined ? { note: input.note.trim() } : {}),
     ...(input.contractType ? { contractType: input.contractType } : {}),
@@ -133,11 +136,13 @@ export const postRemoteAddress = async (
 export const patchRemoteAddress = async (input: UpdateRemoteAddressInput): Promise<RemoteAddressDto> => {
   const safePayload: UpdateRemoteAddressInput = {
     id: input.id.trim(),
+    ...(input.runId ? { runId: input.runId.trim() } : {}),
     ...(input.chain ? { chain: input.chain.trim().toLowerCase() } : {}),
     ...(input.address ? { address: input.address.trim() } : {}),
     ...(input.label !== undefined ? { label: input.label.trim() } : {}),
     ...(input.type ? { type: input.type } : {}),
     ...(input.tracked !== undefined ? { tracked: Boolean(input.tracked) } : {}),
+    ...(input.trackedAt !== undefined ? { trackedAt: input.trackedAt } : {}),
     ...(input.tags !== undefined ? { tags: input.tags.slice(0, 20) } : {}),
     ...(input.replaceTags !== undefined ? { replaceTags: Boolean(input.replaceTags) } : {}),
     ...(input.note !== undefined ? { note: input.note.trim() } : {}),

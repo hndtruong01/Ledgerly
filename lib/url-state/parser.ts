@@ -26,7 +26,7 @@ export const validateSchemasAgainstSecretDenylist = (): { ok: boolean; violation
 }
 
 const VALID_URL_MODES = [
-  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends',
+  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count', 'palindrome-anywhere',
 ] as const
 
 const isVanityPatternMode = (v: string): v is VanityUrlState['patterns'][number]['mode'] =>
@@ -43,24 +43,32 @@ export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => 
     const rawMode = parts[0].trim().toLowerCase()
     if (!isVanityPatternMode(rawMode)) continue
     const mode = rawMode
-    let body = parts[1].trim(), cs = false, freeChars = false, length: number | undefined, label: string | undefined
+    let body = parts[1].trim(), cs = false, freeChars = false, length: number | undefined, label: string | undefined, palindromeLengthMode: 'exact' | 'min' | undefined
     if (body.endsWith('!')) { cs = true; body = body.slice(0, -1).trim() }
     for (let j = 2; j < parts.length; j += 1) {
       const flag = parts[j].trim()
       if (flag === 'cs' || flag === 'cs!') cs = true
       else if (flag === 'free') freeChars = true
-      else if (flag.startsWith('len=')) { const n = Number(flag.slice(4)); if (Number.isFinite(n)) length = Math.max(1, Math.min(8, Math.floor(n))) }
+      else if (flag === 'min') palindromeLengthMode = 'min'
+      else if (flag === 'exact') palindromeLengthMode = 'exact'
+      else if (flag.startsWith('len=')) { const n = Number(flag.slice(4)); if (Number.isFinite(n)) length = Math.max(1, Math.min(39, Math.floor(n))) }
       else if (flag.startsWith('lbl=')) { const rawLbl = flag.slice(4); try { label = decodeURIComponent(rawLbl).trim().slice(0, 30) } catch { label = rawLbl.trim().slice(0, 30) } }
     }
     const cleanHex = (h: string): string => (cs ? h.replace(/^0x/i, '') : h.replace(/^0x/i, '').toLowerCase()), extra = { ...(cs ? { caseSensitive: true } : {}), ...(label ? { label } : {}) }
-    if (mode === 'both') {
+    if (mode === 'palindrome-anywhere') {
+      const parsedLen = length ?? (Number(body) || 7)
+      const oddLen = parsedLen % 2 === 0 ? Math.min(39, parsedLen + 1) : Math.max(3, Math.min(39, parsedLen))
+      out.push({ id: `pat-${out.length}`, mode: 'palindrome-anywhere', prefix: String(oddLen), suffix: '', length: oddLen, freeChars: true, ...(palindromeLengthMode ? { palindromeLengthMode } : {}), ...extra })
+    } else if (mode === 'char-count') {
+      out.push({ id: `pat-${out.length}`, mode: 'char-count', prefix: body.slice(0, 64), suffix: '', ...extra })
+    } else if (mode === 'both') {
       const bParts = body.includes('..') ? body.split('..') : body.split('~')
       if (bParts.length === 2 && /^[0-9a-fA-F]{1,12}$/.test(cleanHex(bParts[0])) && /^[0-9a-fA-F]{1,12}$/.test(cleanHex(bParts[1]))) out.push({ id: `pat-${out.length}`, mode: 'both', prefix: cleanHex(bParts[0]), suffix: cleanHex(bParts[1]), ...extra })
     } else if (mode === 'suffix') {
       if (/^[0-9a-fA-F]{1,12}$/.test(cleanHex(body))) out.push({ id: `pat-${out.length}`, mode: 'suffix', prefix: '', suffix: cleanHex(body), ...extra })
     } else if (mode === 'repeat-start' || mode === 'repeat-anywhere' || mode === 'mirror' || mode === 'same-ends') {
       const isFree = freeChars || body === '*' || body === '', pre = isFree ? '' : cleanHex(body)
-      if (isFree || /^[0-9a-fA-F]{1,12}$/.test(pre)) out.push({ id: `pat-${out.length}`, mode, prefix: pre, suffix: '', ...(length !== undefined ? { length } : {}), ...(isFree ? { freeChars: true } : {}), ...extra })
+      if (isFree || /^[0-9a-fA-F]{1,12}$/.test(pre)) out.push({ id: `pat-${out.length}`, mode, prefix: pre, suffix: '', ...(length !== undefined ? { length: Math.min(8, length) } : {}), ...(isFree ? { freeChars: true } : {}), ...extra })
     } else if (/^[0-9a-fA-F]{1,12}$/.test(cleanHex(body))) out.push({ id: `pat-${out.length}`, mode, prefix: cleanHex(body), suffix: '', ...extra })
   }
   return out
@@ -68,8 +76,10 @@ export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => 
 
 export const serializeVanityPatterns = (patterns: VanityUrlState['patterns']): string =>
   patterns.slice(0, 30).map((p) => {
-    const mode = p.mode || 'prefix', cs = p.caseSensitive ? ':cs' : '', pre = (p.prefix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12), suf = (p.suffix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12)
+    const mode = p.mode || 'prefix', cs = p.caseSensitive ? ':cs' : '', pre = mode === 'char-count' ? (p.prefix || '').slice(0, 64) : (p.prefix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12), suf = (p.suffix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12)
     const lbl = p.label?.trim() ? `:lbl=${encodeURIComponent(p.label.trim().slice(0, 30)).replace(/!/g, '%21').replace(/~/g, '%7E')}` : ''
+    if (mode === 'palindrome-anywhere') return `palindrome-anywhere:${p.length ?? 7}${p.palindromeLengthMode === 'min' ? ':min' : ''}${cs}${lbl}`
+    if (mode === 'char-count') return pre ? `char-count:${pre}${cs}${lbl}` : ''
     if (mode === 'both') return pre && suf ? `both:${pre}..${suf}${cs}${lbl}` : ''
     if (mode === 'suffix') return (suf || pre) ? `suffix:${suf || pre}${cs}${lbl}` : ''
     if (mode === 'repeat-start' || mode === 'repeat-anywhere' || mode === 'mirror' || mode === 'same-ends') return `${mode}:${p.freeChars || !pre ? '*' : pre}${p.length !== undefined ? `:len=${Math.max(1, Math.min(8, Math.floor(p.length)))}` : ''}${p.freeChars || !pre ? ':free' : ''}${cs}${lbl}`

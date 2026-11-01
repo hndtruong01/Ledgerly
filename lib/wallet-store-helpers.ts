@@ -263,9 +263,11 @@ export const mergeRemoteDocsIntoState = (params: {
         : existingW?.balances
       const chainTypes = mergeChainTypesMaps(existingW?.chainTypes, doc.chainTypes, doc.contractType, chainSlug)
       const resolvedTags = doc.tags !== undefined ? doc.tags : existingW?.tags
+      const resolvedRunId = doc.runId ?? existingW?.runId
       const mergedW: Wallet = {
         id: targetId, label: doc.label || existingW?.label || 'Wallet',
         ...(existingW?.batchId ? { batchId: existingW.batchId } : {}), ...(existingW?.batchTag ? { batchTag: existingW.batchTag } : {}),
+        ...(resolvedRunId ? { runId: resolvedRunId } : {}),
         chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}), address: doc.address,
         derivationPath: existingW?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH),
         type: existingW?.type ?? 'seed', createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt, hasSecret: hasSec,
@@ -290,10 +292,13 @@ export const mergeRemoteDocsIntoState = (params: {
         ? mergePerChainBalancesMap(existingT?.balances, chainSlug, mergedBalance, existingT?.balance, existingT?.chain)
         : existingT?.balances
       const chainTypes = mergeChainTypesMaps(existingT?.chainTypes, doc.chainTypes, existingT?.contractType, existingT?.chain, doc.contractType, chainSlug)
+      const resolvedRunId = doc.runId ?? existingT?.runId
+      const resolvedTrackedAt = doc.trackedAt ?? existingT?.trackedAt ?? null
       const trackedEntry: TrackedAddress = {
         id: doc.id, label: doc.label, chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}),
         address: doc.address, type: 'watch', derivationPath: existingT?.derivationPath ?? defaultPath,
-        tracked: doc.tracked, createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt,
+        ...(resolvedRunId ? { runId: resolvedRunId } : {}),
+        tracked: doc.tracked, ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}), createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt,
         ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
         ...(Object.keys(chainTypes).length > 0 ? { chainTypes, contractType: chainTypes[chainSlug] ?? existingT?.contractType ?? doc.contractType } : {}),

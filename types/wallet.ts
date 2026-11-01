@@ -68,14 +68,14 @@ export interface TrackedAddress {
   id: string; label: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
   addressType?: BitcoinAddressType; address: string; type?: 'watch'; runId?: string
   derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
-  tracked: boolean; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
+  tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
 }
 
 export interface RemoteAddressDto {
   id: string; label: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
-  address: string; type?: 'watch' | 'seed' | 'key'; runId?: string; tracked: boolean
+  address: string; type?: 'watch' | 'seed' | 'key'; runId?: string; tracked: boolean; trackedAt?: string | null
   createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
@@ -123,7 +123,7 @@ export interface UnifiedWalletRow {
   batchId: string | null; batchTag: string; runId?: string | null; address: string; chain: string; chains?: string[]
   chainFamily: ChainFamily; addressType?: BitcoinAddressType; chainTypes?: Record<string, 'EOA' | 'Contract'>
   notes?: string; tags?: string[]; derivationPath: string; walletType: 'seed' | 'key' | 'watch'
-  secretState: SecretStorageState; hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean
+  secretState: SecretStorageState; hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean; trackedAt?: string | null
   createdAt: string; updatedAt: string; exportedAt: string | null; verifiedRestore: boolean
   persistedBalance?: PersistedBalanceSnapshot | null; persistedBalances?: Record<string, PersistedBalanceSnapshot>
 }
@@ -164,16 +164,17 @@ export interface WalletStoreState {
   customChains: ChainConfig[]; tokens: Erc20TokenConfig[]
   encryptedSecrets: Record<string, EncryptedSecretRecord>; vaultVerifier: EncryptedSecretRecord | null
   isUnlocked: boolean; syncStatus: SyncStatus; syncError: string | null
-  hasUploadedInitialLocal: boolean; lastPostBodyLog: string | null; rpcUrls: ChainRpcMap
+  hasUploadedInitialLocal: boolean; isRemoteCacheFresh?: boolean; lastPostBodyLog: string | null; rpcUrls: ChainRpcMap
   setupMasterPassword: (password: string) => Promise<void>
   unlockVault: (password: string) => Promise<boolean>
   lockVault: () => void
-  syncWithMongo: () => Promise<void>
+  markRemoteCacheDirty?: () => void
+  syncWithMongo: (options?: { force?: boolean }) => Promise<void>
   uploadLocalAddressesOnce: () => Promise<void>
   addWallet: (input: CreateWalletInput) => Promise<Wallet>
   addWatchAddress: (input: {
     label: string; chain: string; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
-    address: string; batchTag?: string; runId?: string; track?: boolean; balance?: PersistedBalanceSnapshot | null
+    address: string; batchTag?: string; runId?: string; track?: boolean; trackedAt?: string | null; balance?: PersistedBalanceSnapshot | null
     tags?: string[]; note?: string; contractType?: 'EOA' | 'Contract'
     seenIn?: SeenInEntry[]; sourceWalletId?: string
   }) => Promise<TrackedAddress>
@@ -186,12 +187,13 @@ export interface WalletStoreState {
     address: string; chainFamily: ChainFamily; chain: string; contractType: 'EOA' | 'Contract'
   }) => void
   removeWallet: (id: string) => void
-  softDeleteBulk: (walletIds: string[], trackedIds: string[]) => SoftDeletedWalletBatch
+  softDeleteBulk: (walletIds: string[], trackedIds: string[], options?: { skipRemote?: boolean }) => SoftDeletedWalletBatch
   restoreSoftDeletedBulk: (snapshot: SoftDeletedWalletBatch) => Promise<void>
   toggleTrackedAddress: (input: {
     address: string; chain: string; label: string; derivationPath?: string; derivationIndex?: number; sourceWalletId?: string; runId?: string
   }) => void
   removeTrackedAddress: (id: string) => void
+  untrackWatchlistIds?: (ids: string[]) => Promise<number>
   markBackupExported: (batchId?: string) => string
   setWalletVerifiedRestore: (walletId: string, verified: boolean) => void
   addCustomChain: (chain: Omit<ChainConfig, 'isCustom'>) => void

@@ -1,10 +1,11 @@
 // lib/vanity-matcher.ts — Multi-pattern vanity matcher (tests all patterns per candidate, merges multi-pattern hits & per-pattern counters)
 import { parseCharCountSpec, verifyAddressCharCounts } from '@/lib/vanity-char-count'
+import { clampPalindromeOddLength, findPalindromeSubstring } from '@/lib/vanity-palindrome'
 import type { CompiledVanityPattern, VanityPatternMatchResult, VanityPerPatternCounters } from '@/lib/vanity-rules'
 
 export type MatchablePattern = Pick<
   CompiledVanityPattern,
-  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator'
+  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode'
 >
 
 const isRun = (body: string, start: number, len: number, fixedCh: string): boolean => {
@@ -16,7 +17,7 @@ const isRun = (body: string, start: number, len: number, fixedCh: string): boole
 
 const checkSinglePattern = (
   body: string,
-  pat: Pick<MatchablePattern, 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'charCounts' | 'charCountComparator'>,
+  pat: Pick<MatchablePattern, 'mode' | 'label' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode'>,
   useLower: boolean
 ): { label: string; highlightRanges: Array<[number, number]> } | null => {
   const p = useLower ? pat.cleanPrefix.toLowerCase() : pat.cleanPrefix
@@ -30,6 +31,12 @@ const checkSinglePattern = (
     const res = verifyAddressCharCounts(body, targets, pat.charCountComparator ?? 'at-least', !useLower)
     if (!res.matches) return null
     return { label: pat.label, highlightRanges: res.highlightRanges }
+  }
+  if (mode === 'palindrome-anywhere') {
+    const oddLen = clampPalindromeOddLength(pat.length || Number(pat.cleanPrefix) || 7)
+    const hit = findPalindromeSubstring(body, oddLen, pat.palindromeLengthMode ?? 'exact')
+    if (!hit) return null
+    return { label: `${pat.label} ("${hit.substring}")`, highlightRanges: [[hit.start, hit.end]] }
   }
   if (mode === 'prefix') {
     if (p && body.startsWith(p)) return { label: pat.label, highlightRanges: [[0, p.length]] }
@@ -149,6 +156,13 @@ export const scoreCandidatePrefix = (
         matchedTotal += Math.min(t.count, cnt)
       }
       if (matchedTotal > bestLen) { bestLen = matchedTotal; bestTarget = tLen; bestRange = [0, Math.min(40, matchedTotal)] }
+      continue
+    }
+    if (mode === 'palindrome-anywhere') {
+      const tLen = clampPalindromeOddLength(pat.length || Number(pat.cleanPrefix) || 7)
+      const hit = findPalindromeSubstring(addrBodyLower, 3, 'min')
+      const m = hit ? Math.min(tLen, hit.length) : 1
+      if (m > bestLen) { bestLen = m; bestTarget = tLen; bestRange = hit ? [hit.start, hit.end] : [0, 1] }
       continue
     }
     if (mode === 'repeat-start' || mode === 'repeat-anywhere') {

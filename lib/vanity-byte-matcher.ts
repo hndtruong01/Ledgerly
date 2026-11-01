@@ -3,6 +3,7 @@ import { getAddress } from 'viem'
 import type { ActiveWorkerPattern, VanityPatternMatchResult, VanityPerPatternCounters } from '@/lib/vanity'
 import { parseCharCountSpec } from '@/lib/vanity-char-count'
 import { matchAddressAgainstRules } from '@/lib/vanity-matcher'
+import { clampPalindromeOddLength } from '@/lib/vanity-palindrome'
 
 const HEX_TABLE: string[] = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
 const SCRATCH_NIBBLE_COUNTS = new Uint8Array(16)
@@ -71,10 +72,10 @@ export const digestToAddressLowerBody = (digest: Uint8Array): string => {
 
 export const compileNibblePatterns = (patterns: ActiveWorkerPattern[]): CompiledNibblePattern[] => {
   const list = patterns.map((p, idx): CompiledNibblePattern => {
-    const pNib = p.mode === 'char-count' ? new Uint8Array(0) : hexToNibbles(p.cleanPrefix)
-    let sNib = p.mode === 'char-count' ? new Uint8Array(0) : hexToNibbles(p.cleanSuffix)
+    const pNib = p.mode === 'char-count' || p.mode === 'palindrome-anywhere' ? new Uint8Array(0) : hexToNibbles(p.cleanPrefix)
+    let sNib = p.mode === 'char-count' || p.mode === 'palindrome-anywhere' ? new Uint8Array(0) : hexToNibbles(p.cleanSuffix)
     if (p.mode === 'same-ends' && !p.freeChars && sNib.length === 0) sNib = pNib
-    const len = p.length || 4
+    const len = p.mode === 'palindrome-anywhere' ? clampPalindromeOddLength(p.length || Number(p.cleanPrefix) || 7) : (p.length || 4)
     const fixedNibble = !p.freeChars && pNib.length > 0 ? pNib[0] : -1
     const hasByteMask = p.mode === 'prefix' || p.mode === 'suffix' || p.mode === 'both' || ((p.mode === 'mirror' || p.mode === 'same-ends') && !p.freeChars)
     const { maskIndices, maskValues, maskTargets } = hasByteMask
@@ -107,6 +108,14 @@ const isNibbleRun = (digest: Uint8Array, start: number, len: number, fixedNib: n
   return true
 }
 
+const isNibblePalindrome = (digest: Uint8Array, start: number, len: number): boolean => {
+  const half = len >> 1
+  for (let i = 0; i < half; i += 1) {
+    if (getDigestNibble(digest, start + i) !== getDigestNibble(digest, start + len - 1 - i)) return false
+  }
+  return true
+}
+
 export const checkDigestSinglePattern = (digest: Uint8Array, pat: CompiledNibblePattern): boolean => {
   if (pat.hasByteMask) {
     const idxArr = pat.maskIndices, mArr = pat.maskValues, tArr = pat.maskTargets
@@ -131,6 +140,13 @@ export const checkDigestSinglePattern = (digest: Uint8Array, pat: CompiledNibble
       if (pat.charCountExact ? c !== mins[i] : c < mins[i]) return false
     }
     return true
+  }
+  if (mode === 'palindrome-anywhere') {
+    const len = pat.length
+    for (let st = 0; st <= 40 - len; st += 1) {
+      if (isNibblePalindrome(digest, st, len)) return true
+    }
+    return false
   }
   if (mode === 'repeat-start') return isNibbleRun(digest, 0, pat.length, pat.fixedNibble)
   if (mode === 'repeat-anywhere') {

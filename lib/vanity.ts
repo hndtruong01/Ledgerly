@@ -18,6 +18,10 @@ import {
 } from '@/lib/vanity-char-count'
 import { createPatternCounters, matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
 import {
+  clampPalindromeOddLength, computePalindromeAnywhereProbability, findPalindromeSubstring,
+  validatePalindromeOddLength, verifyAddressPalindrome, type VanityPalindromeLengthMode,
+} from '@/lib/vanity-palindrome'
+import {
   compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
   MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS,
   WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
@@ -28,14 +32,14 @@ import {
 } from '@/lib/vanity-rules'
 
 export {
-  BATCH_INVERSION_SIZE, compileVanityConfig, computeMultinomialCharCountProbability,
-  CONFIRM_EXPECTED_SECONDS, createPatternCounters, formatDurationEta, formatProbabilityReadout,
-  matchAddressAgainstRules, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH,
-  MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, parseCharCountSpec, scoreCandidatePrefix,
-  serializeCharCountSpec, validateCharCountTargets, VANITY_RESEED_INTERVAL, verifyAddressCharCounts,
-  WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
+  BATCH_INVERSION_SIZE, clampPalindromeOddLength, compileVanityConfig, computeMultinomialCharCountProbability,
+  computePalindromeAnywhereProbability, CONFIRM_EXPECTED_SECONDS, createPatternCounters, findPalindromeSubstring,
+  formatDurationEta, formatProbabilityReadout, matchAddressAgainstRules, MAX_ALLOWED_EXPECTED_SECONDS,
+  MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, parseCharCountSpec,
+  scoreCandidatePrefix, serializeCharCountSpec, validateCharCountTargets, validatePalindromeOddLength,
+  VANITY_RESEED_INTERVAL, verifyAddressCharCounts, verifyAddressPalindrome, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
   type CompiledVanityPattern, type VanityCharCountComparator, type VanityCharCountTarget,
-  type VanityMatchMode, type VanityPatternCounter, type VanityPatternInput,
+  type VanityMatchMode, type VanityPalindromeLengthMode, type VanityPatternCounter, type VanityPatternInput,
   type VanityPatternMatchResult, type VanityPatternMode, type VanityPerPatternCounters,
   type VanitySearchConfigValidation, type VanityStopMode, type VanityStopReason,
 }
@@ -57,7 +61,7 @@ export interface VanityCandidateSample {
 
 export type ActiveWorkerPattern = Pick<
   CompiledVanityPattern,
-  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator'
+  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode'
 >
 
 export type VanityWorkerCommand = { type: 'start'; patterns: ActiveWorkerPattern[] } | { type: 'stop' }
@@ -97,6 +101,14 @@ export const verifyAndFormatMatch = (
       const directCheck = verifyAddressCharCounts(recomputed, targets, pat.charCountComparator ?? 'at-least', Boolean(pat.caseSensitive))
       if (!directCheck.matches) {
         throw new Error('Direct character-count verification failed on recomputed address')
+      }
+    }
+    const palindromePats = patterns.filter((p) => p.mode === 'palindrome-anywhere' && ruleHit.matchedPatternIds.includes(p.id))
+    for (const pat of palindromePats) {
+      const oddLen = clampPalindromeOddLength(pat.length || Number(pat.cleanPrefix) || 7)
+      const directPal = verifyAddressPalindrome(recomputed, oddLen, pat.palindromeLengthMode ?? 'exact', Boolean(pat.caseSensitive))
+      if (!directPal) {
+        throw new Error('Direct palindrome verification failed on recomputed address')
       }
     }
   }

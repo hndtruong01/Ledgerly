@@ -158,15 +158,17 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     ])
     const tags = mergeTags(w.tags, match?.tags)
     const notes = mergeNotes(w.notes, match?.note)
-    map.set(key, {
+      map.set(key, {
       rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label,
       batchId: w.batchId ?? parsed?.[2] ?? null,
+      runId: w.runId ?? match?.runId ?? null,
       batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address,
       chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
       ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
       ...(tags.length > 0 ? { tags } : {}), ...(notes ? { notes } : {}),
       derivationPath: path, walletType, secretState, hasSecret: w.hasSecret,
       isSeedWallet: walletType === 'seed' && w.hasSecret, isTracked: Boolean(match?.tracked),
+      trackedAt: match?.trackedAt ?? null,
       createdAt: w.createdAt, updatedAt: w.updatedAt ?? w.createdAt, exportedAt: w.exportedAt ?? null, verifiedRestore: Boolean(w.verifiedRestore),
       persistedBalance: pickNewerBalanceSnapshot(w.balance, match?.balance),
       persistedBalances,
@@ -188,13 +190,15 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       ])
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label,
-        batchId: parsed?.[2] ?? null,
+        batchId: t.batchId ?? parsed?.[2] ?? null,
+        runId: t.runId ?? null,
         batchTag: extractBatchTag(t.label, true, path), address: t.address,
         chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
         ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
         ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.note ? { notes: t.note } : {}),
         derivationPath: path, walletType: 'watch', secretState: 'watch-only', hasSecret: false,
-        isSeedWallet: false, isTracked: t.tracked, createdAt: t.createdAt, updatedAt: t.updatedAt ?? t.createdAt,
+        isSeedWallet: false, isTracked: t.tracked, trackedAt: t.trackedAt ?? null,
+        createdAt: t.createdAt, updatedAt: t.updatedAt ?? t.createdAt,
         exportedAt: null, verifiedRestore: false, persistedBalance: t.balance ?? null,
         persistedBalances: balances,
       })
@@ -205,15 +209,17 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
 
 export const filterAndSortWalletRows = (params: {
   rows: UnifiedWalletRow[]; searchQuery: string; chainFilter: string; typeFilter: WalletTypeFilter
-  secretStateFilter?: SecretStateFilter; batchFilter: string; statusFilter: BalanceFilterStatus
+  secretStateFilter?: SecretStateFilter; batchFilter: string; runIdFilter?: string; statusFilter: BalanceFilterStatus
   sortBy: BalanceSortField; resolvedBalances?: Record<string, RowBalanceState>; customChains?: ChainConfig[]
   batches?: readonly WalletBatchRecord[]
 }): UnifiedWalletRow[] => {
-  const { rows, searchQuery, chainFilter, typeFilter, secretStateFilter = 'all', batchFilter, statusFilter, sortBy, resolvedBalances = {}, customChains = [], batches = [] } = params
+  const { rows, searchQuery, chainFilter, typeFilter, secretStateFilter = 'all', batchFilter, runIdFilter = '', statusFilter, sortBy, resolvedBalances = {}, customChains = [], batches = [] } = params
   const q = searchQuery.trim().toLowerCase()
+  const normRunId = runIdFilter.trim()
   const normStatus = statusFilter === 'empty' ? 'zero' : statusFilter === 'unchecked' ? 'not-checked' : statusFilter
   const normChainFilter = chainFilter === 'all' ? 'all' : normalizeChainSlug(chainFilter)
   const list = rows.filter((row) => {
+    if (normRunId && row.runId !== normRunId && row.batchId !== normRunId) return false
     if (normChainFilter !== 'all') {
       const hasChain = row.chain.toLowerCase() === normChainFilter || (row.chains ?? []).some((c) => normalizeChainSlug(c) === normChainFilter)
       if (!hasChain) return false
@@ -236,7 +242,7 @@ export const filterAndSortWalletRows = (params: {
     }
     if (secretStateFilter !== 'all' && row.secretState !== secretStateFilter) return false
     if (!matchesWalletGroup(row, batchFilter, batches)) return false
-    if (q && !row.label.toLowerCase().includes(q) && !row.address.toLowerCase().includes(q) && !row.batchTag.toLowerCase().includes(q) && !(row.batchId?.toLowerCase().includes(q))) return false
+    if (q && !row.label.toLowerCase().includes(q) && !row.address.toLowerCase().includes(q) && !row.batchTag.toLowerCase().includes(q) && !(row.batchId?.toLowerCase().includes(q)) && !(row.runId?.toLowerCase().includes(q))) return false
     if (normStatus === 'tracked') return row.isTracked
     if (normStatus !== 'all' && classifyWalletBalance(resolvedBalances[row.rowKey], row.chainFamily, row.chain, customChains).filterCategory !== normStatus) return false
     return true

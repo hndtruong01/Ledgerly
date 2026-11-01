@@ -5,7 +5,7 @@ import type { ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, Persisted
 export interface WalletAddressDocument {
   id: string; userId?: string; family?: ChainFamily; chainFamily?: ChainFamily; batchId?: string; runId?: string
   label: string; chain: string; chains?: string[]; address: string; addressLower: string
-  type?: 'watch' | 'seed' | 'key'; tracked: boolean; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
+  type?: 'watch' | 'seed' | 'key'; tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
 }

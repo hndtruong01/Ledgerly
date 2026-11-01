@@ -1,4 +1,5 @@
 // lib/vanity-presets.ts — Word-to-Hex helper, My Presets (max 100), Run History (max 200), interrupted-run recovery, and MongoDB write-through sync
+import { clampPalindromeOddLength } from '@/lib/vanity-palindrome'
 import {
   MAX_VANITY_PATTERN_LABEL_LENGTH,
   MAX_VANITY_PATTERNS,
@@ -32,22 +33,12 @@ const LEET_MAP: Record<string, string> = {
 }
 
 export interface WordHexCandidate {
-  hex: string
-  note: string
-  prefixOdds: number
-  suffixOdds: number
-  containsOdds: number
+  hex: string; note: string; prefixOdds: number; suffixOdds: number; containsOdds: number
 }
 
 export interface WordToHexAnalysis {
-  raw: string
-  clean: string
-  valid: boolean
-  tooShort: boolean
-  blockedAbove8: boolean
-  warnAbove6: boolean
-  unmappedLetters: string[]
-  candidates: WordHexCandidate[]
+  raw: string; clean: string; valid: boolean; tooShort: boolean; blockedAbove8: boolean
+  warnAbove6: boolean; unmappedLetters: string[]; candidates: WordHexCandidate[]
 }
 
 export const analyzeWordToHex = (input: string): WordToHexAnalysis => {
@@ -105,7 +96,9 @@ export const formatSinglePatternRule = (p: VanityPatternInput): string => {
   const mode = p.mode ?? 'prefix'
   const rawRule = mode === 'char-count'
     ? `char-count:${p.charCountComparator === 'exact' ? 'exact:' : ''}${(p.charCounts ?? []).map((t) => `${t.char}x${t.count}`).join('+') || p.prefix}`
-    : mode === 'both' ? `both:${p.prefix}..${p.suffix}` : mode === 'suffix' ? `suffix:${p.suffix || p.prefix}` : mode === 'contains' ? `contains:${p.prefix || p.suffix}` : mode === 'repeat-start' || mode === 'repeat-anywhere' ? `${mode}:${p.freeChars ? 'any' : p.prefix || 'any'}x${p.length ?? 4}` : mode === 'mirror' || mode === 'same-ends' ? `${mode}:${p.freeChars ? `free(${p.length ?? 4})` : p.prefix}` : `prefix:${p.prefix}`
+    : mode === 'palindrome-anywhere'
+      ? `palindrome-anywhere:${p.palindromeLengthMode === 'min' ? '>=' : ''}${clampPalindromeOddLength(p.length ?? 7)}`
+      : mode === 'both' ? `both:${p.prefix}..${p.suffix}` : mode === 'suffix' ? `suffix:${p.suffix || p.prefix}` : mode === 'contains' ? `contains:${p.prefix || p.suffix}` : mode === 'repeat-start' || mode === 'repeat-anywhere' ? `${mode}:${p.freeChars ? 'any' : p.prefix || 'any'}x${p.length ?? 4}` : mode === 'mirror' || mode === 'same-ends' ? `${mode}:${p.freeChars ? `free(${p.length ?? 4})` : p.prefix}` : `prefix:${p.prefix}`
   const custom = p.label?.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH)
   return custom ? `${custom} (${rawRule})` : rawRule
 }
@@ -125,9 +118,10 @@ export const sanitizePatternListForStorage = (patterns: VanityPatternInput[]): V
       id: p.id || `pat-${idx}`, mode,
       prefix: mode === 'char-count' ? (p.prefix || '').slice(0, 64) : (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
       suffix: (p.suffix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
-      ...(p.length !== undefined ? { length: p.length } : {}),
+      ...(p.length !== undefined ? { length: mode === 'palindrome-anywhere' ? clampPalindromeOddLength(p.length) : p.length } : {}),
       ...(cleanCharCounts ? { charCounts: cleanCharCounts } : {}),
       ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
+      ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive), ...(cleanLabel ? { label: cleanLabel } : {}),
     }
   })

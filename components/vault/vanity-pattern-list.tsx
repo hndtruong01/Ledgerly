@@ -24,6 +24,7 @@ interface VanityPatternListProps {
 const MODE_OPTIONS: Array<{ value: VanityPatternMode; label: string }> = [
   { value: 'prefix', label: 'Prefix (0x…)' }, { value: 'suffix', label: 'Suffix (…end)' }, { value: 'both', label: 'Prefix + Suffix' }, { value: 'contains', label: 'Contains anywhere' },
   { value: 'char-count', label: 'Character count (any position)' },
+  { value: 'palindrome-anywhere', label: 'Palindrome substring (anywhere)' },
   { value: 'repeat-start', label: 'Repeated run (at start)' }, { value: 'repeat-anywhere', label: 'Repeated run (anywhere)' }, { value: 'mirror', label: 'Mirror (reversed prefix)' }, { value: 'same-ends', label: 'Same prefix & suffix' },
 ]
 
@@ -34,7 +35,7 @@ export const VanityPatternList = ({
   const [isExpanded, setIsExpanded] = useState<boolean>(false)
   const [watchlistTarget, setWatchlistTarget] = useState<string>('')
   const [watchlistMsg, setWatchlistMsg] = useState<string | null>(null)
-  const [quickMode, setQuickMode] = useState<'prefix' | 'suffix' | 'both' | 'contains' | 'char-count'>('prefix')
+  const [quickMode, setQuickMode] = useState<'prefix' | 'suffix' | 'both' | 'contains' | 'char-count' | 'palindrome-anywhere'>('prefix')
   const [quickPrefix, setQuickPrefix] = useState<string>('')
   const [quickSuffix, setQuickSuffix] = useState<string>('')
   const [quickLabel, setQuickLabel] = useState<string>('')
@@ -50,12 +51,25 @@ export const VanityPatternList = ({
   const visiblePatterns = canCollapse && !isExpanded ? patterns.slice(0, COLLAPSE_THRESHOLD) : patterns
   const hiddenCount = patterns.length - visiblePatterns.length
 
-  const canQuickStart = quickMode === 'char-count'
-    ? parseCharCountSpec(quickPrefix || 'a:5', undefined, quickCase).length > 0
-    : quickMode === 'suffix' ? quickSuffix.length > 0 : quickMode === 'both' ? (quickPrefix.length > 0 || quickSuffix.length > 0) : quickPrefix.length > 0
+  const canQuickStart = quickMode === 'palindrome-anywhere'
+    ? true
+    : quickMode === 'char-count'
+      ? parseCharCountSpec(quickPrefix || 'a:5', undefined, quickCase).length > 0
+      : quickMode === 'suffix' ? quickSuffix.length > 0 : quickMode === 'both' ? (quickPrefix.length > 0 || quickSuffix.length > 0) : quickPrefix.length > 0
 
   const handleQuickStartNewPattern = (): void => {
     if (!canQuickStart) return
+    if (quickMode === 'palindrome-anywhere') {
+      const parsedLen = Number.parseInt(quickPrefix || '7', 10)
+      const oddLen = Number.isFinite(parsedLen) ? Math.max(3, Math.min(39, parsedLen % 2 === 0 ? parsedLen + 1 : parsedLen)) : 7
+      const nextPat: VanityPatternInput = {
+        id: `pat-${Date.now()}`, mode: 'palindrome-anywhere', prefix: String(oddLen), suffix: '',
+        length: oddLen, palindromeLengthMode: 'min', caseSensitive: quickCase,
+        ...(quickLabel.trim() ? { label: quickLabel.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) } : {}),
+      }
+      onStartWithPatterns([nextPat])
+      return
+    }
     if (quickMode === 'char-count') {
       const targets = parseCharCountSpec(quickPrefix || 'a:5', undefined, quickCase)
       const nextPat: VanityPatternInput = {
@@ -94,13 +108,18 @@ export const VanityPatternList = ({
   }
 
   const handleModeSelect = (index: number, pat: VanityPatternInput, nextMode: VanityPatternMode): void => {
+    if (nextMode === 'palindrome-anywhere') {
+      const oddLen = pat.length && pat.length % 2 === 1 && pat.length >= 3 ? pat.length : 7
+      onChangePattern(index, { ...pat, mode: 'palindrome-anywhere', length: oddLen, prefix: String(oddLen), palindromeLengthMode: pat.palindromeLengthMode ?? 'min' })
+      return
+    }
     if (nextMode === 'char-count') {
       const existing = parseCharCountSpec(pat.prefix, pat.charCounts, pat.caseSensitive)
       const fallback = existing.length > 0 ? existing : [{ char: 'a', count: 5 }]
       onChangePattern(index, { ...pat, mode: 'char-count', prefix: serializeCharCountSpec(fallback), charCounts: fallback, charCountComparator: pat.charCountComparator ?? 'at-least' })
       return
     }
-    onChangePattern(index, { ...pat, mode: nextMode, prefix: pat.mode === 'char-count' ? 'dead' : pat.prefix })
+    onChangePattern(index, { ...pat, mode: nextMode, prefix: pat.mode === 'char-count' || pat.mode === 'palindrome-anywhere' ? 'dead' : pat.prefix })
   }
 
   return (
@@ -111,15 +130,16 @@ export const VanityPatternList = ({
           <span className="text-xs font-semibold text-sky-200">Quick Start with New Pattern:</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
-          <select value={quickMode} onChange={(e) => setQuickMode(e.target.value as 'prefix' | 'suffix' | 'both' | 'contains' | 'char-count')} aria-label="New pattern mode" className="px-2 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded text-slate-100">
+          <select value={quickMode} onChange={(e) => setQuickMode(e.target.value as 'prefix' | 'suffix' | 'both' | 'contains' | 'char-count' | 'palindrome-anywhere')} aria-label="New pattern mode" className="px-2 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded text-slate-100">
             <option value="prefix">Prefix (0x…)</option>
             <option value="suffix">Suffix (…end)</option>
             <option value="both">Prefix + Suffix</option>
             <option value="contains">Contains anywhere</option>
             <option value="char-count">Character count (e.g. a:5+b:4)</option>
+            <option value="palindrome-anywhere">Palindrome substring (anywhere)</option>
           </select>
           {quickMode !== 'suffix' && (
-            <input type="text" value={quickPrefix} onChange={(e) => setQuickPrefix(quickMode === 'char-count' ? e.target.value : cleanHex(e.target.value, quickCase))} onKeyDown={(e) => { if (e.key === 'Enter' && canQuickStart) handleQuickStartNewPattern() }} placeholder={quickMode === 'char-count' ? 'Counts (e.g. a:5+b:4+9:6)' : quickMode === 'contains' ? 'New hex substring (e.g. cafe)' : 'New hex prefix (e.g. cafe)'} className="w-44 px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
+            <input type="text" value={quickPrefix} onChange={(e) => setQuickPrefix(quickMode === 'char-count' || quickMode === 'palindrome-anywhere' ? e.target.value : cleanHex(e.target.value, quickCase))} onKeyDown={(e) => { if (e.key === 'Enter' && canQuickStart) handleQuickStartNewPattern() }} placeholder={quickMode === 'palindrome-anywhere' ? 'Odd length L (e.g. 7 or 9)' : quickMode === 'char-count' ? 'Counts (e.g. a:5+b:4+9:6)' : quickMode === 'contains' ? 'New hex substring (e.g. cafe)' : 'New hex prefix (e.g. cafe)'} className="w-44 px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
           )}
           {(quickMode === 'suffix' || quickMode === 'both') && (
             <input type="text" value={quickSuffix} onChange={(e) => setQuickSuffix(cleanHex(e.target.value, quickCase))} onKeyDown={(e) => { if (e.key === 'Enter' && canQuickStart) handleQuickStartNewPattern() }} placeholder="New hex suffix (e.g. babe)" className="w-40 px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
@@ -137,7 +157,7 @@ export const VanityPatternList = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="text-xs font-medium text-slate-300">Pattern Rules ({patterns.length}/{MAX_VANITY_PATTERNS}) — Any 1 match counts (OR logic)</span>
-          <p className="text-[11px] text-slate-400">Select mode (including Character count across 40 positions), hex pattern, and optional label (max 30 chars).</p>
+          <p className="text-[11px] text-slate-400">Select mode (including Character count &amp; Palindrome substring anywhere), hex pattern, and optional label (max 30 chars).</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2 text-xs text-slate-300">
@@ -187,6 +207,16 @@ export const VanityPatternList = ({
               <div className="md:col-span-5 flex flex-wrap items-center gap-2">
                 {mode === 'char-count' && (
                   <VanityCharCountRow pattern={pat} effectiveSpeed={effectiveSpeed} disabled={disabled} onChange={(next) => onChangePattern(index, next)} />
+                )}
+                {mode === 'palindrome-anywhere' && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+                    <span>Odd length L:</span>
+                    <NumberStepperInput ariaLabel="Palindrome odd length" min={3} max={39} step={2} disabled={disabled} value={pat.length && pat.length % 2 === 1 ? pat.length : 7} onChange={(val) => { const odd = val % 2 === 0 ? Math.min(39, val + 1) : val; onChangePattern(index, { ...pat, length: odd, prefix: String(odd) }) }} compact className="w-24" />
+                    <select disabled={disabled} value={pat.palindromeLengthMode ?? 'min'} onChange={(e) => onChangePattern(index, { ...pat, palindromeLengthMode: e.target.value as 'exact' | 'min' })} aria-label="Palindrome length mode" className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100">
+                      <option value="min">At least ≥ L (odd)</option>
+                      <option value="exact">Exact length L</option>
+                    </select>
+                  </div>
                 )}
                 {(mode === 'prefix' || mode === 'both' || mode === 'contains') && (
                   <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive) })} onKeyDown={(e) => { if (e.key === 'Enter') onStartCurrent() }} placeholder={mode === 'contains' ? 'Substring (e.g. dead)' : 'Prefix (e.g. dead)'} className="flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />

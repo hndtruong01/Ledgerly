@@ -100,6 +100,7 @@ const toPublicWallet = (wallet: Partial<Wallet> & Pick<Wallet, 'id' | 'label' | 
   const cleanTags = sanitizeWalletTags(wallet.tags)
   return {
     id: wallet.id, label: wallet.label, ...(wallet.batchId ? { batchId: wallet.batchId } : {}), ...(wallet.batchTag ? { batchTag: wallet.batchTag } : {}),
+    ...(wallet.runId ? { runId: wallet.runId } : {}),
     chain: canonicalChain, chains, chainFamily, ...(addressType ? { addressType } : {}),
     address: wallet.address, derivationPath: wallet.derivationPath || defaultPath,
     type: wType, createdAt, updatedAt, hasSecret: hasEncrypted || inMemorySecretMap.has(wallet.id),
@@ -116,11 +117,11 @@ export const useWalletStore = create<WalletStoreState>()(
   persist(
     (set, get) => ({
       wallets: [], trackedAddresses: [], batches: [], customChains: [], tokens: [...DEFAULT_PRELOADED_TOKENS], encryptedSecrets: {},
-      vaultVerifier: null, isUnlocked: true, syncStatus: 'offline', syncError: null, hasUploadedInitialLocal: false, lastPostBodyLog: null, rpcUrls: getDefaultRpcUrls(),
+      vaultVerifier: null, isUnlocked: true, syncStatus: 'offline', syncError: null, hasUploadedInitialLocal: false, isRemoteCacheFresh: false, lastPostBodyLog: null, rpcUrls: getDefaultRpcUrls(),
 
       setupMasterPassword: async (password: string): Promise<void> => {
         const clean = password.trim(); if (clean.length < 8) throw new Error('Master password must be at least 8 characters')
-        const verifier = await createVaultVerifier(clean); activeMasterPassword = clean; set({ vaultVerifier: verifier, isUnlocked: true }); await get().syncWithMongo()
+        const verifier = await createVaultVerifier(clean); activeMasterPassword = clean; set({ vaultVerifier: verifier, isUnlocked: true }); await get().syncWithMongo({ force: true })
       },
 
       unlockVault: async (password: string): Promise<boolean> => {
@@ -129,14 +130,16 @@ export const useWalletStore = create<WalletStoreState>()(
         const walletMap = new Map(get().wallets.map((w) => [w.id, w]))
         const decrypted = await Promise.all(Object.entries(get().encryptedSecrets).map(async ([id, rec]) => { try { return [id, await decryptSecret(rec, password)] as const } catch { return [id, null] as const } }))
         inMemorySecretMap.clear(); for (const [id, plain] of decrypted) { const w = walletMap.get(id); if (plain) inMemorySecretMap.set(id, buildSecretPayload(id, plain, w?.type, w?.chainFamily)) }
-        set((state) => ({ isUnlocked: true, wallets: state.wallets.map((w) => toPublicWallet(w, Boolean(state.encryptedSecrets[w.id]))) })); await get().syncWithMongo(); return true
+        set((state) => ({ isUnlocked: true, wallets: state.wallets.map((w) => toPublicWallet(w, Boolean(state.encryptedSecrets[w.id]))) })); await get().syncWithMongo({ force: true }); return true
       },
 
       lockVault: (): void => { set({ isUnlocked: true }) },
 
+      markRemoteCacheDirty: (): void => { set({ isRemoteCacheFresh: false }) },
+
       uploadLocalAddressesOnce: async (): Promise<void> => {
         const { wallets, trackedAddresses } = get()
-        const allItems = [...wallets.map((w) => ({ id: w.id, label: w.label, chain: w.chain, chainFamily: w.chainFamily, address: w.address, batchId: w.batchId, tracked: false, type: w.type, ...(w.tags?.length ? { tags: w.tags } : {}), balance: w.balance ?? null })), ...trackedAddresses.map((t) => ({ id: t.id, label: t.label, chain: t.chain, chainFamily: t.chainFamily, address: t.address, tracked: t.tracked, type: 'watch' as const, ...(t.tags?.length ? { tags: t.tags } : {}), balance: t.balance ?? null }))]
+        const allItems = [...wallets.map((w) => ({ id: w.id, label: w.label, chain: w.chain, chainFamily: w.chainFamily, address: w.address, batchId: w.batchId, ...(w.runId ? { runId: w.runId } : {}), tracked: false, type: w.type, ...(w.tags?.length ? { tags: w.tags } : {}), balance: w.balance ?? null })), ...trackedAddresses.map((t) => ({ id: t.id, label: t.label, chain: t.chain, chainFamily: t.chainFamily, address: t.address, ...(t.runId ? { runId: t.runId } : {}), tracked: t.tracked, ...(t.trackedAt ? { trackedAt: t.trackedAt } : {}), type: 'watch' as const, ...(t.tags?.length ? { tags: t.tags } : {}), balance: t.balance ?? null }))]
         for (let i = 0; i < allItems.length; i += 200) {
           const chunk = allItems.slice(i, i + 200)
           await fetch('/api/addresses/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ items: chunk }) }).catch(() => {})
@@ -144,7 +147,8 @@ export const useWalletStore = create<WalletStoreState>()(
         set({ hasUploadedInitialLocal: true })
       },
 
-      syncWithMongo: async (): Promise<void> => {
+      syncWithMongo: async (options?: { force?: boolean }): Promise<void> => {
+        if (!options?.force && get().isRemoteCacheFresh) return
         if (inFlightSyncPromise) return inFlightSyncPromise
         inFlightSyncPromise = (async () => {
           set({ syncStatus: 'syncing', syncError: null })
@@ -154,7 +158,7 @@ export const useWalletStore = create<WalletStoreState>()(
             void syncOfflineBalanceSnapshotsToRemote(get().wallets, get().trackedAddresses, remoteDocs); recordLastSyncAt()
             set((state) => {
               const { nextWallets, nextTracked } = mergeRemoteDocsIntoState({ remoteDocs, wallets: state.wallets, trackedAddresses: state.trackedAddresses, encryptedSecrets: state.encryptedSecrets, hasInMemorySecret: (id) => inMemorySecretMap.has(id) })
-              return { wallets: nextWallets, trackedAddresses: nextTracked, customChains: remoteSettings.customChains.length > 0 ? remoteSettings.customChains : state.customChains, rpcUrls: mergeAllStoredRpcMapWithDefaults({ ...state.rpcUrls, ...remoteSettings.rpcUrls }, state.customChains), tokens: remoteSettings.tokens.length > 0 ? remoteSettings.tokens : state.tokens, syncStatus: 'online', syncError: null }
+              return { wallets: nextWallets, trackedAddresses: nextTracked, customChains: remoteSettings.customChains.length > 0 ? remoteSettings.customChains : state.customChains, rpcUrls: mergeAllStoredRpcMapWithDefaults({ ...state.rpcUrls, ...remoteSettings.rpcUrls }, state.customChains), tokens: remoteSettings.tokens.length > 0 ? remoteSettings.tokens : state.tokens, syncStatus: 'online', syncError: null, isRemoteCacheFresh: true }
             })
           } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline localStorage mode' }) }
         })().finally(() => { inFlightSyncPromise = null })
@@ -207,10 +211,12 @@ export const useWalletStore = create<WalletStoreState>()(
           const encryptedRecord: EncryptedSecretRecord = await encryptSecret(canonicalSecret, activeMasterPassword)
           inMemorySecretMap.set(existingW.id, buildSecretPayload(existingW.id, canonicalSecret, wType, chainFamily))
           const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType, effectiveChain)
+          const resolvedRunId = input.runId?.trim() || existingW.runId
 
           const updated: Wallet = {
             ...existingW,
             label: input.label || existingW.label,
+            ...(resolvedRunId ? { runId: resolvedRunId } : {}),
             createdAt: existingW.createdAt || nowIso,
             updatedAt: nowIso,
             chains: mergedChains,
@@ -224,7 +230,7 @@ export const useWalletStore = create<WalletStoreState>()(
             encryptedSecrets: { ...state.encryptedSecrets, [existingW.id]: encryptedRecord },
           }))
           if (!input.skipRemoteSync) {
-            void postRemoteAddress({ id: updated.id, label: updated.label, chain: updated.chain, address: updated.address, type: wType, tracked: false, ...(updated.tags?.length ? { tags: updated.tags } : {}), balance: updated.balance ?? null }).catch(() => {})
+            void postRemoteAddress({ id: updated.id, label: updated.label, ...(updated.runId ? { runId: updated.runId } : {}), chain: updated.chain, address: updated.address, type: wType, tracked: false, ...(updated.tags?.length ? { tags: updated.tags } : {}), balance: updated.balance ?? null }).catch(() => {})
             void postRemoteSecret({ walletId: existingW.id, type: wType === 'key' ? (chainFamily === 'bitcoin' && isValidWif(canonicalSecret) ? 'wif' : 'key') : 'seed', secret: canonicalSecret, expectedAddress: cleanAddress, chainFamily, addressType, derivationPath: input.derivationPath?.trim() || defaultPath }).catch(() => {})
           }
           return updated
@@ -242,6 +248,7 @@ export const useWalletStore = create<WalletStoreState>()(
 
         const newWallet: Wallet = toPublicWallet({
           id, label: canonical.label, batchId: canonical.batchId, batchTag: canonical.batchName,
+          ...(input.runId?.trim() ? { runId: input.runId.trim() } : {}),
           chain: effectiveChain, chains: initialChains, chainFamily, ...(addressType ? { addressType } : {}),
           address: cleanAddress, derivationPath: input.derivationPath?.trim() || defaultPath, type: wType, createdAt: createdAtIso, updatedAt: updatedAtIso,
           hasSecret: true, exportedAt: null, verifiedRestore: false, ...(input.notes ? { notes: input.notes } : {}),
@@ -254,12 +261,12 @@ export const useWalletStore = create<WalletStoreState>()(
           trackedAddresses: state.trackedAddresses.filter((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) !== familyKey),
           batches: upsertBatchRecord(state.batches, { batchId: canonical.batchId, batchName: canonical.batchName, secretType: wType, chainFamily, addressType, createdAt: createdAtIso, countDelta: 1 }),
           encryptedSecrets: { ...state.encryptedSecrets, [id]: encryptedRecord },
-          lastPostBodyLog: buildSafeAddressPostBody({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, type: wType, tracked: false, ...(newWallet.tags?.length ? { tags: newWallet.tags } : {}), balance: newWallet.balance ?? null }),
+          lastPostBodyLog: buildSafeAddressPostBody({ id: newWallet.id, label: newWallet.label, ...(newWallet.runId ? { runId: newWallet.runId } : {}), chain: newWallet.chain, address: newWallet.address, type: wType, tracked: false, ...(newWallet.tags?.length ? { tags: newWallet.tags } : {}), balance: newWallet.balance ?? null }),
         }))
 
         if (!input.skipRemoteSync) {
           try {
-            await postRemoteAddress({ id: newWallet.id, label: newWallet.label, chain: newWallet.chain, address: newWallet.address, type: wType, tracked: false, ...(newWallet.tags?.length ? { tags: newWallet.tags } : {}), balance: newWallet.balance ?? null })
+            await postRemoteAddress({ id: newWallet.id, label: newWallet.label, ...(newWallet.runId ? { runId: newWallet.runId } : {}), chain: newWallet.chain, address: newWallet.address, type: wType, tracked: false, ...(newWallet.tags?.length ? { tags: newWallet.tags } : {}), balance: newWallet.balance ?? null })
             void postRemoteSecret({ walletId: newWallet.id, type: wType === 'key' ? (chainFamily === 'bitcoin' && isValidWif(canonicalSecret) ? 'wif' : 'key') : 'seed', secret: canonicalSecret, expectedAddress: cleanAddress, chainFamily, addressType, derivationPath: input.derivationPath?.trim() || defaultPath }).catch(() => {})
             recordLastSyncAt()
             set({ syncStatus: 'online', syncError: null })
@@ -268,7 +275,7 @@ export const useWalletStore = create<WalletStoreState>()(
         return newWallet
       },
 
-      addWatchAddress: async ({ label, chain, chainFamily: rawFamily, addressType: rawAddrType, address, batchTag, track = true, balance, tags, note, contractType, seenIn, sourceWalletId }): Promise<TrackedAddress> => {
+      addWatchAddress: async ({ label, chain, chainFamily: rawFamily, addressType: rawAddrType, address, batchTag, runId, track = false, trackedAt, balance, tags, note, contractType, seenIn, sourceWalletId }): Promise<TrackedAddress> => {
         const cleanAddr = address.trim()
         const chainFamily = inferChainFamily({ chainFamily: rawFamily, chain, address: cleanAddr })
         const cleanChain = migrateWalletChainSlug({ chain, chainFamily, address: cleanAddr })
@@ -276,6 +283,7 @@ export const useWalletStore = create<WalletStoreState>()(
         const familyKey = getFamilyAddressKey(chainFamily, cleanAddr)
         const nowIso = new Date().toISOString()
         const cleanTags = sanitizeWalletTags(tags)
+        const resolvedTrackedAt = track ? (trackedAt ?? nowIso) : null
 
         const existingT = get().trackedAddresses.find((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) === familyKey)
         if (existingT) {
@@ -285,6 +293,9 @@ export const useWalletStore = create<WalletStoreState>()(
           const mergedNote = mergeNotes(existingT.note, note)
           const updatedT: TrackedAddress = {
             ...existingT, createdAt: existingT.createdAt || nowIso, updatedAt: nowIso,
+            ...(runId ? { runId } : {}),
+            tracked: track || existingT.tracked,
+            ...(track ? { trackedAt: existingT.trackedAt ?? nowIso } : {}),
             chains: mergedChains, balances: mergedBalances, ...(mergedTags.length ? { tags: mergedTags } : {}), ...(mergedNote ? { note: mergedNote } : {}),
           }
           set((state) => ({ trackedAddresses: state.trackedAddresses.map((t) => (t.id === existingT.id ? updatedT : t)) }))
@@ -296,12 +307,13 @@ export const useWalletStore = create<WalletStoreState>()(
         const nextT: TrackedAddress = {
           id: createWalletEntityId('trk'), label: label.trim() || `A-Watch-${cleanAddr.slice(0, 6)}`, chain: cleanChain, chains: initialChains,
           chainFamily, ...(addressType ? { addressType } : {}), address: cleanAddr, type: 'watch', derivationPath: watchPath,
-          ...(sourceWalletId ? { sourceWalletId } : {}), tracked: track, createdAt: nowIso, updatedAt: nowIso,
+          ...(runId ? { runId } : {}),
+          ...(sourceWalletId ? { sourceWalletId } : {}), tracked: track, ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}), createdAt: nowIso, updatedAt: nowIso,
           ...(cleanTags.length ? { tags: cleanTags } : {}), ...(note ? { note } : {}), ...(contractType ? { contractType } : {}),
           ...(seenIn?.length ? { seenIn } : {}), ...(balance ? { balance, balances: { [cleanChain]: balance } } : {}),
         }
-        set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }) }))
-        try { await postRemoteAddress({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
+        set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, ...(nextT.trackedAt ? { trackedAt: nextT.trackedAt } : {}), tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }) }))
+        try { await postRemoteAddress({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, ...(nextT.trackedAt ? { trackedAt: nextT.trackedAt } : {}), tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
         catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline watch save' }) }
         return nextT
       },
@@ -413,7 +425,7 @@ export const useWalletStore = create<WalletStoreState>()(
         void deleteRemoteAddress(id).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline delete' }))
       },
 
-      softDeleteBulk: (walletIds: string[], trackedIds: string[]): SoftDeletedWalletBatch => {
+      softDeleteBulk: (walletIds: string[], trackedIds: string[], options?: { skipRemote?: boolean }): SoftDeletedWalletBatch => {
         const wSet = new Set(walletIds), tSet = new Set(trackedIds), state = get()
         const removedWallets = state.wallets.filter((w) => wSet.has(w.id)), removedTracked = state.trackedAddresses.filter((t) => tSet.has(t.id))
         const removedEnc: Record<string, EncryptedSecretRecord> = {}, removedRam: Record<string, WalletSecretPayload> = {}, nextEnc = { ...state.encryptedSecrets }
@@ -422,7 +434,18 @@ export const useWalletStore = create<WalletStoreState>()(
           const ram = inMemorySecretMap.get(id); if (ram) { removedRam[id] = { ...ram }; inMemorySecretMap.delete(id) }
         }
         set({ wallets: state.wallets.filter((w) => !wSet.has(w.id)), trackedAddresses: state.trackedAddresses.filter((t) => !tSet.has(t.id)), encryptedSecrets: nextEnc })
-        void Promise.all(Array.from(new Set([...walletIds, ...trackedIds])).map((id) => deleteRemoteAddress(id))).then(() => { recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline bulk delete' }))
+        if (!options?.skipRemote) {
+          const allIds = Array.from(new Set([...walletIds, ...trackedIds]))
+          void (async () => {
+            try {
+              for (let i = 0; i < allIds.length; i += 500) {
+                const chunk = allIds.slice(i, i + 500)
+                await fetch('/api/addresses/bulk-delete', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: chunk }) })
+              }
+              recordLastSyncAt(); set({ syncStatus: 'online', syncError: null })
+            } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline bulk delete' }) }
+          })()
+        }
         return { wallets: removedWallets, trackedAddresses: removedTracked, encryptedSecrets: removedEnc, ramSecrets: removedRam }
       },
 
@@ -433,7 +456,7 @@ export const useWalletStore = create<WalletStoreState>()(
           return { encryptedSecrets: nextEnc, wallets: [...snapshot.wallets.filter((w) => !existingWIds.has(w.id)).map((w) => toPublicWallet(w, Boolean(nextEnc[w.id]))), ...state.wallets], trackedAddresses: [...snapshot.trackedAddresses.filter((t) => !existingTIds.has(t.id)), ...state.trackedAddresses] }
         })
         try {
-          await Promise.all([...snapshot.wallets.map((w) => postRemoteAddress({ id: w.id, label: w.label, chain: w.chain, address: w.address, tracked: false, balance: w.balance ?? null })), ...snapshot.trackedAddresses.map((t) => postRemoteAddress({ id: t.id, label: t.label, chain: t.chain, address: t.address, tracked: t.tracked, balance: t.balance ?? null }))])
+          await Promise.all([...snapshot.wallets.map((w) => postRemoteAddress({ id: w.id, label: w.label, ...(w.runId ? { runId: w.runId } : {}), chain: w.chain, address: w.address, tracked: false, balance: w.balance ?? null })), ...snapshot.trackedAddresses.map((t) => postRemoteAddress({ id: t.id, label: t.label, ...(t.runId ? { runId: t.runId } : {}), chain: t.chain, address: t.address, tracked: t.tracked, ...(t.trackedAt ? { trackedAt: t.trackedAt } : {}), balance: t.balance ?? null }))])
           recordLastSyncAt(); set({ syncStatus: 'online', syncError: null })
         } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline restore' }) }
       },
@@ -441,15 +464,38 @@ export const useWalletStore = create<WalletStoreState>()(
       toggleTrackedAddress: (input): void => {
         const cleanAddr = input.address.trim().toLowerCase(), cleanChain = normalizeChainSlug(input.chain, undefined, input.address)
         const existing = get().trackedAddresses.find((t) => t.address.toLowerCase() === cleanAddr && t.chain === cleanChain)
-        if (existing) { set((state) => ({ trackedAddresses: state.trackedAddresses.filter((t) => t.id !== existing.id) })); void deleteRemoteAddress(existing.id).catch(() => set({ syncStatus: 'offline' })); return }
+        const nowIso = new Date().toISOString()
+        if (existing) {
+          if (existing.tracked) {
+            set((state) => ({ trackedAddresses: state.trackedAddresses.map((t) => (t.id === existing.id ? { ...t, tracked: false, trackedAt: null, updatedAt: nowIso } : t)) }))
+            void patchRemoteAddress({ id: existing.id, tracked: false, trackedAt: null }).catch(() => set({ syncStatus: 'offline' }))
+          } else {
+            set((state) => ({ trackedAddresses: state.trackedAddresses.map((t) => (t.id === existing.id ? { ...t, tracked: true, trackedAt: nowIso, updatedAt: nowIso } : t)) }))
+            void patchRemoteAddress({ id: existing.id, tracked: true, trackedAt: nowIso }).catch(() => set({ syncStatus: 'offline' }))
+          }
+          return
+        }
         const chainFamily = inferChainFamily({ chain: cleanChain, address: input.address })
         const addressType = inferBitcoinAddressType({ chainFamily, chain: cleanChain, address: input.address })
-        const nextT: TrackedAddress = { id: createWalletEntityId('trk'), label: input.label.trim(), chain: cleanChain, chainFamily, ...(addressType ? { addressType } : {}), address: input.address.trim(), type: 'watch', derivationPath: input.derivationPath, derivationIndex: input.derivationIndex, sourceWalletId: input.sourceWalletId, tracked: true, createdAt: new Date().toISOString() }
-        set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, tracked: true }) }))
-        void postRemoteAddress({ id: nextT.id, label: nextT.label, chain: nextT.chain, address: nextT.address, tracked: true }).then(() => { recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline track' }))
+        const nextT: TrackedAddress = { id: createWalletEntityId('trk'), label: input.label.trim(), chain: cleanChain, chainFamily, ...(addressType ? { addressType } : {}), address: input.address.trim(), type: 'watch', derivationPath: input.derivationPath, derivationIndex: input.derivationIndex, sourceWalletId: input.sourceWalletId, ...(input.runId ? { runId: input.runId } : {}), tracked: true, trackedAt: nowIso, createdAt: nowIso, updatedAt: nowIso }
+        set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, tracked: true, trackedAt: nowIso }) }))
+        void postRemoteAddress({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, tracked: true, trackedAt: nowIso }).then(() => { recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline track' }))
       },
 
       removeTrackedAddress: (id: string): void => { set((state) => ({ trackedAddresses: state.trackedAddresses.filter((t) => t.id !== id) })); void deleteRemoteAddress(id).catch(() => set({ syncStatus: 'offline' })) },
+
+      untrackWatchlistIds: async (ids: string[]): Promise<number> => {
+        const idSet = new Set(ids)
+        const nowIso = new Date().toISOString()
+        set((state) => ({
+          trackedAddresses: state.trackedAddresses.map((t) => (idSet.has(t.id) ? { ...t, tracked: false, trackedAt: null, updatedAt: nowIso } : t)),
+        }))
+        for (let i = 0; i < ids.length; i += 200) {
+          const chunk = ids.slice(i, i + 200)
+          await Promise.all(chunk.map((id) => patchRemoteAddress({ id, tracked: false, trackedAt: null }).catch(() => {})))
+        }
+        return ids.length
+      },
 
       markBackupExported: (batchId?: string): string => {
         const nowIso = recordBackupExportedNow()
