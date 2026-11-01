@@ -1,30 +1,12 @@
 // lib/lwc-helpers.ts — Type-safe adapters and chart builders for TradingView Lightweight Charts v5
 
 import {
-  type CandlestickData,
-  CandlestickSeries,
-  ColorType,
-  CrosshairMode,
-  createChart,
-  createSeriesMarkers,
-  type HistogramData,
-  HistogramSeries,
-  type IChartApi,
-  type LineData,
-  LineSeries,
-  LineStyle,
-  type SeriesMarker,
-  type Time,
-  type UTCTimestamp,
+  type CandlestickData, CandlestickSeries, ColorType, CrosshairMode, createChart, createSeriesMarkers,
+  type HistogramData, HistogramSeries, type IChartApi, type LineData, LineSeries, LineStyle,
+  type SeriesMarker, type Time, type UTCTimestamp,
 } from 'lightweight-charts'
-import {
-  calculateBollingerBands,
-  calculateEMA,
-  calculateMACD,
-  calculateRSI,
-  calculateSMA,
-  type KlineCandle,
-} from '@/lib/indicators'
+import { calculateBollingerBands, calculateEMA, calculateMACD, calculateRSI, calculateSMA, type KlineCandle } from '@/lib/indicators'
+import { type CandlestickPatternThresholds, type DetectedCandlestickPattern, detectCandlestickPatterns } from '@/lib/market-candlestick-patterns'
 import { detectRsiDivergences } from '@/lib/market-divergence'
 
 const isUtcTimestampGuard = (val: number | UTCTimestamp): val is UTCTimestamp =>
@@ -40,22 +22,19 @@ export const extractUnixSeconds = (time: Time | undefined): number | null =>
   typeof time === 'number' && Number.isFinite(time) ? time : null
 
 export interface PreparedChartDatasets {
-  candleData: CandlestickData<Time>[]
-  volumeData: HistogramData<Time>[]
-  ma20Data: LineData<Time>[]
-  ema25Data: LineData<Time>[]
-  bbUpperData: LineData<Time>[]
-  bbLowerData: LineData<Time>[]
-  rsi14Data: LineData<Time>[]
-  macdHistData: HistogramData<Time>[]
-  macdLineData: LineData<Time>[]
-  macdSignalData: LineData<Time>[]
-  divergenceMarkers: SeriesMarker<Time>[]
+  candleData: CandlestickData<Time>[]; volumeData: HistogramData<Time>[]
+  ma20Data: LineData<Time>[]; ema25Data: LineData<Time>[]
+  bbUpperData: LineData<Time>[]; bbLowerData: LineData<Time>[]
+  rsi14Data: LineData<Time>[]; macdHistData: HistogramData<Time>[]
+  macdLineData: LineData<Time>[]; macdSignalData: LineData<Time>[]
+  divergenceMarkers: SeriesMarker<Time>[]; patternMarkers: SeriesMarker<Time>[]
+  detectedPatterns: DetectedCandlestickPattern[]
 }
 
 export const buildLightweightChartDatasets = (
   candles: KlineCandle[],
-  divergenceLookback = 5
+  divergenceLookback = 5,
+  patternThresholds?: Partial<CandlestickPatternThresholds>
 ): PreparedChartDatasets => {
   const deduped: KlineCandle[] = []
   const seenTimes = new Set<number>()
@@ -71,6 +50,7 @@ export const buildLightweightChartDatasets = (
   const bb20 = calculateBollingerBands(closes, 20, 2), rsi14 = calculateRSI(closes, 14)
   const macd = calculateMACD(closes, 12, 26, 9)
   const divergences = detectRsiDivergences(deduped, divergenceLookback, 14, 20)
+  const detectedPatterns = detectCandlestickPatterns(deduped, patternThresholds)
 
   const candleData: CandlestickData<Time>[] = [], volumeData: HistogramData<Time>[] = []
   const ma20Data: LineData<Time>[] = [], ema25Data: LineData<Time>[] = []
@@ -103,9 +83,18 @@ export const buildLightweightChartDatasets = (
     text: `${d.kind === 'bullish' ? 'Bull' : 'Bear'} Div${d.volumeConfirmed ? ' [Vol]' : ''}`,
   }))
 
+  const patternMarkers: SeriesMarker<Time>[] = detectedPatterns.map((p) => ({
+    time: toUtcTimestamp(p.time),
+    position: p.position,
+    color: p.color,
+    shape: p.candleSpan === 'single-candle' ? 'circle' : 'square',
+    text: p.shortCode,
+  }))
+
   return {
     candleData, volumeData, ma20Data, ema25Data, bbUpperData, bbLowerData,
     rsi14Data, macdHistData, macdLineData, macdSignalData, divergenceMarkers,
+    patternMarkers, detectedPatterns,
   }
 }
 
@@ -127,12 +116,14 @@ export const mountLightweightChartsGroup = (params: {
   showEMA: boolean
   showBB: boolean
   showDiv: boolean
+  showPatterns?: boolean
   showRSI: boolean
   showMACD: boolean
   onHoverTime: (unix: number | null) => void
   onClickTime?: (unix: number) => void
+  onVisibleTimeRangeChange?: (range: { fromTime: number; toTime: number } | null) => void
 }): { mainChart: IChartApi; cleanup: () => void } => {
-  const { mainEl, rsiEl, macdEl, datasets, showMA, showEMA, showBB, showDiv, showRSI, showMACD, onHoverTime, onClickTime } = params
+  const { mainEl, rsiEl, macdEl, datasets, showMA, showEMA, showBB, showDiv, showPatterns = true, showRSI, showMACD, onHoverTime, onClickTime, onVisibleTimeRangeChange } = params
   const mainChart = createChart(mainEl, {
     width: mainEl.clientWidth || 720, height: 290, layout: BASE_LAYOUT, grid: BASE_GRID,
     crosshair: { mode: CrosshairMode.Normal }, rightPriceScale: { borderColor: '#1e293b' },
@@ -152,7 +143,11 @@ export const mountLightweightChartsGroup = (params: {
     mainChart.addSeries(LineSeries, { color: '#8b5cf6', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false }).setData(datasets.bbUpperData)
     mainChart.addSeries(LineSeries, { color: '#8b5cf6', lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false }).setData(datasets.bbLowerData)
   }
-  if (showDiv && datasets.divergenceMarkers.length > 0) createSeriesMarkers(candleSeries, datasets.divergenceMarkers)
+  const combinedMarkers: SeriesMarker<Time>[] = [
+    ...(showDiv ? datasets.divergenceMarkers : []),
+    ...(showPatterns ? datasets.patternMarkers : []),
+  ].sort((a, b) => (extractUnixSeconds(a.time) ?? 0) - (extractUnixSeconds(b.time) ?? 0))
+  if (combinedMarkers.length > 0) createSeriesMarkers(candleSeries, combinedMarkers)
 
   let rsiChart: IChartApi | null = null
   if (showRSI && rsiEl) {
@@ -168,11 +163,23 @@ export const mountLightweightChartsGroup = (params: {
     macdChart.addSeries(LineSeries, { color: '#f59e0b', lineWidth: 1, priceLineVisible: false }).setData(datasets.macdSignalData)
   }
 
+  const emitVisibleTimeRange = (logicalFrom: number, logicalTo: number): void => {
+    if (!onVisibleTimeRangeChange || datasets.candleData.length === 0) return
+    const startIdx = Math.max(0, Math.min(datasets.candleData.length - 1, Math.floor(logicalFrom)))
+    const endIdx = Math.max(startIdx, Math.min(datasets.candleData.length - 1, Math.ceil(logicalTo)))
+    const fromTime = extractUnixSeconds(datasets.candleData[startIdx]?.time)
+    const toTime = extractUnixSeconds(datasets.candleData[endIdx]?.time)
+    if (fromTime !== null && toTime !== null) onVisibleTimeRangeChange({ fromTime, toTime })
+  }
+
   mainChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
     if (!range) return
     rsiChart?.timeScale().setVisibleLogicalRange(range)
     macdChart?.timeScale().setVisibleLogicalRange(range)
+    emitVisibleTimeRange(range.from, range.to)
   })
+  const initRange = mainChart.timeScale().getVisibleLogicalRange()
+  if (initRange) emitVisibleTimeRange(initRange.from, initRange.to)
   mainChart.subscribeCrosshairMove((param) => onHoverTime(extractUnixSeconds(param.time)))
   mainChart.subscribeClick((param) => { const unix = extractUnixSeconds(param.time); if (unix !== null) onClickTime?.(unix) })
 

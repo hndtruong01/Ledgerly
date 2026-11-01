@@ -1,5 +1,5 @@
 // lib/vanity-sync.ts — Client write-through, one-time local import, and offline cache sync for /api/vanity/presets, /api/vanity/runs, and /api/vanity/matches
-import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
+import type { MatchSyncStatus } from '@/lib/autostart-manager'
 import {
   loadVanityHistory,
   loadVanityPresets,
@@ -14,6 +14,11 @@ import {
   type VanityRunHistoryEntry,
   type VanitySyncStatus,
 } from '@/lib/vanity-presets'
+
+export interface VanityMatchEntry {
+  id: string; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
+  highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: MatchSyncStatus
+}
 
 const mergeById = <T extends { id: string }>(remote: T[], local: T[], cap: number): T[] => {
   const seen = new Set<string>()

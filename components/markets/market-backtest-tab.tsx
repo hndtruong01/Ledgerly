@@ -95,10 +95,11 @@ export const MarketBacktestTab = ({ symbol, interval, candles }: MarketBacktestT
     return `${start} – ${end}`
   }, [activeCandles])
 
-  const updateField = (key: keyof BacktestConfig, raw: string): void => {
+  const updateField = (key: Exclude<keyof BacktestConfig, 'includeEngulfingStrategy'>, raw: string): void => {
     const parsed = Number(raw)
     if (!Number.isFinite(parsed)) return
-    setConfig((prev) => ({ ...prev, [key]: Math.max(1, Math.round(parsed)) }))
+    const nextVal = key === 'engulfingMinBodyRatio' ? Math.max(1, Math.min(2, Number(parsed.toFixed(2)))) : Math.max(1, Math.round(parsed))
+    setConfig((prev) => ({ ...prev, [key]: nextVal }))
   }
 
   return (
@@ -134,6 +135,7 @@ export const MarketBacktestTab = ({ symbol, interval, candles }: MarketBacktestT
       <BacktestCollapsibleParams
         config={config}
         onUpdateField={updateField}
+        onToggleEngulfing={(enabled) => setConfig((prev) => ({ ...prev, includeEngulfingStrategy: enabled }))}
         onReset={() => setConfig(DEFAULT_BACKTEST_CONFIG)}
       />
 

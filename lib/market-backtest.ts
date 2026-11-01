@@ -1,40 +1,28 @@
-// lib/market-backtest.ts — Read-only historical backtest engine for MA Crossover, RSI Mean Reversion, MACD Crossover, and RSI Divergence
+// lib/market-backtest.ts — Read-only historical backtest engine for MA Crossover, RSI Mean Reversion, MACD Crossover, RSI Divergence, and Bullish/Bearish Engulfing
 
 import { calculateMACD, calculateRSI, calculateSMA, type KlineCandle } from '@/lib/indicators'
+import { detectCandlestickPatterns } from '@/lib/market-candlestick-patterns'
 import { detectRsiDivergences } from '@/lib/market-divergence'
 
 export interface BacktestConfig {
-  maShortPeriod: number
-  maLongPeriod: number
-  rsiOversold: number
-  rsiOverbought: number
-  rsiMaPeriod: number
-  rsiHoldingBars: number
-  macdFastPeriod: number
-  macdSlowPeriod: number
-  macdSignalPeriod: number
-  divergenceLookback: number
+  maShortPeriod: number; maLongPeriod: number
+  rsiOversold: number; rsiOverbought: number; rsiMaPeriod: number; rsiHoldingBars: number
+  macdFastPeriod: number; macdSlowPeriod: number; macdSignalPeriod: number
+  divergenceLookback: number; includeEngulfingStrategy?: boolean
+  engulfingMinBodyRatio?: number; engulfingTrendBars?: number
 }
 
 export const DEFAULT_BACKTEST_CONFIG: BacktestConfig = {
   maShortPeriod: 20, maLongPeriod: 50,
   rsiOversold: 30, rsiOverbought: 70, rsiMaPeriod: 20, rsiHoldingBars: 15,
   macdFastPeriod: 12, macdSlowPeriod: 26, macdSignalPeriod: 9,
-  divergenceLookback: 5,
+  divergenceLookback: 5, includeEngulfingStrategy: true, engulfingMinBodyRatio: 1.05, engulfingTrendBars: 5,
 }
 
 export interface BacktestStrategyResult {
-  id: string
-  strategyName: string
-  volumeConfirmationLabel?: 'with' | 'without'
-  ruleDescription: string
-  tradesCount: number
-  winRatePct: number
-  avgReturnPct: number
-  maxDrawdownPct: number
-  totalReturnPct: number
-  buyAndHoldReturnPct: number
-  vsBuyAndHoldPct: number
+  id: string; strategyName: string; volumeConfirmationLabel?: 'with' | 'without'
+  ruleDescription: string; tradesCount: number; winRatePct: number; avgReturnPct: number
+  maxDrawdownPct: number; totalReturnPct: number; buyAndHoldReturnPct: number; vsBuyAndHoldPct: number
 }
 
 interface CompletedTrade {
@@ -160,18 +148,57 @@ const runRsiDivergenceTrades = (
   return trades
 }
 
+const runEngulfingPatternTrades = (
+  candles: KlineCandle[], holdingBars: number, minBodyRatio: number, trendBars: number
+): CompletedTrade[] => {
+  const detected = detectCandlestickPatterns(candles, { engulfingMinBodyRatio: minBodyRatio, trendLookbackBars: trendBars })
+  const byIdx = new Map<number, 'bullish_engulfing' | 'bearish_engulfing'>()
+  for (const p of detected) {
+    if (p.patternKey === 'bullish_engulfing' || p.patternKey === 'bearish_engulfing') {
+      byIdx.set(p.index, p.patternKey)
+    }
+  }
+  const trades: CompletedTrade[] = []
+  let entryIdx: number | null = null
+  for (let i = 0; i < candles.length; i++) {
+    const pat = byIdx.get(i)
+    if (entryIdx === null) {
+      if (pat === 'bullish_engulfing') entryIdx = i
+    } else if (pat === 'bearish_engulfing' || i - entryIdx >= holdingBars) {
+      const ep = candles[entryIdx].close, xp = candles[i].close
+      trades.push({ entryIdx, exitIdx: i, entryPrice: ep, exitPrice: xp, returnPct: ((xp - ep) / ep) * 100 })
+      entryIdx = null
+    }
+  }
+  return trades
+}
+
 export const runAllHistoricalBacktests = (
   candles: KlineCandle[], config: BacktestConfig = DEFAULT_BACKTEST_CONFIG
 ): BacktestStrategyResult[] => {
   const shortP = Math.max(2, Math.min(100, config.maShortPeriod)), longP = Math.max(shortP + 1, Math.min(180, config.maLongPeriod))
   const holdBars = Math.max(2, Math.min(60, config.rsiHoldingBars)), divLb = Math.max(2, Math.min(25, config.divergenceLookback))
   const fastM = Math.max(2, Math.min(50, config.macdFastPeriod ?? 12)), slowM = Math.max(fastM + 1, Math.min(100, config.macdSlowPeriod ?? 26)), sigM = Math.max(2, Math.min(40, config.macdSignalPeriod ?? 9))
+  const engRatio = Math.max(1, Math.min(2, config.engulfingMinBodyRatio ?? 1.05))
+  const engTrend = Math.max(2, Math.min(20, Math.round(config.engulfingTrendBars ?? 5)))
 
-  return [
+  const rows: BacktestStrategyResult[] = [
     computeMetricsFromTrades('ma-crossover', `MA Crossover (${shortP}/${longP})`, `Enter when SMA(${shortP}) crosses above SMA(${longP}); exit on downward cross.`, candles, runMaCrossoverTrades(candles, shortP, longP)),
     computeMetricsFromTrades('rsi-mean-reversion', 'RSI Mean Reversion', `Enter when RSI(14) crosses up from ${config.rsiOversold} with Price > SMA(${config.rsiMaPeriod}); exit at RSI >= ${config.rsiOverbought} or ${holdBars} bars.`, candles, runRsiMeanReversionTrades(candles, config.rsiOversold, config.rsiOverbought, config.rsiMaPeriod, holdBars)),
     computeMetricsFromTrades('macd-crossover', `MACD Crossover (${fastM}, ${slowM}, ${sigM})`, `Enter on bullish MACD(${fastM},${slowM}) line cross above ${sigM}-period EMA line; exit on downward cross.`, candles, runMacdCrossoverTrades(candles, fastM, slowM, sigM)),
     computeMetricsFromTrades('rsi-div-with-vol', 'RSI Divergence (with volume confirmation)', `Bullish/bearish ${divLb}-bar price-RSI divergence confirmed by volume > 20-period SMA.`, candles, runRsiDivergenceTrades(candles, divLb, true, holdBars), 'with'),
     computeMetricsFromTrades('rsi-div-without-vol', 'RSI Divergence (without volume confirmation)', `Bullish/bearish ${divLb}-bar price-RSI divergence without 20-period volume filter (comparison row).`, candles, runRsiDivergenceTrades(candles, divLb, false, holdBars), 'without'),
   ]
+  if (config.includeEngulfingStrategy !== false) {
+    rows.push(
+      computeMetricsFromTrades(
+        'candlestick-engulfing',
+        'trade on Bullish/Bearish Engulfing (Candlestick Pattern)',
+        `Enter at close of Bullish Engulfing (body ≥${engRatio.toFixed(2)}x prior after ${engTrend}-bar decline); exit on Bearish Engulfing or ${holdBars} bars.`,
+        candles,
+        runEngulfingPatternTrades(candles, holdBars, engRatio, engTrend)
+      )
+    )
+  }
+  return rows
 }
