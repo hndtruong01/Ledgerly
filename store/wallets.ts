@@ -501,9 +501,37 @@ export const useWalletStore = create<WalletStoreState>()(
     }),
     {
       name: WALLET_STORAGE_KEY, storage: createJSONStorage(() => ledgerlyLocalStorage),
-      partialize: (state) => ({ wallets: state.wallets.map((w): PersistedWalletRecord => ({ ...w, chain: migrateWalletChainSlug(w), chainFamily: inferChainFamily(w), type: inferWalletType(w), hasSecret: Boolean(state.encryptedSecrets[w.id]), encryptedSecret: state.encryptedSecrets[w.id] ?? null })), trackedAddresses: state.trackedAddresses.map((t) => ({ ...t, chain: migrateWalletChainSlug(t), chainFamily: inferChainFamily(t) })), batches: state.batches.map((b) => ({ ...b, chainFamily: b.chainFamily ?? 'evm' })), customChains: state.customChains, tokens: state.tokens, encryptedSecrets: state.encryptedSecrets, vaultVerifier: state.vaultVerifier, hasUploadedInitialLocal: state.hasUploadedInitialLocal, lastPostBodyLog: state.lastPostBodyLog, rpcUrls: state.rpcUrls }),
+      partialize: (state) => ({
+        wallets: state.wallets.map((w): PersistedWalletRecord => {
+          const { chains: _chains, ...rest } = w
+          return {
+            ...rest,
+            chain: migrateWalletChainSlug(w),
+            chainFamily: inferChainFamily(w),
+            type: inferWalletType(w),
+            hasSecret: Boolean(state.encryptedSecrets[w.id]),
+            encryptedSecret: null,
+          }
+        }),
+        trackedAddresses: state.trackedAddresses.map((t) => {
+          const { chains: _chains, ...rest } = t
+          return { ...rest, chain: migrateWalletChainSlug(t), chainFamily: inferChainFamily(t) }
+        }),
+        batches: state.batches.map((b) => ({ ...b, chainFamily: b.chainFamily ?? 'evm' })),
+        customChains: state.customChains,
+        tokens: state.tokens,
+        encryptedSecrets: state.encryptedSecrets,
+        vaultVerifier: state.vaultVerifier,
+        hasUploadedInitialLocal: state.hasUploadedInitialLocal,
+        lastPostBodyLog: null,
+        rpcUrls: state.rpcUrls,
+      }),
       merge: (persisted, current) => {
-        const typed = persisted as Partial<WalletStoreState> | undefined, enc = { ...(typed?.encryptedSecrets ?? {}) }
+        const typed = persisted as Partial<WalletStoreState> & { wallets?: PersistedWalletRecord[] } | undefined
+        const enc: Record<string, EncryptedSecretRecord> = { ...(typed?.encryptedSecrets ?? {}) }
+        for (const w of typed?.wallets ?? []) {
+          if (w.encryptedSecret && !enc[w.id]) enc[w.id] = w.encryptedSecret
+        }
         const rawWallets = (typed?.wallets ?? []).map((w) => toPublicWallet(w, Boolean(enc[w.id])))
         const rawTracked = (typed?.trackedAddresses ?? []).map((t) => {
           const cf = inferChainFamily(t), chainSlug = migrateWalletChainSlug({ ...t, chainFamily: cf }), at = inferBitcoinAddressType({ ...t, chain: chainSlug, chainFamily: cf })
