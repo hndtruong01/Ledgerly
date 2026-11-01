@@ -17,6 +17,8 @@ export interface BalanceRowProps {
   chainMeta: ChainConfig
   tokens: Erc20TokenConfig[]
   row?: AddressChainBalanceRow
+  selected?: boolean
+  onToggleSelect?: (rowKey: string) => void
   onRefresh: (target: TargetEntry) => void
 }
 
@@ -25,6 +27,8 @@ export const BalanceRow = ({
   chainMeta,
   tokens,
   row,
+  selected = false,
+  onToggleSelect,
   onRefresh,
 }: BalanceRowProps): React.ReactElement => {
   const isLoading = row?.status === 'loading'
@@ -35,7 +39,12 @@ export const BalanceRow = ({
     : null
 
   return (
-    <tr className="hover:bg-slate-900/80 transition-colors border-b border-slate-800/80">
+    <tr className={`hover:bg-slate-900/80 transition-colors border-b border-slate-800/80 ${selected ? 'bg-sky-950/20' : ''}`}>
+      {onToggleSelect && (
+        <td className="py-3 px-2.5 sm:px-3 w-8 sm:w-9">
+          <input type="checkbox" aria-label={`Select ${target.label}`} checked={selected} onChange={() => onToggleSelect(target.rowKey)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+        </td>
+      )}
       <td className="py-3 px-3 sm:px-4 font-medium text-slate-100 max-w-[160px] truncate" title={target.label}>
         {target.label}
       </td>

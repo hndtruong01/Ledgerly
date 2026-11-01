@@ -182,8 +182,8 @@ export async function classifyBatch(
   chain: string,
   options?: { max?: number; userRpcMap?: ChainRpcMap }
 ): Promise<Record<string, AddressClassification>> {
-  const maxVal = options?.max ?? 25, userRpcMap = options?.userRpcMap
-  const unique = Array.from(new Set(addresses.map((a) => a.trim()).filter(Boolean))).slice(0, Math.max(1, Math.min(25, maxVal)))
+  const maxVal = options?.max ?? 50, userRpcMap = options?.userRpcMap
+  const unique = Array.from(new Set(addresses.map((a) => a.trim()).filter(Boolean))).slice(0, Math.max(1, Math.min(50, maxVal)))
   const out: Record<string, AddressClassification> = {}
   await Promise.all(unique.map(async (addr) => { try { out[addr.toLowerCase()] = await classify(addr, chain, { userRpcMap }) } catch {} }))
   return out

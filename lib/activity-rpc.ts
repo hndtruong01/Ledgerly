@@ -115,7 +115,7 @@ export const executeHardenedBlockRpc = async <T>(chain: string, method: string, 
 
 const normalizeTxItems = (raw: unknown, decimals = 18): ExplorerTransactionItem[] => {
   if (!Array.isArray(raw)) return []
-  return raw.slice(0, 25).map((item: Record<string, unknown>): ExplorerTransactionItem => {
+  return raw.slice(0, 50).map((item: Record<string, unknown>): ExplorerTransactionItem => {
     const valStr = String(item.value ?? '0'), dec = Number(item.tokenDecimal ?? decimals) || 18
     let formattedValue = String(item.formattedValue ?? '')
     if (!formattedValue) { try { formattedValue = formatDecimalAmount(BigInt(valStr), dec) } catch { formattedValue = '0.0000' } }
@@ -140,8 +140,8 @@ export const inspectAddressOnChain = async (params: {
     enqueueBalanceRequest(() => fetchMulticall3TokenBalances({ walletAddress: cleanAddr, chain: chainMeta.id, tokens: params.tokens, userRpcMap: params.userRpcMap })).catch(() => ({} as Record<string, { raw: string; formatted: string }>)),
     enqueueBalanceRequest(() => executeHardenedRpcCall({ chain: chainMeta.id, method: 'eth_getCode', rpcParams: [cleanAddr, 'latest'], userRpcMap: params.userRpcMap })),
     enqueueBalanceRequest(() => executeHardenedRpcCall({ chain: chainMeta.id, method: 'eth_getTransactionCount', rpcParams: [cleanAddr, 'latest'], userRpcMap: params.userRpcMap })),
-    fetch(`/api/explorer?action=txlist&${chainParam}&address=${encodeURIComponent(cleanAddr)}&offset=25&sort=desc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
-    fetch(`/api/explorer?action=tokentx&${chainParam}&address=${encodeURIComponent(cleanAddr)}&offset=25&sort=desc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
+    fetch(`/api/explorer?action=txlist&${chainParam}&address=${encodeURIComponent(cleanAddr)}&offset=50&sort=desc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
+    fetch(`/api/explorer?action=tokentx&${chainParam}&address=${encodeURIComponent(cleanAddr)}&offset=50&sort=desc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
     fetch(`/api/explorer?action=txlist&${chainParam}&address=${encodeURIComponent(cleanAddr)}&offset=1&sort=asc`).then((r) => r.json() as Promise<ExplorerProxyResponse>).catch(() => ({ ok: false } as ExplorerProxyResponse)),
   ])
 

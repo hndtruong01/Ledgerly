@@ -1,9 +1,9 @@
-// components/vault/balances-table.tsx — Multi-chain table with Include tokens toggle, Multicall3 aggregate3, zero-balance filter, and CSV export
+// components/vault/balances-table.tsx — Multi-chain table with Select All, 50/page pagination, Include tokens toggle, Multicall3 aggregate3, zero-balance filter, and CSV export
 'use client'
 
 import { useCallback, useMemo, useState } from 'react'
 import Link from 'next/link'
-import { Download, Filter, RefreshCw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Filter, RefreshCw } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
 import { BalanceRow, type TargetEntry } from '@/components/vault/balance-row'
 import { buildBalanceCsvItemsFromRows, exportBalancesToCsv } from '@/lib/csv-export'
@@ -17,11 +17,11 @@ import {
 } from '@/store/wallets'
 import type { AddressChainBalanceRow, ChainConfig, TokenBalanceEntry, TrackedAddress, Wallet } from '@/types/wallet'
 
+const PAGE_SIZE = 50
 type BalancesSortColumn = 'label' | 'chain' | 'address' | 'balance' | 'block' | 'status'
 
 const collectTargets = (wallets: Wallet[], tracked: TrackedAddress[], chain: string): TargetEntry[] => {
-  const list: TargetEntry[] = []
-  const seen = new Set<string>()
+  const list: TargetEntry[] = [], seen = new Set<string>()
   for (const item of [...wallets, ...tracked]) {
     const key = `${item.chain}:${item.address.toLowerCase()}`
     if (!seen.has(key) && (chain === 'all' || item.chain === chain)) {
@@ -33,23 +33,16 @@ const collectTargets = (wallets: Wallet[], tracked: TrackedAddress[], chain: str
 }
 
 export const BalancesTable = (): React.ReactElement => {
-  const wallets = useWalletStore(selectWallets)
-  const trackedAddresses = useWalletStore(selectTrackedAddresses)
-  const customChains = useWalletStore(selectCustomChains)
-  const tokens = useWalletStore(selectTokens)
-  const rpcUrls = useWalletStore(selectRpcUrls)
+  const wallets = useWalletStore(selectWallets), trackedAddresses = useWalletStore(selectTrackedAddresses)
+  const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
 
-  const [selectedChain, setSelectedChain] = useState<string>('all')
-  const [hideZero, setHideZero] = useState<boolean>(false)
-  const [includeTokens, setIncludeTokens] = useState<boolean>(false)
-  const [rowsState, setRowsState] = useState<Record<string, AddressChainBalanceRow>>({})
-  const [isRefreshingAll, setIsRefreshingAll] = useState<boolean>(false)
+  const [selectedChain, setSelectedChain] = useState<string>('all'), [hideZero, setHideZero] = useState<boolean>(false)
+  const [includeTokens, setIncludeTokens] = useState<boolean>(false), [rowsState, setRowsState] = useState<Record<string, AddressChainBalanceRow>>({})
+  const [isRefreshingAll, setIsRefreshingAll] = useState<boolean>(false), [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [page, setPage] = useState<number>(1)
 
   const allChains: ChainConfig[] = getAllChains(customChains)
-  const relevantTokens = useMemo(
-    () => (includeTokens ? tokens.filter((t) => selectedChain === 'all' || t.chain === selectedChain) : []),
-    [tokens, selectedChain, includeTokens]
-  )
+  const relevantTokens = useMemo(() => (includeTokens ? tokens.filter((t) => selectedChain === 'all' || t.chain === selectedChain) : []), [tokens, selectedChain, includeTokens])
   const targets = useMemo(() => collectTargets(wallets, trackedAddresses, selectedChain), [wallets, trackedAddresses, selectedChain])
 
   const visibleTargets = useMemo(() => {
@@ -63,40 +56,34 @@ export const BalancesTable = (): React.ReactElement => {
     })
   }, [targets, hideZero, rowsState])
 
-  const comparators = useMemo<SortColumnComparatorMap<TargetEntry, BalancesSortColumn>>(
-    () => ({
-      label: (a, b) => compareStrings(a.label, b.label),
-      chain: (a, b) => compareStrings(a.chain, b.chain),
-      address: (a, b) => compareAddressesHex(a.address, b.address),
-      balance: (a, b) =>
-        compareNumbers(rowsState[a.rowKey]?.nativeFormatted ?? 0, rowsState[b.rowKey]?.nativeFormatted ?? 0),
-      block: (a, b) =>
-        compareNumbers(rowsState[a.rowKey]?.blockNumber ?? 0, rowsState[b.rowKey]?.blockNumber ?? 0),
-      status: (a, b) =>
-        compareStrings(rowsState[a.rowKey]?.status ?? 'idle', rowsState[b.rowKey]?.status ?? 'idle'),
-    }),
-    [rowsState]
-  )
+  const comparators = useMemo<SortColumnComparatorMap<TargetEntry, BalancesSortColumn>>(() => ({
+    label: (a, b) => compareStrings(a.label, b.label),
+    chain: (a, b) => compareStrings(a.chain, b.chain),
+    address: (a, b) => compareAddressesHex(a.address, b.address),
+    balance: (a, b) => compareNumbers(rowsState[a.rowKey]?.nativeFormatted ?? 0, rowsState[b.rowKey]?.nativeFormatted ?? 0),
+    block: (a, b) => compareNumbers(rowsState[a.rowKey]?.blockNumber ?? 0, rowsState[b.rowKey]?.blockNumber ?? 0),
+    status: (a, b) => compareStrings(rowsState[a.rowKey]?.status ?? 'idle', rowsState[b.rowKey]?.status ?? 'idle'),
+  }), [rowsState])
 
   const { sortedRows, sortState, toggleSort } = useSortableTable<TargetEntry, BalancesSortColumn>({
-    rows: visibleTargets,
-    comparators,
-    defaultSort: { column: 'balance', direction: 'desc' },
+    rows: visibleTargets, comparators, defaultSort: { column: 'balance', direction: 'desc' },
   })
 
+  const totalPages = Math.max(1, Math.ceil(sortedRows.length / PAGE_SIZE)), safePage = Math.min(page, totalPages)
+  const pageRows = useMemo(() => sortedRows.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [sortedRows, safePage])
+  const allPageSelected = pageRows.length > 0 && pageRows.every((r) => selectedKeys.has(r.rowKey))
+  const allVisibleSelected = sortedRows.length > 0 && sortedRows.every((r) => selectedKeys.has(r.rowKey))
+
   const refreshRow = useCallback(async (target: TargetEntry): Promise<void> => {
-    const chainMeta = resolveChainConfig(target.chain, customChains)
-    const chainTokens = getEffectiveChainTokens(target.chain, tokens)
+    const chainMeta = resolveChainConfig(target.chain, customChains), chainTokens = getEffectiveChainTokens(target.chain, tokens)
     setRowsState((prev) => ({
       ...prev,
       [target.rowKey]: {
-        ...prev[target.rowKey],
-        rowKey: target.rowKey, targetId: target.targetId, label: target.label, address: target.address, chain: target.chain,
+        ...prev[target.rowKey], rowKey: target.rowKey, targetId: target.targetId, label: target.label, address: target.address, chain: target.chain,
         nativeSymbol: chainMeta.symbol, nativeFormatted: prev[target.rowKey]?.nativeFormatted ?? null, tokenBalances: prev[target.rowKey]?.tokenBalances ?? [],
         status: 'loading', error: null, updatedAt: prev[target.rowKey]?.updatedAt ?? null,
       },
     }))
-
     try {
       const rowResult = await dedupeAddressCheck(target.chain, target.address, includeTokens, async () => {
         if (!consumeAddressCheckQuota(target.chain, target.address)) throw new Error('Hourly limit of 60 address checks reached')
@@ -113,7 +100,6 @@ export const BalancesTable = (): React.ReactElement => {
           return { nativeResult, tokenResults }
         })
       })
-
       setRowsState((prev) => ({
         ...prev,
         [target.rowKey]: {
@@ -136,14 +122,16 @@ export const BalancesTable = (): React.ReactElement => {
   }, [customChains, tokens, rpcUrls, includeTokens])
 
   const refreshAll = useCallback(async (): Promise<void> => {
-    if (targets.length === 0 || isRefreshingAll) return
+    const targetList = selectedKeys.size > 0 ? sortedRows.filter((t) => selectedKeys.has(t.rowKey)) : targets
+    if (targetList.length === 0 || isRefreshingAll) return
     setIsRefreshingAll(true)
-    try { await Promise.all(targets.map((t) => refreshRow(t))) }
+    try { await Promise.all(targetList.map((t) => refreshRow(t))) }
     finally { setIsRefreshingAll(false) }
-  }, [targets, isRefreshingAll, refreshRow])
+  }, [targets, sortedRows, selectedKeys, isRefreshingAll, refreshRow])
 
   const handleExportCsv = (): void => {
-    exportBalancesToCsv(buildBalanceCsvItemsFromRows(sortedRows, rowsState))
+    const rowsToExport = selectedKeys.size > 0 ? sortedRows.filter((r) => selectedKeys.has(r.rowKey)) : sortedRows
+    exportBalancesToCsv(buildBalanceCsvItemsFromRows(rowsToExport, rowsState))
   }
 
   const totalNative = useMemo(() => sortedRows.reduce((acc, t) => acc + (parseFloat(rowsState[t.rowKey]?.nativeFormatted || '0') || 0), 0), [sortedRows, rowsState])
@@ -153,29 +141,34 @@ export const BalancesTable = (): React.ReactElement => {
       <div className="flex flex-wrap items-center justify-between gap-4 p-5 border-b border-slate-800">
         <div>
           <h2 className="text-lg font-semibold text-slate-100">Ethereum &amp; Multi-Chain Balances</h2>
-          <p className="text-xs text-slate-400">Total addresses: <span className="font-mono text-sky-400">{targets.length}</span> · Native check = 1 JSON-RPC batch POST; Include tokens = 1 Multicall3 aggregate3 eth_call</p>
+          <p className="text-xs text-slate-400">Total addresses: <span className="font-mono text-sky-400">{targets.length}</span> · {selectedKeys.size} selected · {PAGE_SIZE}/page</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {sortedRows.length > 0 && (
+            <button type="button" onClick={() => setSelectedKeys(allVisibleSelected ? new Set() : new Set(sortedRows.map((r) => r.rowKey)))} className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded-md cursor-pointer">
+              {allVisibleSelected ? `Deselect all (${selectedKeys.size})` : `Select all (${sortedRows.length})`}
+            </button>
+          )}
           <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
             <input type="checkbox" checked={includeTokens} onChange={(e) => setIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-0" />
             <span>Include tokens</span>
           </label>
           <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
-            <input type="checkbox" checked={hideZero} onChange={(e) => setHideZero(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-0" />
+            <input type="checkbox" checked={hideZero} onChange={(e) => { setHideZero(e.target.checked); setPage(1) }} className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-0" />
             <Filter className="w-3.5 h-3.5 text-slate-400" />
             <span>Hide zero balances</span>
           </label>
-          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={selectedChain} onChange={(e) => { setSelectedChain(e.target.value); setPage(1) }} className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="all">All Chains ({allChains.length})</option>
             {allChains.map((c) => (<option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>))}
           </select>
           <button type="button" disabled={sortedRows.length === 0} onClick={handleExportCsv} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 disabled:opacity-40 rounded-md cursor-pointer">
             <Download className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Export CSV</span>
+            <span>Export CSV{selectedKeys.size > 0 ? ` (${selectedKeys.size})` : ''}</span>
           </button>
           <button type="button" disabled={targets.length === 0 || isRefreshingAll} onClick={() => void refreshAll()} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingAll ? 'animate-spin' : ''}`} />
-            <span>{isRefreshingAll ? 'Refreshing...' : 'Refresh All'}</span>
+            <span>{isRefreshingAll ? 'Refreshing...' : selectedKeys.size > 0 ? `Refresh Selected (${selectedKeys.size})` : 'Refresh All'}</span>
           </button>
         </div>
       </div>
@@ -189,6 +182,9 @@ export const BalancesTable = (): React.ReactElement => {
           <table className="w-full min-w-[580px] md:min-w-0 table-auto text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-xs font-medium text-slate-400 bg-slate-950/60">
+                <th className="py-3 px-2.5 sm:px-3 w-8 sm:w-9">
+                  <input type="checkbox" aria-label="Select all rows on current page" checked={allPageSelected} onChange={() => setSelectedKeys((prev) => { const n = new Set(prev); for (const r of pageRows) { if (allPageSelected) n.delete(r.rowKey); else n.add(r.rowKey) }; return n })} title="Select all rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+                </th>
                 <SortableColumnHeader column="label" label="Label" sortState={sortState} onToggle={toggleSort} className="py-3 px-3 sm:px-4" />
                 <SortableColumnHeader column="chain" label="Chain" sortState={sortState} onToggle={toggleSort} className="py-3 px-2.5 sm:px-3" />
                 <SortableColumnHeader column="address" label="Public Address" sortState={sortState} onToggle={toggleSort} className="py-3 px-3 sm:px-4" />
@@ -201,12 +197,13 @@ export const BalancesTable = (): React.ReactElement => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 text-sm">
-              {sortedRows.map((target) => (
-                <BalanceRow key={target.rowKey} target={target} chainMeta={resolveChainConfig(target.chain, customChains)} tokens={relevantTokens} row={rowsState[target.rowKey]} onRefresh={(t) => void refreshRow(t)} />
+              {pageRows.map((target) => (
+                <BalanceRow key={target.rowKey} target={target} chainMeta={resolveChainConfig(target.chain, customChains)} tokens={relevantTokens} row={rowsState[target.rowKey]} selected={selectedKeys.has(target.rowKey)} onToggleSelect={(rk) => setSelectedKeys((prev) => { const n = new Set(prev); if (n.has(rk)) n.delete(rk); else n.add(rk); return n })} onRefresh={(t) => void refreshRow(t)} />
               ))}
             </tbody>
             <tfoot className="border-t-2 border-slate-700 bg-slate-950/90 text-xs font-semibold text-slate-200">
               <tr>
+                <td className="py-3 px-3"></td>
                 <td className="py-3 px-4 text-sky-400">Total ({sortedRows.length})</td>
                 <td className="py-3 px-3"></td>
                 <td className="py-3 px-4"></td>
@@ -222,6 +219,13 @@ export const BalancesTable = (): React.ReactElement => {
               </tr>
             </tfoot>
           </table>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-800 bg-slate-950/60 text-xs text-slate-400">
+            <span>Page <span className="font-mono text-slate-200">{safePage}</span> of <span className="font-mono text-slate-200">{totalPages}</span> ({PAGE_SIZE}/page)</span>
+            <div className="flex items-center gap-2">
+              <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
+              <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
+            </div>
+          </div>
         </div>
       )}
     </section>

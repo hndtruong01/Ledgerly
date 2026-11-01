@@ -223,7 +223,7 @@ export const VaultListToolbar = ({
                   {onCheckPageTypes && (
                     <button type="button" disabled={isCheckingPageTypes || visibleCount === 0} onClick={() => { setOpenMenu(null); onCheckPageTypes() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
                       <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingPageTypes ? 'animate-spin' : ''}`} />
-                      <span>{isCheckingPageTypes ? 'Checking types…' : 'Check page types (max 25)'}</span>
+                      <span>{isCheckingPageTypes ? 'Checking types…' : 'Check page types (max 50)'}</span>
                     </button>
                   )}
                 </div>

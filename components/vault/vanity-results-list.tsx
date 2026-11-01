@@ -126,7 +126,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, sortPar
   const handleCheckPageTypes = async (): Promise<void> => {
     if (isCheckingTypes || virtualizedRows.length === 0) return
     setIsCheckingTypes(true)
-    try { await classifyBatch(virtualizedRows.slice(0, 25).map((r) => r.address), chain, { max: 25, userRpcMap: rpcUrls }) }
+    try { await classifyBatch(virtualizedRows.slice(0, 50).map((r) => r.address), chain, { max: 50, userRpcMap: rpcUrls }) }
     finally { setIsCheckingTypes(false) }
   }
 
@@ -156,7 +156,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, sortPar
   }
 
   if (results.length === 0) return null
-  const top20 = sortedResults.slice(0, MAX_CHECK_PER_CLICK), allTopSelected = top20.length > 0 && top20.every((r) => selectedIds.has(r.id))
+  const allSelected = sortedResults.length > 0 && sortedResults.every((r) => selectedIds.has(r.id))
   const stickyHeaderStyle = { top: '0px' }
 
   return (
@@ -180,8 +180,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, sortPar
           <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AddressTypeFilterOption)} aria-label="Filter vanity matches by address type" className="min-h-[44px] sm:min-h-0 px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
             <option value="all">Type: All</option><option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
           </select>
-          <button type="button" disabled={isCheckingTypes || virtualizedRows.length === 0} onClick={() => void handleCheckPageTypes()} title="Batch classify visible addresses (max 25 per click)" className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-slate-900 border border-sky-500/40 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer">
-            <RefreshCw className={`w-3 h-3 text-sky-400 ${isCheckingTypes ? 'animate-spin' : ''}`} /><span>Check types (max 25)</span>
+          <button type="button" onClick={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer">
+            <span>{allSelected ? `Deselect all (${selectedIds.size})` : `Select all (${sortedResults.length})`}</span>
+          </button>
+          <button type="button" disabled={isCheckingTypes || virtualizedRows.length === 0} onClick={() => void handleCheckPageTypes()} title="Batch classify visible addresses (max 50 per click)" className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-slate-900 border border-sky-500/40 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer">
+            <RefreshCw className={`w-3 h-3 text-sky-400 ${isCheckingTypes ? 'animate-spin' : ''}`} /><span>Check types (max 50)</span>
           </button>
           <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
             <input type="checkbox" checked={includeTokens} onChange={(e) => setIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /><span>Include tokens</span>
@@ -211,7 +214,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, sortPar
         <table className="w-full min-w-[640px] md:min-w-0 table-auto text-left border-collapse">
           <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
             <tr>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3 w-8 sm:w-10"><input type="checkbox" checked={allTopSelected} onChange={() => setSelectedIds(allTopSelected ? new Set() : new Set(top20.map((r) => r.id)))} title="Select up to 20 rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3 w-8 sm:w-10"><input type="checkbox" aria-label="Select all rows" checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} title="Select all rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
               <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Matched Address & Rule" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3" />
               <SortableColumnHeader style={stickyHeaderStyle} column="attempts" label="Attempts" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2.5 px-2.5" />
               <SortableColumnHeader style={stickyHeaderStyle} column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2.5 px-2.5" />

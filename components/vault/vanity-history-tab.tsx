@@ -27,6 +27,7 @@ export const VanityHistoryTab = ({
   const [reasonFilter, setReasonFilter] = useState<'all' | VanityStopReason>('all')
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [savedNoticeId, setSavedNoticeId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   const totals = useMemo(() => {
     const runs = history.length
@@ -64,6 +65,15 @@ export const VanityHistoryTab = ({
     onSortChange: (next) => onSortParamChange?.(serializeSortParam(next)),
   })
 
+  const allSelected = sortedRows.length > 0 && sortedRows.every((r) => selectedIds.has(r.id))
+  const handleToggleSelectAll = (): void => {
+    setSelectedIds(allSelected ? new Set() : new Set(sortedRows.map((r) => r.id)))
+  }
+  const handleDeleteSelected = (): void => {
+    for (const id of selectedIds) onDeleteEntry(id)
+    setSelectedIds(new Set())
+  }
+
   return (
     <section className="p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
@@ -74,9 +84,21 @@ export const VanityHistoryTab = ({
             <p className="text-xs text-slate-400">MongoDB &amp; offline-cached run metrics (time, patterns, mode, workers, attempts, duration, speed, stop reason, matches). Never stores addresses or keys.</p>
           </div>
         </div>
-        <button type="button" disabled={history.length === 0} onClick={onClearHistory} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-300 bg-slate-950 border border-slate-800 hover:bg-rose-950/40 disabled:opacity-40 rounded cursor-pointer">
-          <Trash2 className="w-3.5 h-3.5" /><span>Clear all</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {sortedRows.length > 0 && (
+            <button type="button" onClick={handleToggleSelectAll} className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer">
+              {allSelected ? `Deselect all (${selectedIds.size})` : `Select all (${sortedRows.length})`}
+            </button>
+          )}
+          {selectedIds.size > 0 && (
+            <button type="button" onClick={handleDeleteSelected} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-300 bg-rose-950/40 border border-rose-800/60 hover:bg-rose-900/50 rounded cursor-pointer">
+              <Trash2 className="w-3.5 h-3.5" /><span>Delete selected ({selectedIds.size})</span>
+            </button>
+          )}
+          <button type="button" disabled={history.length === 0} onClick={() => { setSelectedIds(new Set()); onClearHistory() }} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-rose-300 bg-slate-950 border border-slate-800 hover:bg-rose-950/40 disabled:opacity-40 rounded cursor-pointer">
+            <Trash2 className="w-3.5 h-3.5" /><span>Clear all</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-md border border-slate-800 bg-slate-950/70 font-mono text-xs">
@@ -105,6 +127,9 @@ export const VanityHistoryTab = ({
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-800 bg-slate-950 text-slate-400 font-medium">
+                <th className="py-2.5 px-2.5 w-8">
+                  <input type="checkbox" aria-label="Select all history rows" checked={allSelected} onChange={handleToggleSelectAll} title="Select all rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+                </th>
                 <SortableColumnHeader column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
                 <SortableColumnHeader column="pattern" label="Patterns & Mode" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
                 <SortableColumnHeader column="workers" label="Workers" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
@@ -118,7 +143,10 @@ export const VanityHistoryTab = ({
             </thead>
             <tbody className="divide-y divide-slate-800/80 font-mono">
               {sortedRows.map((entry) => (
-                <tr key={entry.id} className="hover:bg-slate-900/70">
+                <tr key={entry.id} className={`hover:bg-slate-900/70 ${selectedIds.has(entry.id) ? 'bg-sky-950/20' : ''}`}>
+                  <td className="py-2.5 px-2.5 w-8">
+                    <input type="checkbox" aria-label={`Select run ${entry.patternSummary}`} checked={selectedIds.has(entry.id)} onChange={() => setSelectedIds((prev) => { const n = new Set(prev); if (n.has(entry.id)) n.delete(entry.id); else n.add(entry.id); return n })} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+                  </td>
                   <td className="py-2.5 px-3 whitespace-nowrap text-slate-300">{new Date(entry.timestamp).toLocaleString()}</td>
                   <td className="py-2.5 px-3">
                     <div className="text-slate-100 font-semibold">{entry.patternSummary}</div>

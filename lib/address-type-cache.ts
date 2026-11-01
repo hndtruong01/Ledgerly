@@ -44,7 +44,7 @@ export const fetchAddressType = async (
 export const fetchBatchAddressTypes = async (
   chain: string,
   addresses: string[],
-  max = 25
+  max = 50
 ): Promise<Record<string, AddressTypeResult>> => {
   const batch = await classifyBatch(addresses, chain, { max })
   const out: Record<string, AddressTypeResult> = {}

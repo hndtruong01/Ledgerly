@@ -1,8 +1,8 @@
-// components/vault/activity-lookup-tab.tsx — Address Lookup tab showing balance, contract/EOA type (eth_getCode), first/last tx time, last 25 txs/tokentx, and Add to Wallets
+// components/vault/activity-lookup-tab.tsx — Address Lookup tab showing balance, contract/EOA type (eth_getCode), first/last tx time, last 50 txs/tokentx, and Add to Wallets
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowRight, CheckCircle2, Clock, Code2, Coins, Plus, Search, Wallet as WalletIcon } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Clock, Code2, Coins, Copy, Plus, Search, Wallet as WalletIcon } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { type AddressLookupReport, inspectAddressOnChain } from '@/lib/activity-rpc'
@@ -29,29 +29,25 @@ export const ActivityLookupTab = ({
   sortParam,
   onSortParamChange,
 }: ActivityLookupTabProps): React.ReactElement => {
-  const wallets = useWalletStore(selectWallets)
-  const customChains = useWalletStore(selectCustomChains)
-  const rpcUrls = useWalletStore(selectRpcUrls)
-  const tokens = useWalletStore(selectTokens)
+  const wallets = useWalletStore(selectWallets), customChains = useWalletStore(selectCustomChains)
+  const rpcUrls = useWalletStore(selectRpcUrls), tokens = useWalletStore(selectTokens)
   const addWallet = useWalletStore((s) => s.addWallet)
 
   const [addressInput, setAddressInput] = useState<string>(initialAddress ?? '')
   const [chain, setChain] = useState<string>(initialChain ?? 'ethereum')
-  const [isLoading, setIsLoading] = useState<boolean>(false)
-  const [error, setError] = useState<string | null>(null)
-  const [report, setReport] = useState<AddressLookupReport | null>(null)
-  const [addedMsg, setAddedMsg] = useState<string | null>(null)
+  const [isLoading, setIsLoading] = useState<boolean>(false), [error, setError] = useState<string | null>(null)
+  const [report, setReport] = useState<AddressLookupReport | null>(null), [addedMsg, setAddedMsg] = useState<string | null>(null)
   const [activeSubTab, setActiveSubTab] = useState<'txlist' | 'tokentx'>('txlist')
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set())
+  const [copiedSelected, setCopiedSelected] = useState<boolean>(false)
 
   const allChains = getEvmRegistryChains(customChains)
-  const alreadySaved = Boolean(
-    report && wallets.some((w) => w.chain.toLowerCase() === report.chain.toLowerCase() && w.address.toLowerCase() === report.address.toLowerCase())
-  )
+  const alreadySaved = Boolean(report && wallets.some((w) => w.chain.toLowerCase() === report.chain.toLowerCase() && w.address.toLowerCase() === report.address.toLowerCase()))
 
   const runLookup = useCallback(async (targetAddress: string, targetChain: string): Promise<void> => {
     const clean = targetAddress.trim()
     if (!clean) return
-    setIsLoading(true); setError(null); setAddedMsg(null)
+    setIsLoading(true); setError(null); setAddedMsg(null); setSelectedKeys(new Set())
     try {
       const res = await inspectAddressOnChain({ address: clean, chain: targetChain, userRpcMap: rpcUrls, tokens })
       setReport(res)
@@ -107,6 +103,27 @@ export const ActivityLookupTab = ({
     onSortChange: (next) => onSortParamChange?.(serializeSortParam(next)),
   })
 
+  const rowKey = (tx: ExplorerTransactionItem, idx: number): string => `${activeSubTab}-${tx.hash}-${idx}`
+  const allSelected = sortedItems.length > 0 && sortedItems.every((tx, idx) => selectedKeys.has(rowKey(tx, idx)))
+  const toggleSelectAll = (): void => {
+    setSelectedKeys(allSelected ? new Set() : new Set(sortedItems.map((tx, idx) => rowKey(tx, idx))))
+  }
+  const toggleRow = (key: string): void => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+  const handleCopySelected = async (): Promise<void> => {
+    const hashes = sortedItems.filter((tx, idx) => selectedKeys.has(rowKey(tx, idx))).map((tx) => tx.hash)
+    if (hashes.length === 0) return
+    await navigator.clipboard.writeText(hashes.join('\n'))
+    setCopiedSelected(true)
+    setTimeout(() => setCopiedSelected(false), 1800)
+  }
+
   return (
     <div className="space-y-5">
       <form onSubmit={(e) => void handleLookup(e)} className="flex flex-wrap items-center gap-3 p-4 rounded-lg border border-slate-800 bg-slate-900/60">
@@ -122,14 +139,11 @@ export const ActivityLookupTab = ({
           className="flex-1 min-w-[200px] px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
         />
         <PickFromWallets
-          value={addressInput}
-          evmOnly
-          disabled={isLoading}
+          value={addressInput} evmOnly disabled={isLoading}
           onSelect={(w) => {
             setAddressInput(w.address)
             const nextChain = allChains.some((c) => c.id === w.chain) ? w.chain : chain
-            setChain(nextChain)
-            void runLookup(w.address, nextChain)
+            setChain(nextChain); void runLookup(w.address, nextChain)
           }}
         />
         <button type="submit" disabled={isLoading || !addressInput.trim()} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
@@ -153,10 +167,7 @@ export const ActivityLookupTab = ({
             </div>
             <div className="flex items-center gap-2">
               {addedMsg && <span className="text-xs text-emerald-400 font-mono">{addedMsg}</span>}
-              <button
-                type="button" disabled={alreadySaved} onClick={() => void handleAddToWallets()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 rounded-md cursor-pointer"
-              >
+              <button type="button" disabled={alreadySaved} onClick={() => void handleAddToWallets()} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 rounded-md cursor-pointer">
                 {alreadySaved ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                 <span>{alreadySaved ? 'In Wallets' : 'Add to Wallets'}</span>
               </button>
@@ -169,13 +180,11 @@ export const ActivityLookupTab = ({
               <div className="text-lg font-bold font-mono text-emerald-300 tabular-nums">{report.nativeFormatted} {report.symbol}</div>
               <div className="text-xs font-mono text-slate-300 tabular-nums">USDT: {report.usdtFormatted} · USDC: {report.usdcFormatted}</div>
             </div>
-
             <div className="p-4 rounded-lg border border-slate-800 bg-slate-900/60 space-y-1.5">
               <div className="flex items-center justify-between text-xs text-slate-400"><span>Type (eth_getCode)</span>{report.isContract ? <Code2 className="w-4 h-4 text-violet-400" /> : <WalletIcon className="w-4 h-4 text-sky-400" />}</div>
               <div className="text-lg font-bold font-mono text-slate-100">{report.isContract ? 'Smart Contract' : 'EOA Wallet'}</div>
               <div className="text-xs font-mono text-slate-400">{report.isContract ? `Bytecode: ${report.bytecodeBytes} bytes` : 'No contract bytecode (0x)'} · Nonce: {report.txNonce}</div>
             </div>
-
             <div className="p-4 rounded-lg border border-slate-800 bg-slate-900/60 space-y-1.5">
               <div className="flex items-center justify-between text-xs text-slate-400"><span>First &amp; Last Tx Time</span><Clock className="w-4 h-4 text-amber-400" /></div>
               <div className="text-xs font-mono text-slate-200">First: <span className="text-sky-300">{report.firstTxTime ? new Date(report.firstTxTime).toLocaleString() : 'None in window'}</span></div>
@@ -184,10 +193,22 @@ export const ActivityLookupTab = ({
           </div>
 
           <div className="rounded-lg border border-slate-800 bg-slate-950 overflow-hidden">
-            <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-800 bg-slate-900/70">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-slate-800 bg-slate-900/70">
               <div className="inline-flex p-0.5 rounded bg-slate-950 border border-slate-800 text-xs">
-                <button type="button" onClick={() => setActiveSubTab('txlist')} className={`px-3 py-1 rounded font-medium cursor-pointer ${activeSubTab === 'txlist' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>Last 25 Transactions ({report.transactions.length})</button>
-                <button type="button" onClick={() => setActiveSubTab('tokentx')} className={`px-3 py-1 rounded font-medium cursor-pointer ${activeSubTab === 'tokentx' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>Last 25 Token Transfers ({report.tokenTransfers.length})</button>
+                <button type="button" onClick={() => { setActiveSubTab('txlist'); setSelectedKeys(new Set()) }} className={`px-3 py-1 rounded font-medium cursor-pointer ${activeSubTab === 'txlist' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>Last 50 Transactions ({report.transactions.length})</button>
+                <button type="button" onClick={() => { setActiveSubTab('tokentx'); setSelectedKeys(new Set()) }} className={`px-3 py-1 rounded font-medium cursor-pointer ${activeSubTab === 'tokentx' ? 'bg-slate-800 text-slate-100' : 'text-slate-400'}`}>Last 50 Token Transfers ({report.tokenTransfers.length})</button>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                {sortedItems.length > 0 && (
+                  <button type="button" onClick={toggleSelectAll} className="px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200 hover:bg-slate-800 cursor-pointer">
+                    {allSelected ? 'Deselect all' : `Select all (${sortedItems.length})`}
+                  </button>
+                )}
+                {selectedKeys.size > 0 && (
+                  <button type="button" onClick={() => void handleCopySelected()} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-sky-500/20 border border-sky-500/40 text-sky-300 hover:bg-sky-500/30 cursor-pointer">
+                    <Copy className="w-3 h-3" /><span>{copiedSelected ? 'Copied!' : `Copy selected (${selectedKeys.size})`}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -195,6 +216,9 @@ export const ActivityLookupTab = ({
               <table className="w-full text-left text-xs font-mono border-collapse">
                 <thead>
                   <tr className="border-b border-slate-800 text-slate-400 bg-slate-950">
+                    <th className="py-2.5 px-3 w-8">
+                      <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} aria-label="Select all lookup rows" className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
+                    </th>
                     <SortableColumnHeader column="hash" label="Tx Hash" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
                     <SortableColumnHeader column="block" label="Block" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
                     <SortableColumnHeader column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-3" />
@@ -203,23 +227,25 @@ export const ActivityLookupTab = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80">
-                  {sortedItems.map((tx, idx) => (
-                    <tr key={`${tx.hash}-${idx}`} className="hover:bg-slate-900/60">
-                      <td className="py-2 px-3 text-sky-400">{tx.hash.slice(0, 10)}…{tx.hash.slice(-6)}</td>
-                      <td className="py-2 px-3 text-slate-300">#{tx.blockNumber}</td>
-                      <td className="py-2 px-3 text-slate-400">{Number(tx.timeStamp) > 0 ? new Date(Number(tx.timeStamp) * 1000).toLocaleTimeString() : '—'}</td>
-                      <td className="py-2 px-3 text-slate-300">
-                        <span>{tx.from.slice(0, 6)}…{tx.from.slice(-4)}</span>
-                        <ArrowRight className="inline w-3 h-3 mx-1 text-slate-500" />
-                        <span>{tx.to ? `${tx.to.slice(0, 6)}…${tx.to.slice(-4)}` : 'Contract'}</span>
-                      </td>
-                      <td className="py-2 px-3 text-right font-semibold text-emerald-300 tabular-nums">
-                        {tx.formattedValue} {tx.tokenSymbol ?? report.symbol}
-                      </td>
-                    </tr>
-                  ))}
+                  {sortedItems.map((tx, idx) => {
+                    const key = rowKey(tx, idx)
+                    return (
+                      <tr key={key} className={selectedKeys.has(key) ? 'bg-sky-950/25 hover:bg-sky-950/40' : 'hover:bg-slate-900/60'}>
+                        <td className="py-2 px-3 w-8">
+                          <input type="checkbox" checked={selectedKeys.has(key)} onChange={() => toggleRow(key)} aria-label={`Select transaction ${tx.hash}`} className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
+                        </td>
+                        <td className="py-2 px-3 text-sky-400">{tx.hash.slice(0, 10)}…{tx.hash.slice(-6)}</td>
+                        <td className="py-2 px-3 text-slate-300">#{tx.blockNumber}</td>
+                        <td className="py-2 px-3 text-slate-400">{Number(tx.timeStamp) > 0 ? new Date(Number(tx.timeStamp) * 1000).toLocaleTimeString() : '—'}</td>
+                        <td className="py-2 px-3 text-slate-300">
+                          <span>{tx.from.slice(0, 6)}…{tx.from.slice(-4)}</span><ArrowRight className="inline w-3 h-3 mx-1 text-slate-500" /><span>{tx.to ? `${tx.to.slice(0, 6)}…${tx.to.slice(-4)}` : 'Contract'}</span>
+                        </td>
+                        <td className="py-2 px-3 text-right font-semibold text-emerald-300 tabular-nums">{tx.formattedValue} {tx.tokenSymbol ?? report.symbol}</td>
+                      </tr>
+                    )
+                  })}
                   {sortedItems.length === 0 && (
-                    <tr><td colSpan={5} className="py-6 text-center text-slate-500">No {activeSubTab === 'txlist' ? 'transactions' : 'token transfers'} returned for this address window.</td></tr>
+                    <tr><td colSpan={6} className="py-6 text-center text-slate-500">No {activeSubTab === 'txlist' ? 'transactions' : 'token transfers'} returned for this address window.</td></tr>
                   )}
                 </tbody>
               </table>

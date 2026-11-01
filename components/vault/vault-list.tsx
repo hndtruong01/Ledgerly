@@ -28,7 +28,7 @@ import { parseUrlStateForPage, type ParsedUrlStateResult, useUrlState, type Wall
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 import type { SoftDeletedWalletBatch } from '@/types/wallet'
 
-const PAGE_SIZE = 25, MAX_REFRESH_BATCH = WATCHLIST_BATCH_SIZE, UNDO_SECONDS = 10
+const PAGE_SIZE = 50, MAX_REFRESH_BATCH = WATCHLIST_BATCH_SIZE, UNDO_SECONDS = 10
 
 export interface VaultListProps {
   activeTab?: WalletsTabId
@@ -217,9 +217,9 @@ export const VaultList = ({
     setIsCheckingTypes(true)
     try {
       const byChain = new Map<string, string[]>()
-      for (const r of pageRows.slice(0, 25)) { const c = chainFilter !== 'all' ? chainFilter : r.chain; byChain.set(c, [...(byChain.get(c) ?? []), r.address]) }
-      for (const [c, addrs] of byChain.entries()) await classifyBatch(addrs, c, { max: 25, userRpcMap: rpcUrls })
-      onToast?.('checked', `Classified address types for ${Math.min(pageRows.length, 25)} row(s)`)
+      for (const r of pageRows.slice(0, 50)) { const c = chainFilter !== 'all' ? chainFilter : r.chain; byChain.set(c, [...(byChain.get(c) ?? []), r.address]) }
+      for (const [c, addrs] of byChain.entries()) await classifyBatch(addrs, c, { max: 50, userRpcMap: rpcUrls })
+      onToast?.('checked', `Classified address types for ${Math.min(pageRows.length, 50)} row(s)`)
     } finally { setIsCheckingTypes(false) }
   }
 

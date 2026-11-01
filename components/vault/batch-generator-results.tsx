@@ -22,7 +22,7 @@ import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from 
 import { saveWordlistWallets } from '@/store/wordlist-save'
 import type { ChainFamily } from '@/types/wallet'
 
-const IDLE_AUTO_CLEAR_MS = 5 * 60 * 1000, PAGE_SIZE = 25
+const IDLE_AUTO_CLEAR_MS = 5 * 60 * 1000, PAGE_SIZE = 50
 type WordlistSortCol = 'index' | 'address' | 'balance' | 'secret'
 const WORDLIST_SORT_COLS: readonly WordlistSortCol[] = ['index', 'address', 'balance', 'secret']
 
@@ -132,7 +132,7 @@ export const BatchGeneratorResults = ({
   })
   const sortedItems = activeSort.column === 'index' && activeSort.direction === 'asc' ? priorityPinnedItems : tableSortedItems
 
-  // Virtualized DOM windowing: only the 25 visible rows on safePage are mounted in the DOM regardless of 10,000-20,000 buffer size
+  // Virtualized DOM windowing: only the 50 visible rows on safePage are mounted in the DOM regardless of 10,000-20,000 buffer size
   const totalPages = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE)), safePage = Math.min(currentPage, totalPages)
   const pageItems = useMemo(() => sortedItems.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [sortedItems, safePage])
   const allPageSelected = pageItems.length > 0 && pageItems.every((i) => selectedIndices.has(i.index))
@@ -170,7 +170,7 @@ export const BatchGeneratorResults = ({
 
   const handleCheckPageTypes = async (): Promise<void> => {
     if (isCheckingTypes || pageItems.length === 0) return
-    setIsCheckingTypes(true); try { await classifyBatch(pageItems.map((i) => i.address), effectiveChain, { max: 25, userRpcMap: rpcUrls }) } finally { setIsCheckingTypes(false) }
+    setIsCheckingTypes(true); try { await classifyBatch(pageItems.map((i) => i.address), effectiveChain, { max: 50, userRpcMap: rpcUrls }) } finally { setIsCheckingTypes(false) }
   }
 
   const persistRowsBulkToVault = useCallback(async (rows: GeneratedWalletResult[]): Promise<{ savedNow: number; skipped: number }> => {
@@ -236,7 +236,7 @@ export const BatchGeneratorResults = ({
           isCheckingBalances={isCheckingBalances} hourlyRemaining={hourlyRemaining} pendingExportAction={pendingExportAction}
           typeFilter={typeFilter} isCheckingTypes={isCheckingTypes} onChangeTypeFilter={(f) => { setTypeFilter(f); setCurrentPage(1) }} onCheckPageTypes={() => void handleCheckPageTypes()}
           onToggleShowBalance={setShowBalance} onChangeSearchQuery={(q) => { setSearchQuery(q); setCurrentPage(1) }}
-          onSelectFirstN={handleSelectFirstN} onSelectVisible={handleSelectVisible} onInvertSelection={handleInvertSelection}
+          onSelectFirstN={handleSelectFirstN} onSelectVisible={handleSelectVisible} onClearSelection={() => setSelectedIndices(new Set())} onInvertSelection={handleInvertSelection}
           onSelectChain={(c) => { setSelectedChain(c); setRevealedIndex(null) }} onToggleIncludeTokens={setIncludeTokens}
           onCheckSelectedBalances={() => void handleCheckSelectedBalances()} onHideActiveReveal={() => setRevealedIndex(null)}
           onRequestExport={handleRequestExport} onConfirmExportAll={() => { if (pendingExportAction) executeExport(pendingExportAction, sortedItems) }} onCancelExportAll={() => setPendingExportAction(null)}

@@ -19,6 +19,8 @@ interface ActivityTransferRowProps {
   isFromTracked: boolean
   isToTracked: boolean
   shortAddressesOnNarrow: boolean
+  selected?: boolean
+  onToggleSelect?: () => void
   onCopyText: (text: string, label: string) => void
   onAddToWatchlist: (address: string) => void
   onLookupAddress: (address: string) => void
@@ -53,6 +55,8 @@ export const ActivityTransferRow = ({
   isFromTracked,
   isToTracked,
   shortAddressesOnNarrow,
+  selected = false,
+  onToggleSelect,
   onCopyText,
   onAddToWatchlist,
   onLookupAddress,
@@ -83,7 +87,12 @@ export const ActivityTransferRow = ({
   ]
 
   return (
-    <tr className={`transition-colors ${isMine ? 'bg-emerald-950/25 hover:bg-emerald-950/40' : 'hover:bg-slate-900/60'}`}>
+    <tr className={`transition-colors ${selected ? 'bg-sky-950/25' : isMine ? 'bg-emerald-950/25 hover:bg-emerald-950/40' : 'hover:bg-slate-900/60'}`}>
+      {onToggleSelect && (
+        <td className="py-2 px-1.5 sm:px-2 w-7 align-top">
+          <input type="checkbox" aria-label={`Select tx ${tx.hash}`} checked={selected} onChange={onToggleSelect} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+        </td>
+      )}
       <td className="py-2 px-1.5 sm:px-2 text-[10px] sm:text-xs text-slate-400 whitespace-nowrap align-top">{formatRelativeAge(tx.timestampSec)}</td>
       <td className="py-2 px-1.5 sm:px-2 text-[10px] sm:text-xs font-mono align-top">
         <div className="flex items-center gap-1 min-w-0">

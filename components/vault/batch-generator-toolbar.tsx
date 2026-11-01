@@ -22,7 +22,7 @@ export interface BatchGeneratorToolbarProps {
   typeFilter?: AddressTypeFilterOption; isCheckingTypes?: boolean
   onChangeTypeFilter?: (filter: AddressTypeFilterOption) => void; onCheckPageTypes?: () => void
   onToggleShowBalance: (checked: boolean) => void; onChangeSearchQuery: (query: string) => void
-  onSelectFirstN: (n: number) => void; onSelectVisible: () => void; onInvertSelection: () => void
+  onSelectFirstN: (n: number) => void; onSelectVisible: () => void; onClearSelection?: () => void; onInvertSelection: () => void
   onSelectChain: (chainId: string) => void; onToggleIncludeTokens: (checked: boolean) => void
   onCheckSelectedBalances: () => void; onHideActiveReveal: () => void
   onRequestExport: (action: BatchExportAction) => void; onConfirmExportAll: () => void; onCancelExportAll: () => void
@@ -37,11 +37,11 @@ export const BatchGeneratorToolbar = ({
   showBalance, searchQuery, selectedChain, chains, includeTokens, hasActiveReveal, copiedId, isUnlocked,
   isGeneratorRunning, isCheckingBalances, hourlyRemaining, pendingExportAction,
   typeFilter = 'all', isCheckingTypes = false, onChangeTypeFilter, onCheckPageTypes,
-  onToggleShowBalance, onChangeSearchQuery, onSelectFirstN, onSelectVisible, onInvertSelection,
+  onToggleShowBalance, onChangeSearchQuery, onSelectFirstN, onSelectVisible, onClearSelection, onInvertSelection,
   onSelectChain, onToggleIncludeTokens, onCheckSelectedBalances, onHideActiveReveal,
   onRequestExport, onConfirmExportAll, onCancelExportAll, onSaveSelected, onClear,
 }: BatchGeneratorToolbarProps): React.ReactElement => {
-  const [firstNInput, setFirstNInput] = useState<string>('20')
+  const [firstNInput, setFirstNInput] = useState<string>('50')
   const totalGenerated = Math.max(totalCount, totalGeneratedCount)
   const checkBatchCount = Math.min(selectedCount, MAX_GENERATE_CHECK_PER_CLICK, hourlyRemaining)
   const checkDisabled = selectedCount === 0 || isGeneratorRunning || isCheckingBalances || hourlyRemaining <= 0
@@ -101,7 +101,10 @@ export const BatchGeneratorToolbar = ({
             <button type="button" onClick={handleSelectFirstN} className={`px-2.5 py-2 sm:py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>Select first N</button>
           </div>
 
-          <button type="button" onClick={onSelectVisible} className={`px-2 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>Select visible ({filteredCount})</button>
+          <button type="button" onClick={onSelectVisible} className={`px-2 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>Select all ({filteredCount})</button>
+          {selectedCount > 0 && onClearSelection && (
+            <button type="button" onClick={onClearSelection} className={`px-2 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>Clear ({selectedCount})</button>
+          )}
           <button type="button" onClick={onInvertSelection} className={`px-2 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>Invert</button>
 
           <label className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
@@ -127,9 +130,9 @@ export const BatchGeneratorToolbar = ({
             </select>
           )}
           {onCheckPageTypes && (
-            <button type="button" disabled={isCheckingTypes || filteredCount === 0} onClick={onCheckPageTypes} title="Batch classify visible page addresses (max 25 per click)" className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-sky-200 bg-slate-900 border border-sky-500/40 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
+            <button type="button" disabled={isCheckingTypes || filteredCount === 0} onClick={onCheckPageTypes} title="Batch classify visible page addresses (max 50 per click)" className={`inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-sky-200 bg-slate-900 border border-sky-500/40 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
               <RefreshCw className={`w-3 h-3 text-sky-400 ${isCheckingTypes ? 'animate-spin' : ''}`} />
-              <span>Check types (max 25)</span>
+              <span>Check types (max 50)</span>
             </button>
           )}
 

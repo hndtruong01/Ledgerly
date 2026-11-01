@@ -71,11 +71,11 @@ export const ActivityFeedControls = ({
             type="button"
             onClick={onCheckVisibleTypes}
             disabled={isCheckingTypes}
-            title="Batch classify visible page addresses (max 25 per click)"
+            title="Batch classify visible page addresses (max 50 per click)"
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50"
           >
             {isCheckingTypes ? <Loader2 className="w-3 h-3 animate-spin text-sky-400" /> : <CheckCircle2 className="w-3 h-3 text-sky-400" />}
-            <span>Check visible types (max 25)</span>
+            <span>Check visible types (max 50)</span>
           </button>
         </div>
       </div>

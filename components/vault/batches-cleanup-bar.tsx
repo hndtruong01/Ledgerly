@@ -50,6 +50,7 @@ export const BatchesCleanupBar = ({
   const [cleanupOpen, setCleanupOpen] = useState<boolean>(false)
   const [deleteTyped, setDeleteTyped] = useState<string>('')
   const [csvExported, setCsvExported] = useState<boolean>(false)
+  const [selectedBatchIds, setSelectedBatchIds] = useState<Set<string>>(new Set())
 
   const enrichedBatches = useMemo((): EnrichedBatchRow[] => {
     const map = new Map<string, EnrichedBatchRow>()
@@ -86,6 +87,8 @@ export const BatchesCleanupBar = ({
     sortState: parsedSort,
     onSortChange: onSortParamChange ? (next) => onSortParamChange(serializeSortParam(next)) : undefined,
   })
+
+  const allSelected = sortedRows.length > 0 && sortedRows.every((b) => selectedBatchIds.has(b.id))
 
   const cleanupGroups: CleanupBatchGroup[] = useMemo(
     () => groupWatchOnlyBatchCleanupCandidates(allRows, balances),
@@ -126,14 +129,26 @@ export const BatchesCleanupBar = ({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenCleanup}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-200 bg-amber-950/70 hover:bg-amber-900/70 border border-amber-500/50 rounded-md cursor-pointer"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-          <span>Cleanup Watch-only Batch Wallets ({cleanupRows.length})</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {sortedRows.length > 0 && (
+            <button type="button" onClick={() => setSelectedBatchIds(allSelected ? new Set() : new Set(sortedRows.map((b) => b.id)))} className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded-md cursor-pointer">
+              {allSelected ? `Deselect all (${selectedBatchIds.size})` : `Select all (${sortedRows.length})`}
+            </button>
+          )}
+          {selectedBatchIds.size > 0 && (
+            <button type="button" onClick={() => { for (const id of selectedBatchIds) onExportBackup(id) }} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer">
+              <Download className="w-3.5 h-3.5" /><span>Export selected ({selectedBatchIds.size})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleOpenCleanup}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-200 bg-amber-950/70 hover:bg-amber-900/70 border border-amber-500/50 rounded-md cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+            <span>Cleanup Watch-only Batch Wallets ({cleanupRows.length})</span>
+          </button>
+        </div>
       </div>
 
       {sortedRows.length === 0 ? (
@@ -145,6 +160,9 @@ export const BatchesCleanupBar = ({
           <table className="w-full text-left border-collapse text-xs font-mono">
             <thead>
               <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/80 font-sans">
+                <th className="py-2.5 px-2.5 w-8">
+                  <input type="checkbox" aria-label="Select all batches" checked={allSelected} onChange={() => setSelectedBatchIds(allSelected ? new Set() : new Set(sortedRows.map((b) => b.id)))} title="Select all batches" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+                </th>
                 <SortableColumnHeader column="name" label="Batch Name" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
                 <SortableColumnHeader column="secretType" label="Type" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
                 <SortableColumnHeader column="count" label="Count" align="right" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
@@ -158,8 +176,12 @@ export const BatchesCleanupBar = ({
               {sortedRows.map((b) => {
                 const isExported = b.backupStatus === 'exported' && Boolean(b.exportedAt)
                 const isSelected = activeBatchFilter === b.name || activeBatchFilter === b.id
+                const isRowChecked = selectedBatchIds.has(b.id)
                 return (
-                  <tr key={b.id} className={isSelected ? 'bg-sky-950/25' : 'hover:bg-slate-900/50'}>
+                  <tr key={b.id} className={isSelected || isRowChecked ? 'bg-sky-950/25' : 'hover:bg-slate-900/50'}>
+                    <td className="py-2.5 px-2.5 w-8">
+                      <input type="checkbox" aria-label={`Select batch ${b.name}`} checked={isRowChecked} onChange={() => setSelectedBatchIds((prev) => { const n = new Set(prev); if (n.has(b.id)) n.delete(b.id); else n.add(b.id); return n })} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+                    </td>
                     <td className="py-2.5 px-3">
                       <button
                         type="button"

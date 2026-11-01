@@ -21,8 +21,27 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
   const [items, setItems] = useState<MarketWatchlistItem[]>(() => loadMarketWatchlist())
   const [selectedSymbol, setSelectedSymbol] = useState<string>('AVAX')
   const [noteInput, setNoteInput] = useState<string>('')
+  const [selectedRows, setSelectedRows] = useState<Set<string>>(() => new Set())
 
   const coinMap = useMemo(() => new Map(coins.map((c) => [c.symbol.toUpperCase(), c])), [coins])
+
+  const allSelected = items.length > 0 && items.every((it) => selectedRows.has(it.symbol))
+  const toggleSelectAll = (): void => {
+    setSelectedRows(allSelected ? new Set() : new Set(items.map((it) => it.symbol)))
+  }
+  const toggleRow = (sym: string): void => {
+    setSelectedRows((prev) => {
+      const next = new Set(prev)
+      if (next.has(sym)) next.delete(sym)
+      else next.add(sym)
+      return next
+    })
+  }
+  const handleRemoveSelected = (): void => {
+    const next = saveMarketWatchlist(items.filter((it) => !selectedRows.has(it.symbol)))
+    setItems(next)
+    setSelectedRows(new Set())
+  }
 
   const handleAdd = (): void => {
     if (items.length >= MAX_MARKET_WATCHLIST) return
@@ -45,6 +64,11 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
   const handleRemove = (symbol: string): void => {
     const next = saveMarketWatchlist(items.filter((it) => it.symbol !== symbol))
     setItems(next)
+    setSelectedRows((prev) => {
+      const copy = new Set(prev)
+      copy.delete(symbol)
+      return copy
+    })
   }
 
   const handleMove = (index: number, direction: -1 | 1): void => {
@@ -74,6 +98,18 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
               Save up to 30 spot pairs with custom thesis notes and custom priority ordering.
             </p>
           </div>
+          <div className="flex items-center gap-2 text-xs">
+            {items.length > 0 && (
+              <button type="button" onClick={toggleSelectAll} className="px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200 hover:bg-slate-800 cursor-pointer">
+                {allSelected ? 'Deselect all' : `Select all (${items.length})`}
+              </button>
+            )}
+            {selectedRows.size > 0 && (
+              <button type="button" onClick={handleRemoveSelected} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 hover:bg-rose-500/30 cursor-pointer">
+                <Trash2 className="w-3.5 h-3.5" /><span>Remove selected ({selectedRows.size})</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-800/80 text-xs">
@@ -83,29 +119,23 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
             className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200 font-mono"
           >
             {MARKET_SYMBOL_ALLOWLIST.map((sym) => (
-              <option key={sym} value={sym}>
-                {sym}/USDT
-              </option>
+              <option key={sym} value={sym}>{sym}/USDT</option>
             ))}
           </select>
 
           <input
-            type="text"
-            maxLength={140}
-            value={noteInput}
+            type="text" maxLength={140} value={noteInput}
             onChange={(e) => setNoteInput(e.target.value)}
             placeholder="Custom thesis or support/resistance note..."
             className="sm:col-span-2 bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200"
           />
 
           <button
-            type="button"
-            onClick={handleAdd}
+            type="button" onClick={handleAdd}
             disabled={items.length >= MAX_MARKET_WATCHLIST || items.some((i) => i.symbol === selectedSymbol)}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add to Watchlist</span>
+            <Plus className="w-3.5 h-3.5" /><span>Add to Watchlist</span>
           </button>
         </div>
       </div>
@@ -114,6 +144,9 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
         <table className="w-full text-left border-collapse text-xs font-mono">
           <thead>
             <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/80 font-sans">
+              <th className="py-2.5 px-3 w-8">
+                <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} aria-label="Select all watchlist items" className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
+              </th>
               <th className="py-2.5 px-3 w-20">Order</th>
               <th className="py-2.5 px-3">Pair</th>
               <th className="py-2.5 px-3 text-right">Price</th>
@@ -128,7 +161,10 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
               const coin = coinMap.get(item.symbol)
               const change = coin?.change24h ?? 0
               return (
-                <tr key={item.symbol} className="hover:bg-slate-900/50">
+                <tr key={item.symbol} className={selectedRows.has(item.symbol) ? 'bg-sky-950/25 hover:bg-sky-950/40' : 'hover:bg-slate-900/50'}>
+                  <td className="py-2 px-3 w-8">
+                    <input type="checkbox" checked={selectedRows.has(item.symbol)} onChange={() => toggleRow(item.symbol)} aria-label={`Select ${item.symbol}`} className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
+                  </td>
                   <td className="py-2 px-3">
                     <div className="inline-flex items-center gap-1">
                       <button type="button" onClick={() => handleMove(idx, -1)} disabled={idx === 0} className="p-1 rounded bg-slate-950 border border-slate-800 text-slate-400 hover:text-slate-200 disabled:opacity-30 cursor-pointer"><ArrowUp className="w-3 h-3" /></button>
@@ -145,8 +181,7 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
                   <td className="py-2 px-3 text-right text-slate-300">{coin ? formatCompactVolume(coin.quoteVolume) : '—'}</td>
                   <td className="py-2 px-3 font-sans">
                     <input
-                      type="text"
-                      value={item.note}
+                      type="text" value={item.note}
                       onChange={(e) => handleNoteChange(item.symbol, e.target.value)}
                       className="w-full bg-slate-950/70 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
                     />
