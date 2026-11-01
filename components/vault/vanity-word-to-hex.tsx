@@ -2,7 +2,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertTriangle, Ban, Plus, Wand2 } from 'lucide-react'
+import { AlertTriangle, Ban, Play, Plus, Wand2 } from 'lucide-react'
 import { formatDurationEta, MAX_VANITY_PATTERNS } from '@/lib/vanity'
 import { analyzeWordToHex, type HexPlacementMode } from '@/lib/vanity-presets'
 
@@ -11,6 +11,7 @@ interface VanityWordToHexProps {
   patternCount: number
   disabled: boolean
   onAddHexCandidate: (hex: string, mode: HexPlacementMode) => void
+  onStartWithCandidate: (hex: string, mode: HexPlacementMode, wordLabel: string) => void
 }
 
 export const VanityWordToHex = ({
@@ -18,6 +19,7 @@ export const VanityWordToHex = ({
   patternCount,
   disabled,
   onAddHexCandidate,
+  onStartWithCandidate,
 }: VanityWordToHexProps): React.ReactElement => {
   const [word, setWord] = useState<string>('')
   const [selectedModes, setSelectedModes] = useState<Record<string, HexPlacementMode>>({})
@@ -41,7 +43,6 @@ export const VanityWordToHex = ({
         </div>
         <input
           type="text"
-          disabled={disabled}
           value={word}
           onChange={(e) => setWord(e.target.value)}
           placeholder="Type word (e.g. coffee, tesla, gold, sol)"
@@ -126,13 +127,12 @@ export const VanityWordToHex = ({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1">
                     {(['prefix', 'suffix', 'contains'] as const).map((m) => (
                       <button
                         key={m}
                         type="button"
-                        disabled={disabled}
                         onClick={() => setSelectedModes((p) => ({ ...p, [cand.hex]: m }))}
                         className={`px-2 py-0.5 text-[10px] font-mono uppercase rounded border cursor-pointer ${
                           activeMode === m
@@ -144,16 +144,27 @@ export const VanityWordToHex = ({
                       </button>
                     ))}
                   </div>
-                  <button
-                    type="button"
-                    disabled={disabled || atPatternCap}
-                    onClick={() => onAddHexCandidate(cand.hex, activeMode)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded cursor-pointer"
-                    title={`Estimated ${formatDurationEta(etaSec)} in ${activeMode} mode`}
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add to patterns</span>
-                  </button>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={disabled || atPatternCap}
+                      onClick={() => onAddHexCandidate(cand.hex, activeMode)}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-300 bg-slate-950 border border-emerald-600/50 hover:bg-emerald-950/50 disabled:opacity-40 rounded cursor-pointer"
+                      title={`Append ${cand.hex} (${activeMode}) to pattern list`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add to patterns</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onStartWithCandidate(cand.hex, activeMode, analysis.clean)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer"
+                      title={`Replace patterns with ${cand.hex} (${activeMode}, est. ${formatDurationEta(etaSec)}) and start immediately`}
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>Start with New Pattern</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             )

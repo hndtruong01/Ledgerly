@@ -2,7 +2,7 @@
 'use client'
 
 import { useState } from 'react'
-import { BookmarkPlus, Check, CloudUpload, Edit3, Link2, Trash2 } from 'lucide-react'
+import { BookmarkPlus, Check, CloudUpload, Edit3, Link2, Play, Trash2 } from 'lucide-react'
 import { formatVanityPatternSummary, MAX_SAVED_PRESETS, type SavedVanityPreset } from '@/lib/vanity-presets'
 import { buildVanityShareUrl } from '@/lib/vanity-url'
 
@@ -11,6 +11,7 @@ interface VanityMyPresetsProps {
   presets: SavedVanityPreset[]
   onSavePreset: (name: string) => void
   onApplyPreset: (preset: SavedVanityPreset) => void
+  onStartPreset: (preset: SavedVanityPreset) => void
   onRenamePreset: (id: string, newName: string) => void
   onDeletePreset: (id: string) => void
   onSyncPresets: () => Promise<void>
@@ -22,6 +23,7 @@ export const VanityMyPresets = ({
   presets,
   onSavePreset,
   onApplyPreset,
+  onStartPreset,
   onRenamePreset,
   onDeletePreset,
   onSyncPresets,
@@ -130,7 +132,6 @@ export const VanityMyPresets = ({
                   <>
                     <button
                       type="button"
-                      disabled={disabled}
                       onClick={() => onApplyPreset(pr)}
                       className="font-medium text-sky-300 hover:underline cursor-pointer"
                       title={`Apply preset (${pr.patterns.length} pattern(s), ${pr.workerCount} workers): ${formatVanityPatternSummary(pr.patterns)}`}
@@ -138,6 +139,15 @@ export const VanityMyPresets = ({
                       {pr.name}
                     </button>
                     <span className="text-[10px] font-mono text-slate-500">({pr.patterns.length})</span>
+                    <button
+                      type="button"
+                      onClick={() => onStartPreset(pr)}
+                      className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                      title={`Start immediately with preset "${pr.name}"`}
+                      aria-label={`Start preset ${pr.name}`}
+                    >
+                      <Play className="w-3 h-3" />
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleCopyPresetLink(pr)}

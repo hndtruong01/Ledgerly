@@ -2,7 +2,7 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle, BookmarkPlus, ChevronDown, ChevronUp, Plus, Tag, Trash2 } from 'lucide-react'
+import { AlertTriangle, BookmarkPlus, ChevronDown, ChevronUp, Play, Plus, RotateCcw, Sparkles, Tag, Trash2 } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import {
@@ -16,6 +16,7 @@ const COLLAPSE_THRESHOLD = 8
 
 interface VanityPatternListProps {
   patterns: VanityPatternInput[]; onChangePattern: (index: number, next: VanityPatternInput) => void; onAddPattern: () => void; onRemovePattern: (index: number) => void
+  onStartWithPatterns: (nextPatterns: VanityPatternInput[]) => void; onResetNewPattern: () => void; onStartCurrent: () => void
   workerCount: number; onChangeWorkerCount: (count: number) => void; validation: VanitySearchConfigValidation; effectiveSpeed: number; patternStats?: VanityPerPatternCounters; disabled: boolean
 }
 
@@ -25,12 +26,18 @@ const MODE_OPTIONS: Array<{ value: VanityPatternMode; label: string }> = [
 ]
 
 export const VanityPatternList = ({
-  patterns, onChangePattern, onAddPattern, onRemovePattern, workerCount, onChangeWorkerCount, validation, effectiveSpeed, patternStats = {}, disabled,
+  patterns, onChangePattern, onAddPattern, onRemovePattern, onStartWithPatterns, onResetNewPattern, onStartCurrent, workerCount, onChangeWorkerCount, validation, effectiveSpeed, patternStats = {}, disabled,
 }: VanityPatternListProps): React.ReactElement => {
   const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
   const [isExpanded, setIsExpanded] = useState<boolean>(false)
   const [watchlistTarget, setWatchlistTarget] = useState<string>('')
   const [watchlistMsg, setWatchlistMsg] = useState<string | null>(null)
+  const [quickMode, setQuickMode] = useState<'prefix' | 'suffix' | 'both' | 'contains'>('prefix')
+  const [quickPrefix, setQuickPrefix] = useState<string>('')
+  const [quickSuffix, setQuickSuffix] = useState<string>('')
+  const [quickLabel, setQuickLabel] = useState<string>('')
+  const [quickCase, setQuickCase] = useState<boolean>(false)
+
   const cleanHex = (val: string, keepCase?: boolean): string => {
     const raw = val.replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH)
     return keepCase ? raw : raw.toLowerCase()
@@ -41,29 +48,78 @@ export const VanityPatternList = ({
   const visiblePatterns = canCollapse && !isExpanded ? patterns.slice(0, COLLAPSE_THRESHOLD) : patterns
   const hiddenCount = patterns.length - visiblePatterns.length
 
-  const handleAddTargetToWatchlist = (addr: string, label?: string, chain: string = 'ethereum'): void => {
+  const canQuickStart = quickMode === 'suffix' ? quickSuffix.length > 0 : quickMode === 'both' ? (quickPrefix.length > 0 || quickSuffix.length > 0) : quickPrefix.length > 0
+
+  const handleQuickStartNewPattern = (): void => {
+    if (!canQuickStart) return
+    const nextPat: VanityPatternInput = {
+      id: `pat-${Date.now()}`,
+      mode: quickMode,
+      prefix: quickMode === 'suffix' ? '' : cleanHex(quickPrefix, quickCase),
+      suffix: quickMode === 'suffix' || quickMode === 'both' ? cleanHex(quickSuffix, quickCase) : '',
+      caseSensitive: quickCase,
+      ...(quickLabel.trim() ? { label: quickLabel.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) } : {}),
+    }
+    onStartWithPatterns([nextPat])
+  }
+
+  const handleAddTargetToWatchlist = (addr: string, label?: string, chain: string = 'ethereum', startImmediately: boolean = false): void => {
     const clean = addr.trim()
     if (!/^0x[0-9a-fA-F]{40}$/.test(clean)) return
     const hexBody = clean.slice(2).toLowerCase()
-    onChangePattern(0, {
-      ...patterns[0],
+    const targetPattern: VanityPatternInput = {
+      ...(patterns[0] ?? { id: `pat-${Date.now()}` }),
       mode: 'both',
       prefix: hexBody.slice(0, 4),
       suffix: hexBody.slice(-4),
       label: (label || `Target ${clean.slice(0, 6)}`).slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH),
-    })
+    }
+    onChangePattern(0, targetPattern)
     toggleTrackedAddress({
       address: clean,
       chain,
       label: label || `Vanity Target ${clean.slice(0, 6)}`,
       derivationPath: 'watch:VanityTarget',
     })
-    setWatchlistMsg(`Matched 4+4 hex rule & synced ${clean.slice(0, 6)}…${clean.slice(-4)} to Watchlist`)
+    if (startImmediately) {
+      onStartWithPatterns([targetPattern])
+      setWatchlistMsg(`Started 4+4 target pattern & synced ${clean.slice(0, 6)}…${clean.slice(-4)} to Watchlist`)
+    } else {
+      setWatchlistMsg(`Matched 4+4 hex rule & synced ${clean.slice(0, 6)}…${clean.slice(-4)} to Watchlist`)
+    }
     setTimeout(() => setWatchlistMsg(null), 3000)
   }
 
   return (
     <div className="space-y-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-md border border-sky-500/40 bg-sky-950/20">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
+          <span className="text-xs font-semibold text-sky-200">Quick Start with New Pattern:</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
+          <select value={quickMode} onChange={(e) => setQuickMode(e.target.value as 'prefix' | 'suffix' | 'both' | 'contains')} aria-label="New pattern mode" className="px-2 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded text-slate-100">
+            <option value="prefix">Prefix (0x…)</option>
+            <option value="suffix">Suffix (…end)</option>
+            <option value="both">Prefix + Suffix</option>
+            <option value="contains">Contains anywhere</option>
+          </select>
+          {quickMode !== 'suffix' && (
+            <input type="text" value={quickPrefix} onChange={(e) => setQuickPrefix(cleanHex(e.target.value, quickCase))} onKeyDown={(e) => { if (e.key === 'Enter' && canQuickStart) handleQuickStartNewPattern() }} placeholder={quickMode === 'contains' ? 'New hex substring (e.g. cafe)' : 'New hex prefix (e.g. cafe)'} className="w-40 px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
+          )}
+          {(quickMode === 'suffix' || quickMode === 'both') && (
+            <input type="text" value={quickSuffix} onChange={(e) => setQuickSuffix(cleanHex(e.target.value, quickCase))} onKeyDown={(e) => { if (e.key === 'Enter' && canQuickStart) handleQuickStartNewPattern() }} placeholder="New hex suffix (e.g. babe)" className="w-40 px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
+          )}
+          <input type="text" maxLength={MAX_VANITY_PATTERN_LABEL_LENGTH} value={quickLabel} onChange={(e) => setQuickLabel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && canQuickStart) handleQuickStartNewPattern() }} placeholder="Label (optional)" className="w-32 px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded text-slate-100" />
+          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer select-none">
+            <input type="checkbox" checked={quickCase} onChange={(e) => setQuickCase(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400 cursor-pointer" /><span>EIP-55</span>
+          </label>
+          <button type="button" disabled={!canQuickStart} onClick={handleQuickStartNewPattern} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
+            <Play className="w-3.5 h-3.5" /><span>Start with New Pattern</span>
+          </button>
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="text-xs font-medium text-slate-300">Pattern Rules ({patterns.length}/{MAX_VANITY_PATTERNS}) — Any 1 match counts</span>
@@ -80,6 +136,9 @@ export const VanityPatternList = ({
               <span>{isExpanded ? `Collapse (${COLLAPSE_THRESHOLD} of ${patterns.length})` : `Expand all (${patterns.length} patterns)`}</span>
             </button>
           )}
+          <button type="button" onClick={onResetNewPattern} title="Stop current run and clear rules to a single new blank pattern" className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-amber-200 bg-amber-950/40 border border-amber-700/50 rounded hover:bg-amber-900/40 cursor-pointer">
+            <RotateCcw className="w-3.5 h-3.5 text-amber-400" /><span>New Blank Pattern</span>
+          </button>
           <button type="button" disabled={disabled || patterns.length >= MAX_VANITY_PATTERNS} onClick={() => { if (patterns.length >= COLLAPSE_THRESHOLD) setIsExpanded(true); onAddPattern() }} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /><span>Add Pattern</span>
           </button>
@@ -90,7 +149,6 @@ export const VanityPatternList = ({
         <span className="text-xs font-medium text-slate-300">Add to watchlist target:</span>
         <input
           type="text"
-          disabled={disabled}
           value={watchlistTarget}
           onChange={(e) => setWatchlistTarget(e.target.value)}
           placeholder="0x target address to track & match 4+4 prefix/suffix…"
@@ -99,20 +157,28 @@ export const VanityPatternList = ({
         <PickFromWallets
           value={watchlistTarget}
           evmOnly
-          disabled={disabled}
           onSelect={(w) => {
             setWatchlistTarget(w.address)
-            handleAddTargetToWatchlist(w.address, w.label, w.chain)
+            handleAddTargetToWatchlist(w.address, w.label, w.chain, false)
           }}
         />
         <button
           type="button"
-          disabled={disabled || !/^0x[0-9a-fA-F]{40}$/.test(watchlistTarget.trim())}
-          onClick={() => handleAddTargetToWatchlist(watchlistTarget)}
+          disabled={!/^0x[0-9a-fA-F]{40}$/.test(watchlistTarget.trim())}
+          onClick={() => handleAddTargetToWatchlist(watchlistTarget, undefined, 'ethereum', false)}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 rounded cursor-pointer"
         >
           <BookmarkPlus className="w-3.5 h-3.5 text-sky-400" />
           <span>Add to watchlist</span>
+        </button>
+        <button
+          type="button"
+          disabled={!/^0x[0-9a-fA-F]{40}$/.test(watchlistTarget.trim())}
+          onClick={() => handleAddTargetToWatchlist(watchlistTarget, undefined, 'ethereum', true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer"
+        >
+          <Play className="w-3.5 h-3.5" />
+          <span>Start with Target Pattern</span>
         </button>
         {watchlistMsg && <span className="text-[11px] font-mono text-emerald-300">{watchlistMsg}</span>}
       </div>
@@ -131,10 +197,10 @@ export const VanityPatternList = ({
               </div>
               <div className="md:col-span-5 flex flex-wrap items-center gap-2">
                 {(mode === 'prefix' || mode === 'both' || mode === 'contains') && (
-                  <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder={mode === 'contains' ? 'Substring (e.g. dead)' : 'Prefix (e.g. dead)'} className="flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+                  <input type="text" disabled={disabled} value={pat.prefix} onChange={(e) => onChangePattern(index, { ...pat, prefix: cleanHex(e.target.value, pat.caseSensitive) })} onKeyDown={(e) => { if (e.key === 'Enter') onStartCurrent() }} placeholder={mode === 'contains' ? 'Substring (e.g. dead)' : 'Prefix (e.g. dead)'} className="flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                 )}
                 {(mode === 'suffix' || mode === 'both') && (
-                  <input type="text" disabled={disabled} value={pat.suffix} onChange={(e) => onChangePattern(index, { ...pat, suffix: cleanHex(e.target.value, pat.caseSensitive) })} placeholder="Suffix (e.g. beef)" className="flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
+                  <input type="text" disabled={disabled} value={pat.suffix} onChange={(e) => onChangePattern(index, { ...pat, suffix: cleanHex(e.target.value, pat.caseSensitive) })} onKeyDown={(e) => { if (e.key === 'Enter') onStartCurrent() }} placeholder="Suffix (e.g. beef)" className="flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
                 )}
                 {isRepeat && (
                   <>
@@ -178,9 +244,14 @@ export const VanityPatternList = ({
                 <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono tabular-nums text-slate-300" title="Worker-computed per-pattern candidates tested and hits">
                   Tested: <strong className="text-sky-300">{pStat.tested.toLocaleString()}</strong> · Hits: <strong className={pStat.hits > 0 ? 'text-emerald-400' : 'text-slate-400'}>{pStat.hits}</strong>
                 </span>
-                <button type="button" disabled={disabled || patterns.length <= 1} onClick={() => onRemovePattern(index)} className="p-1 text-slate-400 hover:text-rose-400 disabled:opacity-30 cursor-pointer" aria-label={`Remove pattern ${index + 1}`}>
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                <div className="inline-flex items-center gap-1">
+                  <button type="button" disabled={!compiled} onClick={() => onStartWithPatterns([pat])} title="Start generator with this pattern" className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-30 rounded cursor-pointer">
+                    <Play className="w-3 h-3" /><span>Start</span>
+                  </button>
+                  <button type="button" disabled={disabled || patterns.length <= 1} onClick={() => onRemovePattern(index)} className="p-1 text-slate-400 hover:text-rose-400 disabled:opacity-30 cursor-pointer" aria-label={`Remove pattern ${index + 1}`}>
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
             </div>
           )
