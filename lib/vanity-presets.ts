@@ -38,31 +38,39 @@ export interface WordHexCandidate {
 
 export interface WordToHexAnalysis {
   raw: string; clean: string; valid: boolean; tooShort: boolean; blockedAbove8: boolean
-  warnAbove6: boolean; unmappedLetters: string[]; candidates: WordHexCandidate[]
+  warnAbove6: boolean; unmappedLetters: string[]; nonHexChars: string[]; candidates: WordHexCandidate[]
 }
 
-export const analyzeWordToHex = (input: string): WordToHexAnalysis => {
-  const clean = input.trim().toLowerCase().replace(/\s+/g, '')
+export const analyzeWordToHex = (input: string, strictHexOnly: boolean = false): WordToHexAnalysis => {
+  const clean = input.trim().toLowerCase().replace(/^0x/i, '').replace(/\s+/g, '')
   const len = clean.length
-  if (len === 0) return { raw: input, clean, valid: false, tooShort: true, blockedAbove8: false, warnAbove6: false, unmappedLetters: [], candidates: [] }
-  if (len > 8) return { raw: input, clean, valid: false, tooShort: false, blockedAbove8: true, warnAbove6: true, unmappedLetters: [], candidates: [] }
+  if (len === 0) {
+    return { raw: input, clean, valid: false, tooShort: true, blockedAbove8: false, warnAbove6: false, unmappedLetters: [], nonHexChars: [], candidates: [] }
+  }
 
   const unmappedSet = new Set<string>()
+  const nonHexSet = new Set<string>()
   let mapped = ''
   for (let i = 0; i < len; i += 1) {
     const ch = clean[i]
-    const hexCh = LEET_MAP[ch]
+    if (!/^[0-9a-f]$/i.test(ch)) nonHexSet.add(ch)
+    const hexCh = strictHexOnly ? (/^[0-9a-f]$/i.test(ch) ? ch : undefined) : LEET_MAP[ch]
     if (!hexCh) unmappedSet.add(ch)
     else mapped += hexCh
   }
   const unmappedLetters = Array.from(unmappedSet)
-  if (unmappedLetters.length > 0 || len < 2) {
-    return { raw: input, clean, valid: false, tooShort: len < 2, blockedAbove8: false, warnAbove6: len > 6, unmappedLetters, candidates: [] }
+  const nonHexChars = Array.from(nonHexSet)
+
+  if (unmappedLetters.length > 0 || len > 8 || len < 2) {
+    return {
+      raw: input, clean, valid: false, tooShort: len < 2, blockedAbove8: len > 8,
+      warnAbove6: len > 6, unmappedLetters, nonHexChars, candidates: [],
+    }
   }
 
-  const variants: Array<{ hex: string; note: string }> = [{ hex: mapped, note: 'Primary leet match' }]
+  const variants: Array<{ hex: string; note: string }> = [{ hex: mapped, note: strictHexOnly ? 'Exact hex pattern' : 'Primary leet match' }]
   const altVowel = mapped.replace(/e/g, '3').replace(/a/g, '4').replace(/b/g, '8')
-  if (altVowel !== mapped) variants.push({ hex: altVowel, note: 'Numeric leet variant' })
+  if (!strictHexOnly && altVowel !== mapped) variants.push({ hex: altVowel, note: 'Numeric leet variant' })
   if (mapped.length <= 7) variants.push({ hex: `0${mapped}`, note: 'Leading zero variant' })
   if (mapped.length <= 6) variants.push({ hex: `${mapped}88`, note: 'Double 88 suffix variant' })
 
@@ -78,7 +86,7 @@ export const analyzeWordToHex = (input: string): WordToHexAnalysis => {
       containsOdds: computePlacementOdds(v.hex, 'contains'),
     })
   }
-  return { raw: input, clean, valid: true, tooShort: false, blockedAbove8: false, warnAbove6: len > 6, unmappedLetters: [], candidates }
+  return { raw: input, clean, valid: true, tooShort: false, blockedAbove8: false, warnAbove6: len > 6, unmappedLetters: [], nonHexChars, candidates }
 }
 
 export interface SavedVanityPreset {

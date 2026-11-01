@@ -22,10 +22,12 @@ import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses
 export interface VanityMatchEntry {
   id: string; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: MatchSyncStatus
+  runId?: string
 }
 
 interface VanityResultsListProps {
   results: VanityMatchEntry[]; isGeneratorRunning?: boolean
+  activeRunId?: string | null
   sortParam?: string; onSortParamChange?: (next: string) => void
   onClearResults: () => void
 }
@@ -34,7 +36,7 @@ const MAX_CHECK_PER_CLICK = 20, ROW_HEIGHT_PX = 52, OVERSCAN_ROWS = 6, VIEWPORT_
 type VanityMatchSortCol = 'address' | 'attempts' | 'time' | 'balance'
 const VANITY_MATCH_SORT_COLS: readonly VanityMatchSortCol[] = ['address', 'attempts', 'time', 'balance']
 
-export const VanityResultsList = ({ results, isGeneratorRunning = false, sortParam, onSortParamChange, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
+export const VanityResultsList = ({ results, isGeneratorRunning = false, activeRunId, sortParam, onSortParamChange, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
   const addWallet = useWalletStore((s) => s.addWallet), toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
   const trackedAddresses = useWalletStore(selectTrackedAddresses), customChains = useWalletStore(selectCustomChains)
   const tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
@@ -141,13 +143,14 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, sortPar
         if (!item.privateKey?.trim()) throw new Error('Refusing to save vanity match: Private key is missing')
         const patternBatchTag = (item.matchedLabel?.trim() || item.matchedPattern || cleanPrefix).slice(0, 30)
         const itemPrefix = item.matchedLabel?.trim() || cleanPrefix, canonicalLabel = formatCanonicalWalletLabel(itemPrefix, batchId, i + 1)
-        const created = await addWallet({ label: canonicalLabel, labelPrefix: itemPrefix, batchId, index: i + 1, batchTag: patternBatchTag, chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap, skipRemoteSync: true })
+        const resolvedRunId = item.runId ?? activeRunId ?? undefined
+        const created = await addWallet({ label: canonicalLabel, labelPrefix: itemPrefix, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), index: i + 1, batchTag: patternBatchTag, chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap, skipRemoteSync: true })
         let shouldTrack = false
         if (addToWatchlist && slotsLeft > 0) {
           slotsLeft -= 1; trackedAdded += 1; shouldTrack = true
           toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id })
         }
-        bulkItems.push({ id: created.id, label: created.label, chain, family: 'evm', address: item.address, batchId, tracked: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1' })
+        bulkItems.push({ id: created.id, label: created.label, chain, family: 'evm', address: item.address, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), tracked: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1' })
       }
       await saveWalletsChunkedBulk(bulkItems, setBulkProgress)
       setStatusNote(addToWatchlist ? `Saved ${picked.length} & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s)`)

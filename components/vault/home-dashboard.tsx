@@ -18,6 +18,8 @@ import { getAllRegistryChains, getChainRegistryEntry } from '@/lib/chains/regist
 import { getLatestMarketSnapshot, type MarketApiResponse, subscribeMarketSnapshot } from '@/lib/market-client'
 import { computePortfolioValuation } from '@/lib/portfolio'
 import { getAllCachedBalancesSnapshot, getAllChains, getChainRpcUrls, getDefaultRpcUrls, isEndpointCoolingDown } from '@/lib/rpc'
+import { StorageLimitBanner } from '@/components/vault/storage-limit-banner'
+import { computeStorageBreakdown } from '@/lib/storage-management'
 import { type HomeTabId, type HomeUrlState, parseUrlStateForPage, type ParsedUrlStateResult, useUrlState } from '@/lib/url-state'
 import { loadVanityHistory, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { LAST_SYNC_STORAGE_KEY, selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
@@ -139,6 +141,7 @@ export const HomeDashboard = (): React.ReactElement => {
   }, [unifiedRows, wallets, trackedAddresses, customChains, marketSnapshot])
 
   const watchlistCount = useMemo(() => unifiedRows.filter((r) => r.isTracked).length, [unifiedRows])
+  const storageSummary = useMemo(() => computeStorageBreakdown({ rows: unifiedRows, wallets, trackedAddresses }), [unifiedRows, wallets, trackedAddresses])
 
   const backupStatus = useMemo(() => {
     if (!lastBackupIso) return { daysSince: null, isOverdue: true, label: 'Never backed up' }
@@ -195,6 +198,7 @@ export const HomeDashboard = (): React.ReactElement => {
 
   return (
     <main className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      <StorageLimitBanner />
       <AddWatchAddressDialog open={addAddressOpen} onClose={() => setAddAddressOpen(false)} />
 
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-5">
@@ -271,12 +275,16 @@ export const HomeDashboard = (): React.ReactElement => {
               )}
             </div>
 
-            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
-              <div className="flex items-center justify-between text-xs text-slate-400"><span>Storage &amp; Sync Status</span><Database className="w-4 h-4 text-sky-400" /></div>
-              <div className="flex items-center gap-1.5 text-sm font-semibold">
-                {syncStatus === 'online' ? <span className="inline-flex items-center gap-1 text-emerald-400"><Cloud className="w-4 h-4" />MongoDB Online</span> : <span className="inline-flex items-center gap-1 text-amber-300"><CloudOff className="w-4 h-4" />MongoDB Offline</span>}
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-slate-400"><span>Storage &amp; DB Size</span><Database className="w-4 h-4 text-sky-400" /></div>
+              <div className="flex items-center justify-between gap-1.5 text-sm font-semibold font-mono tabular-nums">
+                <span className="text-slate-100">{storageSummary.estimatedSizeFormatted}</span>
+                {syncStatus === 'online' ? <span className="inline-flex items-center gap-1 text-xs text-emerald-400"><Cloud className="w-3.5 h-3.5" />Online</span> : <span className="inline-flex items-center gap-1 text-xs text-amber-300"><CloudOff className="w-3.5 h-3.5" />Offline</span>}
               </div>
-              <div className="text-[11px] font-mono text-slate-400 truncate">Last sync: {lastSyncIso ? new Date(lastSyncIso).toLocaleTimeString() : 'Local cache only'}</div>
+              <div className="text-[11px] font-mono text-slate-400 tabular-nums">
+                Funded: {storedBalancesSummary.fundedCount} · Tracked: {watchlistCount} · Cleanup: <Link href="/settings#storage-management" className="text-amber-300 hover:underline">{storageSummary.cleanupEligibleCount}</Link>
+              </div>
+              <div className="text-[10px] font-mono text-slate-500 truncate">Limit: {storageSummary.totalCount}/{storageSummary.softLimit} · Sync: {lastSyncIso ? new Date(lastSyncIso).toLocaleTimeString() : 'Local'}</div>
             </div>
           </div>
 

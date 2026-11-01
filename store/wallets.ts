@@ -484,7 +484,7 @@ export const useWalletStore = create<WalletStoreState>()(
 
       removeTrackedAddress: (id: string): void => { set((state) => ({ trackedAddresses: state.trackedAddresses.filter((t) => t.id !== id) })); void deleteRemoteAddress(id).catch(() => set({ syncStatus: 'offline' })) },
 
-      untrackWatchlistIds: async (ids: string[]): Promise<number> => {
+      untrackWatchlistIds: async (ids: readonly string[]): Promise<number> => {
         const idSet = new Set(ids)
         const nowIso = new Date().toISOString()
         set((state) => ({

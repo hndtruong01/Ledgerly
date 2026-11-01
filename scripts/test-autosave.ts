@@ -1,3 +1,5 @@
+// scripts/test-autosave.ts — Verification suite for Wordlist auto-save and default tracked=false invariant
+
 import assert from 'node:assert/strict'
 import { AutoSaveQueueManager } from '@/lib/autostart-manager'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
@@ -27,10 +29,8 @@ function generateWordlistBatch(count: number): GeneratedWalletResult[] {
 async function runTests(): Promise<void> {
   console.log('=== Wordlist Auto-Save Verification Suite ===\n')
 
-  // Reset store state and unlock ephemeral vault for testing
-  useWalletStore.setState({ wallets: [], isUnlocked: true })
+  useWalletStore.setState({ wallets: [], trackedAddresses: [], isUnlocked: true })
 
-  // 1. Verify URL parser cannot force autosave=true even when save=1&autosave=1&autostart=1 is passed
   const parsedUrl = parseUrlStateForPage(
     'wordlist',
     '?autostart=1&delay=2&save=1&autosave=1&qty=3',
@@ -43,7 +43,6 @@ async function runTests(): Promise<void> {
   )
   console.log('[PASS] URL parser test: ?autostart=1&save=1&autosave=1 keeps state.autosave === false')
 
-  // 2. Run generation with Auto-Save toggle OFF (false)
   let autoSaveToggle = false
   const batchOff = generateWordlistBatch(4)
   const queueOff = new AutoSaveQueueManager(100)
@@ -71,7 +70,6 @@ async function runTests(): Promise<void> {
     `[PASS] Generation with Auto-Save OFF: generated=${batchOff.length}, savedNow=${resultOff.savedNow}, storeCount=${useWalletStore.getState().wallets.length}`,
   )
 
-  // 3. Run generation with Auto-Save toggle ON (true)
   autoSaveToggle = true
   const batchOn = generateWordlistBatch(3)
   const queueOn = new AutoSaveQueueManager(100)
@@ -85,12 +83,15 @@ async function runTests(): Promise<void> {
     selectedEvmChain: 'ethereum',
     labelPrefix: 'Wordlist-Batch-',
     batchId: 'batch-on-002',
+    runId: 'run-on-002',
     skipRemoteBulk: true,
   })
 
   const savedWallets = useWalletStore.getState().wallets
+  const trackedList = useWalletStore.getState().trackedAddresses
   assert.equal(resultOn.savedNow, batchOn.length, 'Expected all generated wallets to be saved when Auto-Save is ON')
   assert.equal(savedWallets.length, batchOn.length, 'Expected store wallet count to match generated batch')
+  assert.equal(trackedList.length, 0, 'Expected freshly generated wallets NOT to be added to trackedAddresses watchlist')
 
   for (const item of batchOn) {
     const match = savedWallets.find(
@@ -99,16 +100,17 @@ async function runTests(): Promise<void> {
         w.batchId === 'batch-on-002',
     )
     assert.ok(match, `Expected generated wallet #${item.index} (${item.address}) to be present in store`)
+    assert.equal(
+      trackedList.some((t) => t.address.toLowerCase() === item.address.toLowerCase() && t.tracked),
+      false,
+      'Expected freshly generated wallet to have tracked === false',
+    )
+    assert.equal(match.runId, 'run-on-002', 'Expected freshly generated wallet to carry runId')
   }
   console.log(
-    `[PASS] Generation with Auto-Save ON: generated=${batchOn.length}, savedNow=${resultOn.savedNow}, storeCount=${savedWallets.length}`,
-  )
-  console.log(
-    '       Saved EVM addresses:',
-    savedWallets.map((w) => `${w.label} -> ${w.address}`).join(', '),
+    `[PASS] Generation with Auto-Save ON: generated=${batchOn.length}, savedNow=${resultOn.savedNow}, storeCount=${savedWallets.length}, trackedCount=${trackedList.length}`,
   )
 
-  // 4. Verify mid-flight toggle flip (turning Auto-Save OFF immediately stops saving)
   autoSaveToggle = false
   const batchAfterFlip = generateWordlistBatch(2)
   const resultAfterFlip = await saveWordlistWallets({

@@ -2,11 +2,13 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { BookmarkPlus, History, RotateCcw, Trash2 } from 'lucide-react'
+import Link from 'next/link'
+import { BookmarkPlus, ExternalLink, History, RotateCcw, Trash2 } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import { MAX_HISTORY_ENTRIES, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { VanityStopReason } from '@/lib/vanity-rules'
+import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 type RunHistSortCol = 'time' | 'pattern' | 'workers' | 'attempts' | 'duration' | 'speed' | 'reason' | 'matches'
 const RUN_HIST_SORT_COLS: readonly RunHistSortCol[] = ['time', 'pattern', 'workers', 'attempts', 'duration', 'speed', 'reason', 'matches']
@@ -24,10 +26,27 @@ interface VanityHistoryTabProps {
 export const VanityHistoryTab = ({
   history, sortParam, onSortParamChange, onRerunEntry, onSaveEntryAsPreset, onDeleteEntry, onClearHistory,
 }: VanityHistoryTabProps): React.ReactElement => {
+  const wallets = useWalletStore(selectWallets)
+  const trackedAddresses = useWalletStore(selectTrackedAddresses)
   const [reasonFilter, setReasonFilter] = useState<'all' | VanityStopReason>('all')
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [savedNoticeId, setSavedNoticeId] = useState<string | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+
+  const savedCountByRunId = useMemo(() => {
+    const counts = new Map<string, Set<string>>()
+    const addAddr = (runId: string | undefined, addr: string): void => {
+      if (!runId) return
+      const cur = counts.get(runId) ?? new Set<string>()
+      cur.add(addr.toLowerCase())
+      counts.set(runId, cur)
+    }
+    for (const w of wallets) { addAddr(w.runId, w.address); addAddr(w.batchId, w.address) }
+    for (const t of trackedAddresses) { addAddr(t.runId, t.address); addAddr(t.batchId, t.address) }
+    const result = new Map<string, number>()
+    for (const [k, set] of counts.entries()) result.set(k, set.size)
+    return result
+  }, [wallets, trackedAddresses])
 
   const totals = useMemo(() => {
     const runs = history.length
@@ -142,7 +161,9 @@ export const VanityHistoryTab = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80 font-mono">
-              {sortedRows.map((entry) => (
+              {sortedRows.map((entry) => {
+                const savedCount = savedCountByRunId.get(entry.id) ?? 0
+                return (
                 <tr key={entry.id} className={`hover:bg-slate-900/70 ${selectedIds.has(entry.id) ? 'bg-sky-950/20' : ''}`}>
                   <td className="py-2.5 px-2.5 w-8">
                     <input type="checkbox" aria-label={`Select run ${entry.patternSummary}`} checked={selectedIds.has(entry.id)} onChange={() => setSelectedIds((prev) => { const n = new Set(prev); if (n.has(entry.id)) n.delete(entry.id); else n.add(entry.id); return n })} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
@@ -161,7 +182,17 @@ export const VanityHistoryTab = ({
                       {entry.stopReason}{entry.interrupted && entry.stopReason !== 'Interrupted by reload' ? ' (Interrupted)' : ''}
                     </span>
                   </td>
-                  <td className="py-2.5 px-3 text-emerald-300 font-semibold">{entry.matchCount}</td>
+                  <td className="py-2.5 px-3">
+                    <div className="text-emerald-300 font-semibold">{entry.matchCount} found</div>
+                    {savedCount > 0 ? (
+                      <Link href={`/wallets?v=1&runId=${encodeURIComponent(entry.id)}`} className="inline-flex items-center gap-1 mt-0.5 text-[11px] font-sans text-sky-400 hover:text-sky-300 underline underline-offset-2">
+                        <span>View {savedCount} wallet{savedCount === 1 ? '' : 's'} saved from this run</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </Link>
+                    ) : (
+                      <span className="block mt-0.5 text-[11px] font-sans text-slate-500">0 wallets saved</span>
+                    )}
+                  </td>
                   <td className="py-2.5 px-3 text-right whitespace-nowrap">
                     <div className="inline-flex items-center justify-end gap-1.5 font-sans">
                       <button type="button" onClick={() => onRerunEntry(entry)} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer">
@@ -176,7 +207,8 @@ export const VanityHistoryTab = ({
                     </div>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>

@@ -1,10 +1,12 @@
 // components/vault/home-dashboard-cards.tsx — Secondary cards for the Home dashboard (Recent Wordlist batches, Last 5 Vanity runs, RPC endpoint health, Security checklist)
 'use client'
 
+import { useMemo } from 'react'
 import Link from 'next/link'
-import { Activity, CheckCircle2, History, Layers, Server, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Activity, ExternalLink, History, Layers, Server, ShieldAlert, ShieldCheck } from 'lucide-react'
 import type { WordlistBatchRunSummary } from '@/components/vault/batch-generator-section'
 import type { VanityRunHistoryEntry } from '@/lib/vanity-presets'
+import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 export interface RpcEndpointHealthItem {
   chain: string
@@ -41,6 +43,23 @@ export const HomeDashboardBottomGrid = ({
   rpcHealth: RpcEndpointHealthItem[]
   securityChecklist: SecurityChecklistState
 }): React.ReactElement => {
+  const wallets = useWalletStore(selectWallets)
+  const trackedAddresses = useWalletStore(selectTrackedAddresses)
+  const savedCountByRunId = useMemo(() => {
+    const map = new Map<string, Set<string>>()
+    const add = (runId: string | undefined, addr: string): void => {
+      if (!runId) return
+      const s = map.get(runId) ?? new Set<string>()
+      s.add(addr.toLowerCase())
+      map.set(runId, s)
+    }
+    for (const w of wallets) { add(w.runId, w.address); add(w.batchId, w.address) }
+    for (const t of trackedAddresses) { add(t.runId, t.address); add(t.batchId, t.address) }
+    const out = new Map<string, number>()
+    for (const [k, s] of map.entries()) out.set(k, s.size)
+    return out
+  }, [wallets, trackedAddresses])
+
   const checklistRows = [
     { key: 'login', label: 'Login on (APP_ACCESS_KEY session gate)', ok: securityChecklist.loginOn, href: '/settings' },
     { key: 'vault', label: 'Vault on (Master password PBKDF2 + AES-GCM)', ok: securityChecklist.vaultOn, href: '/settings' },
@@ -71,12 +90,22 @@ export const HomeDashboardBottomGrid = ({
             <p className="text-xs text-slate-500 font-mono">No stored Wordlist batches yet.</p>
           ) : (
             <div className="space-y-1.5">
-              {wordlistRuns.slice(0, 3).map((run) => (
-                <div key={run.id} className="flex items-center justify-between gap-2 px-3 py-1.5 rounded bg-slate-950 border border-slate-800/80 text-xs font-mono tabular-nums">
-                  <span className="text-slate-200 truncate">{run.labelPrefix} ({run.runMode})</span>
-                  <span className="text-sky-300 shrink-0">{run.valid.toLocaleString()} valid / {run.generated.toLocaleString()} tries · {(run.elapsedMs / 1000).toFixed(1)}s</span>
-                </div>
-              ))}
+              {wordlistRuns.slice(0, 3).map((run) => {
+                const savedCount = savedCountByRunId.get(run.id) ?? 0
+                return (
+                  <div key={run.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded bg-slate-950 border border-slate-800/80 text-xs font-mono tabular-nums">
+                    <span className="text-slate-200 truncate">{run.labelPrefix} ({run.runMode}) · {run.valid.toLocaleString()} valid</span>
+                    {savedCount > 0 ? (
+                      <Link href={`/wallets?v=1&runId=${encodeURIComponent(run.id)}`} className="inline-flex items-center gap-1 font-sans text-sky-400 hover:text-sky-300 underline underline-offset-2 shrink-0">
+                        <span>View {savedCount} wallet{savedCount === 1 ? '' : 's'} saved from this run</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </Link>
+                    ) : (
+                      <span className="font-sans text-slate-500 shrink-0">0 wallets saved</span>
+                    )}
+                  </div>
+                )
+              })}
               {wordlistBatches.slice(0, 4).map((b) => (
                 <div key={b.tag} className="flex items-center justify-between gap-2 px-3 py-1.5 rounded bg-slate-950/70 border border-slate-800/60 text-xs font-mono tabular-nums">
                   <span className="text-slate-300 truncate">Saved Batch: <strong className="text-slate-100">{b.tag}</strong></span>
@@ -96,14 +125,22 @@ export const HomeDashboardBottomGrid = ({
             <p className="text-xs text-slate-500 font-mono">No stored Vanity runs yet.</p>
           ) : (
             <div className="space-y-1.5">
-              {vanityRuns.slice(0, 5).map((vr) => (
-                <div key={vr.id} className="flex items-center justify-between gap-2 px-3 py-1.5 rounded bg-slate-950 border border-slate-800/80 text-xs font-mono tabular-nums">
-                  <span className="text-violet-300 truncate max-w-[190px]" title={vr.patternSummary}>{vr.patternSummary || 'Pattern run'}</span>
-                  <span className="text-slate-300 shrink-0">
-                    {vr.matchCount} match{vr.matchCount === 1 ? '' : 'es'} · {vr.attempts.toLocaleString()} tries · {new Date(vr.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                  </span>
-                </div>
-              ))}
+              {vanityRuns.slice(0, 5).map((vr) => {
+                const savedCount = savedCountByRunId.get(vr.id) ?? 0
+                return (
+                  <div key={vr.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded bg-slate-950 border border-slate-800/80 text-xs font-mono tabular-nums">
+                    <span className="text-violet-300 truncate max-w-[180px]" title={vr.patternSummary}>{vr.patternSummary || 'Pattern run'} ({vr.matchCount})</span>
+                    {savedCount > 0 ? (
+                      <Link href={`/wallets?v=1&runId=${encodeURIComponent(vr.id)}`} className="inline-flex items-center gap-1 font-sans text-sky-400 hover:text-sky-300 underline underline-offset-2 shrink-0">
+                        <span>View {savedCount} wallet{savedCount === 1 ? '' : 's'} saved from this run</span>
+                        <ExternalLink className="w-2.5 h-2.5" />
+                      </Link>
+                    ) : (
+                      <span className="font-sans text-slate-500 shrink-0">0 wallets saved</span>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>

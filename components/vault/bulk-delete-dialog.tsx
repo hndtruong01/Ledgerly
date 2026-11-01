@@ -1,8 +1,9 @@
-// components/vault/bulk-delete-dialog.tsx — Confirmation modal and 10-second Undo toast for bulk wallet deletion
+// components/vault/bulk-delete-dialog.tsx — Confirmation modal with 500-chunk progress bar, Resume Delete button, and 10-second Undo toast
 'use client'
 
 import { useEffect, useState } from 'react'
-import { AlertTriangle, RotateCcw, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Play, RotateCcw, Trash2, X } from 'lucide-react'
+import type { BulkDeleteProgress } from '@/lib/bulk-delete-client'
 
 export interface BulkDeleteDialogProps {
   open: boolean
@@ -10,8 +11,11 @@ export interface BulkDeleteDialogProps {
   seedCount: number
   keyCount: number
   fundedCount: number
+  progress?: BulkDeleteProgress | null
+  isDeleting?: boolean
   onCancel: () => void
   onConfirm: () => void
+  onResume?: () => void
 }
 
 export const BulkDeleteDialog = ({
@@ -20,8 +24,11 @@ export const BulkDeleteDialog = ({
   seedCount,
   keyCount,
   fundedCount,
+  progress = null,
+  isDeleting = false,
   onCancel,
   onConfirm,
+  onResume,
 }: BulkDeleteDialogProps): React.ReactElement | null => {
   const [confirmText, setConfirmText] = useState<string>('')
 
@@ -29,11 +36,13 @@ export const BulkDeleteDialog = ({
     if (open) setConfirmText('')
   }, [open])
 
-  if (!open || totalCount === 0) return null
+  if (!open || (totalCount === 0 && !progress)) return null
 
   const secretCount = seedCount + keyCount
   const requiresTypingDelete = totalCount > 20 || secretCount > 0 || fundedCount > 0
   const canConfirm = !requiresTypingDelete || confirmText.trim() === 'DELETE'
+  const pct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.deleted / progress.total) * 100)) : 0
+  const canResume = Boolean(progress?.failed && progress.remainingRowKeys.length > 0 && onResume && !isDeleting)
 
   return (
     <div
@@ -50,18 +59,19 @@ export const BulkDeleteDialog = ({
             </div>
             <div>
               <h3 id="bulk-delete-dialog-title" className="text-sm font-semibold text-slate-100">
-                Delete {totalCount} Selected Wallet{totalCount === 1 ? '' : 's'}?
+                Delete {totalCount.toLocaleString()} Selected Wallet{totalCount === 1 ? '' : 's'}?
               </h3>
               <p className="text-xs text-slate-400">
-                Removes records locally and from MongoDB via /api/addresses
+                Sequential 500-record chunks committed locally and to MongoDB
               </p>
             </div>
           </div>
           <button
             type="button"
+            disabled={isDeleting}
             onClick={onCancel}
             aria-label="Close delete confirmation"
-            className="p-1 text-slate-400 hover:text-slate-200 rounded cursor-pointer"
+            className="p-1 text-slate-400 hover:text-slate-200 disabled:opacity-40 rounded cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -70,23 +80,47 @@ export const BulkDeleteDialog = ({
         <div className="rounded-md border border-slate-800 bg-slate-900/70 p-3 space-y-2 text-xs font-mono tabular-nums">
           <div className="flex items-center justify-between">
             <span className="text-slate-400">Selected wallets / addresses:</span>
-            <strong className="text-slate-100">{totalCount}</strong>
+            <strong className="text-slate-100">{totalCount.toLocaleString()}</strong>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-slate-400">Hold a seed or private key:</span>
             <strong className={secretCount > 0 ? 'text-amber-300' : 'text-slate-300'}>
-              {secretCount} ({seedCount} Seed, {keyCount} Key)
+              {secretCount.toLocaleString()} ({seedCount} Seed, {keyCount} Key)
             </strong>
           </div>
           <div className="flex items-center justify-between">
             <span className="text-slate-400">Funded (positive balance):</span>
             <strong className={fundedCount > 0 ? 'text-emerald-300' : 'text-slate-300'}>
-              {fundedCount}
+              {fundedCount.toLocaleString()}
             </strong>
           </div>
         </div>
 
-        {requiresTypingDelete && (
+        {progress && (
+          <div className="rounded-md border border-slate-800 bg-slate-900/90 p-3 space-y-2 text-xs font-mono">
+            <div className="flex items-center justify-between">
+              <span className="text-slate-200 font-semibold">
+                Deleted {progress.deleted.toLocaleString()} / {progress.total.toLocaleString()}
+              </span>
+              <span className="text-slate-400">
+                Chunk {progress.chunkIndex}/{progress.totalChunks} ({pct}%)
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-full bg-slate-950 border border-slate-800 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-150 ${progress.failed ? 'bg-amber-400' : 'bg-rose-500'}`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            {progress.failed && (
+              <p className="text-[11px] text-amber-300 font-sans">
+                {progress.error ?? 'Deletion paused on chunk error.'} Already-deleted chunks are committed. Click Resume delete to continue remaining {progress.remainingRowKeys.length.toLocaleString()} record(s).
+              </p>
+            )}
+          </div>
+        )}
+
+        {requiresTypingDelete && !progress && (
           <div className="space-y-1.5">
             <label htmlFor="bulk-delete-confirm-input" className="block text-xs text-rose-300">
               {totalCount > 20
@@ -99,6 +133,7 @@ export const BulkDeleteDialog = ({
             <input
               id="bulk-delete-confirm-input"
               type="text"
+              disabled={isDeleting}
               value={confirmText}
               onChange={(e) => setConfirmText(e.target.value)}
               placeholder="Type DELETE"
@@ -109,26 +144,38 @@ export const BulkDeleteDialog = ({
         )}
 
         <p className="text-[11px] text-slate-400">
-          A 10-second <strong className="text-slate-200">Undo</strong> toast will appear after deletion to restore removed records if needed.
+          A 10-second <strong className="text-slate-200">Undo</strong> toast will appear after deletion to restore only the records deleted in this run.
         </p>
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
           <button
             type="button"
+            disabled={isDeleting}
             onClick={onCancel}
-            className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer"
+            className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
           >
             Cancel
           </button>
-          <button
-            type="button"
-            disabled={!canConfirm}
-            onClick={onConfirm}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>Delete {totalCount} selected</span>
-          </button>
+          {canResume ? (
+            <button
+              type="button"
+              onClick={onResume}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-md cursor-pointer"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>Resume delete ({progress?.remainingRowKeys.length.toLocaleString()} left)</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!canConfirm || isDeleting}
+              onClick={onConfirm}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{isDeleting ? 'Deleting chunks…' : `Delete ${totalCount.toLocaleString()} selected`}</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -152,7 +199,7 @@ export const BulkDeleteUndoToast = ({
     className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-lg border border-amber-500/50 bg-slate-950 px-4 py-3 text-xs text-slate-100 shadow-2xl"
   >
     <span className="font-mono tabular-nums">
-      Deleted <strong className="text-rose-300">{deletedCount}</strong> wallet{deletedCount === 1 ? '' : 's'} ({secondsLeft}s)
+      Deleted <strong className="text-rose-300">{deletedCount.toLocaleString()}</strong> wallet{deletedCount === 1 ? '' : 's'} ({secondsLeft}s)
     </span>
     <button
       type="button"

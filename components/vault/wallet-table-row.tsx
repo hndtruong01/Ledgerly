@@ -33,11 +33,12 @@ interface WalletTableRowProps {
   onCheckAllChains: (row: UnifiedWalletRow) => void
   onDeleteRow: (row: UnifiedWalletRow) => void
   onCopyAddressNotice: (row: UnifiedWalletRow) => void
+  onOpenDetail?: (row: UnifiedWalletRow) => void
 }
 
 export const WalletTableRow = ({
   row, balance, chainBalancesMap, evmChains, selected, isRevealed, revealedSecret, isWatchlistFull = false,
-  onToggleSelect, onToggleReveal, onHideReveal, onDeriveNextAddress, onSaveLabel, onSaveTags, onToggleTrack, onCheckRow, onCheckAllChains, onDeleteRow, onCopyAddressNotice,
+  onToggleSelect, onToggleReveal, onHideReveal, onDeriveNextAddress, onSaveLabel, onSaveTags, onToggleTrack, onCheckRow, onCheckAllChains, onDeleteRow, onCopyAddressNotice, onOpenDetail,
 }: WalletTableRowProps): React.ReactElement => {
   const [copied, setCopied] = useState<boolean>(false)
   const [copyNotice, setCopyNotice] = useState<boolean>(false)
@@ -133,7 +134,7 @@ export const WalletTableRow = ({
           ) : (
             <div className="flex flex-col gap-0.5 min-w-0">
               <div className="flex items-center gap-1 flex-wrap min-w-0">
-                <span className="text-xs font-semibold text-slate-100 truncate max-w-[130px] sm:max-w-[155px]" title={row.label}>{row.label}</span>
+                <button type="button" onClick={() => onOpenDetail?.(row)} className="text-xs font-semibold text-slate-100 hover:text-sky-300 truncate max-w-[130px] sm:max-w-[155px] text-left cursor-pointer" title={`View details for ${row.label}`}>{row.label}</button>
                 {row.isTracked && <span title="Tracked in Watchlist"><BookmarkCheck className="w-3 h-3 text-emerald-400 shrink-0" /></span>}
                 {isFunded && <span className="px-1 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
                 {tonSchemeBadge && <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 shrink-0">{tonSchemeBadge}</span>}
@@ -158,8 +159,8 @@ export const WalletTableRow = ({
         <td className="hidden md:table-cell py-2.5 px-2.5 min-w-[125px] max-w-[185px] font-mono text-xs text-sky-400 tabular-nums align-middle" title={row.address}>
           <div className="flex flex-col gap-0.5 max-w-full min-w-0">
             <div className="inline-flex items-center gap-1.5 max-w-full min-w-0">
-              <span className="hidden xl:inline truncate">{row.address}</span>
-              <span className="xl:hidden truncate">{row.address.slice(0, 8)}…{row.address.slice(-6)}</span>
+              <button type="button" onClick={() => onOpenDetail?.(row)} className="hidden xl:inline truncate hover:underline text-left cursor-pointer">{row.address}</button>
+              <button type="button" onClick={() => onOpenDetail?.(row)} className="xl:hidden truncate hover:underline text-left cursor-pointer">{row.address.slice(0, 8)}…{row.address.slice(-6)}</button>
               <a href={explorerUrl} target="_blank" rel="noopener noreferrer" title={`Open ${row.address} in ${entry.name} explorer`} className="text-slate-400 hover:text-sky-300 shrink-0"><ExternalLink className="w-3 h-3" /></a>
             </div>
             {copyNotice && (

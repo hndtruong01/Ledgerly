@@ -27,7 +27,7 @@ const createEmptySnapshot = (): SoftDeletedWalletBatch => ({
   wallets: [],
   trackedAddresses: [],
   encryptedSecrets: {},
-  unlockedSecrets: {},
+  ramSecrets: {},
 })
 
 const appendSnapshot = (
@@ -37,7 +37,7 @@ const appendSnapshot = (
   wallets: [...target.wallets, ...part.wallets],
   trackedAddresses: [...target.trackedAddresses, ...part.trackedAddresses],
   encryptedSecrets: { ...target.encryptedSecrets, ...part.encryptedSecrets },
-  unlockedSecrets: { ...target.unlockedSecrets, ...part.unlockedSecrets },
+  ramSecrets: { ...target.ramSecrets, ...part.ramSecrets },
 })
 
 export const deleteRemoteAddressesChunk = async (

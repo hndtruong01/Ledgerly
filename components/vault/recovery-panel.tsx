@@ -116,8 +116,9 @@ export const RecoveryPanel = (): React.ReactElement => {
   }
 
   const handleStartSearch = (): void => {
-    const cleanAddr = targetAddress.trim().toLowerCase()
-    if (!cleanAddr || !cleanAddr.startsWith('0x') || cleanAddr.length !== 42) return setErrorMessage('Enter a valid 42-character 0x Ethereum target address.')
+    const trimmedTarget = targetAddress.trim()
+    const cleanAddr = (trimmedTarget.startsWith('0x') || trimmedTarget.startsWith('0X') ? `0x${trimmedTarget.slice(2)}` : `0x${trimmedTarget}`).toLowerCase()
+    if (!/^0x[0-9a-f]{40}$/.test(cleanAddr)) return setErrorMessage('Enter a valid 40-hex-character (0–9, a–f) Ethereum target address.')
     if (metrics.invalidCells.length > 0) return setErrorMessage(`Fix ${metrics.invalidCells.length} word(s) not in the BIP-39 wordlist before starting.`)
     if (mode === 'word-pool') {
       if (!metrics.isPoolCountValid) return setErrorMessage(`Word pool mode requires 12 to 16 known words (currently ${metrics.poolWordCount}).`)
@@ -155,8 +156,9 @@ export const RecoveryPanel = (): React.ReactElement => {
     workerRef.current.postMessage({ type: isPaused ? 'resume' : 'pause' }); setIsPaused((prev) => !prev)
   }
 
+  const targetHasInvalidHex = targetAddress.trim().length > 0 && !/^(0x)?[0-9a-fA-F]*$/.test(targetAddress.trim())
   const percent = progressData && progressData.total > 0 ? Math.min(100, (progressData.tested / progressData.total) * 100) : 0
-  const isStartDisabled = isBenchmarking || metrics.exceedsMissingCap || metrics.exceedsCombinationsCap || (mode === 'word-pool' && !metrics.isPoolCountValid)
+  const isStartDisabled = isBenchmarking || targetHasInvalidHex || metrics.exceedsMissingCap || metrics.exceedsCombinationsCap || (mode === 'word-pool' && !metrics.isPoolCountValid)
 
   return (
     <div className="space-y-6">

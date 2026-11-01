@@ -120,34 +120,43 @@ export const compileVanityConfig = (params: {
 
     if (mode === 'char-count') {
       const comparator: VanityCharCountComparator = pat.charCountComparator === 'exact' ? 'exact' : 'at-least'
-      const targets = parseCharCountSpec(pat.prefix, pat.charCounts, caseSensitive)
-      const val = validateCharCountTargets(targets, comparator, caseSensitive)
+      const rawTargets = Array.isArray(pat.charCounts) && pat.charCounts.length > 0
+        ? pat.charCounts
+        : parseCharCountSpec(pat.prefix, undefined, caseSensitive)
+      const val = validateCharCountTargets(rawTargets, comparator, caseSensitive)
       if (!val.valid) {
         return {
-          valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
-          maxHexChars, exceedsWarningThreshold: false, error: `Pattern #${i + 1}: ${val.error ?? 'Invalid character count rule.'}`,
+          valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0,
+          maxHexChars: 0, exceedsWarningThreshold: false, error: `Pattern #${i + 1}: ${val.error ?? 'Invalid character count rule.'}`,
         }
       }
       if (val.warning) nearImpossibleWarnings.push(`Pattern #${i + 1}: ${val.warning}`)
       if (val.effectiveHexChars > maxHexChars) maxHexChars = val.effectiveHexChars
-      const specText = targets.map((t) => `${comparator === 'exact' ? '=' : '≥'}${t.count}×'${t.char}'`).join(' & ')
+      const specText = rawTargets.map((t) => `${comparator === 'exact' ? '=' : '≥'}${t.count}×'${t.char}'`).join(' & ')
       compiled.push({
         id: pat.id || `pat-${i}`, mode, label: `Char count (${specText})`, ...(customLabel ? { customLabel } : {}),
-        cleanPrefix: serializeCharCountSpec(targets), cleanSuffix: '', length: val.totalRequestedPositions,
-        freeChars: false, caseSensitive, alphaCount: targets.reduce((acc, t) => acc + (/[a-fA-F]/.test(t.char) ? t.count : 0), 0),
+        cleanPrefix: serializeCharCountSpec(rawTargets), cleanSuffix: '', length: val.totalRequestedPositions,
+        freeChars: false, caseSensitive, alphaCount: rawTargets.reduce((acc, t) => acc + (/[a-fA-F]/.test(t.char) ? t.count : 0), 0),
         effectiveHexChars: val.effectiveHexChars, probability: val.probability, oddsOneIn: val.oddsOneIn,
-        charCounts: targets, charCountComparator: comparator, warning: val.warning,
+        charCounts: rawTargets, charCountComparator: comparator, warning: val.warning,
       })
       continue
     }
 
     if (mode === 'palindrome-anywhere') {
+      const rawPin = stripHexKeepCase(pat.prefix || '')
+      if (rawPin && !/^[0-9a-fA-F]+$/.test(rawPin)) {
+        return {
+          valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0,
+          maxHexChars: 0, exceedsWarningThreshold: false, error: `Pattern #${i + 1} (Palindrome) contains invalid character(s) outside 0–9, a–f.`,
+        }
+      }
       const lengthMode: VanityPalindromeLengthMode = pat.palindromeLengthMode === 'min' ? 'min' : 'exact'
       const pVal = validatePalindromeOddLength(pat.length ?? DEFAULT_PALINDROME_ODD_LENGTH)
       if (!pVal.valid) {
         return {
-          valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
-          maxHexChars, exceedsWarningThreshold: false, error: `Pattern #${i + 1}: ${pVal.error ?? 'Invalid palindrome length.'}`,
+          valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0,
+          maxHexChars: 0, exceedsWarningThreshold: false, error: `Pattern #${i + 1}: ${pVal.error ?? 'Invalid palindrome length.'}`,
         }
       }
       if (pVal.warning) nearImpossibleWarnings.push(`Pattern #${i + 1}: ${pVal.warning}`)
@@ -171,8 +180,8 @@ export const compileVanityConfig = (params: {
     const rawS = stripHexKeepCase(pat.suffix)
     if (!/^[0-9a-fA-F]*$/.test(rawP) || !/^[0-9a-fA-F]*$/.test(rawS)) {
       return {
-        valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
-        maxHexChars, exceedsWarningThreshold: false, error: `Pattern #${i + 1} may only contain hex characters (0-9, a-f).`,
+        valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0,
+        maxHexChars: 0, exceedsWarningThreshold: false, error: `Pattern #${i + 1} may only contain hex characters (0-9, a-f). Odds calculation halted.`,
       }
     }
     const p = caseSensitive ? rawP : rawP.toLowerCase()
@@ -242,7 +251,7 @@ export const compileVanityConfig = (params: {
   }
   if (compiled.length === 0) {
     return {
-      valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
+      valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0,
       maxHexChars: 0, exceedsWarningThreshold: false, error: 'Configure at least 1 valid pattern.',
     }
   }

@@ -1,7 +1,7 @@
-// components/vault/vanity-char-count-row.tsx — Editor for Vanity "Character count" mode with At-least/Exact toggle, multinomial probability, and ETA readout
+// components/vault/vanity-char-count-row.tsx — Editor for Vanity "Character count" mode with immediate 0-9a-f validation, At-least/Exact toggle, multinomial probability, and ETA
 'use client'
 
-import { AlertTriangle, Plus, X } from 'lucide-react'
+import { AlertTriangle, Ban, Plus, X } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import {
   formatDurationEta,
@@ -30,18 +30,22 @@ export const VanityCharCountRow = ({
 }: VanityCharCountRowProps): React.ReactElement => {
   const caseSensitive = Boolean(pattern.caseSensitive)
   const comparator: VanityCharCountComparator = pattern.charCountComparator === 'exact' ? 'exact' : 'at-least'
-  const parsed = parseCharCountSpec(pattern.prefix, pattern.charCounts, caseSensitive)
-  const targets: VanityCharCountTarget[] = parsed.length > 0 ? parsed : [{ char: 'a', count: 5 }]
+  const targets: VanityCharCountTarget[] =
+    Array.isArray(pattern.charCounts) && pattern.charCounts.length > 0
+      ? pattern.charCounts
+      : parseCharCountSpec(pattern.prefix, undefined, caseSensitive).length > 0
+        ? parseCharCountSpec(pattern.prefix, undefined, caseSensitive)
+        : [{ char: 'a', count: 5 }]
+
   const validation = validateCharCountTargets(targets, comparator, caseSensitive)
-  const meanSeconds = validation.oddsOneIn / Math.max(1, effectiveSpeed)
+  const meanSeconds = validation.valid ? validation.oddsOneIn / Math.max(1, effectiveSpeed) : 0
 
   const applyTargets = (nextTargets: VanityCharCountTarget[], nextComparator: VanityCharCountComparator = comparator): void => {
-    const clean = nextTargets.filter((t) => /^[0-9a-fA-F]$/.test(t.char) && t.count >= 1 && t.count <= 40)
     onChange({
       ...pattern,
       mode: 'char-count',
-      prefix: serializeCharCountSpec(clean),
-      charCounts: clean,
+      prefix: serializeCharCountSpec(nextTargets),
+      charCounts: nextTargets,
       charCountComparator: nextComparator,
     })
   }
@@ -49,10 +53,10 @@ export const VanityCharCountRow = ({
   const handleUpdateTarget = (idx: number, patch: Partial<VanityCharCountTarget>): void => {
     const next = targets.map((t, i) => {
       if (i !== idx) return t
-      const rawChar = patch.char !== undefined ? patch.char : t.char
-      const cleanChar = (caseSensitive ? rawChar : rawChar.toLowerCase()).replace(/[^0-9a-fA-F]/g, '').slice(0, 1) || t.char
+      const rawChar = patch.char !== undefined ? patch.char.slice(0, 1) : t.char
+      const nextChar = caseSensitive ? rawChar : rawChar.toLowerCase()
       const cleanCount = patch.count !== undefined ? Math.max(1, Math.min(40, Math.floor(patch.count))) : t.count
-      return { char: cleanChar, count: cleanCount }
+      return { char: nextChar, count: cleanCount }
     })
     applyTargets(next)
   }
@@ -72,47 +76,55 @@ export const VanityCharCountRow = ({
     <div className="w-full space-y-2 rounded-md border border-slate-800/90 bg-slate-950/90 p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          {targets.map((target, idx) => (
-            <div key={`${target.char}-${idx}`} className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs">
-              <span className="text-[11px] text-slate-400">{comparator === 'exact' ? '=' : '≥'}</span>
-              <NumberStepperInput
-                ariaLabel={`Target count for hex ${target.char}`}
-                min={1}
-                max={40}
-                step={1}
-                disabled={disabled}
-                value={target.count}
-                onChange={(val) => handleUpdateTarget(idx, { count: val })}
-                compact
-                className="w-20"
-              />
-              <span className="text-[11px] text-slate-400">of</span>
-              <select
-                disabled={disabled}
-                aria-label={`Hex character ${idx + 1}`}
-                value={target.char.toLowerCase()}
-                onChange={(e) => handleUpdateTarget(idx, { char: e.target.value })}
-                className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-xs font-semibold text-sky-300"
+          {targets.map((target, idx) => {
+            const isCharValid = /^[0-9a-fA-F]$/.test(target.char)
+            return (
+              <div
+                key={`target-${idx}`}
+                className={`inline-flex items-center gap-1 rounded border bg-slate-900 px-2 py-1 text-xs ${
+                  isCharValid ? 'border-slate-700' : 'border-rose-500'
+                }`}
               >
-                {HEX_CHARS.map((ch) => (
-                  <option key={ch} value={ch}>
-                    &apos;{caseSensitive ? ch : ch}&apos;
-                  </option>
-                ))}
-              </select>
-              {targets.length > 1 && (
-                <button
-                  type="button"
+                <span className="text-[11px] text-slate-400">{comparator === 'exact' ? '=' : '≥'}</span>
+                <NumberStepperInput
+                  ariaLabel={`Target count for hex ${target.char || idx + 1}`}
+                  min={1}
+                  max={40}
+                  step={1}
                   disabled={disabled}
-                  onClick={() => handleRemoveTarget(idx)}
-                  aria-label={`Remove character target ${target.char}`}
-                  className="p-0.5 text-slate-400 hover:text-rose-400 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          ))}
+                  value={target.count}
+                  onChange={(val) => handleUpdateTarget(idx, { count: val })}
+                  compact
+                  className="w-20"
+                />
+                <span className="text-[11px] text-slate-400">of</span>
+                <input
+                  type="text"
+                  maxLength={1}
+                  disabled={disabled}
+                  aria-label={`Hex character ${idx + 1}`}
+                  aria-invalid={!isCharValid}
+                  value={target.char}
+                  onChange={(e) => handleUpdateTarget(idx, { char: e.target.value })}
+                  placeholder="a"
+                  className={`w-8 text-center rounded border bg-slate-950 px-1 py-0.5 font-mono text-xs font-semibold ${
+                    isCharValid ? 'border-slate-700 text-sky-300' : 'border-rose-500 text-rose-300'
+                  }`}
+                />
+                {targets.length > 1 && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => handleRemoveTarget(idx)}
+                    aria-label={`Remove character target ${target.char}`}
+                    className="p-0.5 text-slate-400 hover:text-rose-400 cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+            )
+          })}
           {targets.length < 16 && (
             <button
               type="button"
@@ -176,8 +188,8 @@ export const VanityCharCountRow = ({
       </div>
 
       {!validation.valid && validation.error && (
-        <div className="flex items-center gap-1.5 text-[11px] text-rose-400">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+        <div role="alert" className="flex items-center gap-1.5 text-[11px] font-mono text-rose-400">
+          <Ban className="w-3.5 h-3.5 shrink-0" />
           <span>{validation.error}</span>
         </div>
       )}

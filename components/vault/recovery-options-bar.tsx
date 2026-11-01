@@ -1,13 +1,14 @@
 // components/vault/recovery-options-bar.tsx — Recovery search modes, Load sample dropdown, saved wallet target picker, multi-path presets, index range, and passphrase
 'use client'
 
-import { useState } from 'react'
-import { AlertTriangle, CheckSquare, Eye, EyeOff, FlaskConical, KeyRound, Square, Wallet as WalletIcon } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { AlertTriangle, Ban, CheckSquare, Eye, EyeOff, FlaskConical, KeyRound, Square, Wallet as WalletIcon } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { DERIVATION_PATH_PRESETS, type DerivationPresetId } from '@/lib/derive'
 import type { RecoverySearchMode } from '@/lib/recovery-helpers'
 import { PUBLIC_TEST_VECTOR_BADGE_TEXT, RECOVERY_SAMPLE_FIXTURES, type RecoverySampleId } from '@/lib/recovery-samples'
+import { validateStrictHexInput } from '@/lib/vanity-hex-words'
 
 interface RecoveryOptionsBarProps {
   wordCount: 12 | 24; onChangeWordCount: (count: 12 | 24) => void
@@ -30,6 +31,10 @@ export const RecoveryOptionsBar = ({
 }: RecoveryOptionsBarProps): React.ReactElement => {
   const [showPassphrase, setShowPassphrase] = useState<boolean>(false)
   const maxIdx = mode === 'word-pool' ? 5 : 20
+  const targetValidation = useMemo(
+    () => validateStrictHexInput(targetAddress, { allow0xPrefix: true, requireExactLength: 40, fieldName: 'Target EVM address' }),
+    [targetAddress]
+  )
 
   const togglePreset = (id: DerivationPresetId): void => {
     if (selectedPresetIds.includes(id)) {
@@ -76,11 +81,20 @@ export const RecoveryOptionsBar = ({
 
       <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
         <div className="md:col-span-5 space-y-1.5">
-          <label className="block text-xs font-medium text-slate-300">Expected Target EVM Address (Address-Match Only)</label>
+          <label className="block text-xs font-medium text-slate-300">Expected Target EVM Address (0–9, a–f only)</label>
           <input
             type="text" disabled={disabled} value={targetAddress} onChange={(e) => onChangeTargetAddress(e.target.value)} placeholder="0x..."
-            className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+            aria-invalid={!targetValidation.empty && !targetValidation.valid}
+            className={`w-full px-3 py-2 text-xs font-mono bg-slate-950 border rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none ${
+              !targetValidation.empty && !targetValidation.valid ? 'border-rose-500 focus:border-rose-400' : 'border-slate-800 focus:border-sky-500'
+            }`}
           />
+          {!targetValidation.empty && !targetValidation.valid && targetValidation.error && (
+            <p role="alert" className="flex items-center gap-1 text-[11px] text-rose-400 font-mono">
+              <Ban className="w-3 h-3 shrink-0" />
+              <span>{targetValidation.error}</span>
+            </p>
+          )}
         </div>
 
         <div className="md:col-span-4 space-y-1.5">

@@ -8,7 +8,8 @@ import { WalletAnalyticsHeatmapCard } from '@/components/vault/wallet-analytics-
 import { WalletAnalyticsIntersectionCard } from '@/components/vault/wallet-analytics-intersection-card'
 import { WalletAnalyticsSummaryCards } from '@/components/vault/wallet-analytics-summary-cards'
 import { WalletAnalyticsTraitsCard } from '@/components/vault/wallet-analytics-traits-card'
-import { buildUnifiedRows, persistedSnapshotToRowBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
+import { buildUnifiedRows, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
+import { WalletDetailDrawer } from '@/components/vault/wallet-detail-drawer'
 import { getCachedWalletBalance } from '@/lib/rpc'
 import {
   analyzeWalletCohort, type AnalyzableWalletInput, type AnalyticsChainFilter,
@@ -29,6 +30,7 @@ export const WalletAnalyticsPanel = ({
   const wallets = useWalletStore(selectWallets)
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
   const batches = useWalletStore(selectBatches)
+  const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
 
   const [scopeMode, setScopeMode] = useState<AnalyticsScopeMode>(() =>
     externalGroupFilter && externalGroupFilter !== WALLET_GROUP_ALL ? 'batch' : 'all'
@@ -40,17 +42,24 @@ export const WalletAnalyticsPanel = ({
   const [activeTraitKind, setActiveTraitKind] = useState<TraitKind | null>(null)
   const [activePositionalSlot, setActivePositionalSlot] = useState<{ pos: number; char: string } | null>(null)
   const [searchQuery, setSearchQuery] = useState<string>('')
+  const [detailRow, setDetailRow] = useState<UnifiedWalletRow | null>(null)
 
   useEffect(() => {
     setSelectedBatchFilter(externalGroupFilter || WALLET_GROUP_ALL)
-    if (externalGroupFilter && externalGroupFilter !== WALLET_GROUP_ALL) {
-      setScopeMode('batch')
-    } else if (scopeMode === 'batch') {
-      setScopeMode('all')
-    }
+    if (externalGroupFilter && externalGroupFilter !== WALLET_GROUP_ALL) setScopeMode('batch')
+    else if (scopeMode === 'batch') setScopeMode('all')
   }, [externalGroupFilter, scopeMode])
 
   const allRows = useMemo(() => buildUnifiedRows(wallets, trackedAddresses), [wallets, trackedAddresses])
+  const rowByIdMap = useMemo(() => {
+    const map = new Map<string, UnifiedWalletRow>()
+    for (const r of allRows) {
+      if (r.walletId) map.set(r.walletId, r)
+      if (r.trackedId) map.set(r.trackedId, r)
+    }
+    return map
+  }, [allRows])
+
   const resolvedBalances = useMemo(() => {
     const next: Record<string, RowBalanceState> = {}
     for (const r of allRows) {
@@ -69,16 +78,14 @@ export const WalletAnalyticsPanel = ({
     return next
   }, [allRows])
 
-  const groupSummaries = useMemo(
-    () => buildWalletGroupSummaries(allRows, batches, resolvedBalances),
-    [allRows, batches, resolvedBalances]
-  )
-
+  const groupSummaries = useMemo(() => buildWalletGroupSummaries(allRows, batches, resolvedBalances), [allRows, batches, resolvedBalances])
   const activeGroupKey = scopeMode === 'batch' ? selectedBatchFilter : externalGroupFilter
   const activeGroupSummary = useMemo(
     () => groupSummaries.find((g) => g.key === activeGroupKey || g.name === activeGroupKey) ?? groupSummaries[0] ?? null,
     [groupSummaries, activeGroupKey]
   )
+
+  const explicitlyTrackedCount = useMemo(() => trackedAddresses.filter((t) => t.tracked).length, [trackedAddresses])
 
   const allInputs = useMemo<AnalyzableWalletInput[]>(() => [
     ...wallets.map((w): AnalyzableWalletInput => ({
@@ -91,36 +98,23 @@ export const WalletAnalyticsPanel = ({
     })),
   ], [wallets, trackedAddresses])
 
+  const trackedIdSet = useMemo(() => new Set(trackedAddresses.filter((t) => t.tracked).map((t) => t.id)), [trackedAddresses])
+
   const scopedInputs = useMemo<AnalyzableWalletInput[]>(() => {
     const selectedSet = new Set(selectedIds)
     const effectiveGroup = scopeMode === 'batch' ? selectedBatchFilter : externalGroupFilter
     return allInputs.filter((item) => {
-      if (effectiveGroup && effectiveGroup !== WALLET_GROUP_ALL && !matchesWalletGroup(item, effectiveGroup, batches)) {
-        return false
-      }
+      if (effectiveGroup && effectiveGroup !== WALLET_GROUP_ALL && !matchesWalletGroup(item, effectiveGroup, batches)) return false
       if (scopeMode === 'vault' && item.source !== 'vault') return false
-      if (scopeMode === 'watchlist' && item.source !== 'watchlist') return false
+      if (scopeMode === 'watchlist' && (item.source !== 'watchlist' || !trackedIdSet.has(item.id))) return false
       if (scopeMode === 'selected' && selectedSet.size > 0 && !selectedSet.has(item.id)) return false
       if (chainFilter === 'evm' && item.chainFamily !== 'evm') return false
       if (chainFilter === 'non-evm' && item.chainFamily === 'evm') return false
       return true
     })
-  }, [allInputs, scopeMode, selectedBatchFilter, externalGroupFilter, batches, chainFilter, selectedIds])
+  }, [allInputs, scopeMode, selectedBatchFilter, externalGroupFilter, batches, chainFilter, selectedIds, trackedIdSet])
 
   const report = useMemo(() => analyzeWalletCohort(scopedInputs), [scopedInputs])
-
-  const clearDrilldownFilters = (): void => {
-    setActiveTokenStat(null); setActiveTraitKind(null); setActivePositionalSlot(null); setSearchQuery('')
-  }
-
-  const handleToggleSelectId = (id: string): void => {
-    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
-  }
-
-  const handleBatchDropdownChange = (nextKey: string): void => {
-    setSelectedBatchFilter(nextKey)
-    onGroupFilterChange?.(nextKey)
-  }
 
   if (allInputs.length === 0) {
     return (
@@ -136,6 +130,12 @@ export const WalletAnalyticsPanel = ({
 
   return (
     <div className="space-y-4">
+      <WalletDetailDrawer
+        row={detailRow}
+        balancesMap={resolvedBalances}
+        onClose={() => setDetailRow(null)}
+        onToggleTrack={(r) => toggleTrackedAddress({ address: r.address, chain: r.chain, label: r.label, derivationPath: r.derivationPath })}
+      />
       <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5 mr-1">
@@ -144,7 +144,7 @@ export const WalletAnalyticsPanel = ({
           {([
             { id: 'all', label: `All (${allInputs.length})` },
             { id: 'vault', label: `My Vault (${wallets.length})` },
-            { id: 'watchlist', label: `Watchlist (${trackedAddresses.length})` },
+            { id: 'watchlist', label: `Watchlist (${explicitlyTrackedCount})` },
             { id: 'batch', label: 'By Group / Batch' },
             { id: 'selected', label: `Selected (${selectedIds.length})` },
           ] as const).map((tab) => (
@@ -166,7 +166,7 @@ export const WalletAnalyticsPanel = ({
           ))}
           {scopeMode === 'batch' && (
             <select
-              value={selectedBatchFilter} onChange={(e) => handleBatchDropdownChange(e.target.value)}
+              value={selectedBatchFilter} onChange={(e) => { setSelectedBatchFilter(e.target.value); onGroupFilterChange?.(e.target.value) }}
               aria-label="Select group or batch for analytics"
               className="px-2.5 py-1 rounded text-xs font-mono bg-slate-950 border border-slate-700 text-slate-100"
             >
@@ -208,7 +208,7 @@ export const WalletAnalyticsPanel = ({
             {activeTraitKind && <span className="px-2 py-0.5 rounded font-mono bg-amber-500/20 text-amber-200 border border-amber-500/40">Trait: {activeTraitKind}</span>}
             {activePositionalSlot && <span className="px-2 py-0.5 rounded font-mono bg-emerald-500/20 text-emerald-200 border border-emerald-500/40">Slot pos[{activePositionalSlot.pos}] = &apos;{activePositionalSlot.char.toUpperCase()}&apos;</span>}
           </div>
-          <button type="button" onClick={clearDrilldownFilters} className="inline-flex items-center gap-1 text-slate-300 hover:text-white font-mono cursor-pointer">
+          <button type="button" onClick={() => { setActiveTokenStat(null); setActiveTraitKind(null); setActivePositionalSlot(null); setSearchQuery('') }} className="inline-flex items-center gap-1 text-slate-300 hover:text-white font-mono cursor-pointer">
             <X className="w-3.5 h-3.5" /><span>Reset Filter</span>
           </button>
         </div>
@@ -218,9 +218,12 @@ export const WalletAnalyticsPanel = ({
       <WalletAnalyticsTraitsCard report={report} selectedTraitKind={activeTraitKind} onSelectTraitKind={setActiveTraitKind} />
       <WalletAnalyticsHeatmapCard report={report} selectedPositionalSlot={activePositionalSlot} onSelectPositionalSlot={setActivePositionalSlot} onSelectSingleChar={(ch) => setSearchQuery(ch)} />
       <WalletAnalyticsBreakdownTable
-        profiles={report.profiles} selectedIds={selectedIds} onToggleSelectId={handleToggleSelectId} onSelectManyIds={setSelectedIds}
-        onScopeToSelected={() => setScopeMode('selected')} activeTokenStat={activeTokenStat} activeTraitKind={activeTraitKind}
+        profiles={report.profiles} selectedIds={selectedIds}
+        onToggleSelectId={(id) => setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))}
+        onSelectManyIds={setSelectedIds} onScopeToSelected={() => setScopeMode('selected')}
+        activeTokenStat={activeTokenStat} activeTraitKind={activeTraitKind}
         activePositionalSlot={activePositionalSlot} searchQuery={searchQuery} onSearchQueryChange={setSearchQuery}
+        onSelectWallet={(p) => { const found = rowByIdMap.get(p.id); if (found) setDetailRow(found) }}
       />
     </div>
   )

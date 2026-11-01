@@ -22,6 +22,7 @@ export interface SaveWordlistWalletsInput {
   addressType?: BitcoinAddressType
   labelPrefix: string
   batchId: string
+  runId?: string
   isAlreadySaved?: (item: GeneratedWalletResult) => boolean
   getBalanceSnapshot?: (item: GeneratedWalletResult) => PersistedBalanceSnapshot | null
   onBulkProgress?: (progress: BulkSaveProgress) => void
@@ -70,6 +71,7 @@ export const saveWordlistWallets = async (
   }
 
   const cleanPrefix = applySourcePrefixToLabel(input.labelPrefix, input.labelPrefix, 'Wordlist').replace(/[-_\s]+$/, '') || 'Wordlist'
+  const effectiveRunId = input.runId?.trim() || input.batchId
   const bulkItems: BulkWalletSaveItem[] = []
   const savedIndices: number[] = []
   let skipped = 0
@@ -127,6 +129,7 @@ export const saveWordlistWallets = async (
       label: canonicalLabel,
       labelPrefix: cleanPrefix,
       batchId: input.batchId,
+      runId: effectiveRunId,
       index: item.index,
       batchTag: cleanPrefix,
       chain: chainSlug,
@@ -154,6 +157,7 @@ export const saveWordlistWallets = async (
       family: rowFamily,
       address: created.address,
       batchId: input.batchId,
+      runId: effectiveRunId,
       tracked: false,
       type: isKey ? 'key' : 'seed',
       secretType: isKey ? (rowFamily === 'bitcoin' && isValidWif(rawSecret) ? 'wif' : 'key') : 'seed',

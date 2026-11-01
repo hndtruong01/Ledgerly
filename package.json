@@ -33,6 +33,7 @@
     "react-dom": "^19.2.1",
     "tailwind-merge": "^3.3.1",
     "viem": "^2.57.7",
+    "word-list": "^4.1.0",
     "zod": "^4.6.7",
     "zustand": "^5.0.15"
   },

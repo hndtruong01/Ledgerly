@@ -155,7 +155,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
     if (rawSource !== null) { if (rawSource === 'full' || rawSource === 'pool') { st.source = rawSource; applied.push(`source=${rawSource}`) } else ignored.push('source') }
     if (rawSort !== null) { st.sort = rawSort.trim().slice(0, 40); applied.push(`sort=${st.sort}`) }
     for (const bk of ['effects', 'history'] as const) { const b = parseBool(params.get(bk)); if (b !== null) { st[bk] = b; applied.push(`${bk}=${b}`) } else if (params.get(bk) !== null) ignored.push(bk) }
-    if (rawAutosave !== null) { const b = parseBool(rawAutosave); if (b !== null) { if (b && !allowAuto) ignored.push('autosave (requires allowLinkAutostart)'); else { st.autosave = b; applied.push(`autosave=${b}`) } } else ignored.push('autosave') }
+    if (rawAutosave !== null) { const b = parseBool(rawAutosave); if (b === false) { st.autosave = false; applied.push('autosave=false') } else ignored.push('autosave (cannot be enabled via URL)') }
     if (rawAutostart !== null) { const b = parseBool(rawAutostart); if (b !== null) { st.autostart = b; if (b && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else applied.push(`autostart=${b}`) } else ignored.push('autostart') }
     return finish(st)
   }

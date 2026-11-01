@@ -3,6 +3,7 @@
 
 import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import { BarChart3, CheckCircle2, Layers, PlusCircle, RefreshCw, SlidersHorizontal, Trash2, WalletCards, X } from 'lucide-react'
+import { StorageLimitBanner } from '@/components/vault/storage-limit-banner'
 import { parseUrlStateForPage, type ParsedUrlStateResult, useUrlState, type WalletsTabId, type WalletsUrlState } from '@/lib/url-state'
 import { selectBatches, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -80,6 +81,7 @@ export const WalletsTabsShell = (): React.ReactElement => {
 
   return (
     <div className="space-y-5">
+      <StorageLimitBanner />
       {/* Tab Navigation Bar */}
       <div
         role="tablist"

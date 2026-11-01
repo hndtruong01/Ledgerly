@@ -65,7 +65,7 @@ export interface SeenInEntry {
 }
 
 export interface TrackedAddress {
-  id: string; label: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
+  id: string; label: string; batchId?: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
   addressType?: BitcoinAddressType; address: string; type?: 'watch'; runId?: string
   derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
   tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
@@ -164,11 +164,11 @@ export interface WalletStoreState {
   customChains: ChainConfig[]; tokens: Erc20TokenConfig[]
   encryptedSecrets: Record<string, EncryptedSecretRecord>; vaultVerifier: EncryptedSecretRecord | null
   isUnlocked: boolean; syncStatus: SyncStatus; syncError: string | null
-  hasUploadedInitialLocal: boolean; isRemoteCacheFresh?: boolean; lastPostBodyLog: string | null; rpcUrls: ChainRpcMap
+  hasUploadedInitialLocal: boolean; isRemoteCacheFresh: boolean; lastPostBodyLog: string | null; rpcUrls: ChainRpcMap
   setupMasterPassword: (password: string) => Promise<void>
   unlockVault: (password: string) => Promise<boolean>
   lockVault: () => void
-  markRemoteCacheDirty?: () => void
+  markRemoteCacheDirty: () => void
   syncWithMongo: (options?: { force?: boolean }) => Promise<void>
   uploadLocalAddressesOnce: () => Promise<void>
   addWallet: (input: CreateWalletInput) => Promise<Wallet>
@@ -193,7 +193,7 @@ export interface WalletStoreState {
     address: string; chain: string; label: string; derivationPath?: string; derivationIndex?: number; sourceWalletId?: string; runId?: string
   }) => void
   removeTrackedAddress: (id: string) => void
-  untrackWatchlistIds?: (ids: string[]) => Promise<number>
+  untrackWatchlistIds: (ids: readonly string[]) => Promise<number>
   markBackupExported: (batchId?: string) => string
   setWalletVerifiedRestore: (walletId: string, verified: boolean) => void
   addCustomChain: (chain: Omit<ChainConfig, 'isCustom'>) => void

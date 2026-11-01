@@ -71,8 +71,30 @@ export const BatchTargetMatcher = ({
     onChangeSelectedAddresses(selectedSet.has(lower) ? selectedAddresses.filter((a) => a.toLowerCase() !== lower) : [...selectedAddresses, lower])
   }
 
+  const customInputError = useMemo((): string | null => {
+    const trimmed = customInput.trim()
+    if (!trimmed) return null
+    const tokens = trimmed.split(/[\s,;]+/).filter(Boolean)
+    for (const tok of tokens) {
+      const body = tok.startsWith('0x') || tok.startsWith('0X') ? tok.slice(2) : tok
+      const bad = Array.from(new Set(body.split('').filter((c) => !/^[0-9a-fA-F]$/.test(c))))
+      if (bad.length > 0) {
+        return `Rejected non-hex character(s) ${bad.map((c) => `"${c}"`).join(', ')} in "${tok}". Only 0–9 and a–f are allowed.`
+      }
+      if (body.length > 40) {
+        return `Address "${tok}" exceeds 40 hex characters.`
+      }
+    }
+    return null
+  }, [customInput])
+
   const handleAddCustom = (): void => {
-    const tokens = customInput.split(/[\s,;]+/).map((s) => s.trim()).filter((s) => /^0x[a-fA-F0-9]{40}$/.test(s))
+    if (customInputError) return
+    const tokens = customInput
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .map((s) => (s.startsWith('0x') || s.startsWith('0X') ? s : s.length === 40 ? `0x${s}` : s))
+      .filter((s) => /^0x[a-fA-F0-9]{40}$/.test(s))
     if (tokens.length === 0) return
     setCustomAddresses(Array.from(new Set([...customAddresses, ...tokens])))
     onChangeSelectedAddresses(Array.from(new Set([...selectedAddresses.map((a) => a.toLowerCase()), ...tokens.map((t) => t.toLowerCase())])))
@@ -172,7 +194,7 @@ export const BatchTargetMatcher = ({
         )}
 
         <div className="flex flex-wrap gap-2">
-          <input type="text" disabled={disabled} value={customInput} onChange={(e) => setCustomInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustom() } }} placeholder="Add extra 0x... address(es) to watch list (comma or space separated)..." className="flex-1 min-w-[200px] h-8 px-3 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500" />
+          <input type="text" disabled={disabled} value={customInput} onChange={(e) => setCustomInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustom() } }} aria-invalid={Boolean(customInputError)} placeholder="Add extra 0x... address(es) to watch list (0-9, a-f only)..." className={`flex-1 min-w-[200px] h-8 px-3 text-xs font-mono bg-slate-900 border rounded text-slate-100 placeholder:text-slate-600 focus:outline-none ${customInputError ? 'border-rose-500 focus:border-rose-400' : 'border-slate-800 focus:border-sky-500'}`} />
           <PickFromWallets
             value={customInput}
             evmOnly
@@ -184,10 +206,13 @@ export const BatchTargetMatcher = ({
               }
             }}
           />
-          <button type="button" disabled={disabled || !customInput.trim()} onClick={handleAddCustom} className="inline-flex items-center gap-1 px-3 h-8 text-xs font-semibold rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40 cursor-pointer">
+          <button type="button" disabled={disabled || !customInput.trim() || Boolean(customInputError)} onClick={handleAddCustom} className="inline-flex items-center gap-1 px-3 h-8 text-xs font-semibold rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /><span>Add Address</span>
           </button>
         </div>
+        {customInputError && (
+          <p role="alert" className="text-[11px] font-mono text-rose-400">{customInputError}</p>
+        )}
       </div>
     </div>
   )
