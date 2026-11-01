@@ -10,7 +10,7 @@ const LazyVaultList = lazy(() => import('@/components/vault/vault-list').then((m
 const LazyWalletForm = lazy(() => import('@/components/vault/wallet-form').then((m) => ({ default: m.WalletForm })))
 const LazyBatchesTab = lazy(() => import('@/components/vault/wallets-batches-tab').then((m) => ({ default: m.WalletsBatchesTab })))
 const LazyCompatibilityTab = lazy(() => import('@/components/vault/wallets-compatibility-tab').then((m) => ({ default: m.WalletsCompatibilityTab })))
-const LazyAnalyticsTab = lazy(() => import('@/components/vault/wallets-analytics-tab').then((m) => ({ default: m.WalletsAnalyticsTab })))
+const LazyAnalyticsTab = lazy(() => import('@/components/vault/wallet-analytics-panel').then((m) => ({ default: m.WalletAnalyticsPanel })))
 
 export interface WalletActionToast {
   id: string
