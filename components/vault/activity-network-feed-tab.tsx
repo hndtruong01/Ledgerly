@@ -1,15 +1,16 @@
-// components/vault/activity-network-feed-tab.tsx — Activity network feed scanning last N blocks with Select All, 50/page pagination, type filter, batch resolution, and AI Explain modal
+// components/vault/activity-network-feed-tab.tsx — Activity network feed scanning last N blocks with Bitcoin + EVM chain selector, address-centric From/To selection, and AI Explain modal
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Copy, Loader2 } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
+import { ActivityAddressSelectionBar, type SelectedActivityAddressContext } from '@/components/vault/activity-address-selection-bar'
 import { ActivityFeedControls, type AddressTypeFilter, type DirectionFilter } from '@/components/vault/activity-feed-controls'
 import { ActivityTransferRow } from '@/components/vault/activity-transfer-row'
 import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes } from '@/lib/address-type'
 import { fetchNetworkFeedSnapshot, validateActivityBlockDepth, type ActivityBlockDepth, type ActivityTransferItem, type NetworkFeedSnapshot } from '@/lib/activity-rpc'
-import { getEvmRegistryChains } from '@/lib/chains/registry'
+import { getActivityCapableChains } from '@/lib/chains/registry'
 import { getKnownAddressLabel } from '@/lib/known-labels'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import { selectCustomChains, selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
@@ -37,10 +38,13 @@ export const ActivityNetworkFeedTab = ({
   const [snapshot, setSnapshot] = useState<NetworkFeedSnapshot | null>(null), [isLoading, setIsLoading] = useState<boolean>(false)
   const [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false), [isLive, setIsLive] = useState<boolean>(false)
   const [secRemaining, setSecRemaining] = useState<number>(AUTO_STOP_SEC), [explainTarget, setExplainTarget] = useState<AiExplainTarget | null>(null)
-  const [typeTick, setTypeTick] = useState<number>(0), [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set())
+  const [typeTick, setTypeTick] = useState<number>(0)
+  const [selectedTxKeys, setSelectedTxKeys] = useState<Set<string>>(() => new Set())
+  const [selectedFromKeys, setSelectedFromKeys] = useState<Set<string>>(() => new Set())
+  const [selectedToKeys, setSelectedToKeys] = useState<Set<string>>(() => new Set())
 
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const allChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
+  const allChains = useMemo(() => getActivityCapableChains(customChains).filter((c) => c.capabilities.feed), [customChains])
   const currentChain = useMemo(() => allChains.find((c) => c.id === chain) ?? allChains[0], [allChains, chain])
   const myMap = useMemo(() => new Map([...wallets, ...trackedAddresses].map((w) => [w.address.toLowerCase(), w.label])), [wallets, trackedAddresses])
 
@@ -51,7 +55,7 @@ export const ActivityNetworkFeedTab = ({
     try {
       const validatedDepth: ActivityBlockDepth = validateActivityBlockDepth(blockDepth)
       const snap = await fetchNetworkFeedSnapshot({ chain, blockDepth: validatedDepth, userRpcMap })
-      setSnapshot(snap); setPage(1)
+      setSnapshot(snap); setPage(1); setSelectedTxKeys(new Set()); setSelectedFromKeys(new Set()); setSelectedToKeys(new Set())
     } finally { setIsLoading(false) }
   }, [chain, blockDepth, userRpcMap])
 
@@ -116,9 +120,37 @@ export const ActivityNetworkFeedTab = ({
 
   const totalPages = Math.max(1, Math.ceil(sortedTxs.length / PAGE_SIZE)), safePage = Math.min(page, totalPages)
   const pageTxs = useMemo(() => sortedTxs.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [sortedTxs, safePage])
-  const txKey = (tx: ActivityTransferItem): string => `${tx.hash}-${tx.from}-${tx.to}`
-  const allPageSelected = pageTxs.length > 0 && pageTxs.every((tx) => selectedKeys.has(txKey(tx)))
-  const allFilteredSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedKeys.has(txKey(tx)))
+  const txKey = (tx: ActivityTransferItem): string => `${tx.hash}-${tx.from}-${tx.to ?? ''}`
+  const toRows = useMemo(() => sortedTxs.filter((t) => Boolean(t.to && t.to.trim())), [sortedTxs])
+  const allPageTxSelected = pageTxs.length > 0 && pageTxs.every((tx) => selectedTxKeys.has(txKey(tx)))
+  const allFilteredTxSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedTxKeys.has(txKey(tx)))
+  const allFromSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedFromKeys.has(txKey(tx)))
+  const allToSelected = toRows.length > 0 && toRows.every((tx) => selectedToKeys.has(txKey(tx)))
+
+  const selectedAddressContexts = useMemo<SelectedActivityAddressContext[]>(() => {
+    const out: SelectedActivityAddressContext[] = []
+    for (const tx of sortedTxs) {
+      const k = txKey(tx)
+      const tsIso = tx.timestampSec > 0 ? new Date(tx.timestampSec * 1000).toISOString() : new Date().toISOString()
+      if (selectedFromKeys.has(k) && tx.from) {
+        out.push({
+          address: tx.from,
+          role: 'from',
+          seenIn: { hash: tx.hash, block: tx.blockNumber, time: tsIso, value: tx.valueFormatted, symbol: tx.symbol, direction: 'Out', counterparty: tx.to ?? 'Contract Creation', gasPrice: tx.gasPriceGwei, source: 'Activity' },
+        })
+      }
+      if (selectedToKeys.has(k) && tx.to) {
+        out.push({
+          address: tx.to,
+          role: 'to',
+          seenIn: { hash: tx.hash, block: tx.blockNumber, time: tsIso, value: tx.valueFormatted, symbol: tx.symbol, direction: 'In', counterparty: tx.from, gasPrice: tx.gasPriceGwei, source: 'Activity' },
+        })
+      }
+    }
+    return out
+  }, [sortedTxs, selectedFromKeys, selectedToKeys])
+
+  const selectedTxHashes = useMemo(() => sortedTxs.filter((t) => selectedTxKeys.has(txKey(t))).map((t) => t.hash), [sortedTxs, selectedTxKeys])
 
   const handleCheckVisibleTypes = async (): Promise<void> => {
     setIsCheckingTypes(true)
@@ -140,27 +172,29 @@ export const ActivityNetworkFeedTab = ({
       />
 
       {sortedTxs.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border border-slate-800 bg-slate-900/60 text-xs">
-          <div className="flex items-center gap-2.5">
-            <span className="font-mono text-slate-300 tabular-nums">{selectedKeys.size} selected</span>
-            <button type="button" onClick={() => setSelectedKeys(allFilteredSelected ? new Set() : new Set(sortedTxs.map(txKey)))} className="text-sky-400 hover:text-sky-300 underline underline-offset-2 font-medium cursor-pointer">
-              {allFilteredSelected ? `Deselect all (${selectedKeys.size})` : `Select all (${sortedTxs.length})`}
-            </button>
-          </div>
-          {selectedKeys.size > 0 && (
-            <button type="button" onClick={() => void navigator.clipboard.writeText(sortedTxs.filter((t) => selectedKeys.has(txKey(t))).map((t) => t.hash).join('\n'))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200 hover:bg-slate-800 cursor-pointer">
-              <Copy className="w-3 h-3 text-sky-400" /><span>Copy selected hashes ({selectedKeys.size})</span>
-            </button>
-          )}
-        </div>
+        <ActivityAddressSelectionBar
+          chain={chain}
+          fromSelectedCount={selectedFromKeys.size}
+          toSelectedCount={selectedToKeys.size}
+          totalFromAvailable={sortedTxs.length}
+          totalToAvailable={toRows.length}
+          selectedAddressContexts={selectedAddressContexts}
+          onSelectAllFrom={() => setSelectedFromKeys(allFromSelected ? new Set() : new Set(sortedTxs.map(txKey)))}
+          onSelectAllTo={() => setSelectedToKeys(allToSelected ? new Set() : new Set(toRows.map(txKey)))}
+          onClearAddresses={() => { setSelectedFromKeys(new Set()); setSelectedToKeys(new Set()) }}
+          selectedTxHashes={selectedTxHashes}
+          totalTxAvailable={sortedTxs.length}
+          onSelectAllTxHashes={() => setSelectedTxKeys(allFilteredTxSelected ? new Set() : new Set(sortedTxs.map(txKey)))}
+          onClearTxHashes={() => setSelectedTxKeys(new Set())}
+        />
       )}
 
       <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
-        <table className="w-full text-left border-collapse min-w-[700px]">
+        <table className="w-full text-left border-collapse min-w-[720px]">
           <thead>
             <tr className="border-b border-slate-800 text-[11px] font-semibold text-slate-400 bg-slate-900/80">
               <th className="py-2.5 px-1.5 sm:px-2 w-7">
-                <input type="checkbox" aria-label="Select all transfers on page" checked={allPageSelected} onChange={() => setSelectedKeys((prev) => { const n = new Set(prev); for (const t of pageTxs) { const k = txKey(t); if (allPageSelected) n.delete(k); else n.add(k) }; return n })} title="Select all rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+                <input type="checkbox" aria-label="Select all tx rows on page" checked={allPageTxSelected} onChange={() => setSelectedTxKeys((prev) => { const n = new Set(prev); for (const t of pageTxs) { const k = txKey(t); if (allPageTxSelected) n.delete(k); else n.add(k) }; return n })} title="Select all transaction rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
               </th>
               <SortableColumnHeader column="time" label="Age" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
               <SortableColumnHeader column="hash" label="Tx Hash" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
@@ -169,7 +203,7 @@ export const ActivityNetworkFeedTab = ({
               <SortableColumnHeader column="to" label="To" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
               <SortableColumnHeader column="value" label="Value" align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
               <SortableColumnHeader column="type" label="Type" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
-              <SortableColumnHeader column="gwei" label="Gwei" align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
+              <SortableColumnHeader column="gwei" label={chain === 'bitcoin' ? 'Fee/Sat' : 'Gwei'} align="right" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">
@@ -188,8 +222,13 @@ export const ActivityNetworkFeedTab = ({
                     toMineLabel={tx.to ? myMap.get(tx.to.toLowerCase()) ?? null : null}
                     isFromTracked={trackedAddresses.some((t) => t.address.toLowerCase() === tx.from.toLowerCase())}
                     isToTracked={Boolean(tx.to && trackedAddresses.some((t) => t.address.toLowerCase() === tx.to!.toLowerCase()))}
-                    shortAddressesOnNarrow={true} selected={selectedKeys.has(k)}
-                    onToggleSelect={() => setSelectedKeys((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n })}
+                    shortAddressesOnNarrow={true}
+                    selected={selectedTxKeys.has(k)}
+                    onToggleSelect={() => setSelectedTxKeys((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n })}
+                    fromSelected={selectedFromKeys.has(k)}
+                    onToggleFromSelect={() => setSelectedFromKeys((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n })}
+                    toSelected={selectedToKeys.has(k)}
+                    onToggleToSelect={tx.to ? () => setSelectedToKeys((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n }) : undefined}
                     onCopyText={(txt) => void navigator.clipboard.writeText(txt)}
                     onAddToWatchlist={(addr) => toggleTracked({ address: addr, chain, label: `Feed ${addr.slice(0, 6)}`, derivationPath: 'watch:Feed' })}
                     onLookupAddress={(addr) => onLookupAddress?.(addr, chain)}
@@ -205,8 +244,8 @@ export const ActivityNetworkFeedTab = ({
       <div className="flex items-center justify-between text-xs text-slate-400 px-1">
         <span>Page {safePage} of {totalPages} ({filteredTxs.length} transfers · {PAGE_SIZE}/page)</span>
         <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="p-1 rounded bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
-          <button type="button" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="p-1 rounded bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronRight className="w-4 h-4" /></button>
+          <button type="button" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={safePage <= 1} className="p-1.5 rounded bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-4 h-4" /></button>
+          <button type="button" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={safePage >= totalPages} className="p-1.5 rounded bg-slate-800 text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronRight className="w-4 h-4" /></button>
         </div>
       </div>
 

@@ -1,10 +1,11 @@
-// components/vault/activity-history-tab.tsx — Account transaction history with capability check, AI history summary, Type badges, and address-type filter
+// components/vault/activity-history-tab.tsx — Account transaction history with Bitcoin + EVM chain selector, address-centric From/To selection, and AI history summary
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertCircle, Bot, CheckCircle2, Copy, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
+import { AlertCircle, Bot, CheckCircle2, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
 import { Eip8117Address } from '@/components/ui/eip8117-address'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
+import { ActivityAddressSelectionBar, type SelectedActivityAddressContext } from '@/components/vault/activity-address-selection-bar'
 import { ActivityCapabilityBadges } from '@/components/vault/activity-capability-badges'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
@@ -12,7 +13,7 @@ import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { fetchAccountTransactions, type HistoryTransactionItem } from '@/lib/activity-history'
-import { getAllRegistryChains } from '@/lib/chains/registry'
+import { getActivityCapableChains } from '@/lib/chains/registry'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import { selectCustomChains, selectRpcUrls, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -43,16 +44,16 @@ export const ActivityHistoryTab = ({
   const [error, setError] = useState<string | null>(null), [explainTarget, setExplainTarget] = useState<AiExplainTarget | null>(null)
   const [typeTick, setTypeTick] = useState<number>(0)
   const [selectedHashes, setSelectedHashes] = useState<Set<string>>(() => new Set())
-  const [copiedSelected, setCopiedSelected] = useState<boolean>(false)
+  const [selectedFromHashes, setSelectedFromHashes] = useState<Set<string>>(() => new Set())
+  const [selectedToHashes, setSelectedToHashes] = useState<Set<string>>(() => new Set())
 
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
-
   useEffect(() => {
     if (initialAddress) setSelectedAddress(initialAddress)
     if (initialChain) setSelectedChain(initialChain)
   }, [initialAddress, initialChain])
 
-  const allChains = useMemo(() => getAllRegistryChains(customChains), [customChains])
+  const allChains = useMemo(() => getActivityCapableChains(customChains), [customChains])
   const chainEntry = useMemo(() => allChains.find((c) => c.id === selectedChain) ?? allChains[0], [allChains, selectedChain])
   const chainWallets = useMemo(() => wallets.filter((w) => w.chain === selectedChain || (chainEntry?.family === 'evm' && (!w.chainFamily || w.chainFamily === 'evm'))), [wallets, selectedChain, chainEntry])
 
@@ -65,8 +66,7 @@ export const ActivityHistoryTab = ({
     setLoading(true); setError(null)
     try {
       const items = await fetchAccountTransactions(selectedChain, selectedAddress)
-      setHistoryTxs(items)
-      setSelectedHashes(new Set())
+      setHistoryTxs(items); setSelectedHashes(new Set()); setSelectedFromHashes(new Set()); setSelectedToHashes(new Set())
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to fetch history')
     } finally { setLoading(false) }
@@ -103,25 +103,35 @@ export const ActivityHistoryTab = ({
     onSortChange: (next) => onSortParamChange?.(serializeSortParam(next)),
   })
 
-  const allSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedHashes.has(tx.hash))
-  const toggleSelectAll = (): void => {
-    setSelectedHashes(allSelected ? new Set() : new Set(sortedTxs.map((tx) => tx.hash)))
-  }
-  const toggleRow = (hash: string): void => {
-    setSelectedHashes((prev) => {
-      const next = new Set(prev)
-      if (next.has(hash)) next.delete(hash)
-      else next.add(hash)
-      return next
-    })
-  }
-  const handleCopySelected = async (): Promise<void> => {
-    const hashes = sortedTxs.filter((tx) => selectedHashes.has(tx.hash)).map((tx) => tx.hash)
-    if (hashes.length === 0) return
-    await navigator.clipboard.writeText(hashes.join('\n'))
-    setCopiedSelected(true)
-    setTimeout(() => setCopiedSelected(false), 1800)
-  }
+  const toRows = useMemo(() => sortedTxs.filter((tx) => Boolean(tx.to && tx.to.trim())), [sortedTxs])
+  const allTxSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedHashes.has(tx.hash))
+  const allFromSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedFromHashes.has(tx.hash))
+  const allToSelected = toRows.length > 0 && toRows.every((tx) => selectedToHashes.has(tx.hash))
+
+  const selectedAddressContexts = useMemo<SelectedActivityAddressContext[]>(() => {
+    const out: SelectedActivityAddressContext[] = []
+    for (const tx of sortedTxs) {
+      const blockNum = Number(tx.blockNumber) || 0
+      const tsIso = Number(tx.timestampSec) > 0 ? new Date(Number(tx.timestampSec) * 1000).toISOString() : new Date().toISOString()
+      if (selectedFromHashes.has(tx.hash) && tx.from) {
+        out.push({
+          address: tx.from,
+          role: 'from',
+          seenIn: { hash: tx.hash, block: blockNum, time: tsIso, value: tx.formattedValue, symbol: chainEntry.symbol, direction: 'Out', counterparty: tx.to ?? 'Contract Creation', gasPrice: '—', source: 'Activity' },
+        })
+      }
+      if (selectedToHashes.has(tx.hash) && tx.to) {
+        out.push({
+          address: tx.to,
+          role: 'to',
+          seenIn: { hash: tx.hash, block: blockNum, time: tsIso, value: tx.formattedValue, symbol: chainEntry.symbol, direction: 'In', counterparty: tx.from, gasPrice: '—', source: 'Activity' },
+        })
+      }
+    }
+    return out
+  }, [sortedTxs, selectedFromHashes, selectedToHashes, chainEntry.symbol])
+
+  const selectedTxHashes = useMemo(() => sortedTxs.filter((tx) => selectedHashes.has(tx.hash)).map((tx) => tx.hash), [sortedTxs, selectedHashes])
 
   const handleCheckVisibleTypes = async (): Promise<void> => {
     if (checkingTypes || sortedTxs.length === 0) return
@@ -135,9 +145,9 @@ export const ActivityHistoryTab = ({
   if (!chainEntry.capabilities?.history) {
     return (
       <div className="space-y-4">
-        <div className="flex items-center gap-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
+        <div className="flex flex-wrap items-center gap-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
           <label className="text-xs font-medium text-slate-300">Chain:</label>
-          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 focus:outline-none">
+          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5">
             {allChains.map((c) => (<option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>))}
           </select>
           <ActivityCapabilityBadges capabilities={chainEntry.capabilities} />
@@ -145,9 +155,7 @@ export const ActivityHistoryTab = ({
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-6 text-center space-y-2">
           <AlertCircle className="w-8 h-8 text-amber-400 mx-auto" />
           <h3 className="text-sm font-semibold text-amber-200">History unavailable on this chain (no explorer API configured)</h3>
-          <p className="text-xs text-amber-300/80 max-w-md mx-auto">
-            This chain operates in RPC-only mode. Live block feed and balance lookups remain available, but indexed transaction history requires an Explorer API key in Settings.
-          </p>
+          <p className="text-xs text-amber-300/80 max-w-md mx-auto">This chain operates in RPC-only mode. Live block feed and balance lookups remain available, but indexed transaction history requires an Explorer API key in Settings.</p>
         </div>
       </div>
     )
@@ -156,17 +164,17 @@ export const ActivityHistoryTab = ({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
           <label className="text-xs font-medium text-slate-300">Chain:</label>
-          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5">
+          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5">
             {allChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
           </select>
           <ActivityCapabilityBadges capabilities={chainEntry.capabilities} />
-          <label className="text-xs font-medium text-slate-300 ml-1">Address:</label>
+          <label className="text-xs font-medium text-slate-300">Address:</label>
           <input
-            type="text" placeholder="Enter address 0x..." value={selectedAddress}
+            type="text" placeholder={selectedChain === 'bitcoin' ? 'Enter bc1q... / 1... / 3...' : 'Enter address 0x...'} value={selectedAddress}
             onChange={(e) => { const next = e.target.value.trim(); setSelectedAddress(next); onAddressChainChange?.(next, selectedChain) }}
-            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 font-mono w-48 sm:w-56"
+            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5 font-mono w-full sm:w-56"
           />
           <PickFromWallets
             value={selectedAddress} chainFilter={selectedChain}
@@ -176,34 +184,18 @@ export const ActivityHistoryTab = ({
               setSelectedChain(nextChain); onAddressChainChange?.(w.address, nextChain)
             }}
           />
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AddressTypeFilterOption)} aria-label="Filter history by address type" className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5">
-            <option value="all">Type: All</option>
-            <option value="eoa">EOA only</option>
-            <option value="contract">Contract only</option>
-            <option value="btc-address">Address (BTC)</option>
-            <option value="unknown">Unknown</option>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AddressTypeFilterOption)} aria-label="Filter history by address type" className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5">
+            <option value="all">Type: All</option><option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
           </select>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {sortedTxs.length > 0 && (
-            <button type="button" onClick={toggleSelectAll} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer">
-              <span>{allSelected ? 'Deselect all' : `Select all (${sortedTxs.length})`}</span>
-            </button>
-          )}
-          {selectedHashes.size > 0 && (
-            <button type="button" onClick={() => void handleCopySelected()} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-sky-500/20 text-sky-300 border border-sky-500/40 hover:bg-sky-500/30 cursor-pointer">
-              <Copy className="w-3.5 h-3.5" />
-              <span>{copiedSelected ? 'Copied!' : `Copy selected (${selectedHashes.size})`}</span>
-            </button>
-          )}
           <button type="button" onClick={() => void handleCheckVisibleTypes()} disabled={checkingTypes || sortedTxs.length === 0} title="Batch classify visible addresses (max 50 per click)" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50">
             {checkingTypes ? <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" /> : <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />}
             <span>Check visible types (max 50)</span>
           </button>
           <button type="button" onClick={() => void loadHistory()} disabled={loading || !selectedAddress} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50">
-            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            <span>Refresh</span>
+            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}<span>Refresh</span>
           </button>
           {historyTxs.length > 0 && (
             <button type="button" onClick={() => setExplainTarget({ type: 'history', title: `History Summary for ${selectedAddress.slice(0, 8)}…`, payload: { address: selectedAddress, chain: selectedChain, txs: historyTxs.slice(0, 15) } })} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30 cursor-pointer">
@@ -215,12 +207,30 @@ export const ActivityHistoryTab = ({
 
       {error && <div className="text-xs text-rose-300 bg-rose-500/10 border border-rose-500/30 p-3 rounded-lg">{error}</div>}
 
+      {sortedTxs.length > 0 && (
+        <ActivityAddressSelectionBar
+          chain={selectedChain}
+          fromSelectedCount={selectedFromHashes.size}
+          toSelectedCount={selectedToHashes.size}
+          totalFromAvailable={sortedTxs.length}
+          totalToAvailable={toRows.length}
+          selectedAddressContexts={selectedAddressContexts}
+          onSelectAllFrom={() => setSelectedFromHashes(allFromSelected ? new Set() : new Set(sortedTxs.map((t) => t.hash)))}
+          onSelectAllTo={() => setSelectedToHashes(allToSelected ? new Set() : new Set(toRows.map((t) => t.hash)))}
+          onClearAddresses={() => { setSelectedFromHashes(new Set()); setSelectedToHashes(new Set()) }}
+          selectedTxHashes={selectedTxHashes}
+          totalTxAvailable={sortedTxs.length}
+          onSelectAllTxHashes={() => setSelectedHashes(allTxSelected ? new Set() : new Set(sortedTxs.map((t) => t.hash)))}
+          onClearTxHashes={() => setSelectedHashes(new Set())}
+        />
+      )}
+
       <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
         <table className="w-full text-left border-collapse min-w-[700px]">
           <thead>
             <tr className="border-b border-slate-800 text-[11px] font-semibold text-slate-400 bg-slate-900/80">
               <th className="py-2.5 px-2.5 w-8">
-                <input type="checkbox" checked={allSelected} onChange={toggleSelectAll} aria-label="Select all history transactions" className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
+                <input type="checkbox" checked={allTxSelected} onChange={() => setSelectedHashes(allTxSelected ? new Set() : new Set(sortedTxs.map((tx) => tx.hash)))} aria-label="Select all history transactions" className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
               </th>
               <SortableColumnHeader column="time" label="Block / Age" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
               <SortableColumnHeader column="hash" label="Tx Hash" activeSort={activeSort} onToggleSort={toggleSort} className="py-2.5 px-2" />
@@ -239,7 +249,7 @@ export const ActivityHistoryTab = ({
               sortedTxs.map((tx) => (
                 <tr key={tx.hash} className={`transition-colors ${selectedHashes.has(tx.hash) ? 'bg-sky-950/25 hover:bg-sky-950/40' : 'hover:bg-slate-900/60'}`}>
                   <td className="py-2 px-2.5 w-8">
-                    <input type="checkbox" checked={selectedHashes.has(tx.hash)} onChange={() => toggleRow(tx.hash)} aria-label={`Select transaction ${tx.hash}`} className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
+                    <input type="checkbox" checked={selectedHashes.has(tx.hash)} onChange={() => setSelectedHashes((prev) => { const n = new Set(prev); if (n.has(tx.hash)) n.delete(tx.hash); else n.add(tx.hash); return n })} aria-label={`Select transaction ${tx.hash}`} className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
                   </td>
                   <td className="py-2 px-2 text-xs font-mono text-slate-400">{tx.blockNumber}</td>
                   <td className="py-2 px-2 text-xs font-mono">
@@ -247,17 +257,27 @@ export const ActivityHistoryTab = ({
                       {tx.hash.slice(0, 8)}…{tx.hash.slice(-6)}<ExternalLink className="w-2.5 h-2.5" />
                     </a>
                   </td>
-                  <td className="py-2 px-2 text-xs font-mono">
-                    <span className="text-slate-300"><Eip8117Address address={tx.from} short /></span>
-                    <ActivityTypeBadge chain={selectedChain} address={tx.from} compact />
-                    <LookalikeBadge address={tx.from} />
+                  <td className={`py-2 px-2 text-xs font-mono ${selectedFromHashes.has(tx.hash) ? 'bg-sky-500/10' : ''}`}>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <input type="checkbox" aria-label={`Select From address ${tx.from}`} checked={selectedFromHashes.has(tx.hash)} onChange={() => setSelectedFromHashes((prev) => { const n = new Set(prev); if (n.has(tx.hash)) n.delete(tx.hash); else n.add(tx.hash); return n })} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer shrink-0" />
+                      <span className="text-slate-300"><Eip8117Address address={tx.from} short /></span>
+                      <ActivityTypeBadge chain={selectedChain} address={tx.from} compact />
+                      <LookalikeBadge address={tx.from} />
+                    </div>
                   </td>
-                  <td className="py-2 px-2 text-xs font-mono">
-                    {tx.to ? (<><span className="text-slate-300"><Eip8117Address address={tx.to} short /></span><ActivityTypeBadge chain={selectedChain} address={tx.to} compact /><LookalikeBadge address={tx.to} /></>) : <span className="text-violet-300">Contract Creation</span>}
+                  <td className={`py-2 px-2 text-xs font-mono ${selectedToHashes.has(tx.hash) ? 'bg-emerald-500/10' : ''}`}>
+                    {tx.to ? (
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <input type="checkbox" aria-label={`Select To address ${tx.to}`} checked={selectedToHashes.has(tx.hash)} onChange={() => setSelectedToHashes((prev) => { const n = new Set(prev); if (n.has(tx.hash)) n.delete(tx.hash); else n.add(tx.hash); return n })} className="rounded border-slate-700 bg-slate-950 text-emerald-400 cursor-pointer shrink-0" />
+                        <span className="text-slate-300"><Eip8117Address address={tx.to} short /></span>
+                        <ActivityTypeBadge chain={selectedChain} address={tx.to} compact />
+                        <LookalikeBadge address={tx.to} />
+                      </div>
+                    ) : <span className="text-violet-300">Contract Creation</span>}
                   </td>
                   <td className="py-2 px-2 text-xs font-mono text-right text-emerald-300 font-semibold">{tx.formattedValue}</td>
                   <td className="py-2 px-2 text-center">
-                    <button type="button" onClick={() => setExplainTarget({ type: 'tx', title: `Transaction ${tx.hash.slice(0, 8)}…`, payload: { hash: tx.hash, from: tx.from, to: tx.to, valueFormatted: tx.formattedValue, methodName: tx.methodName } })} title="Explain transaction with AI" className="p-1 rounded bg-slate-800 text-slate-300 hover:text-cyan-300 cursor-pointer">
+                    <button type="button" onClick={() => setExplainTarget({ type: 'tx', title: `Transaction ${tx.hash.slice(0, 8)}…`, payload: { hash: tx.hash, from: tx.from, to: tx.to, valueFormatted: tx.formattedValue, methodName: tx.methodName } })} title="Explain transaction with AI" className="p-1.5 rounded bg-slate-800 text-slate-300 hover:text-cyan-300 cursor-pointer">
                       <Bot className="w-3.5 h-3.5" />
                     </button>
                   </td>

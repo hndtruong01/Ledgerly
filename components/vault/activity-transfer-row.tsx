@@ -1,4 +1,4 @@
-// components/vault/activity-transfer-row.tsx — Single row in Activity table with Type badge, Explain AI trigger, and PortalAddressMenu
+// components/vault/activity-transfer-row.tsx — Single row in Activity table with per-address From/To checkboxes, row Tx Hash checkbox, Type badge, Explain AI trigger, and PortalAddressMenu
 'use client'
 
 import { Bot, Copy, ExternalLink, Eye, Search } from 'lucide-react'
@@ -22,6 +22,10 @@ interface ActivityTransferRowProps {
   shortAddressesOnNarrow: boolean
   selected?: boolean
   onToggleSelect?: () => void
+  fromSelected?: boolean
+  onToggleFromSelect?: () => void
+  toSelected?: boolean
+  onToggleToSelect?: () => void
   onCopyText: (text: string, label: string) => void
   onAddToWatchlist: (address: string) => void
   onLookupAddress: (address: string) => void
@@ -30,7 +34,7 @@ interface ActivityTransferRowProps {
 
 const renderAddr = (address: string, short: boolean): React.ReactElement => {
   const clean = address.trim()
-  if (clean.length < 42) return <span className="font-mono">{clean || 'Contract Creation'}</span>
+  if (clean.length < 24) return <span className="font-mono">{clean || 'Contract Creation'}</span>
   return short ? (
     <>
       <span className="md:hidden font-mono"><Eip8117Address address={clean} short /></span>
@@ -56,6 +60,10 @@ export const ActivityTransferRow = ({
   shortAddressesOnNarrow,
   selected = false,
   onToggleSelect,
+  fromSelected = false,
+  onToggleFromSelect,
+  toSelected = false,
+  onToggleToSelect,
   onCopyText,
   onAddToWatchlist,
   onLookupAddress,
@@ -74,12 +82,7 @@ export const ActivityTransferRow = ({
             id: 'explain',
             label: 'Explain with AI',
             icon: <Bot className="w-3.5 h-3.5 text-cyan-400 shrink-0" />,
-            onSelect: () =>
-              onExplain({
-                type: 'address',
-                title: `Address ${address.slice(0, 8)}…`,
-                payload: { address, chain },
-              }),
+            onSelect: () => onExplain({ type: 'address', title: `Address ${address.slice(0, 8)}…`, payload: { address, chain } }),
           },
         ]
       : []),
@@ -89,7 +92,7 @@ export const ActivityTransferRow = ({
     <tr className={`transition-colors ${selected ? 'bg-sky-950/25' : isMine ? 'bg-emerald-950/25 hover:bg-emerald-950/40' : 'hover:bg-slate-900/60'}`}>
       {onToggleSelect && (
         <td className="py-2 px-1.5 sm:px-2 w-7 align-top">
-          <input type="checkbox" aria-label={`Select tx ${tx.hash}`} checked={selected} onChange={onToggleSelect} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+          <input type="checkbox" aria-label={`Select tx row ${tx.hash}`} title="Select transaction row hash" checked={selected} onChange={onToggleSelect} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
         </td>
       )}
       <td className="py-2 px-1.5 sm:px-2 text-[10px] sm:text-xs text-slate-400 whitespace-nowrap align-top">{formatRelativeAge(tx.timestampSec)}</td>
@@ -101,23 +104,7 @@ export const ActivityTransferRow = ({
           {onExplain && (
             <button
               type="button"
-              onClick={() =>
-                onExplain({
-                  type: 'tx',
-                  title: `Transaction ${tx.hash.slice(0, 10)}…`,
-                  payload: {
-                    hash: tx.hash,
-                    blockNumber: tx.blockNumber,
-                    from: tx.from,
-                    to: tx.to,
-                    valueWei: tx.valueWei,
-                    valueEthNumeric: tx.valueEthNumeric,
-                    valueFormatted: tx.valueFormatted,
-                    symbol: tx.symbol,
-                    txType: tx.txType,
-                  },
-                })
-              }
+              onClick={() => onExplain({ type: 'tx', title: `Transaction ${tx.hash.slice(0, 10)}…`, payload: { hash: tx.hash, blockNumber: tx.blockNumber, from: tx.from, to: tx.to, valueWei: tx.valueWei, valueEthNumeric: tx.valueEthNumeric, valueFormatted: tx.valueFormatted, symbol: tx.symbol, txType: tx.txType } })}
               title="Explain transaction with AI"
               className="p-0.5 text-slate-400 hover:text-cyan-300 cursor-pointer shrink-0"
             >
@@ -132,8 +119,11 @@ export const ActivityTransferRow = ({
         {direction === 'SELF' && <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-700/50 text-slate-300 border border-slate-600">SELF</span>}
         {direction === 'EXTERNAL' && <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-500">External</span>}
       </td>
-      <td className="py-2 px-1.5 sm:px-2 text-[10px] sm:text-[11px] align-top">
-        <div className="flex items-start gap-1">
+      <td className={`py-2 px-1.5 sm:px-2 text-[10px] sm:text-[11px] align-top ${fromSelected ? 'bg-sky-500/10' : ''}`}>
+        <div className="flex items-start gap-1.5">
+          {onToggleFromSelect && (
+            <input type="checkbox" aria-label={`Select From address ${tx.from}`} checked={fromSelected} onChange={onToggleFromSelect} className="mt-0.5 rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer shrink-0" />
+          )}
           <PortalAddressMenu ariaLabel={`From actions for ${tx.from}`} items={buildItems(tx.from, isFromTracked)} menuWidth={195} triggerTitle={tx.from} triggerClassName={`text-left hover:underline cursor-pointer ${fromMineLabel ? 'text-amber-300 font-semibold' : 'text-slate-200'}`} triggerContent={renderAddr(tx.from, shortAddressesOnNarrow)} />
           <button type="button" onClick={() => onCopyText(tx.from, 'From address')} title="Copy From" className="p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer shrink-0 mt-0.5"><Copy className="w-3 h-3" /></button>
         </div>
@@ -142,10 +132,13 @@ export const ActivityTransferRow = ({
           {fromMineLabel ? <span className="px-1.5 py-0.5 rounded text-[9px] font-sans font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">Mine · {fromMineLabel}</span> : <LookalikeBadge address={tx.from} />}
         </div>
       </td>
-      <td className="py-2 px-1.5 sm:px-2 text-[10px] sm:text-[11px] align-top">
+      <td className={`py-2 px-1.5 sm:px-2 text-[10px] sm:text-[11px] align-top ${toSelected ? 'bg-emerald-500/10' : ''}`}>
         {tx.to ? (
           <>
-            <div className="flex items-start gap-1">
+            <div className="flex items-start gap-1.5">
+              {onToggleToSelect && (
+                <input type="checkbox" aria-label={`Select To address ${tx.to}`} checked={toSelected} onChange={onToggleToSelect} className="mt-0.5 rounded border-slate-700 bg-slate-950 text-emerald-400 cursor-pointer shrink-0" />
+              )}
               <PortalAddressMenu ariaLabel={`To actions for ${tx.to}`} items={buildItems(tx.to, isToTracked)} menuWidth={195} triggerTitle={tx.to} triggerClassName={`text-left hover:underline cursor-pointer ${toMineLabel ? 'text-emerald-300 font-semibold' : 'text-slate-200'}`} triggerContent={renderAddr(tx.to, shortAddressesOnNarrow)} />
               <button type="button" onClick={() => onCopyText(tx.to, 'To address')} title="Copy To" className="p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer shrink-0 mt-0.5"><Copy className="w-3 h-3" /></button>
             </div>
@@ -163,7 +156,7 @@ export const ActivityTransferRow = ({
       </td>
       <td className="py-2 px-1.5 sm:px-2 text-[10px] sm:text-xs align-top">
         <span className={`inline-block px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-medium whitespace-nowrap ${tx.txType === 'eth_transfer' ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30' : 'bg-violet-500/15 text-violet-300 border border-violet-500/30'}`}>
-          {tx.txType === 'eth_transfer' ? 'ETH transfer' : 'Contract call'}
+          {tx.txType === 'eth_transfer' ? (chain === 'bitcoin' ? 'BTC transfer' : 'Native transfer') : 'Contract call'}
         </span>
       </td>
       <td className="py-2 px-1.5 sm:px-2 text-right font-mono text-[10px] sm:text-xs text-slate-400 tabular-nums whitespace-nowrap align-top">{tx.gasPriceGwei}</td>

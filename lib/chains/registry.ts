@@ -146,6 +146,11 @@ export const getAllRegistryChains = (customChains: ChainConfig[] = []): ChainReg
   ...customChains.map(toCustomRegistryEntry),
 ]
 
+export const getActivityCapableChains = (customChains: ChainConfig[] = []): ChainRegistryEntry[] =>
+  getAllRegistryChains(customChains).filter(
+    (c) => c.capabilities.feed || c.capabilities.history || c.capabilities.lookup
+  )
+
 export const getChainRegistryEntry = (
   chainSlug: string,
   customChains: ChainConfig[] = []

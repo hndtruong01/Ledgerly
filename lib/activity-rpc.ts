@@ -1,5 +1,7 @@
 // lib/activity-rpc.ts — Hardened RPC helpers for Activity Address Lookup and N-block Transfers Feed backed by ChainRegistry
 
+import { fetchBitcoinNetworkFeedSnapshot, inspectBitcoinAddressOnChain } from '@/lib/btc-activity'
+import { isBitcoinChain } from '@/lib/btc-esplora'
 import { getChainRegistryEntry } from '@/lib/chains/registry'
 import { type ExplorerProxyResponse, type ExplorerTransactionItem, getExplorerChainCoverage } from '@/lib/explorer-proxy'
 import {
@@ -28,28 +30,14 @@ export interface AddressLookupReport {
 }
 
 export interface ActivityTransferItem {
-  hash: string
-  blockNumber: number
-  timestampSec: number
-  from: string
-  to: string
-  valueWei: string
-  valueEthNumeric: number
-  valueFormatted: string
-  symbol: string
-  txType: ActivityTransferType
-  gasPriceGwei: string
+  hash: string; blockNumber: number; timestampSec: number; from: string; to: string
+  valueWei: string; valueEthNumeric: number; valueFormatted: string; symbol: string
+  txType: ActivityTransferType; gasPriceGwei: string
 }
 
 export interface NetworkFeedSnapshot {
-  chain: string
-  symbol: string
-  endpointUsed: string
-  fetchedAt: string
-  newestBlockNumber: number
-  scannedBlockCount: number
-  requestCount: number
-  transfers: ActivityTransferItem[]
+  chain: string; symbol: string; endpointUsed: string; fetchedAt: string
+  newestBlockNumber: number; scannedBlockCount: number; requestCount: number; transfers: ActivityTransferItem[]
 }
 
 interface RawRpcTransaction {
@@ -60,14 +48,9 @@ interface RawRpcBlock {
   number?: string; hash?: string; timestamp?: string; transactions?: Array<string | RawRpcTransaction>
 }
 
-export const getExplorerTxUrl = (chain: string, hash: string): string =>
-  getChainRegistryEntry(chain).explorer.tx(hash)
-
-export const getExplorerAddressUrl = (chain: string, address: string): string =>
-  getChainRegistryEntry(chain).explorer.address(address)
-
-export const getExplorerBlockUrl = (chain: string, blockNumber: number | string): string =>
-  getChainRegistryEntry(chain).explorer.block(blockNumber)
+export const getExplorerTxUrl = (chain: string, hash: string): string => getChainRegistryEntry(chain).explorer.tx(hash)
+export const getExplorerAddressUrl = (chain: string, address: string): string => getChainRegistryEntry(chain).explorer.address(address)
+export const getExplorerBlockUrl = (chain: string, blockNumber: number | string): string => getChainRegistryEntry(chain).explorer.block(blockNumber)
 
 export const formatRelativeAge = (timestampSec: number, nowSec = Math.floor(Date.now() / 1000)): string => {
   const diff = Math.max(0, nowSec - timestampSec)
@@ -78,8 +61,7 @@ export const formatRelativeAge = (timestampSec: number, nowSec = Math.floor(Date
 }
 
 const rpcJsonCall = async <T>(rpcUrl: string, method: string, params: unknown[], timeoutMs = DEFAULT_RPC_TIMEOUT_MS): Promise<T> => {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const res = await fetch(rpcUrl.trim(), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -95,11 +77,8 @@ const rpcJsonCall = async <T>(rpcUrl: string, method: string, params: unknown[],
 }
 
 export const executeHardenedBlockRpc = async <T>(chain: string, method: string, rpcParams: unknown[], userRpcMap?: ChainRpcMap): Promise<{ data: T; endpointUsed: string }> => {
-  const chainMeta = resolveChainConfig(chain)
-  const urls = getChainRpcUrls(chain, userRpcMap)
-  const cd = checkEndpointsCooldown(urls)
+  const chainMeta = resolveChainConfig(chain), urls = getChainRpcUrls(chain, userRpcMap), cd = checkEndpointsCooldown(urls)
   if (cd.allCoolingDown) throw new Error(`All ${chainMeta.name} RPC endpoints in cooldown (${cd.secondsLeft}s left)`)
-
   for (const url of urls) {
     if (isEndpointCoolingDown(url)) continue
     try {
@@ -131,9 +110,9 @@ export const inspectAddressOnChain = async (params: {
   address: string; chain: string; userRpcMap?: ChainRpcMap; tokens: Erc20TokenConfig[]
 }): Promise<AddressLookupReport> => {
   const cleanAddr = params.address.trim()
+  if (isBitcoinChain(params.chain)) return inspectBitcoinAddressOnChain({ address: cleanAddr, userRpcMap: params.userRpcMap })
   if (!isPublicEvmAddress(cleanAddr)) throw new Error('Enter a valid 0x40-hex EVM address')
-  const chainMeta = resolveChainConfig(params.chain)
-  const chainParam = `chain=${encodeURIComponent(chainMeta.id)}&chainid=${chainMeta.chainId}`
+  const chainMeta = resolveChainConfig(params.chain), chainParam = `chain=${encodeURIComponent(chainMeta.id)}&chainid=${chainMeta.chainId}`
 
   const [nativeRes, tokenMap, codeRes, nonceRes, txListResp, tokenTxResp, firstTxResp] = await Promise.all([
     enqueueBalanceRequest(() => fetchNativeBalance({ address: cleanAddr, chain: chainMeta.id, userRpcMap: params.userRpcMap, symbol: chainMeta.symbol })),
@@ -160,8 +139,7 @@ export const inspectAddressOnChain = async (params: {
     nativeFormatted: nativeRes.formatted, usdtFormatted: usdtRes.formatted, usdcFormatted: usdcRes.formatted,
     isContract, bytecodeBytes, txNonce, firstTxTime, lastTxTime,
     endpointUsed: nativeRes.endpointUsed ?? nativeRes.rpcUrl, blockNumber: nativeRes.blockNumber ?? null,
-    explorerSource: txListResp.source ?? tokenTxResp.source ?? 'rpc-only',
-    coverageNote: txListResp.coverageNote ?? fallbackCov.note,
+    explorerSource: txListResp.source ?? tokenTxResp.source ?? 'rpc-only', coverageNote: txListResp.coverageNote ?? fallbackCov.note,
     transactions, tokenTransfers,
     balanceSnapshot: {
       eth: { raw: nativeRes.rawWei, formatted: nativeRes.formatted }, usdt: { raw: usdtRes.raw, formatted: usdtRes.formatted },
@@ -172,56 +150,38 @@ export const inspectAddressOnChain = async (params: {
   }
 }
 
-export const fetchNetworkFeedSnapshot = async (params: {
-  chain: string
-  blockDepth?: ActivityBlockDepth
-  userRpcMap?: ChainRpcMap
-}): Promise<NetworkFeedSnapshot> => {
+export const fetchNetworkFeedSnapshot = async (params: { chain: string; blockDepth?: ActivityBlockDepth; userRpcMap?: ChainRpcMap }): Promise<NetworkFeedSnapshot> => {
   const depth: ActivityBlockDepth = params.blockDepth ?? 5
+  if (isBitcoinChain(params.chain)) return fetchBitcoinNetworkFeedSnapshot({ blockDepth: depth, userRpcMap: params.userRpcMap })
   const chainMeta = resolveChainConfig(params.chain)
   const headCall = await enqueueBalanceRequest(() =>
     executeHardenedRpcCall({ chain: chainMeta.id, method: 'eth_blockNumber', rpcParams: [], userRpcMap: params.userRpcMap })
   )
   const newestNum = Number(BigInt(headCall.resultHex))
   const blockNumbers = Array.from({ length: depth }, (_, idx) => Math.max(0, newestNum - idx))
-
   const blockResults = await Promise.all(
     blockNumbers.map((num) =>
-      enqueueBalanceRequest(() =>
-        executeHardenedBlockRpc<RawRpcBlock>(chainMeta.id, 'eth_getBlockByNumber', [`0x${num.toString(16)}`, true], params.userRpcMap)
-      )
+      enqueueBalanceRequest(() => executeHardenedBlockRpc<RawRpcBlock>(chainMeta.id, 'eth_getBlockByNumber', [`0x${num.toString(16)}`, true], params.userRpcMap))
     )
   )
 
-  const endpointUsed = blockResults[0]?.endpointUsed ?? headCall.endpointUsed
-  const nowSec = Math.floor(Date.now() / 1000)
+  const endpointUsed = blockResults[0]?.endpointUsed ?? headCall.endpointUsed, nowSec = Math.floor(Date.now() / 1000)
   const allTransfers: ActivityTransferItem[] = []
 
   blockResults.forEach((res, idx) => {
-    const blk = res.data
-    const blockNum = blk.number ? Number(BigInt(blk.number)) : blockNumbers[idx]
+    const blk = res.data, blockNum = blk.number ? Number(BigInt(blk.number)) : blockNumbers[idx]
     const ts = blk.timestamp ? Number(BigInt(blk.timestamp)) : nowSec
-    const rawTxs = (Array.isArray(blk.transactions) ? blk.transactions : []).filter(
-      (tx): tx is RawRpcTransaction => typeof tx === 'object' && tx !== null
-    )
+    const rawTxs = (Array.isArray(blk.transactions) ? blk.transactions : []).filter((tx): tx is RawRpcTransaction => typeof tx === 'object' && tx !== null)
     for (const tx of rawTxs) {
-      const valWei = BigInt(tx.value || '0x0')
-      const rawGas = tx.gasPrice || tx.maxFeePerGas || '0x0'
-      const gpGwei = Number(BigInt(rawGas)) / 1e9
+      const valWei = BigInt(tx.value || '0x0'), rawGas = tx.gasPrice || tx.maxFeePerGas || '0x0', gpGwei = Number(BigInt(rawGas)) / 1e9
       const inputClean = (tx.input ?? '0x').trim().toLowerCase()
       const isContractCall = !tx.to || (inputClean !== '0x' && inputClean !== '0x0' && inputClean.length > 2)
-      const formatted = formatDecimalAmount(valWei, 18)
-      const numericEth = Number(valWei) / 1e18
+      const formatted = formatDecimalAmount(valWei, 18), numericEth = Number(valWei) / 1e18
       allTransfers.push({
-        hash: tx.hash ?? '0x',
-        blockNumber: blockNum,
-        timestampSec: ts,
-        from: tx.from ?? '0x0000000000000000000000000000000000000000',
-        to: tx.to ?? '',
-        valueWei: valWei.toString(10),
-        valueEthNumeric: Number.isFinite(numericEth) ? numericEth : 0,
-        valueFormatted: formatted,
-        symbol: chainMeta.symbol,
+        hash: tx.hash ?? '0x', blockNumber: blockNum, timestampSec: ts,
+        from: tx.from ?? '0x0000000000000000000000000000000000000000', to: tx.to ?? '',
+        valueWei: valWei.toString(10), valueEthNumeric: Number.isFinite(numericEth) ? numericEth : 0,
+        valueFormatted: formatted, symbol: chainMeta.symbol,
         txType: isContractCall ? 'contract_call' : 'eth_transfer',
         gasPriceGwei: gpGwei > 0 ? `${gpGwei.toFixed(1)} Gwei` : '—',
       })
@@ -230,19 +190,12 @@ export const fetchNetworkFeedSnapshot = async (params: {
 
   allTransfers.sort((a, b) => {
     const va = BigInt(a.valueWei), vb = BigInt(b.valueWei)
-    if (vb > va) return 1
-    if (vb < va) return -1
-    return b.blockNumber - a.blockNumber
+    return vb > va ? 1 : vb < va ? -1 : b.blockNumber - a.blockNumber
   })
 
   return {
-    chain: chainMeta.id,
-    symbol: chainMeta.symbol,
-    endpointUsed,
-    fetchedAt: new Date().toISOString(),
-    newestBlockNumber: newestNum,
-    scannedBlockCount: blockNumbers.length,
-    requestCount: 1 + blockNumbers.length,
-    transfers: allTransfers,
+    chain: chainMeta.id, symbol: chainMeta.symbol, endpointUsed, fetchedAt: new Date().toISOString(),
+    newestBlockNumber: newestNum, scannedBlockCount: blockNumbers.length, requestCount: 1 + blockNumbers.length, transfers: allTransfers,
   }
 }
+

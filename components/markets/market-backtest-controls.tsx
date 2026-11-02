@@ -76,13 +76,13 @@ export const BacktestDataRangeBar = ({
   range: BacktestDataRange; onSelectRange: (next: BacktestDataRange) => void; loading: boolean
   sampleCandleCount: number; interval: string; periodSpanText: string
 }): React.ReactElement => (
-  <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
+  <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs">
     <div className="flex flex-wrap items-center gap-2">
       <span className="inline-flex items-center gap-1.5 font-semibold text-slate-300">
         <Database className="w-3.5 h-3.5 text-sky-400" />
         <span>Historical Data Range:</span>
       </span>
-      <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 font-mono">
+      <div className="inline-flex flex-wrap rounded-lg bg-slate-900 border border-slate-800 p-0.5 font-mono">
         {RANGE_OPTIONS.map((opt) => (
           <button
             key={opt.value}
@@ -146,17 +146,17 @@ export const BacktestCollapsibleParams = ({
             <div key={grp.id} className="rounded-lg border border-slate-800/90 bg-slate-900/50 overflow-hidden">
               <button type="button" onClick={() => toggleGroup(grp.id)} className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-slate-900/80 cursor-pointer">
                 <span className="text-xs font-semibold text-slate-200">{grp.title}</span>
-                <span className="inline-flex items-center gap-2 font-mono text-[11px] text-slate-400">
+                <span className="inline-flex items-center gap-2 font-mono text-[11px] text-slate-400 shrink-0">
                   <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">{grp.summary(config)}</span>
                   {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </span>
               </button>
               {isOpen && (
-                <div className="px-3 pb-3 pt-1.5 border-t border-slate-800/70 grid grid-cols-2 gap-2 text-[11px] font-mono">
+                <div className="px-3 pb-3 pt-1.5 border-t border-slate-800/70 grid grid-cols-1 min-[480px]:grid-cols-2 gap-2 text-[11px] font-mono">
                   {grp.fields.map((f) => (
                     <label key={`${grp.id}-${f.key}`} className="space-y-1 text-slate-400">
                       <span className="block truncate">{f.label}</span>
-                      <input type="number" min={f.min} max={f.max} step={f.step ?? 1} value={config[f.key] ?? ''} onChange={(e) => onUpdateField(f.key, e.target.value)} className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200" />
+                      <input type="number" min={f.min} max={f.max} step={f.step ?? 1} value={config[f.key] ?? ''} onChange={(e) => onUpdateField(f.key, e.target.value)} className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200" />
                     </label>
                   ))}
                 </div>

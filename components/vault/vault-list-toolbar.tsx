@@ -1,4 +1,4 @@
-// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: always-visible search, Filters popover with active count badge, primary Add dropdown, and secondary overflow menu
+// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: always-visible search, mobile-safe Filters popover, primary Add dropdown, and secondary overflow menu
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -67,7 +67,7 @@ export const VaultListToolbar = ({
   }
 
   return (
-    <div ref={containerRef} className="p-4 sm:p-5 border-b border-slate-800 space-y-3">
+    <div ref={containerRef} className="p-3.5 sm:p-5 border-b border-slate-800 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets &amp; Multi-Asset Balances</h2>
@@ -81,13 +81,13 @@ export const VaultListToolbar = ({
           <input
             type="search" value={searchQuery} onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search label, batch, 0x or bc1..."
-            className="flex-1 sm:w-64 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
+            className="w-full sm:w-64 px-3 py-2 sm:py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
           />
 
           <div className="relative">
             <button
               type="button" onClick={() => setOpenMenu((m) => (m === 'filters' ? null : 'filters'))}
-              className={`wallets-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border cursor-pointer ${
+              className={`wallets-btn-press inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium rounded-md border cursor-pointer ${
                 activeFilterCount > 0 ? 'bg-sky-950/70 text-sky-200 border-sky-500/50' : 'bg-slate-950 text-slate-200 border-slate-800 hover:bg-slate-900'
               }`}
             >
@@ -98,7 +98,7 @@ export const VaultListToolbar = ({
             </button>
 
             {openMenu === 'filters' && (
-              <div className="wallets-popover-enter absolute right-0 mt-2 w-80 sm:w-96 z-40 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-4 space-y-3">
+              <div className="wallets-popover-enter fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 w-auto sm:w-96 max-h-[80vh] overflow-y-auto z-40 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-800">
                   <span className="text-xs font-semibold text-slate-100">Filter &amp; Sort Wallets</span>
                   {activeFilterCount > 0 && (
@@ -170,7 +170,7 @@ export const VaultListToolbar = ({
           {shareUrl && <CopyLinkButton shareUrl={shareUrl} label="Copy link" />}
 
           <div className="relative">
-            <button type="button" onClick={() => setOpenMenu((m) => (m === 'add' ? null : 'add'))} className="wallets-btn-press inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer">
+            <button type="button" onClick={() => setOpenMenu((m) => (m === 'add' ? null : 'add'))} className="wallets-btn-press inline-flex items-center gap-1.5 px-3.5 py-2 sm:py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer">
               <Plus className="w-3.5 h-3.5" /><span>Add</span><ChevronDown className="w-3 h-3" />
             </button>
             {openMenu === 'add' && (
@@ -186,7 +186,7 @@ export const VaultListToolbar = ({
           </div>
 
           <div className="relative">
-            <button type="button" onClick={() => setOpenMenu((m) => (m === 'overflow' ? null : 'overflow'))} aria-label="More actions" className="wallets-btn-press inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer">
+            <button type="button" onClick={() => setOpenMenu((m) => (m === 'overflow' ? null : 'overflow'))} aria-label="More actions" className="wallets-btn-press inline-flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer">
               <MoreHorizontal className="w-4 h-4 text-slate-300" /><span className="hidden sm:inline">Actions</span>
             </button>
             {openMenu === 'overflow' && (
@@ -234,8 +234,8 @@ export const VaultListPagination = ({ page, totalPages, pageSize, onPrev, onNext
   <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-t border-slate-800 bg-slate-950/60 text-xs text-slate-400">
     <span>Page <span className="font-mono text-slate-200">{page}</span> of <span className="font-mono text-slate-200">{totalPages}</span> ({pageSize}/page)</span>
     <div className="flex items-center gap-2">
-      <button type="button" disabled={page <= 1} onClick={onPrev} className="wallets-btn-press inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
-      <button type="button" disabled={page >= totalPages} onClick={onNext} className="wallets-btn-press inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
+      <button type="button" disabled={page <= 1} onClick={onPrev} className="wallets-btn-press inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
+      <button type="button" disabled={page >= totalPages} onClick={onNext} className="wallets-btn-press inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
     </div>
   </div>
 )

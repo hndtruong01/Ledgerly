@@ -37,14 +37,14 @@ export const ActivityFeedControls = ({
   onCheckVisibleTypes, isCheckingTypes,
 }: ActivityFeedControlsProps): React.ReactElement => {
   return (
-    <div className="space-y-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 flex-wrap">
+    <div className="space-y-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3 sm:p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
           <label className="text-xs font-medium text-slate-300">Chain:</label>
           <select
             value={selectedChain}
             onChange={(e) => onSelectChain(e.target.value)}
-            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-1.5 focus:outline-none focus:ring-1 focus:ring-sky-500"
+            className="flex-1 sm:flex-none bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5 focus:outline-none focus:ring-1 focus:ring-sky-500"
           >
             {chains.map((c) => (
               <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>
@@ -53,11 +53,11 @@ export const ActivityFeedControls = ({
           <ActivityCapabilityBadges capabilities={currentChainEntry.capabilities} />
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
           <button
             type="button"
             onClick={onToggleLive}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+            className={`flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
               isLive
                 ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30'
                 : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30'
@@ -72,7 +72,7 @@ export const ActivityFeedControls = ({
             onClick={onCheckVisibleTypes}
             disabled={isCheckingTypes}
             title="Batch classify visible page addresses (max 50 per click)"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50"
+            className="flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 rounded-md text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer disabled:opacity-50"
           >
             {isCheckingTypes ? <Loader2 className="w-3 h-3 animate-spin text-sky-400" /> : <CheckCircle2 className="w-3 h-3 text-sky-400" />}
             <span>Check visible types (max 50)</span>
@@ -80,7 +80,7 @@ export const ActivityFeedControls = ({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800/80 text-xs">
+      <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 pt-2 border-t border-slate-800/80 text-xs">
         <div className="flex items-center gap-1.5">
           <span className="text-slate-400">Blocks:</span>
           {ACTIVITY_BLOCK_DEPTHS.map((d) => (
@@ -88,7 +88,7 @@ export const ActivityFeedControls = ({
               key={d}
               type="button"
               onClick={() => onSelectBlockDepth(validateActivityBlockDepth(d))}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono cursor-pointer ${
+              className={`px-2.5 py-1 sm:px-2 sm:py-0.5 rounded text-[11px] font-mono cursor-pointer ${
                 blockDepth === d ? 'bg-sky-400 text-slate-950 font-bold' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
               }`}
             >
@@ -103,7 +103,7 @@ export const ActivityFeedControls = ({
           <select
             value={typeFilter}
             onChange={(e) => onSelectTypeFilter(validateAddressTypeFilter(e.target.value))}
-            className="bg-slate-950 border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1"
+            className="bg-slate-950 border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1.5 sm:py-1"
           >
             <option value="all">All types</option>
             <option value="eoa">EOA only</option>
@@ -119,7 +119,7 @@ export const ActivityFeedControls = ({
           <select
             value={directionFilter}
             onChange={(e) => onSelectDirection(validateDirectionFilter(e.target.value))}
-            className="bg-slate-950 border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1"
+            className="bg-slate-950 border border-slate-700 text-slate-200 text-[11px] rounded px-2 py-1.5 sm:py-1"
           >
             <option value="all">All directions</option>
             <option value="in">IN only</option>
@@ -127,23 +127,13 @@ export const ActivityFeedControls = ({
           </select>
         </div>
 
-        <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={mineOnly}
-            onChange={(e) => onToggleMineOnly(e.target.checked)}
-            className="rounded border-slate-700 text-sky-500 focus:ring-0 cursor-pointer"
-          />
+        <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer py-0.5">
+          <input type="checkbox" checked={mineOnly} onChange={(e) => onToggleMineOnly(e.target.checked)} className="rounded border-slate-700 text-sky-500 focus:ring-0 cursor-pointer" />
           <span>Mine only</span>
         </label>
 
-        <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={hideContractCalls}
-            onChange={(e) => onToggleHideContractCalls(e.target.checked)}
-            className="rounded border-slate-700 text-sky-500 focus:ring-0 cursor-pointer"
-          />
+        <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer py-0.5">
+          <input type="checkbox" checked={hideContractCalls} onChange={(e) => onToggleHideContractCalls(e.target.checked)} className="rounded border-slate-700 text-sky-500 focus:ring-0 cursor-pointer" />
           <span>Hide calls</span>
         </label>
       </div>

@@ -1,4 +1,4 @@
-// components/vault/recovery-panel.tsx — BIP-39 mnemonic recovery orchestrator with 3s benchmark, measured performance, and public test vectors
+// components/vault/recovery-panel.tsx — BIP-39 mnemonic recovery orchestrator with 3s benchmark, measured performance, and mobile-optimized layout
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -23,9 +23,7 @@ import { readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000
 
 export const RecoveryPanel = (): React.ReactElement => {
-  const [initUrl] = useState(() =>
-    parseUrlStateForPage('recover', typeof window !== 'undefined' ? window.location.search : '').state
-  )
+  const [initUrl] = useState(() => parseUrlStateForPage('recover', typeof window !== 'undefined' ? window.location.search : '').state)
   const [wordCount, setWordCount] = useState<12 | 24>(12)
   const [targetAddress, setTargetAddress] = useState<string>(() => initUrl.target || '')
   const [mode, setMode] = useState<RecoverySearchMode>('missing')
@@ -162,7 +160,7 @@ export const RecoveryPanel = (): React.ReactElement => {
 
   return (
     <div className="space-y-6">
-      <div className="border border-slate-800 bg-slate-900/50 rounded-lg p-6 space-y-6">
+      <div className="border border-slate-800 bg-slate-900/50 rounded-lg p-3.5 sm:p-6 space-y-5 sm:space-y-6">
         <RecoveryOptionsBar
           wordCount={wordCount} onChangeWordCount={(c) => { setWordCount(c); setWords((p) => Array.from({ length: c }, (_, i) => p[i] ?? '')); setWrongWordPosition((p) => Math.min(p, c - 1)); setFoundResult(null); setNoMatchStats(null) }}
           targetAddress={targetAddress} onChangeTargetAddress={setTargetAddress}
@@ -195,26 +193,26 @@ export const RecoveryPanel = (): React.ReactElement => {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-800">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800">
           <div className="flex items-center gap-2 text-xs text-sky-300/90 font-medium">
             <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" /><span>Verify with a trusted offline wallet before funding.</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
             {!isSearching ? (
               <>
-                <button type="button" disabled={isBenchmarking} onClick={handleRunBenchmark} className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 rounded-md transition-colors cursor-pointer">
+                <button type="button" disabled={isBenchmarking} onClick={handleRunBenchmark} className="flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-50 rounded-md transition-colors cursor-pointer">
                   <Gauge className="w-3.5 h-3.5 text-emerald-400" /><span>{isBenchmarking ? 'Running 3s Benchmark…' : 'Run 3s Benchmark'}</span>
                 </button>
-                <button type="button" disabled={isStartDisabled} onClick={handleStartSearch} className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md transition-colors cursor-pointer">
+                <button type="button" disabled={isStartDisabled} onClick={handleStartSearch} className="flex-1 sm:flex-none justify-center inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md transition-colors cursor-pointer">
                   <Search className="w-3.5 h-3.5" /><span>Start Recovery Search</span>
                 </button>
               </>
             ) : (
               <>
-                <button type="button" onClick={handleTogglePause} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md transition-colors cursor-pointer">
+                <button type="button" onClick={handleTogglePause} className="flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-100 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-md transition-colors cursor-pointer">
                   {isPaused ? <Play className="w-3.5 h-3.5 text-emerald-400" /> : <Pause className="w-3.5 h-3.5 text-amber-400" />}<span>{isPaused ? 'Resume' : 'Pause'}</span>
                 </button>
-                <button type="button" onClick={terminateWorker} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-md transition-colors cursor-pointer">
+                <button type="button" onClick={terminateWorker} className="flex-1 sm:flex-none justify-center inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 rounded-md transition-colors cursor-pointer">
                   <Square className="w-3.5 h-3.5 fill-current" /><span>Cancel</span>
                 </button>
               </>

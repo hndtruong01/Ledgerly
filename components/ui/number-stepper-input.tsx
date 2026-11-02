@@ -1,4 +1,4 @@
-// components/ui/number-stepper-input.tsx — Touch-friendly numeric input with mobile-safe backspace editing, +/- steppers, and quick preset chips
+// components/ui/number-stepper-input.tsx — Touch-friendly numeric input with mobile-safe backspace editing, 36px+ +/- steppers, and quick preset chips
 'use client'
 
 import { useEffect, useState } from 'react'
@@ -38,9 +38,7 @@ export const NumberStepperInput = ({
   const [focused, setFocused] = useState<boolean>(false)
 
   useEffect(() => {
-    if (!focused) {
-      setDraft(String(value))
-    }
+    if (!focused) setDraft(String(value))
   }, [value, focused])
 
   const clamp = (n: number): number => Math.max(min, Math.min(max, Math.round(n)))
@@ -50,22 +48,14 @@ export const NumberStepperInput = ({
     setDraft(cleaned)
     if (cleaned === '') return
     const parsed = Number(cleaned)
-    if (Number.isFinite(parsed) && parsed >= min && parsed <= max) {
-      onChange(parsed)
-    }
+    if (Number.isFinite(parsed) && parsed >= min && parsed <= max) onChange(parsed)
   }
 
   const commitDraft = (): void => {
     setFocused(false)
-    if (draft.trim() === '') {
-      setDraft(String(value))
-      return
-    }
+    if (draft.trim() === '') { setDraft(String(value)); return }
     const parsed = Number(draft)
-    if (!Number.isFinite(parsed)) {
-      setDraft(String(value))
-      return
-    }
+    if (!Number.isFinite(parsed)) { setDraft(String(value)); return }
     const next = clamp(parsed)
     setDraft(String(next))
     if (next !== value) onChange(next)
@@ -90,7 +80,7 @@ export const NumberStepperInput = ({
           disabled={disabled || value <= min}
           onClick={() => handleStep(-step)}
           aria-label="Decrease value"
-          className="px-2.5 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/80 active:bg-slate-800 border-r border-slate-800 disabled:opacity-35 cursor-pointer shrink-0"
+          className="min-w-[36px] sm:min-w-[32px] px-2.5 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/80 active:bg-slate-800 border-r border-slate-800 disabled:opacity-35 cursor-pointer shrink-0"
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
@@ -106,11 +96,9 @@ export const NumberStepperInput = ({
           onChange={(e) => handleInputChange(e.target.value)}
           onBlur={commitDraft}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.currentTarget.blur()
-            }
+            if (e.key === 'Enter') e.currentTarget.blur()
           }}
-          className="w-full min-w-[3.25rem] px-2 text-center text-xs font-mono tabular-nums bg-transparent text-slate-100 focus:outline-none disabled:opacity-50"
+          className="w-full min-w-[3rem] px-2 text-center text-xs font-mono tabular-nums bg-transparent text-slate-100 focus:outline-none disabled:opacity-50"
         />
 
         <button
@@ -118,7 +106,7 @@ export const NumberStepperInput = ({
           disabled={disabled || value >= max}
           onClick={() => handleStep(step)}
           aria-label="Increase value"
-          className="px-2.5 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/80 active:bg-slate-800 border-l border-slate-800 disabled:opacity-35 cursor-pointer shrink-0"
+          className="min-w-[36px] sm:min-w-[32px] px-2.5 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/80 active:bg-slate-800 border-l border-slate-800 disabled:opacity-35 cursor-pointer shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
         </button>

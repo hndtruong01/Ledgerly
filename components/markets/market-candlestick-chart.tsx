@@ -106,17 +106,17 @@ export const MarketCandlestickChart = ({
           </div>
 
           <div className="flex items-center gap-1">
-            <button type="button" onClick={() => shiftLogicalRange(-12, 1)} title="Pan Left" className="p-1.5 rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /></button>
-            <button type="button" onClick={() => shiftLogicalRange(12, 1)} title="Pan Right" className="p-1.5 rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><ChevronRight className="w-3.5 h-3.5" /></button>
-            <button type="button" onClick={() => shiftLogicalRange(0, 0.75)} title="Zoom In" className="p-1.5 rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><ZoomIn className="w-3.5 h-3.5" /></button>
-            <button type="button" onClick={() => shiftLogicalRange(0, 1.35)} title="Zoom Out" className="p-1.5 rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><ZoomOut className="w-3.5 h-3.5" /></button>
-            <button type="button" onClick={() => mainChartRef.current?.timeScale().fitContent()} title="Reset View" className="p-1.5 rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={() => shiftLogicalRange(-12, 1)} title="Pan Left" className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 flex items-center justify-center rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={() => shiftLogicalRange(12, 1)} title="Pan Right" className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 flex items-center justify-center rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><ChevronRight className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={() => shiftLogicalRange(0, 0.75)} title="Zoom In" className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 flex items-center justify-center rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><ZoomIn className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={() => shiftLogicalRange(0, 1.35)} title="Zoom Out" className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 flex items-center justify-center rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><ZoomOut className="w-3.5 h-3.5" /></button>
+            <button type="button" onClick={() => mainChartRef.current?.timeScale().fitContent()} title="Reset View" className="min-w-[34px] min-h-[34px] sm:min-w-0 sm:min-h-0 p-1.5 flex items-center justify-center rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /></button>
           </div>
         </div>
 
         {activeCandle && (
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono bg-slate-950/90 px-3 py-1.5 rounded-lg border border-slate-800/80">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               <span className="text-slate-400">{new Date(activeCandle.time * 1000).toLocaleString()}</span>
               <span>O: <strong className="text-slate-200">{formatUsdPrice(activeCandle.open)}</strong></span>
               <span>H: <strong className="text-emerald-400">{formatUsdPrice(activeCandle.high)}</strong></span>
@@ -128,12 +128,12 @@ export const MarketCandlestickChart = ({
             </div>
             <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
               <MousePointerClick className="w-3 h-3 text-sky-400" />
-              <span>Click any candle to log indicator state</span>
+              <span>Tap any candle to log indicator state</span>
             </span>
           </div>
         )}
 
-        <div ref={mainContainerRef} className="w-full rounded-lg overflow-hidden border border-slate-800/70 bg-slate-950" />
+        <div ref={mainContainerRef} className="w-full max-w-full rounded-lg overflow-hidden border border-slate-800/70 bg-slate-950 select-none" />
 
         {showRSI && (
           <div className="bg-slate-950/70 rounded-lg border border-slate-800/70 p-2 space-y-1">
@@ -141,7 +141,7 @@ export const MarketCandlestickChart = ({
               <span>RSI (14) — Sub-panel</span>
               <span className="text-slate-200 font-bold">{rsi14[activeIdx] != null ? rsi14[activeIdx]!.toFixed(1) : '—'}</span>
             </div>
-            <div ref={rsiContainerRef} className="w-full overflow-hidden rounded" />
+            <div ref={rsiContainerRef} className="w-full max-w-full overflow-hidden rounded select-none" />
           </div>
         )}
 
@@ -151,7 +151,7 @@ export const MarketCandlestickChart = ({
               <span>MACD (12, 26, 9) — Sub-panel</span>
               <span className="text-slate-200">MACD: {macdData[activeIdx]?.macd?.toFixed(2) ?? '—'} | Line: {macdData[activeIdx]?.signal?.toFixed(2) ?? '—'}</span>
             </div>
-            <div ref={macdContainerRef} className="w-full overflow-hidden rounded" />
+            <div ref={macdContainerRef} className="w-full max-w-full overflow-hidden rounded select-none" />
           </div>
         )}
 
