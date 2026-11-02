@@ -2,6 +2,7 @@
 'use client'
 
 import { Bot, Copy, ExternalLink, Eye, Search } from 'lucide-react'
+import { Eip8117Address } from '@/components/ui/eip8117-address'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import type { AiExplainTarget } from '@/components/vault/ai-explain-modal'
@@ -32,16 +33,14 @@ const renderAddr = (address: string, short: boolean): React.ReactElement => {
   if (clean.length < 42) return <span className="font-mono">{clean || 'Contract Creation'}</span>
   return short ? (
     <>
-      <span className="md:hidden font-mono">{clean.slice(0, 8)}…{clean.slice(-6)}</span>
+      <span className="md:hidden font-mono"><Eip8117Address address={clean} short /></span>
       <span className="hidden md:inline-block font-mono leading-tight break-all">
-        <span className="block">{clean.slice(0, 21)}</span>
-        <span className="block">{clean.slice(21, 42)}</span>
+        <Eip8117Address address={clean} />
       </span>
     </>
   ) : (
     <span className="inline-block font-mono leading-tight break-all">
-      <span className="block">{clean.slice(0, 21)}</span>
-      <span className="block">{clean.slice(21, 42)}</span>
+      <Eip8117Address address={clean} />
     </span>
   )
 }

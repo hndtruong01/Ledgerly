@@ -133,6 +133,8 @@ export const WalletAnalyticsPanel = ({
       <WalletDetailDrawer
         row={detailRow}
         balancesMap={resolvedBalances}
+        scopedProfiles={report.profiles}
+        onSelectWalletById={(wId) => { const found = rowByIdMap.get(wId); if (found) setDetailRow(found) }}
         onClose={() => setDetailRow(null)}
         onToggleTrack={(r) => toggleTrackedAddress({ address: r.address, chain: r.chain, label: r.label, derivationPath: r.derivationPath })}
       />

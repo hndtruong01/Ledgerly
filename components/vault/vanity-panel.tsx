@@ -3,12 +3,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Cloud, CloudOff, Coins, History, Play, RefreshCw, RotateCcw, Sparkles, Square } from 'lucide-react'
+import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { AutostartCountdownBanner } from '@/components/vault/autostart-countdown-banner'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { LowSpecialnessAutoSavePauseModal, StorageLimitBanner } from '@/components/vault/storage-limit-banner'
 import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vault/vanity-activity-log'
 import { VanityBase58Panel } from '@/components/vault/vanity-base58-panel'
 import { VanityBenchmarkPanel } from '@/components/vault/vanity-benchmark-panel'
+import { VanityDesignWizard } from '@/components/vault/vanity-design-wizard'
 import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
 import { VanityLinkBar } from '@/components/vault/vanity-link-bar'
 import { VanityMyPresets } from '@/components/vault/vanity-my-presets'
@@ -218,6 +220,7 @@ export const VanityPanel = (): React.ReactElement => {
           <button type="button" onClick={() => setActiveTab('history')} className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer ${activeTab === 'history' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}><History className="w-3.5 h-3.5 inline mr-1" />History ({history.length})</button>
         </div>
         <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+          <Eip8117ToggleButton compact />
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border ${vanitySyncState === 'synced' ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300' : 'border-slate-800 bg-slate-900 text-slate-400'}`}>{vanitySyncState === 'offline' ? <CloudOff className="w-3.5 h-3.5" /> : <Cloud className="w-3.5 h-3.5" />}<span>{vanitySyncState === 'synced' ? 'MongoDB Synced' : 'Syncing…'}</span></span>
           <button type="button" onClick={() => void runMongoSync()} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-800 bg-slate-900 text-slate-300 hover:text-slate-100 cursor-pointer"><RefreshCw className="w-3 h-3" /><span>Sync</span></button>
           <span className="text-slate-300">Status: <strong className={status === 'running' ? 'text-sky-400' : 'text-slate-400'}>{status.toUpperCase()}</strong></span>
@@ -229,6 +232,7 @@ export const VanityPanel = (): React.ReactElement => {
         <VanityBase58Panel />
       ) : (
         <>
+          <VanityDesignWizard validation={validation} effectiveSpeed={effectiveSpeed} meanSeconds={meanSeconds} medianSeconds={medianSeconds} confirmedOver24h={confirmedOver24h} onChangeConfirmedOver24h={setConfirmedOver24h} isRunning={status === 'running'} onApplyPatterns={(nextPats) => applyPatternsChange(nextPats)} onStart={() => handleStart(false)} onStop={handleStopAll} latestMatch={results[0] ?? null} matchCount={results.length} />
           <VanityMyPresets disabled={false} presets={presets} onSavePreset={(name) => void handleCreatePreset({ id: `pr-${Date.now()}`, name, patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, updatedAt: new Date().toISOString() })} onApplyPreset={(pr) => { applyPatternsChange(pr.patterns); setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap) }} onStartPreset={(pr) => { setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap); handleStart(true, pr.patterns) }} onRenamePreset={(id, name) => { setPresets((p) => saveVanityPresets(p.map((x) => x.id === id ? { ...x, name } : x))); void writeThroughRenamePreset(id, name) }} onDeletePreset={(id) => { setPresets((p) => saveVanityPresets(p.filter((x) => x.id !== id))); void writeThroughDeletePreset(id) }} onSyncPresets={async () => { await runMongoSync(); setSyncNotice('Synced'); setTimeout(() => setSyncNotice(null), 2500) }} syncStatus={syncNotice} />
           <VanityWordToHex effectiveSpeed={effectiveSpeed} patternCount={patterns.length} disabled={false} onAddHexCandidate={(hex, mode) => { const entry: VanityPatternInput = { id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '' }; applyPatternsChange((prev) => prev.length >= MAX_VANITY_PATTERNS ? prev : [...prev, entry]) }} onStartWithCandidate={(hex, mode, wordLabel) => { const entry: VanityPatternInput = { id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: wordLabel.slice(0, 30) }; handleStart(true, [entry]) }} />
           <section className="p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">

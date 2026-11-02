@@ -1,8 +1,9 @@
-// components/vault/wallet-table-row.tsx — Wallets table row with colored chain chips, active chip balance display, 400ms balance update flash, and per-chain type check
+// components/vault/wallet-table-row.tsx — Wallets table row with colored chain chips, ERC-8117 compressed display, 400ms balance update flash, and per-chain type check
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
 import { BookmarkCheck, Edit3, ExternalLink, Info, ShieldCheck } from 'lucide-react'
+import { Eip8117Address } from '@/components/ui/eip8117-address'
 import { RowSecretRevealPanel } from '@/components/vault/row-secret-reveal-panel'
 import { classifyWalletBalance, hasPositiveBalance, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { WalletChainChips } from '@/components/vault/wallet-chain-chips'
@@ -40,48 +41,34 @@ export const WalletTableRow = ({
   row, balance, chainBalancesMap, evmChains, selected, isRevealed, revealedSecret, isWatchlistFull = false,
   onToggleSelect, onToggleReveal, onHideReveal, onDeriveNextAddress, onSaveLabel, onSaveTags, onToggleTrack, onCheckRow, onCheckAllChains, onDeleteRow, onCopyAddressNotice, onOpenDetail,
 }: WalletTableRowProps): React.ReactElement => {
-  const [copied, setCopied] = useState<boolean>(false)
-  const [copyNotice, setCopyNotice] = useState<boolean>(false)
-  const [isEditing, setIsEditing] = useState<boolean>(false)
-  const [labelDraft, setLabelDraft] = useState<string>(row.label)
-  const [selectedChain, setSelectedChain] = useState<string>(row.chain)
-  const [isCheckingType, setIsCheckingType] = useState<boolean>(false)
+  const [copied, setCopied] = useState<boolean>(false), [copyNotice, setCopyNotice] = useState<boolean>(false)
+  const [isEditing, setIsEditing] = useState<boolean>(false), [labelDraft, setLabelDraft] = useState<string>(row.label)
+  const [selectedChain, setSelectedChain] = useState<string>(row.chain), [isCheckingType, setIsCheckingType] = useState<boolean>(false)
   const [balanceFlash, setBalanceFlash] = useState<boolean>(false)
 
-  const setWalletChainType = useWalletStore((s) => s.setWalletChainType)
-  const rpcUrls = useWalletStore((s) => s.rpcUrls)
-
-  const isEvm = row.chainFamily === 'evm'
-  const activeChainKey = isEvm ? selectedChain : row.chain
+  const setWalletChainType = useWalletStore((s) => s.setWalletChainType), rpcUrls = useWalletStore((s) => s.rpcUrls)
+  const isEvm = row.chainFamily === 'evm', activeChainKey = isEvm ? selectedChain : row.chain
   const entry = getChainRegistryEntry(activeChainKey, evmChains)
   const activeSnap = row.persistedBalances?.[activeChainKey] ?? (activeChainKey === row.chain ? row.persistedBalance : undefined)
   const activeBalance =
     chainBalancesMap?.[`${activeChainKey}:${row.address.toLowerCase()}`] ??
     (activeChainKey === row.chain ? balance : activeSnap ? persistedSnapshotToRowBalance(activeSnap, activeChainKey) : undefined)
 
-  // Pulse 400ms only when a balance value/timestamp updates on an already-mounted row (never on initial render, scroll, or pagination)
   const balanceSig = `${activeChainKey}|${activeBalance?.eth ?? ''}|${activeBalance?.usdt ?? ''}|${activeBalance?.usdc ?? ''}|${activeBalance?.updatedAt ?? ''}`
-  const prevBalanceSigRef = useRef<string>(balanceSig)
-  const prevChainRef = useRef<string>(activeChainKey)
+  const prevBalanceSigRef = useRef<string>(balanceSig), prevChainRef = useRef<string>(activeChainKey)
 
   useEffect(() => {
-    const chainSwitched = prevChainRef.current !== activeChainKey
-    const prevSig = prevBalanceSigRef.current
-    prevChainRef.current = activeChainKey
-    prevBalanceSigRef.current = balanceSig
-    if (chainSwitched || prevSig === balanceSig || !activeBalance?.updatedAt || activeBalance.isRefreshing) {
-      return
-    }
+    const chainSwitched = prevChainRef.current !== activeChainKey, prevSig = prevBalanceSigRef.current
+    prevChainRef.current = activeChainKey; prevBalanceSigRef.current = balanceSig
+    if (chainSwitched || prevSig === balanceSig || !activeBalance?.updatedAt || activeBalance.isRefreshing) return
     setBalanceFlash(true)
     const timer = window.setTimeout(() => setBalanceFlash(false), 400)
     return () => window.clearTimeout(timer)
   }, [balanceSig, activeChainKey, activeBalance?.updatedAt, activeBalance?.isRefreshing])
 
-  const isChecking = Boolean(activeBalance?.isRefreshing)
-  const isFunded = hasPositiveBalance(activeBalance)
+  const isChecking = Boolean(activeBalance?.isRefreshing), isFunded = hasPositiveBalance(activeBalance)
   const balInfo = classifyWalletBalance(activeBalance, row.chainFamily, activeChainKey, evmChains)
-  const editableId = row.walletId ?? row.trackedId
-  const needsBackupBadge = row.hasSecret && !row.exportedAt
+  const editableId = row.walletId ?? row.trackedId, needsBackupBadge = row.hasSecret && !row.exportedAt
   const explorerUrl = entry.explorer.address(row.address)
   const secretKeyLabel =
     row.chain === 'aptos' ? 'Aptos AIP-80 Key / Seed'
@@ -92,8 +79,7 @@ export const WalletTableRow = ({
 
   const handleCopyAddress = async (): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(row.address)
-      setCopied(true)
+      await navigator.clipboard.writeText(row.address); setCopied(true)
       if (isEvm) { setCopyNotice(true); setTimeout(() => setCopyNotice(false), 4000) }
       setTimeout(() => setCopied(false), 1200)
     } catch { setCopied(false) }
@@ -143,7 +129,7 @@ export const WalletTableRow = ({
                 {editableId && <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="wallets-btn-press text-slate-500 hover:text-slate-300 cursor-pointer shrink-0" title="Edit label"><Edit3 className="w-3 h-3" /></button>}
               </div>
               <WalletRowTags row={row} editableId={editableId} onSaveTags={onSaveTags} />
-              <span className="text-[10px] font-mono text-slate-400 md:hidden truncate" title={row.address}>{row.address.slice(0, 6)}…{row.address.slice(-4)}</span>
+              <span className="text-[10px] font-mono text-slate-400 md:hidden truncate" title={row.address}><Eip8117Address address={row.address} short /></span>
             </div>
           )}
         </td>
@@ -159,8 +145,8 @@ export const WalletTableRow = ({
         <td className="hidden md:table-cell py-2.5 px-2.5 min-w-[125px] max-w-[185px] font-mono text-xs text-sky-400 tabular-nums align-middle" title={row.address}>
           <div className="flex flex-col gap-0.5 max-w-full min-w-0">
             <div className="inline-flex items-center gap-1.5 max-w-full min-w-0">
-              <button type="button" onClick={() => onOpenDetail?.(row)} className="hidden xl:inline truncate hover:underline text-left cursor-pointer">{row.address}</button>
-              <button type="button" onClick={() => onOpenDetail?.(row)} className="xl:hidden truncate hover:underline text-left cursor-pointer">{row.address.slice(0, 8)}…{row.address.slice(-6)}</button>
+              <button type="button" onClick={() => onOpenDetail?.(row)} className="hidden xl:inline truncate hover:underline text-left cursor-pointer"><Eip8117Address address={row.address} /></button>
+              <button type="button" onClick={() => onOpenDetail?.(row)} className="xl:hidden truncate hover:underline text-left cursor-pointer"><Eip8117Address address={row.address} short headChars={6} tailChars={6} /></button>
               <a href={explorerUrl} target="_blank" rel="noopener noreferrer" title={`Open ${row.address} in ${entry.name} explorer`} className="text-slate-400 hover:text-sky-300 shrink-0"><ExternalLink className="w-3 h-3" /></a>
             </div>
             {copyNotice && (

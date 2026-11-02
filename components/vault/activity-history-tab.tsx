@@ -3,10 +3,12 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertCircle, Bot, CheckCircle2, Copy, ExternalLink, Loader2, RefreshCw } from 'lucide-react'
+import { Eip8117Address } from '@/components/ui/eip8117-address'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { ActivityCapabilityBadges } from '@/components/vault/activity-capability-badges'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
+import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { fetchAccountTransactions, type HistoryTransactionItem } from '@/lib/activity-history'
@@ -246,11 +248,12 @@ export const ActivityHistoryTab = ({
                     </a>
                   </td>
                   <td className="py-2 px-2 text-xs font-mono">
-                    <span className="text-slate-300">{tx.from.slice(0, 6)}…{tx.from.slice(-4)}</span>
+                    <span className="text-slate-300"><Eip8117Address address={tx.from} short /></span>
                     <ActivityTypeBadge chain={selectedChain} address={tx.from} compact />
+                    <LookalikeBadge address={tx.from} />
                   </td>
                   <td className="py-2 px-2 text-xs font-mono">
-                    {tx.to ? (<><span className="text-slate-300">{tx.to.slice(0, 6)}…{tx.to.slice(-4)}</span><ActivityTypeBadge chain={selectedChain} address={tx.to} compact /></>) : <span className="text-violet-300">Contract Creation</span>}
+                    {tx.to ? (<><span className="text-slate-300"><Eip8117Address address={tx.to} short /></span><ActivityTypeBadge chain={selectedChain} address={tx.to} compact /><LookalikeBadge address={tx.to} /></>) : <span className="text-violet-300">Contract Creation</span>}
                   </td>
                   <td className="py-2 px-2 text-xs font-mono text-right text-emerald-300 font-semibold">{tx.formattedValue}</td>
                   <td className="py-2 px-2 text-center">

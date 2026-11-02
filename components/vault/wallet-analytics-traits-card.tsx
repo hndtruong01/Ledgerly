@@ -2,7 +2,7 @@
 'use client'
 
 import React from 'react'
-import { Award, Binary, BookOpen, Flame, FlipHorizontal, Hash, Repeat, TrendingUp } from 'lucide-react'
+import { Award, Binary, BookOpen, CheckCircle2, Flame, FlipHorizontal, Hash, Repeat, Sparkles, TrendingUp } from 'lucide-react'
 import type { CohortAnalyticsReport, TraitKind } from '@/lib/wallet-analytics'
 
 interface WalletAnalyticsTraitsCardProps {
@@ -19,6 +19,9 @@ const TRAIT_META: ReadonlyArray<{
   icon: React.ComponentType<{ className?: string }>
   accentClass: string
 }> = [
+  { kind: 'leading_zeros', title: 'Leading Zero Nibbles (EIP-8117)', subtitle: 'Consecutive 0 nibbles after 0x (1/16^n · Uniswap V4 calldata gas saver)', examples: '0x0‹4›… · 0x0000…', icon: Flame, accentClass: 'text-cyan-400 border-cyan-500/30 bg-cyan-950/25' },
+  { kind: 'checksum_uniform', title: 'Checksum-Uniform Letters', subtitle: 'All EIP-55 a–f letters are uniform UPPER or lower case (2 × (1/2)^k)', examples: 'All A–F UPPER · All a–f lower', icon: CheckCircle2, accentClass: 'text-fuchsia-400 border-fuchsia-500/30 bg-fuchsia-950/25' },
+  { kind: 'leet_word_uniform_checksum', title: 'Uniform-Checksum Hex Word', subtitle: 'Known hex word (DEAD, CAFE) rendered in uniform EIP-55 case', examples: 'DEAD · CAFE · BEEF · BABE', icon: Sparkles, accentClass: 'text-rose-400 border-rose-500/30 bg-rose-950/25' },
   { kind: 'repeat', title: 'Repeating Runs', subtitle: '3+ identical digits or hex letters in a row', examples: '777 · 8888 · 0000 · FFFF', icon: Repeat, accentClass: 'text-sky-400 border-sky-500/30 bg-sky-950/25' },
   { kind: 'sequence_asc', title: 'Ascending Sequences', subtitle: 'Stepping up +1 consecutively across hex/digits', examples: '1234 · 5678 · ABCD · 0123', icon: TrendingUp, accentClass: 'text-emerald-400 border-emerald-500/30 bg-emerald-950/25' },
   { kind: 'sequence_desc', title: 'Descending Sequences', subtitle: 'Stepping down -1 consecutively across hex/digits', examples: '9876 · 4321 · FEDC · DCBA', icon: TrendingUp, accentClass: 'text-teal-400 border-teal-500/30 bg-teal-950/25' },
@@ -26,7 +29,6 @@ const TRAIT_META: ReadonlyArray<{
   { kind: 'mirror_ends', title: 'Mirror Bookends', subtitle: 'Address start and end are mirror reflections', examples: '0xAB1…1BA · 0x7F…F7', icon: FlipHorizontal, accentClass: 'text-purple-400 border-purple-500/30 bg-purple-950/25' },
   { kind: 'same_ends', title: 'Matching Bookends', subtitle: 'Identical prefix and suffix sequence', examples: '0xDEAD…DEAD · 0x99…99', icon: Award, accentClass: 'text-indigo-400 border-indigo-500/30 bg-indigo-950/25' },
   { kind: 'palindrome', title: 'Symmetric Palindromes', subtitle: '5+ character palindrome inside the address body', examples: '12321 · ABCCBA · 70507', icon: FlipHorizontal, accentClass: 'text-pink-400 border-pink-500/30 bg-pink-950/25' },
-  { kind: 'leading_zeros', title: 'Leading Zero Gas Savers', subtitle: 'Starts with 00+ nibbles (reduces EVM calldata gas)', examples: '0x00… · 0x0000…', icon: Flame, accentClass: 'text-cyan-400 border-cyan-500/30 bg-cyan-950/25' },
   { kind: 'numeric_heavy', title: 'Digit-Heavy (≥72% Numbers)', subtitle: 'Addresses dominated by numeric digits 0–9', examples: '29+/40 chars are digits', icon: Hash, accentClass: 'text-lime-400 border-lime-500/30 bg-lime-950/25' },
   { kind: 'alpha_heavy', title: 'Letter-Heavy (≥65% Hex Alpha)', subtitle: 'Addresses dominated by hex letters A–F', examples: '26+/40 chars are A–F', icon: Binary, accentClass: 'text-orange-400 border-orange-500/30 bg-orange-950/25' },
 ]

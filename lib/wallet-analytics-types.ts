@@ -19,6 +19,8 @@ export type TraitKind =
   | 'numeric_heavy'
   | 'alpha_heavy'
   | 'alternating'
+  | 'checksum_uniform'
+  | 'leet_word_uniform_checksum'
 
 export interface HighlightSpan {
   start: number

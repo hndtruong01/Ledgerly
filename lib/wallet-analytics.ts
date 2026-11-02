@@ -21,6 +21,8 @@ import {
 export * from '@/lib/wallet-analytics-types'
 export * from '@/lib/wallet-analytics-descriptive'
 export * from '@/lib/wallet-analytics-traits'
+export * from '@/lib/wallet-analytics-checksum'
+export * from '@/lib/wallet-analytics-uniqueness'
 
 const NGRAM_LENGTHS: readonly NgramLength[] = [1, 2, 3, 4]
 
@@ -203,7 +205,7 @@ export const analyzeWalletCohort = (inputs: AnalyzableWalletInput[]): CohortAnal
   const traitCountsByKind: Record<TraitKind, number> = {
     repeat: 0, sequence_asc: 0, sequence_desc: 0, palindrome: 0, mirror_ends: 0,
     same_ends: 0, leet_word: 0, leading_zeros: 0, numeric_heavy: 0, alpha_heavy: 0,
-    alternating: 0,
+    alternating: 0, checksum_uniform: 0, leet_word_uniform_checksum: 0,
   }
   for (const p of profiles) {
     const seenKinds = new Set<TraitKind>()

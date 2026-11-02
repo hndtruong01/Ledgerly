@@ -85,6 +85,17 @@ export const computeRealTraitProbabilityOneIn = (
     const prob = Math.min(1, windows * (15 / 16) * Math.pow(16, -(L - 2)))
     return Math.max(1, Math.round(1 / Math.max(prob, 1e-15)))
   }
+  if (kind === 'checksum_uniform') {
+    if (L <= 1) return 1
+    return Math.max(1, Math.round(Math.pow(2, L - 1)))
+  }
+  if (kind === 'leet_word_uniform_checksum') {
+    const windows = Math.max(1, N - L + 1)
+    const singleWindowMiss = 1 - Math.pow(16, -L)
+    const wordProb = Math.min(1, 1 - Math.pow(singleWindowMiss, windows))
+    const caseProb = L <= 1 ? 1 : 2 * Math.pow(0.5, L)
+    return Math.max(1, Math.round(1 / Math.max(wordProb * caseProb, 1e-15)))
+  }
   return 1
 }
 

@@ -1,4 +1,5 @@
 // lib/wallet-analytics-profile.ts — Profile builder, logarithmic rarity Specialness Score, and character distribution metrics
+import { computeEip55ChecksumBody } from '@/lib/wallet-analytics-checksum'
 import {
   formatOneInProbabilityReadout,
   resolveWalletFundingState,
@@ -15,7 +16,15 @@ import {
 } from '@/lib/wallet-analytics-types'
 
 export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletAddressProfile => {
-  const { prefix, rawBody, normalizedBody, isEvmHex } = normalizeAddressParts(input.address, input.chainFamily)
+  const { prefix, rawBody: initialRawBody, normalizedBody, isEvmHex } = normalizeAddressParts(
+    input.address,
+    input.chainFamily
+  )
+  const rawBody =
+    isEvmHex && normalizedBody.length === 40
+      ? computeEip55ChecksumBody(normalizedBody)
+      : initialRawBody
+
   const charLength = normalizedBody.length
   let digitCount = 0
   let letterCount = 0
@@ -35,7 +44,9 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
 
   const digitRatio = charLength > 0 ? digitCount / charLength : 0
   let leadingZeroNibbles = 0
-  while (leadingZeroNibbles < charLength && normalizedBody[leadingZeroNibbles] === '0') leadingZeroNibbles += 1
+  while (leadingZeroNibbles < charLength && normalizedBody[leadingZeroNibbles] === '0') {
+    leadingZeroNibbles += 1
+  }
   const leadingZeroBytes = Math.floor(leadingZeroNibbles / 2)
 
   let calldataZeroBytes = 0
@@ -57,9 +68,13 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
   if (charLength > 0 && digitRatio >= 0.72) {
     const rarity = Math.round((digitRatio - 0.65) * 80)
     traits.push({
-      id: 'numeric-heavy', kind: 'numeric_heavy',
-      label: `${Math.round(digitRatio * 100)}% Digits`, matchedText: `${digitCount}/${charLength}`,
-      startIndex: 0, endIndex: 0, rarityPoints: rarity,
+      id: 'numeric-heavy',
+      kind: 'numeric_heavy',
+      label: `${Math.round(digitRatio * 100)}% Digits`,
+      matchedText: `${digitCount}/${charLength}`,
+      startIndex: 0,
+      endIndex: 0,
+      rarityPoints: rarity,
       probabilityOneIn: 25,
       probabilityReadout: formatOneInProbabilityReadout(25),
       description: `Unusually high numeric density (${digitCount} digits vs ${letterCount} letters)`,
@@ -67,9 +82,13 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
   } else if (charLength > 0 && digitRatio <= 0.35 && isEvmHex) {
     const rarity = Math.round((0.42 - digitRatio) * 80)
     traits.push({
-      id: 'alpha-heavy', kind: 'alpha_heavy',
-      label: `${Math.round((1 - digitRatio) * 100)}% Hex Letters`, matchedText: `${letterCount}/${charLength}`,
-      startIndex: 0, endIndex: 0, rarityPoints: rarity,
+      id: 'alpha-heavy',
+      kind: 'alpha_heavy',
+      label: `${Math.round((1 - digitRatio) * 100)}% Hex Letters`,
+      matchedText: `${letterCount}/${charLength}`,
+      startIndex: 0,
+      endIndex: 0,
+      rarityPoints: rarity,
       probabilityOneIn: 30,
       probabilityReadout: formatOneInProbabilityReadout(30),
       description: `Unusually high hex letter density (${letterCount} letters vs ${digitCount} digits)`,
@@ -80,10 +99,6 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
   const traitProbabilityOneIn = rarestTrait ? rarestTrait.probabilityOneIn : 1
   const traitProbabilityReadout = formatOneInProbabilityReadout(traitProbabilityOneIn)
 
-  // Logarithmic Specialness Scoring to prevent conflation of 1-in-8 traits with 1-in-68-billion traits
-  // log10(8) = 0.903 -> ~8 points
-  // log10(65,536) = 4.816 -> ~41 points
-  // log10(68,719,476,736) = 10.837 -> ~92 points (up to 100 with bonuses)
   const logRarity = Math.log10(Math.max(1, traitProbabilityOneIn))
   const baseRarityPoints = Math.min(92, Math.round(logRarity * 8.5))
   const secondaryBonus = Math.min(8, Math.max(0, traits.length - 1) * 2)
@@ -91,12 +106,37 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
   const specialnessScore = Math.min(100, baseRarityPoints + secondaryBonus + missingCharBonus)
 
   return {
-    id: input.id, label: input.label, address: input.address, prefix, normalizedBody, rawBody, isEvmHex,
-    chain: input.chain, chainFamily: input.chainFamily, source: input.source,
-    createdAt: input.createdAt ?? null, fundingState: resolveWalletFundingState(input),
-    batchId: input.batchId ?? null, batchTag: input.batchTag ?? null, charLength, digitCount, letterCount,
-    digitRatio, uppercaseCount, lowercaseCount, leadingZeroNibbles, leadingZeroBytes, calldataZeroBytes,
-    shannonEntropy, distinctCharCount: charCounts.size, mostFrequentChar, missingHexChars,
-    uniqueOneOfOneTokens: [], traits, specialnessScore, traitProbabilityOneIn, traitProbabilityReadout,
+    id: input.id,
+    label: input.label,
+    address: input.address,
+    prefix,
+    normalizedBody,
+    rawBody,
+    isEvmHex,
+    chain: input.chain,
+    chainFamily: input.chainFamily,
+    source: input.source,
+    createdAt: input.createdAt ?? null,
+    fundingState: resolveWalletFundingState(input),
+    batchId: input.batchId ?? null,
+    batchTag: input.batchTag ?? null,
+    charLength,
+    digitCount,
+    letterCount,
+    digitRatio,
+    uppercaseCount,
+    lowercaseCount,
+    leadingZeroNibbles,
+    leadingZeroBytes,
+    calldataZeroBytes,
+    shannonEntropy,
+    distinctCharCount: charCounts.size,
+    mostFrequentChar,
+    missingHexChars,
+    uniqueOneOfOneTokens: [],
+    traits,
+    specialnessScore,
+    traitProbabilityOneIn,
+    traitProbabilityReadout,
   }
 }

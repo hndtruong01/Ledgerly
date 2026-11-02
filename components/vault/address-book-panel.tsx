@@ -1,8 +1,9 @@
-// components/vault/address-book-panel.tsx — Address Book management (address, label, group, note, source) with Select All, 50/page pagination, Lookalike, ActivityTypeBadge, filter, and QR dialog
+// components/vault/address-book-panel.tsx — Address Book management with Select All, 50/page pagination, ERC-8117 toggle, Lookalike Poisoning Guard, and QR dialog
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Plus, QrCode, RefreshCw, Trash2 } from 'lucide-react'
+import { Eip8117Address, Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
@@ -28,10 +29,8 @@ const resolveEntryChain = (entry: AddressBookEntry): string => {
   return m?.[1]?.toLowerCase() ?? 'ethereum'
 }
 
-const parseAddressTypeFilterOption = (raw: string): AddressTypeFilterOption => {
-  if (raw === 'eoa' || raw === 'contract' || raw === 'btc-address' || raw === 'unknown') return raw
-  return 'all'
-}
+const parseAddressTypeFilterOption = (raw: string): AddressTypeFilterOption =>
+  raw === 'eoa' || raw === 'contract' || raw === 'btc-address' || raw === 'unknown' ? raw : 'all'
 
 type AddressBookSortColumn = 'label' | 'group' | 'source' | 'address' | 'createdAt'
 const ADDRESS_BOOK_SORT_COLUMNS: readonly AddressBookSortColumn[] = ['label', 'group', 'source', 'address', 'createdAt']
@@ -57,7 +56,6 @@ export const AddressBookPanel = ({
   initialAddress, initialLabel, initialChain, sortParam, onSortParamChange,
 }: AddressBookPanelProps = {}): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), tracked = useWalletStore(selectTrackedAddresses), rpcUrls = useWalletStore(selectRpcUrls)
-
   const [initUrl] = useState(() => parseUrlStateForPage('home', typeof window !== 'undefined' ? window.location.search : '').state)
   const [entries, setEntries] = useState<AddressBookEntry[]>(() => getCachedAddressBook())
   const [address, setAddress] = useState<string>(() => initialAddress || initUrl.addr || '')
@@ -92,7 +90,6 @@ export const AddressBookPanel = ({
   }, [entries, typeFilter, typeTick])
 
   const parsedSort = useMemo(() => (sortParam ? parseSortParam(sortParam, ADDRESS_BOOK_SORT_COLUMNS, DEFAULT_ADDRESS_BOOK_SORT) : undefined), [sortParam])
-
   const { sortedRows, sortState, toggleSort } = useSortableTable<AddressBookEntry, AddressBookSortColumn>({
     rows: visibleEntries, comparators: ADDRESS_BOOK_COMPARATORS, defaultSort: DEFAULT_ADDRESS_BOOK_SORT,
     sortState: parsedSort, onSortChange: onSortParamChange ? (next) => onSortParamChange(serializeSortParam(next)) : undefined,
@@ -140,8 +137,7 @@ export const AddressBookPanel = ({
     if (selectedIds.size === 0 || busy) return
     setBusy(true)
     try {
-      const ids = Array.from(selectedIds)
-      await Promise.all(ids.map((id) => deleteAddressBookEntryClient(id)))
+      await Promise.all(Array.from(selectedIds).map((id) => deleteAddressBookEntryClient(id)))
       setSelectedIds(new Set())
     } finally { setBusy(false) }
   }
@@ -149,7 +145,6 @@ export const AddressBookPanel = ({
   return (
     <section className="space-y-6">
       <QrCodeDialog address={qrTarget?.address ?? null} label={qrTarget?.label} onClose={() => setQrTarget(null)} />
-
       <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -158,10 +153,11 @@ export const AddressBookPanel = ({
               <span>Address Book &amp; Lookalike Poisoning Guard</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Compares the first 4 and last 4 hex characters of any incoming address against saved entries to flag address-poisoning lookalikes.
+              Compares leading-zero nibble counts (EIP-8117) or 4-char prefixes and last 4–6 hex characters against saved entries to flag lookalike/poisoned addresses.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Eip8117ToggleButton compact />
             {sortedRows.length > 0 && (
               <button type="button" onClick={() => setSelectedIds(allVisibleSelected ? new Set() : new Set(sortedRows.map((r) => r.id)))} className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer">
                 {allVisibleSelected ? `Deselect all (${selectedIds.size})` : `Select all (${sortedRows.length})`}
@@ -174,23 +170,13 @@ export const AddressBookPanel = ({
             )}
             <select value={typeFilter} onChange={(e) => { setTypeFilter(parseAddressTypeFilterOption(e.target.value)); setPage(1) }} aria-label="Filter Address Book by type" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
               <option value="all">Type: All ({entries.length})</option>
-              <option value="eoa">EOA only</option>
-              <option value="contract">Contract only</option>
-              <option value="btc-address">Address (BTC)</option>
-              <option value="unknown">Unknown</option>
+              <option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
             </select>
-            <button
-              type="button" disabled={checkingTypes || visibleEntries.length === 0} onClick={() => void handleCheckVisibleTypes()}
-              title="Batch classify visible addresses (max 50 per click)"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-slate-950 hover:bg-slate-900 border border-sky-500/40 rounded-md disabled:opacity-40 cursor-pointer"
-            >
+            <button type="button" disabled={checkingTypes || visibleEntries.length === 0} onClick={() => void handleCheckVisibleTypes()} title="Batch classify visible addresses (max 50 per click)" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-slate-950 hover:bg-slate-900 border border-sky-500/40 rounded-md disabled:opacity-40 cursor-pointer">
               {checkingTypes ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-400" /> : <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />}
               <span>Check types (max 50)</span>
             </button>
-            <button
-              type="button" disabled={busy} onClick={() => void handleSyncFromWallets()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/70 hover:bg-sky-900 border border-sky-500/40 rounded-md cursor-pointer"
-            >
+            <button type="button" disabled={busy} onClick={() => void handleSyncFromWallets()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/70 hover:bg-sky-900 border border-sky-500/40 rounded-md cursor-pointer">
               <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
               <span>Sync from Wallets ({wallets.length + tracked.length})</span>
             </button>
@@ -199,15 +185,7 @@ export const AddressBookPanel = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 pt-2 border-t border-slate-800">
           <input type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="0x… or chain address" className="sm:col-span-2 px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
-          <PickFromWallets
-            value={address}
-            disabled={busy}
-            onSelect={(w) => {
-              setAddress(w.address)
-              if (!label.trim()) setLabel(w.label)
-              setNote(`Chain: ${w.chain}`)
-            }}
-          />
+          <PickFromWallets value={address} disabled={busy} onSelect={(w) => { setAddress(w.address); if (!label.trim()) setLabel(w.label); setNote(`Chain: ${w.chain}`) }} />
           <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label (e.g. Treasury Vault)" className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
           <input type="text" value={group} onChange={(e) => setGroup(e.target.value)} placeholder="Group (e.g. DeFi, CEX)" className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
           <button type="button" disabled={busy || !address.trim() || !label.trim()} onClick={() => void handleAdd()} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
@@ -234,7 +212,7 @@ export const AddressBookPanel = ({
                   <SortableColumnHeader column="label" label="Label" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
                   <SortableColumnHeader column="group" label="Group" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
                   <SortableColumnHeader column="source" label="Source" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
-                  <SortableColumnHeader column="address" label="Address (Hex)" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
+                  <SortableColumnHeader column="address" label="Address (Hex / ERC-8117)" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
                   <SortableColumnHeader column="createdAt" label="Created" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
                   <th className="py-2.5 px-3 text-right">Actions</th>
                 </tr>
@@ -248,30 +226,20 @@ export const AddressBookPanel = ({
                         <input type="checkbox" aria-label={`Select ${e.label}`} checked={isSel} onChange={() => setSelectedIds((prev) => { const n = new Set(prev); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n })} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
                       </td>
                       <td className="py-2.5 px-3 font-semibold text-slate-100">{e.label}</td>
-                      <td className="py-2.5 px-3">
-                        <span className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-300 font-mono">{e.group}</span>
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span className="px-1.5 py-0.5 text-[10px] rounded bg-sky-950/60 text-sky-300 font-mono">{e.source}</span>
-                      </td>
+                      <td className="py-2.5 px-3"><span className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-300 font-mono">{e.group}</span></td>
+                      <td className="py-2.5 px-3"><span className="px-1.5 py-0.5 text-[10px] rounded bg-sky-950/60 text-sky-300 font-mono">{e.source}</span></td>
                       <td className="py-2.5 px-3">
                         <div className="flex flex-wrap items-center gap-1.5 font-mono text-slate-300 break-all">
-                          <span>{e.address}</span>
+                          <Eip8117Address address={e.address} />
                           <ActivityTypeBadge chain={entryChain} address={e.address} compact />
                           <LookalikeBadge address={e.address} />
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">
-                        {new Date(e.updatedAt).toLocaleDateString()}
-                      </td>
+                      <td className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">{new Date(e.updatedAt).toLocaleDateString()}</td>
                       <td className="py-2.5 px-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
-                          <button type="button" onClick={() => setQrTarget({ address: e.address, label: e.label })} className="p-1.5 text-slate-300 hover:text-sky-300 hover:bg-slate-800 rounded cursor-pointer" title="Show QR Code">
-                            <QrCode className="w-3.5 h-3.5" />
-                          </button>
-                          <button type="button" onClick={() => void deleteAddressBookEntryClient(e.id)} className="p-1.5 text-rose-400 hover:bg-rose-950/50 rounded cursor-pointer" title="Delete entry">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <button type="button" onClick={() => setQrTarget({ address: e.address, label: e.label })} className="p-1.5 text-slate-300 hover:text-sky-300 hover:bg-slate-800 rounded cursor-pointer" title="Show QR Code"><QrCode className="w-3.5 h-3.5" /></button>
+                          <button type="button" onClick={() => void deleteAddressBookEntryClient(e.id)} className="p-1.5 text-rose-400 hover:bg-rose-950/50 rounded cursor-pointer" title="Delete entry"><Trash2 className="w-3.5 h-3.5" /></button>
                         </div>
                       </td>
                     </tr>

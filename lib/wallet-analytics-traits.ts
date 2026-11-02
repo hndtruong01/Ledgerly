@@ -1,5 +1,7 @@
-// lib/wallet-analytics-traits.ts — Normalization, Shannon entropy, special runs, palindromes, mirrors, alternating patterns, and trait detection
+// lib/wallet-analytics-traits.ts — Normalization, Shannon entropy, EIP-8117 leading zero nibbles, repeats, sequences, palindromes, mirrors, hex words, and EIP-55 checksum traits
+import { buildLeadingZeroGasContext } from '@/lib/eip8117'
 import { findAlternatingRuns } from '@/lib/wallet-analytics-alternating'
+import { detectChecksumTraits } from '@/lib/wallet-analytics-checksum'
 import {
   computeRealTraitProbabilityOneIn,
   formatOneInProbabilityReadout,
@@ -90,14 +92,18 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
 
   let leadZeros = 0
   while (leadZeros < len && body[leadZeros] === '0') leadZeros += 1
-  if (leadZeros >= 2) {
-    const zeroBytes = Math.floor(leadZeros / 2)
+  if (leadZeros >= 1) {
     traits.push(makeTrait({
-      id: `lead-zero-${leadZeros}`, kind: 'leading_zeros',
-      label: `${leadZeros} Leading Zeros (0×${leadZeros})`, matchedText: body.slice(0, leadZeros),
-      startIndex: 0, endIndex: leadZeros, rarityPoints: Math.min(45, leadZeros * 8),
-      patternLen: leadZeros, bodyLen: len,
-      description: zeroBytes > 0 ? `Saves ${zeroBytes * 12} EVM calldata gas (${zeroBytes} zero byte${zeroBytes > 1 ? 's' : ''})` : 'Starts with double zero nibbles',
+      id: `lead-zero-${leadZeros}`,
+      kind: 'leading_zeros',
+      label: `${leadZeros} Leading Zero Nibble${leadZeros === 1 ? '' : 's'} (0×${leadZeros})`,
+      matchedText: body.slice(0, leadZeros),
+      startIndex: 0,
+      endIndex: leadZeros,
+      rarityPoints: Math.min(45, leadZeros * 8),
+      patternLen: leadZeros,
+      bodyLen: len,
+      description: buildLeadingZeroGasContext(leadZeros),
     }))
   }
 
@@ -110,10 +116,15 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
       const ch = body[idx]
       const isDigit = ch >= '0' && ch <= '9'
       traits.push(makeTrait({
-        id: `repeat-${idx}-${end}`, kind: 'repeat',
-        label: `${runLen}× '${ch.toUpperCase()}' (${body.slice(idx, end)})`, matchedText: body.slice(idx, end),
-        startIndex: idx, endIndex: end, rarityPoints: Math.min(40, (runLen - 2) * (isDigit ? 11 : 9)),
-        patternLen: runLen, bodyLen: len,
+        id: `repeat-${idx}-${end}`,
+        kind: 'repeat',
+        label: `${runLen}× '${ch.toUpperCase()}' (${body.slice(idx, end)})`,
+        matchedText: body.slice(idx, end),
+        startIndex: idx,
+        endIndex: end,
+        rarityPoints: Math.min(40, (runLen - 2) * (isDigit ? 11 : 9)),
+        patternLen: runLen,
+        bodyLen: len,
         description: `${runLen} identical ${isDigit ? 'digits' : 'hex letters'} in a row at pos ${idx}..${end - 1}`,
       }))
     }
@@ -132,9 +143,13 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
           traits.push(makeTrait({
             id: `seq-${step > 0 ? 'asc' : 'desc'}-${s}-${e}`,
             kind: step > 0 ? 'sequence_asc' : 'sequence_desc',
-            label: `${step > 0 ? 'Asc' : 'Desc'} Run ${slice.toUpperCase()}`, matchedText: slice,
-            startIndex: s, endIndex: e, rarityPoints: Math.min(36, (seqLen - 2) * 9),
-            patternLen: seqLen, bodyLen: len,
+            label: `${step > 0 ? 'Asc' : 'Desc'} Run ${slice.toUpperCase()}`,
+            matchedText: slice,
+            startIndex: s,
+            endIndex: e,
+            rarityPoints: Math.min(36, (seqLen - 2) * 9),
+            patternLen: seqLen,
+            bodyLen: len,
             description: `${seqLen}-char ${step > 0 ? 'ascending' : 'descending'} sequence at pos ${s}..${e - 1}`,
           }))
         }
@@ -145,12 +160,15 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
     const altRuns = findAlternatingRuns(body, 4)
     for (const alt of altRuns) {
       traits.push(makeTrait({
-        id: `alt-${alt.startIndex}-${alt.endIndex}`, kind: 'alternating',
+        id: `alt-${alt.startIndex}-${alt.endIndex}`,
+        kind: 'alternating',
         label: `Alternating Run ${alt.matchedText.toUpperCase()} (Unit "${alt.unit.toUpperCase()}")`,
         matchedText: alt.matchedText,
-        startIndex: alt.startIndex, endIndex: alt.endIndex,
+        startIndex: alt.startIndex,
+        endIndex: alt.endIndex,
         rarityPoints: Math.min(45, (alt.length - 2) * 9),
-        patternLen: alt.length, bodyLen: len,
+        patternLen: alt.length,
+        bodyLen: len,
         description: `${alt.length}-char alternating sequence '${alt.matchedText}' with 2-char unit '${alt.unit}' at pos ${alt.startIndex}..${alt.endIndex - 1}`,
       }))
     }
@@ -160,21 +178,30 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
   while (mirrorLen < Math.floor(len / 2) && body[mirrorLen] === body[len - 1 - mirrorLen]) mirrorLen += 1
   if (mirrorLen >= 2) {
     traits.push(makeTrait({
-      id: `mirror-ends-${mirrorLen}`, kind: 'mirror_ends',
+      id: `mirror-ends-${mirrorLen}`,
+      kind: 'mirror_ends',
       label: `Mirror Ends (${body.slice(0, mirrorLen)}…${body.slice(len - mirrorLen)})`,
       matchedText: `${body.slice(0, mirrorLen)}…${body.slice(len - mirrorLen)}`,
-      startIndex: 0, endIndex: mirrorLen, rarityPoints: mirrorLen * 9,
-      patternLen: mirrorLen, bodyLen: len,
+      startIndex: 0,
+      endIndex: mirrorLen,
+      rarityPoints: mirrorLen * 9,
+      patternLen: mirrorLen,
+      bodyLen: len,
       description: `First ${mirrorLen} and last ${mirrorLen} characters are true mirror reflections`,
     }))
   } else {
     for (let k = 4; k >= 2; k -= 1) {
       if (len >= k * 2 && body.slice(0, k) === body.slice(len - k)) {
         traits.push(makeTrait({
-          id: `same-ends-${k}`, kind: 'same_ends',
-          label: `Same Bookends (${body.slice(0, k)}…${body.slice(len - k)})`, matchedText: body.slice(0, k),
-          startIndex: 0, endIndex: k, rarityPoints: k * 8,
-          patternLen: k, bodyLen: len,
+          id: `same-ends-${k}`,
+          kind: 'same_ends',
+          label: `Same Bookends (${body.slice(0, k)}…${body.slice(len - k)})`,
+          matchedText: body.slice(0, k),
+          startIndex: 0,
+          endIndex: k,
+          rarityPoints: k * 8,
+          patternLen: k,
+          bodyLen: len,
           description: `Starts and ends with identical ${k}-char sequence '${body.slice(0, k)}'`,
         }))
         break
@@ -192,10 +219,15 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
       }
       if (isPal && !traits.some((t) => t.kind === 'palindrome' && start >= t.startIndex && start + pLen <= t.endIndex)) {
         traits.push(makeTrait({
-          id: `pal-${start}-${start + pLen}`, kind: 'palindrome',
-          label: `Palindrome ${sub.toUpperCase()}`, matchedText: sub,
-          startIndex: start, endIndex: start + pLen, rarityPoints: (pLen - 3) * 7,
-          patternLen: pLen, bodyLen: len,
+          id: `pal-${start}-${start + pLen}`,
+          kind: 'palindrome',
+          label: `Palindrome ${sub.toUpperCase()}`,
+          matchedText: sub,
+          startIndex: start,
+          endIndex: start + pLen,
+          rarityPoints: (pLen - 3) * 7,
+          patternLen: pLen,
+          bodyLen: len,
           description: `${pLen}-char symmetric palindrome at pos ${start}..${start + pLen - 1}`,
         }))
       }
@@ -207,13 +239,21 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
       const pos = body.indexOf(entry.word)
       if (pos !== -1 && !traits.some((t) => t.kind === 'leet_word' && pos >= t.startIndex && pos + entry.word.length <= t.endIndex)) {
         traits.push(makeTrait({
-          id: `word-${entry.word}-${pos}`, kind: 'leet_word',
-          label: `Word '${entry.word.toUpperCase()}'`, matchedText: entry.word,
-          startIndex: pos, endIndex: pos + entry.word.length, rarityPoints: entry.points,
-          patternLen: entry.word.length, bodyLen: len,
+          id: `word-${entry.word}-${pos}`,
+          kind: 'leet_word',
+          label: `Word '${entry.word.toUpperCase()}'`,
+          matchedText: entry.word,
+          startIndex: pos,
+          endIndex: pos + entry.word.length,
+          rarityPoints: entry.points,
+          patternLen: entry.word.length,
+          bodyLen: len,
           description: `${entry.meaning} at pos ${pos}..${pos + entry.word.length - 1}`,
         }))
       }
+    }
+    if (len === 40) {
+      traits.push(...detectChecksumTraits(body))
     }
   }
 

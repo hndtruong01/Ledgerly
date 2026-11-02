@@ -1,4 +1,5 @@
-// lib/address-book.ts — Address Book collection sync (address, label, group, note, source) and 4+4 hex lookalike poison detector
+// lib/address-book.ts — Address Book collection sync and EIP-8117 leading-zero + 4-6 suffix lookalike poison detector
+import { countLeadingZeroNibbles } from '@/lib/eip8117'
 import { ensureActiveSession } from '@/lib/secret-client'
 import type { TrackedAddress, Wallet } from '@/types/wallet'
 
@@ -14,12 +15,19 @@ export interface AddressBookEntry {
   updatedAt: string
 }
 
+export const LOOKALIKE_WARNING_LABEL =
+  'Possible lookalike/poisoned address — verify the full address before using'
+
 export interface LookalikeWarning {
   isLookalike: boolean
   matchedAddress: string
   matchedLabel: string
   prefix4: string
   suffix4: string
+  matchedSuffix: string
+  leadingZeroCount: number
+  reason: 'leading_zeros_and_suffix' | 'prefix4_and_suffix4'
+  warningLabel: string
 }
 
 const ADDRESS_BOOK_STORAGE_KEY = 'ledgerly.address_book.v1'
@@ -35,6 +43,19 @@ export const extractHexCore = (address: string): string => {
   return clean.replace(/[^0-9a-f]/g, '')
 }
 
+const computeSharedTrailingHex = (a: string, b: string, maxCheck = 6): string => {
+  const limit = Math.min(a.length, b.length, maxCheck)
+  let matched = ''
+  for (let i = 1; i <= limit; i += 1) {
+    if (a[a.length - i] === b[b.length - i]) {
+      matched = a[a.length - i]! + matched
+    } else {
+      break
+    }
+  }
+  return matched
+}
+
 export const findLookalikeMatch = (
   candidateAddress: string,
   knownEntries: ReadonlyArray<{ address: string; label: string }>
@@ -47,19 +68,32 @@ export const findLookalikeMatch = (
 
   const candPrefix4 = candHex.slice(0, 4)
   const candSuffix4 = candHex.slice(-4)
+  const candLeadZeros = countLeadingZeroNibbles(candidateTrim)
 
   for (const item of knownEntries) {
     const knownTrim = item.address.trim()
     if (!knownTrim || knownTrim.toLowerCase() === candLower) continue
     const knownHex = extractHexCore(knownTrim)
-    if (knownHex.length < 10) continue
-    if (knownHex.slice(0, 4) === candPrefix4 && knownHex.slice(-4) === candSuffix4) {
+    if (knownHex.length < 10 || knownHex === candHex) continue
+
+    const sharedSuffix = computeSharedTrailingHex(candHex, knownHex, 6)
+    if (sharedSuffix.length < 4) continue
+
+    const knownLeadZeros = countLeadingZeroNibbles(knownTrim)
+    const sameLeadingZeroRun = candLeadZeros > 0 && candLeadZeros === knownLeadZeros
+    const samePrefix4 = knownHex.slice(0, 4) === candPrefix4
+
+    if (sameLeadingZeroRun || samePrefix4) {
       return {
         isLookalike: true,
         matchedAddress: knownTrim,
         matchedLabel: item.label || `${knownTrim.slice(0, 6)}…${knownTrim.slice(-4)}`,
         prefix4: candPrefix4,
         suffix4: candSuffix4,
+        matchedSuffix: sharedSuffix,
+        leadingZeroCount: candLeadZeros,
+        reason: sameLeadingZeroRun ? 'leading_zeros_and_suffix' : 'prefix4_and_suffix4',
+        warningLabel: LOOKALIKE_WARNING_LABEL,
       }
     }
   }

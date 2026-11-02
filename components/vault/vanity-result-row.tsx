@@ -1,8 +1,9 @@
-// components/vault/vanity-result-row.tsx — Single row for Vanity Discovered Matches with PortalAddressMenu, per-row chain selector, ActivityTypeBadge, and 15s Reveal
+// components/vault/vanity-result-row.tsx — Single row for Vanity Discovered Matches with ERC-8117 support, Specialness Score badge, PortalAddressMenu, and 15s Reveal
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Check, Copy, ExternalLink, Eye, EyeOff, Layers, RefreshCw } from 'lucide-react'
+import { Eip8117Address, useEip8117Format } from '@/components/ui/eip8117-address'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { RowSecretRevealPanel } from '@/components/vault/row-secret-reveal-panel'
@@ -10,9 +11,14 @@ import { classifyWalletBalance, hasPositiveBalance, type RowBalanceState } from 
 import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
 import { getExplorerAddressUrl } from '@/lib/activity-rpc'
 import { getChainRegistryEntry } from '@/lib/chains/registry'
+import { countLeadingZeroNibbles } from '@/lib/eip8117'
+import { buildWalletAddressProfile } from '@/lib/wallet-analytics'
 import type { ChainConfig } from '@/types/wallet'
 
-const renderHighlightedAddress = (item: VanityMatchEntry): React.ReactElement => {
+const renderHighlightedAddress = (item: VanityMatchEntry, eip8117Enabled: boolean): React.ReactElement => {
+  if (eip8117Enabled && countLeadingZeroNibbles(item.address) >= 4) {
+    return <Eip8117Address address={item.address} className="text-xs text-slate-200 truncate" />
+  }
   const body = item.address.slice(2)
   const ranges = [...(item.highlightRanges || [])].sort((a, b) => a[0] - b[0])
   const segments: Array<{ text: string; highlighted: boolean }> = []
@@ -54,10 +60,16 @@ export const VanityResultTableRow = ({
   const [copiedKey, setCopiedKey] = useState<boolean>(false)
   const [rowChain, setRowChain] = useState<string>(defaultChain)
   const [prevChain, setPrevChain] = useState<string>(defaultChain)
+  const { enabled: eip8117Enabled } = useEip8117Format()
   if (defaultChain !== prevChain) {
     setPrevChain(defaultChain)
     setRowChain(defaultChain)
   }
+
+  const profile = useMemo(
+    () => buildWalletAddressProfile({ id: item.id, label: item.matchedLabel ?? item.matchedPattern, address: item.address, chain: rowChain, chainFamily: 'evm', source: 'vault' }),
+    [item.id, item.matchedLabel, item.matchedPattern, item.address, rowChain]
+  )
 
   const entry = getChainRegistryEntry(rowChain, evmChains)
   const activeBalance = chainBalancesMap?.[`${rowChain.toLowerCase()}:${item.address.toLowerCase()}`] ?? balance
@@ -95,7 +107,7 @@ export const VanityResultTableRow = ({
                 <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
                 <span>{entry.symbol}</span>
               </span>
-              {renderHighlightedAddress(item)}
+              {renderHighlightedAddress(item, eip8117Enabled)}
               {item.syncStatus === 'Saved' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">Saved in DB</span>}
               {item.syncStatus === 'Pending' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-950/80 text-sky-300 border border-sky-500/40 shrink-0">Saving…</span>}
               {item.syncStatus === 'Local only' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/40 shrink-0">Local only</span>}
@@ -112,6 +124,9 @@ export const VanityResultTableRow = ({
               ) : (
                 <span className="text-[10px] font-mono text-emerald-400 truncate">{item.matchedPattern}</span>
               )}
+              <span title={profile.traitProbabilityReadout} className="px-1.5 py-0.2 rounded bg-sky-950/80 border border-sky-500/40 text-[10px] font-mono font-semibold text-sky-200 shrink-0">
+                Score {profile.specialnessScore}/100
+              </span>
               <ActivityTypeBadge chain={rowChain} address={item.address} compact />
             </div>
           </div>

@@ -3,6 +3,7 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { History, Radio, Search } from 'lucide-react'
+import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { ActivityHistoryTab } from '@/components/vault/activity-history-tab'
 import { ActivityLookupTab } from '@/components/vault/activity-lookup-tab'
 import { ActivityNetworkFeedTab } from '@/components/vault/activity-network-feed-tab'
@@ -55,37 +56,40 @@ export const ActivityPanel = (): React.ReactElement => {
           </p>
         </div>
 
-        <div className="inline-flex p-1 rounded-lg bg-slate-900 border border-slate-800">
-          <button
-            type="button"
-            onClick={() => setActiveTab('feed')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
-              activeTab === 'feed' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
-            }`}
-          >
-            <Radio className="w-3.5 h-3.5" />
-            <span>Network feed</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('history')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
-              activeTab === 'history' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
-            }`}
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>History</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('lookup')}
-            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
-              activeTab === 'lookup' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
-            }`}
-          >
-            <Search className="w-3.5 h-3.5" />
-            <span>Lookup</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Eip8117ToggleButton compact />
+          <div className="inline-flex p-1 rounded-lg bg-slate-900 border border-slate-800">
+            <button
+              type="button"
+              onClick={() => setActiveTab('feed')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                activeTab === 'feed' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
+              }`}
+            >
+              <Radio className="w-3.5 h-3.5" />
+              <span>Network feed</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('history')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                activeTab === 'history' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              <span>History</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('lookup')}
+              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+                activeTab === 'lookup' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
+              }`}
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Lookup</span>
+            </button>
+          </div>
         </div>
       </div>
 

@@ -3,7 +3,9 @@
 
 import { useMemo, useState } from 'react'
 import { CheckCircle2, Copy, Eye, Filter, Users, X } from 'lucide-react'
+import { Eip8117Address } from '@/components/ui/eip8117-address'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
+import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import type { CounterpartySummary } from '@/lib/activity-history'
 
 type CpSortCol = 'address' | 'count' | 'inTotal' | 'outTotal' | 'lastTime'

@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, FileSpreadsheet, Plus, ShieldCheck, X } from 'lucide-react'
+import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { getAllRegistryChains } from '@/lib/chains/registry'
 import { applySourcePrefixToLabel, parseTagsInput, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
@@ -155,6 +156,11 @@ export const AddWatchAddressDialog = ({
                   {singleAddress.trim() && <span className={`text-[11px] font-mono ${singleValidation.status === 'valid' ? 'text-emerald-400' : singleValidation.status === 'duplicate' ? 'text-amber-400' : 'text-rose-400'}`}>{singleValidation.reason}</span>}
                 </div>
                 <input type="text" value={singleAddress} onChange={(e) => setSingleAddress(e.target.value)} placeholder={isBitcoin ? 'bc1q... / bc1p... / 3... / 1...' : '0x...'} spellCheck={false} className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-500" />
+                {singleAddress.trim().length >= 12 && (
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <LookalikeBadge address={singleAddress.trim()} />
+                  </div>
+                )}
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">Wallet Label</label>
@@ -189,9 +195,12 @@ export const AddWatchAddressDialog = ({
               {bulkSummary.rows.length > 0 && (
                 <div className="max-h-40 overflow-y-auto border border-slate-800 rounded bg-slate-950 divide-y divide-slate-900 text-xs font-mono">
                   {bulkSummary.rows.map((r) => (
-                    <div key={r.lineNumber} className="px-3 py-1.5 flex items-center justify-between gap-2">
+                    <div key={r.lineNumber} className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="truncate text-slate-300">#{r.lineNumber} · {r.label} · {r.normalizedAddress ?? r.rawAddress} ({r.chain}{r.addressType ? ` · ${r.addressType}` : ''})</span>
-                      <span className={`px-1.5 py-0.5 text-[10px] uppercase rounded shrink-0 ${r.status === 'valid' ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/50' : r.status === 'duplicate' ? 'bg-amber-950 text-amber-300 border border-amber-700/50' : 'bg-rose-950 text-rose-300 border border-rose-700/50'}`}>{r.status}: {r.reason}</span>
+                      <div className="flex items-center gap-1.5">
+                        <LookalikeBadge address={r.normalizedAddress ?? r.rawAddress} />
+                        <span className={`px-1.5 py-0.5 text-[10px] uppercase rounded shrink-0 ${r.status === 'valid' ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/50' : r.status === 'duplicate' ? 'bg-amber-950 text-amber-300 border border-amber-700/50' : 'bg-rose-950 text-rose-300 border border-rose-700/50'}`}>{r.status}: {r.reason}</span>
+                      </div>
                     </div>
                   ))}
                 </div>

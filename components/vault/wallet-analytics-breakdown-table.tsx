@@ -1,8 +1,10 @@
-// components/vault/wallet-analytics-breakdown-table.tsx — Per-wallet analytics table with fixed column layout, wrapped trait badges, 50-row pagination, Select All, and row click drawer
+// components/vault/wallet-analytics-breakdown-table.tsx — Per-wallet analytics table with interactive substring uniqueness lookup, ERC-8117 toggle, and row click drawer
 'use client'
 
 import React, { useMemo, useState } from 'react'
-import { ArrowUpDown, Check, CheckSquare, Copy, Square } from 'lucide-react'
+import { ArrowUpDown, Check, CheckSquare, Copy, SearchCode, Square } from 'lucide-react'
+import { Eip8117Address, Eip8117ToggleButton, useEip8117Format } from '@/components/ui/eip8117-address'
+import { WalletUniquenessLookup } from '@/components/vault/wallet-uniqueness-lookup'
 import type { HighlightSpan, TokenCohortStat, TraitKind, WalletAddressProfile } from '@/lib/wallet-analytics'
 
 interface WalletAnalyticsBreakdownTableProps {
@@ -49,6 +51,9 @@ export const WalletAnalyticsBreakdownTable = ({
 }: WalletAnalyticsBreakdownTableProps): React.ReactElement => {
   const [sortKey, setSortKey] = useState<SortKey>('specialness'), [sortDesc, setSortDesc] = useState<boolean>(true)
   const [page, setPage] = useState<number>(1), [copiedId, setCopiedId] = useState<string | null>(null)
+  const [lookupState, setLookupState] = useState<{ profileId: string; start: number; length: number } | null>(null)
+  const [dragRowState, setDragRowState] = useState<{ profileId: string; anchor: number } | null>(null)
+  const { enabled: eip8117Enabled } = useEip8117Format()
 
   const filteredProfiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -76,12 +81,29 @@ export const WalletAnalyticsBreakdownTable = ({
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
   const allFilteredSelected = filteredProfiles.length > 0 && filteredProfiles.every((p) => selectedSet.has(p.id))
   const handleSort = (key: SortKey): void => { if (sortKey === key) setSortDesc((v) => !v); else { setSortKey(key); setSortDesc(true) } }
+  const activeLookupProfile = useMemo(
+    () => (lookupState ? profiles.find((p) => p.id === lookupState.profileId) ?? null : null),
+    [lookupState, profiles]
+  )
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900/60 overflow-hidden max-w-full">
+    <div className="rounded-lg border border-slate-800 bg-slate-900/60 overflow-hidden max-w-full" onMouseUp={() => setDragRowState(null)}>
       <div className="p-4 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           <h3 className="text-sm font-semibold text-slate-100">Per-Wallet Address &amp; Character Breakdown ({filteredProfiles.length})</h3>
+          <Eip8117ToggleButton compact />
+          {filteredProfiles.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setLookupState((prev) => (prev ? null : { profileId: filteredProfiles[0]!.id, start: 0, length: 4 }))}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-mono border cursor-pointer ${
+                lookupState ? 'border-sky-400 bg-sky-950/60 text-sky-200' : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-600'
+              }`}
+            >
+              <SearchCode className="w-3.5 h-3.5 text-sky-400" />
+              <span>{lookupState ? 'Hide Substring Uniqueness Lookup' : 'Substring Uniqueness Lookup'}</span>
+            </button>
+          )}
           {filteredProfiles.length > 0 && (
             <button type="button" onClick={() => onSelectManyIds(allFilteredSelected ? [] : filteredProfiles.map((p) => p.id))} className="px-2.5 py-1 rounded text-xs font-medium bg-slate-950 text-slate-200 border border-slate-800 hover:bg-slate-800 cursor-pointer">
               {allFilteredSelected ? `Deselect All (${selectedIds.length})` : `Select All (${filteredProfiles.length})`}
@@ -97,23 +119,30 @@ export const WalletAnalyticsBreakdownTable = ({
         <input type="text" value={searchQuery} onChange={(e) => { onSearchQueryChange(e.target.value); setPage(1) }} placeholder="Filter by address substring, label, or pattern..." className="px-3 py-1.5 rounded-md border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 placeholder:text-slate-500 w-full sm:w-72" />
       </div>
 
+      {activeLookupProfile && lookupState && (
+        <div className="p-4 border-b border-slate-800 bg-slate-950/60">
+          <WalletUniquenessLookup
+            key={`${lookupState.profileId}-${lookupState.start}-${lookupState.length}`}
+            profile={activeLookupProfile}
+            scopedProfiles={profiles}
+            initialStartPos={lookupState.start}
+            initialLength={lookupState.length}
+            onSelectWalletById={(wId) => { const found = profiles.find((pr) => pr.id === wId); if (found) onSelectWallet?.(found) }}
+            onClose={() => setLookupState(null)}
+          />
+        </div>
+      )}
+
       <div className="w-full max-w-full overflow-x-auto">
         <table className="w-full min-w-[1080px] table-fixed text-left border-collapse">
           <colgroup>
-            <col className="w-10" />
-            <col className="w-36" />
-            <col className="w-[340px]" />
-            <col className="w-44" />
-            <col className="w-36" />
-            <col className="w-56" />
-            <col className="w-36" />
-            <col className="w-36" />
+            <col className="w-10" /><col className="w-36" /><col className="w-[360px]" /><col className="w-44" /><col className="w-36" /><col className="w-56" /><col className="w-36" /><col className="w-36" />
           </colgroup>
           <thead>
             <tr className="border-b border-slate-800 bg-slate-950/70 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
               <th className="py-2.5 px-3"><button type="button" onClick={() => onSelectManyIds(allFilteredSelected ? [] : filteredProfiles.map((p) => p.id))} aria-label="Select all filtered wallets" className="text-slate-400 hover:text-sky-400 cursor-pointer">{allFilteredSelected ? <CheckSquare className="w-4 h-4 text-sky-400" /> : <Square className="w-4 h-4" />}</button></th>
               <th className="py-2.5 px-2.5 cursor-pointer hover:text-slate-200" onClick={() => handleSort('label')}><span className="inline-flex items-center gap-1">Wallet <ArrowUpDown className="w-3 h-3" /></span></th>
-              <th className="py-2.5 px-2.5">Highlighted Address Body</th>
+              <th className="py-2.5 px-2.5">Address Body (Drag Hex to Check Uniqueness)</th>
               <th className="py-2.5 px-2.5 cursor-pointer hover:text-slate-200" onClick={() => handleSort('specialness')}><span className="inline-flex items-center gap-1">Specialness &amp; Odds <ArrowUpDown className="w-3 h-3" /></span></th>
               <th className="py-2.5 px-2.5 cursor-pointer hover:text-slate-200" onClick={() => handleSort('unique')}><span className="inline-flex items-center gap-1">1-of-1 Unique <ArrowUpDown className="w-3 h-3" /></span></th>
               <th className="py-2.5 px-2.5">Special Numbers &amp; Words</th>
@@ -124,6 +153,7 @@ export const WalletAnalyticsBreakdownTable = ({
           <tbody className="divide-y divide-slate-800/70 text-xs">
             {pageRows.map((p) => {
               const mask = computeHighlightMask(p, activeTokenStat, activeTraitKind, activePositionalSlot), isChecked = selectedSet.has(p.id)
+              const isLookupActive = lookupState?.profileId === p.id
               return (
                 <tr key={p.id} onClick={() => onSelectWallet?.(p)} className={`hover:bg-slate-800/40 cursor-pointer ${isChecked ? 'bg-sky-950/20' : ''}`}>
                   <td className="py-2.5 px-3 align-top" onClick={(e) => e.stopPropagation()}>
@@ -133,15 +163,38 @@ export const WalletAnalyticsBreakdownTable = ({
                     <div className="font-semibold text-slate-100 hover:text-sky-300 break-words leading-snug">{p.label}</div>
                     <div className="text-[10px] font-mono text-slate-400 break-words">{p.source === 'vault' ? 'Vault' : 'Watch'} · {p.chain}{p.batchTag ? ` · ${p.batchTag}` : ''}</div>
                   </td>
-                  <td className="py-2.5 px-2.5 font-mono text-xs align-top">
-                    <div className="inline-flex items-center gap-1 bg-slate-950/90 px-2 py-1 rounded border border-slate-800 max-w-full overflow-x-auto">
-                      <span className="text-slate-500 shrink-0">{p.prefix}</span>
-                      <span className="tracking-tight">
-                        {p.rawBody.split('').map((ch, idx) => (
-                          <span key={idx} className={mask[idx] ? 'bg-sky-400 text-slate-950 font-bold px-0.5 rounded-[2px]' : ch >= '0' && ch <= '9' ? 'text-slate-200' : 'text-slate-400'}>{ch}</span>
-                        ))}
-                      </span>
-                      <button type="button" onClick={(e) => { e.stopPropagation(); void navigator.clipboard.writeText(p.address); setCopiedId(p.id); window.setTimeout(() => setCopiedId(null), 1500) }} title="Copy full address" className="ml-1 text-slate-500 hover:text-slate-200 shrink-0 cursor-pointer">
+                  <td className="py-2.5 px-2.5 font-mono text-xs align-top" onClick={(e) => e.stopPropagation()}>
+                    <div className="inline-flex items-center gap-1 bg-slate-950/90 px-2 py-1 rounded border border-slate-800 max-w-full overflow-x-auto select-none">
+                      {eip8117Enabled && p.leadingZeroNibbles >= 4 ? (
+                        <Eip8117Address address={p.address} className="text-slate-200" />
+                      ) : (
+                        <>
+                          <span className="text-slate-500 shrink-0">{p.prefix}</span>
+                          <span className="tracking-tight">
+                            {p.rawBody.split('').map((ch, idx) => {
+                              const inLookupRange = isLookupActive && lookupState && idx >= lookupState.start && idx < lookupState.start + lookupState.length
+                              return (
+                                <span
+                                  key={idx}
+                                  onMouseDown={() => { setDragRowState({ profileId: p.id, anchor: idx }); setLookupState({ profileId: p.id, start: idx, length: 1 }) }}
+                                  onMouseEnter={() => {
+                                    if (!dragRowState || dragRowState.profileId !== p.id) return
+                                    const s = Math.min(dragRowState.anchor, idx), e = Math.max(dragRowState.anchor, idx)
+                                    setLookupState({ profileId: p.id, start: s, length: e - s + 1 })
+                                  }}
+                                  className={inLookupRange ? 'bg-amber-400 text-slate-950 font-bold px-0.5 rounded-[2px]' : mask[idx] ? 'bg-sky-400 text-slate-950 font-bold px-0.5 rounded-[2px]' : ch >= '0' && ch <= '9' ? 'text-slate-200 hover:bg-slate-800' : 'text-slate-400 hover:bg-slate-800'}
+                                >
+                                  {ch}
+                                </span>
+                              )
+                            })}
+                          </span>
+                        </>
+                      )}
+                      <button type="button" onClick={() => setLookupState({ profileId: p.id, start: 0, length: Math.min(4, p.rawBody.length) })} title="Inspect arbitrary substring uniqueness" className={`ml-1 shrink-0 cursor-pointer ${isLookupActive ? 'text-amber-300' : 'text-slate-500 hover:text-sky-300'}`}>
+                        <SearchCode className="w-3.5 h-3.5" />
+                      </button>
+                      <button type="button" onClick={() => { void navigator.clipboard.writeText(p.address); setCopiedId(p.id); window.setTimeout(() => setCopiedId(null), 1500) }} title="Copy full address" className="text-slate-500 hover:text-slate-200 shrink-0 cursor-pointer">
                         {copiedId === p.id ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                       </button>
                     </div>

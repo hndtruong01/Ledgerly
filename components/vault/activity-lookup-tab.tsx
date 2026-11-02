@@ -3,7 +3,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowRight, CheckCircle2, Clock, Code2, Coins, Copy, Plus, Search, Wallet as WalletIcon } from 'lucide-react'
+import { Eip8117Address } from '@/components/ui/eip8117-address'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
+import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { type AddressLookupReport, inspectAddressOnChain } from '@/lib/activity-rpc'
 import { getEvmRegistryChains } from '@/lib/chains/registry'
@@ -151,6 +153,12 @@ export const ActivityLookupTab = ({
         </button>
       </form>
 
+      {addressInput.trim().length >= 12 && (
+        <div className="flex items-center gap-2 text-xs">
+          <LookalikeBadge address={addressInput.trim()} />
+        </div>
+      )}
+
       {error && <div className="p-3 rounded-md border border-rose-500/40 bg-rose-950/30 text-xs text-rose-300 font-mono">{error}</div>}
 
       {report && (
@@ -158,8 +166,11 @@ export const ActivityLookupTab = ({
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg border border-slate-800 bg-slate-950/80">
             <div className="space-y-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-xs sm:text-sm font-semibold text-sky-400 break-all">{report.address}</span>
+                <span className="font-mono text-xs sm:text-sm font-semibold text-sky-400 break-all">
+                  <Eip8117Address address={report.address} />
+                </span>
                 <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-slate-900 border border-slate-700 text-slate-300">{report.explorerSource}</span>
+                {!alreadySaved && <LookalikeBadge address={report.address} />}
               </div>
               <p className="text-[11px] font-mono text-slate-400">
                 Endpoint: {report.endpointUsed} {report.blockNumber ? `· Block #${report.blockNumber}` : ''} · {report.coverageNote}
@@ -238,7 +249,7 @@ export const ActivityLookupTab = ({
                         <td className="py-2 px-3 text-slate-300">#{tx.blockNumber}</td>
                         <td className="py-2 px-3 text-slate-400">{Number(tx.timeStamp) > 0 ? new Date(Number(tx.timeStamp) * 1000).toLocaleTimeString() : '—'}</td>
                         <td className="py-2 px-3 text-slate-300">
-                          <span>{tx.from.slice(0, 6)}…{tx.from.slice(-4)}</span><ArrowRight className="inline w-3 h-3 mx-1 text-slate-500" /><span>{tx.to ? `${tx.to.slice(0, 6)}…${tx.to.slice(-4)}` : 'Contract'}</span>
+                          <Eip8117Address address={tx.from} short /><ArrowRight className="inline w-3 h-3 mx-1 text-slate-500" />{tx.to ? <Eip8117Address address={tx.to} short /> : <span>Contract</span>}
                         </td>
                         <td className="py-2 px-3 text-right font-semibold text-emerald-300 tabular-nums">{tx.formattedValue} {tx.tokenSymbol ?? report.symbol}</td>
                       </tr>
