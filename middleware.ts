@@ -6,16 +6,31 @@ const SESSION_COOKIE_NAME = 'ledgerly_session'
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
 
 const sanitizeRedirectTarget = (rawNext: string | null): string => {
-  if (!rawNext) return '/'
+  if (!rawNext) return '/wallets'
   const trimmed = rawNext.trim()
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/login')) {
-    return '/'
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/login') || trimmed === '/') {
+    return '/wallets'
   }
   return trimmed
 }
 
 const isValidSessionTokenFormat = (val: string | undefined): val is string =>
   Boolean(val && val.length === 64 && /^[0-9a-fA-F]+$/.test(val))
+
+const verifySessionCookie = async (req: NextRequest, rawSession: string | undefined): Promise<boolean> => {
+  if (!isValidSessionTokenFormat(rawSession)) return false
+  try {
+    const verifyUrl = new URL(`/api/auth?session=${encodeURIComponent(rawSession)}`, req.url)
+    const verifyRes = await fetch(verifyUrl, {
+      method: 'GET',
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${rawSession}` },
+      cache: 'no-store',
+    })
+    return verifyRes.ok
+  } catch {
+    return false
+  }
+}
 
 const parseRedeemResponse = async (res: Response): Promise<{ ok?: boolean; sessionToken?: string; error?: string }> => {
   const raw: unknown = await res.json().catch(() => null)
@@ -45,18 +60,21 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
     const tokenVal = searchParams.get('token') ?? ''
     const cleanTargetUrl = new URL(pathname + search, req.url)
     cleanTargetUrl.searchParams.delete('token')
-    const targetPathWithParams = cleanTargetUrl.pathname + (cleanTargetUrl.search || '')
+    const rawTarget = cleanTargetUrl.pathname + (cleanTargetUrl.search || '')
+    const targetPathWithParams = rawTarget === '/' ? '/wallets' : rawTarget
     const loginUrl = new URL('/login', req.url)
     loginUrl.searchParams.set('token', tokenVal)
     loginUrl.searchParams.set('next', targetPathWithParams)
     return NextResponse.redirect(loginUrl, 302)
   }
 
-  // 3. Handle /login (including GET /login?token=... one-time login link verification)
+  const rawSession = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
+
+  // 3. Handle /login (including GET /login?token=... one-time login link verification and already-authenticated redirect)
   if (pathname === '/login') {
+    const targetPath = sanitizeRedirectTarget(searchParams.get('next'))
     const tokenParam = req.method === 'GET' ? searchParams.get('token') : null
     if (tokenParam !== null) {
-      const targetPath = sanitizeRedirectTarget(searchParams.get('next'))
       try {
         const redeemRes = await fetch(new URL('/api/auth', req.url), {
           method: 'POST',
@@ -84,26 +102,16 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
         return NextResponse.next({ request: { headers: requestHeaders } })
       }
     }
+
+    if (req.method === 'GET' && (await verifySessionCookie(req, rawSession))) {
+      return NextResponse.redirect(new URL(targetPath, req.url), 302)
+    }
+
     return NextResponse.next()
   }
 
   // 4. Verify session cookie for all protected pages and API routes
-  const rawSession = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
-  let sessionValid = false
-
-  if (isValidSessionTokenFormat(rawSession)) {
-    try {
-      const verifyUrl = new URL(`/api/auth?session=${encodeURIComponent(rawSession)}`, req.url)
-      const verifyRes = await fetch(verifyUrl, {
-        method: 'GET',
-        headers: { cookie: `${SESSION_COOKIE_NAME}=${rawSession}` },
-        cache: 'no-store',
-      })
-      sessionValid = verifyRes.ok
-    } catch {
-      sessionValid = false
-    }
-  }
+  const sessionValid = await verifySessionCookie(req, rawSession)
 
   if (!sessionValid) {
     if (isApiRoute) {
@@ -113,9 +121,7 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
     }
     const loginUrl = new URL('/login', req.url)
     const fullTarget = pathname + (search || '')
-    if (fullTarget && fullTarget !== '/') {
-      loginUrl.searchParams.set('next', fullTarget)
-    }
+    loginUrl.searchParams.set('next', fullTarget && fullTarget !== '/' ? fullTarget : '/wallets')
     const redirectRes = NextResponse.redirect(loginUrl, 302)
     if (rawSession) {
       redirectRes.cookies.set(buildSessionCookieAttributes(req, '', 0))

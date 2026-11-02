@@ -200,7 +200,7 @@ export const VanityPatternList = ({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-medium text-slate-300">Add to watchlist target:</span>
           <input type="text" value={watchlistTarget} onChange={(e) => setWatchlistTarget(e.target.value)} aria-invalid={!watchlistVal.empty && !watchlistVal.valid} placeholder="0x target address (0-9, a-f only)…" className={`flex-1 min-w-[180px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${!watchlistVal.empty && !watchlistVal.valid ? 'border-rose-500' : 'border-slate-800'}`} />
-          <PickFromWallets value={watchlistTarget} evmOnly onSelect={(w) => { setWatchlistTarget(w.address); handleAddTargetToWatchlist(w.address, w.label, w.chain, false) }} />
+          <PickFromWallets value={watchlistTarget} evmOnly onSelect={(w) => { setWatchlistTarget(w.address) }} />
           <button type="button" disabled={!/^0x[0-9a-fA-F]{40}$/.test(watchlistTarget.trim())} onClick={() => handleAddTargetToWatchlist(watchlistTarget, undefined, 'ethereum', false)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 rounded cursor-pointer">
             <BookmarkPlus className="w-3.5 h-3.5 text-sky-400" /><span>Add to watchlist</span>
           </button>

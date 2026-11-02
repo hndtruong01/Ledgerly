@@ -144,8 +144,10 @@ export const saveWordlistWallets = async (
           : { privateKey: rawSecret }
         : { seedPhrase: rawSecret }),
       ...(snap ? { balance: snap } : {}),
+      actionType: isAuto ? 'auto-save-on-match' : 'manual-save',
       isAutoSave: isAuto,
       autoSaveEnabled: liveToggleNow,
+      getAutoSaveToggle: input.getAutoSaveToggle,
       skipRemoteSync: true,
     })
 
@@ -175,7 +177,10 @@ export const saveWordlistWallets = async (
     return { savedNow: bulkItems.length, skipped, savedIndices, capped, syncStatus: 'Saved' }
   }
 
-  const prog = await saveWalletsChunkedBulk(bulkItems, input.onBulkProgress)
+  const prog = await saveWalletsChunkedBulk(bulkItems, input.onBulkProgress, {
+    actionType: isAuto ? 'auto-save-on-match' : 'manual-save',
+    autoSaveEnabled: isAuto ? input.getAutoSaveToggle() : true,
+  })
   const syncStatus: MatchSyncStatus = prog.failed === 0 ? 'Saved' : 'Local only'
 
   return {

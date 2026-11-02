@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAddressSchema, hasForbiddenSecretField, mergeSeenInEntries, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
+import { writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
 import { getAllEvmChainSlugs, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily } from '@/types/wallet'
@@ -51,7 +52,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         ...(mergedSeenIn?.length ? { seenIn: mergedSeenIn } : {}),
         ...(parsed.data.balance ? { balance: parsed.data.balance } : {}),
       }
-      await col.updateOne({ id: duplicate.id }, { $set: updates })
+      await writeWalletAddressRecord(col, {
+        actionType: 'manual-save',
+        execute: (c) => c.updateOne({ id: duplicate.id }, { $set: updates }),
+      })
       const updated = await col.findOne({ id: duplicate.id }, { projection: { _id: 0 } })
       return NextResponse.json({ address: toPublicDto(updated ?? { ...duplicate, ...updates }) }, { status: 200 })
     }
@@ -70,7 +74,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ...(parsed.data.balance ? { balance: parsed.data.balance, balances: { [chainClean]: parsed.data.balance } } : {}),
       ...(parsed.data.balances ? { balances: parsed.data.balances } : {}),
     }
-    await col.insertOne(doc)
+    await writeWalletAddressRecord(col, {
+      actionType: 'manual-save',
+      execute: (c) => c.insertOne(doc),
+    })
     return NextResponse.json({ address: toPublicDto(doc) }, { status: 201 })
   } catch (err: unknown) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Create address failed' }, { status: 500 })
@@ -109,7 +116,10 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
         ...(parsed.data.balance ? { balance: parsed.data.balance, balances: { [chainClean]: parsed.data.balance } } : {}),
         ...(parsed.data.balances ? { balances: parsed.data.balances } : {}),
       }
-      await col.insertOne(newDoc)
+      await writeWalletAddressRecord(col, {
+        actionType: 'metadata-update',
+        execute: (c) => c.insertOne(newDoc),
+      })
       return NextResponse.json({ address: toPublicDto(newDoc), upserted: true })
     }
 
@@ -135,7 +145,10 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       ...(parsed.data.balance !== undefined ? { balance: parsed.data.balance } : {}),
     }
 
-    const updated = await col.findOneAndUpdate({ id: existing.id }, { $set: updateFields }, { returnDocument: 'after', projection: { _id: 0 } })
+    const updated = await writeWalletAddressRecord(col, {
+      actionType: 'metadata-update',
+      execute: (c) => c.findOneAndUpdate({ id: existing.id }, { $set: updateFields }, { returnDocument: 'after', projection: { _id: 0 } }),
+    })
     if (!updated) return NextResponse.json({ error: 'Address not found' }, { status: 404 })
     return NextResponse.json({ address: toPublicDto(updated) })
   } catch (err: unknown) {

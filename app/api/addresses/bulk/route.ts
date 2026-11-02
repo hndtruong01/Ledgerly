@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAddressSchema, hasForbiddenSecretField } from '@/lib/address-api-schema'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
+import { writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
 import { getAllEvmChainSlugs, mergeTags } from '@/lib/wallet-family-migration'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily } from '@/types/wallet'
@@ -75,11 +76,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           ...(d.note ? { note: d.note.trim() } : {}),
         }
 
-        await col.updateOne(
-          { userId, family, address: d.address.trim() },
-          { $set: setFields, $setOnInsert: { id: docId, createdAt: nowIso } },
-          { upsert: true }
-        )
+        await writeWalletAddressRecord(col, {
+          actionType: 'manual-save',
+          execute: (c) =>
+            c.updateOne(
+              { userId, family, address: d.address.trim() },
+              { $set: setFields, $setOnInsert: { id: docId, createdAt: nowIso } },
+              { upsert: true }
+            ),
+        })
         upsertedIds.push(docId)
       } catch (err: unknown) {
         failures.push({ index: i, address: parsed.data.address, error: err instanceof Error ? err.message : 'Upsert failed' })

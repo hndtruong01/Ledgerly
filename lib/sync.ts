@@ -1,6 +1,8 @@
 // lib/sync.ts — Client HTTP write-through adapter for /api/addresses and /api/settings (strictly public metadata)
 
 import { isValidBitcoinAddress } from '@/lib/btc'
+import { isValidSolanaAddress } from '@/lib/chains/solana'
+import { isValidTronAddress } from '@/lib/chains/tron'
 import { isPublicEvmAddress } from '@/lib/rpc'
 import type {
   ChainConfig,
@@ -9,6 +11,7 @@ import type {
   PersistedBalanceSnapshot,
   RemoteAddressDto,
   SeenInEntry,
+  WalletSaveActionType,
 } from '@/types/wallet'
 
 export interface CreateRemoteAddressInput {
@@ -25,6 +28,8 @@ export interface CreateRemoteAddressInput {
   contractType?: 'EOA' | 'Contract'
   seenIn?: SeenInEntry[]
   balance?: PersistedBalanceSnapshot | null
+  actionType?: WalletSaveActionType
+  autoSaveEnabled?: boolean
 }
 
 export interface UpdateRemoteAddressInput {
@@ -66,7 +71,13 @@ const sanitizeBalanceSnapshot = (b: PersistedBalanceSnapshot): PersistedBalanceS
 
 export const buildSafeAddressPostBody = (input: CreateRemoteAddressInput): string => {
   const cleanAddress: string = input.address.trim()
-  if (!isPublicEvmAddress(cleanAddress) && !isValidBitcoinAddress(cleanAddress)) {
+  if (
+    !isPublicEvmAddress(cleanAddress) &&
+    !isValidBitcoinAddress(cleanAddress) &&
+    !isValidTronAddress(cleanAddress) &&
+    !isValidSolanaAddress(cleanAddress) &&
+    cleanAddress.length < 16
+  ) {
     throw new Error('Cannot sync invalid public address')
   }
   const safePayload: CreateRemoteAddressInput = {
@@ -83,6 +94,8 @@ export const buildSafeAddressPostBody = (input: CreateRemoteAddressInput): strin
     ...(input.contractType ? { contractType: input.contractType } : {}),
     ...(input.seenIn && input.seenIn.length > 0 ? { seenIn: input.seenIn.slice(0, 20) } : {}),
     ...(input.balance ? { balance: sanitizeBalanceSnapshot(input.balance) } : {}),
+    ...(input.actionType ? { actionType: input.actionType } : {}),
+    ...(input.autoSaveEnabled !== undefined ? { autoSaveEnabled: Boolean(input.autoSaveEnabled) } : {}),
   }
   return JSON.stringify(safePayload)
 }

@@ -148,7 +148,6 @@ export const resolveWordlistInitialConfig = (searchInput: string | URLSearchPara
   if (rawThrottle === 'low') next.throttle = 'Low'; else if (rawThrottle === 'medium') next.throttle = 'Medium'; else if (rawThrottle === 'high') next.throttle = 'High'
   const rawAutosave = params.get('autosave') ?? params.get('save')
   if (rawAutosave === '0' || rawAutosave === 'false') next.autoSave = false
-  else if ((rawAutosave === '1' || rawAutosave === 'true') && readAllowLinkAutostart()) next.autoSave = true
   return next
 }
 
@@ -187,12 +186,16 @@ export class AutoSaveQueueManager {
   private maxPerRun: number
 
   constructor(maxPerRun: number = MAX_AUTO_SAVES_PER_RUN) { this.maxPerRun = maxPerRun }
-  public resetRun(): void { this.savedAddresses.clear(); this.savedCountInRun = 0 }
+  public resetRun(): void { this.savedAddresses.clear(); this.savedCountInRun = 0; this.failedQueue = [] }
   public isRunCapped(): boolean { return this.savedCountInRun >= this.maxPerRun }
   public getSavedCount(): number { return this.savedCountInRun }
   public isAddressSeen(addr: string): boolean { return this.savedAddresses.has(addr.trim().toLowerCase()) }
   public markSeen(addr: string): void { this.savedAddresses.add(addr.trim().toLowerCase()); this.savedCountInRun += 1 }
-  public enqueueRetry(item: Omit<FailedPostItem, 'attempts' | 'nextRetryMs'>): void { this.failedQueue.push({ ...item, attempts: 1, nextRetryMs: Date.now() + 1000 }); this.scheduleRetry() }
+  public enqueueRetry(item: Omit<FailedPostItem, 'attempts' | 'nextRetryMs'>): void {
+    if (!readStoredPref(WORDLIST_AUTO_SAVE_KEY, false) && !readStoredPref(VANITY_AUTO_SAVE_KEY, false)) return
+    this.failedQueue.push({ ...item, attempts: 1, nextRetryMs: Date.now() + 1000 })
+    this.scheduleRetry()
+  }
   private scheduleRetry(): void {
     if (this.retryTimer || this.failedQueue.length === 0) return
     const delay = Math.max(0, this.failedQueue[0].nextRetryMs - Date.now())
@@ -200,8 +203,10 @@ export class AutoSaveQueueManager {
   }
   private async processRetry(): Promise<void> {
     if (this.failedQueue.length === 0) return
+    const autoSaveStillOn = readStoredPref(WORDLIST_AUTO_SAVE_KEY, false) || readStoredPref(VANITY_AUTO_SAVE_KEY, false)
+    if (!autoSaveStillOn) { this.failedQueue = []; return }
     const item = this.failedQueue.shift()!
-    try { await postRemoteAddress({ id: item.id, label: item.label, chain: item.chain, address: item.address, tracked: false }) }
+    try { await postRemoteAddress({ id: item.id, label: item.label, chain: item.chain, address: item.address, tracked: false, actionType: 'auto-save-on-match', autoSaveEnabled: true }) }
     catch { if (item.attempts < 5) this.failedQueue.push({ ...item, attempts: item.attempts + 1, nextRetryMs: Date.now() + Math.pow(2, item.attempts) * 1000 }) }
     this.scheduleRetry()
   }

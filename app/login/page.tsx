@@ -13,7 +13,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps): Promi
     tokenHeaderError ||
     resolvedParams.error ||
     (resolvedParams.token ? 'Invalid, expired, or already used one-time login link.' : null)
-  const redirectTo = resolvedParams.next || '/'
+  const rawNext = resolvedParams.next?.trim()
+  const redirectTo =
+    rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/login') && rawNext !== '/'
+      ? rawNext
+      : '/wallets'
 
   return (
     <main className="max-w-7xl mx-auto">

@@ -203,11 +203,6 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
             onSelect={(w) => {
               setLabelPrefix(`${w.label.slice(0, 18)}-`)
               if (evmChains.some((c) => c.id === w.chain)) setChain(w.chain)
-              if (!trackedAddresses.some((t) => t.tracked && t.address.toLowerCase() === w.address.toLowerCase())) {
-                toggleTrackedAddress({ address: w.address, chain: w.chain, label: w.label, derivationPath: 'watch:VanityTarget' })
-                setStatusNote(`Added ${w.label} (${w.address.slice(0, 6)}…${w.address.slice(-4)}) to Watchlist`)
-                setTimeout(() => setStatusNote(null), 3000)
-              }
             }}
           />
           <button type="button" onClick={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-slate-900 border border-slate-800 hover:bg-rose-950/40 rounded cursor-pointer"><Trash2 className="w-3.5 h-3.5" /><span>Clear</span></button>

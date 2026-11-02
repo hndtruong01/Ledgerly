@@ -1,7 +1,7 @@
 // lib/bulk-sync-client.ts — Chunked bulk client (200 items/request) for /api/addresses/bulk and /api/secrets/bulk with progress reporting
 import type { BitcoinAddressType } from '@/lib/btc'
 import { ensureActiveSession } from '@/lib/secret-client'
-import type { ChainFamily } from '@/types/wallet'
+import type { ChainFamily, WalletSaveActionType } from '@/types/wallet'
 
 export const BULK_CHUNK_SIZE = 200
 
@@ -31,15 +31,27 @@ export interface BulkSaveProgress {
   failures: Array<{ address?: string; error: string }>
 }
 
+export interface BulkSaveOptions {
+  actionType?: WalletSaveActionType
+  autoSaveEnabled?: boolean
+}
+
 export const saveWalletsChunkedBulk = async (
   items: readonly BulkWalletSaveItem[],
-  onProgress?: (progress: BulkSaveProgress) => void
+  onProgress?: (progress: BulkSaveProgress) => void,
+  options?: BulkSaveOptions,
 ): Promise<BulkSaveProgress> => {
   const total = items.length
   const state: BulkSaveProgress = { processed: 0, total, succeeded: 0, failed: 0, failures: [] }
   if (total === 0) {
     onProgress?.(state)
     return state
+  }
+
+  const effectiveActionType: WalletSaveActionType = options?.actionType ?? 'manual-save'
+  const effectiveAutoSaveEnabled = options?.autoSaveEnabled ?? false
+  if (effectiveActionType === 'auto-save-on-match' && !effectiveAutoSaveEnabled) {
+    throw new Error('Runtime Guard Violation: saveWalletsChunkedBulk blocked because auto-save is OFF.')
   }
 
   await ensureActiveSession()
@@ -79,7 +91,11 @@ export const saveWalletsChunkedBulk = async (
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ items: addressPayload }),
+        body: JSON.stringify({
+          items: addressPayload,
+          actionType: effectiveActionType,
+          autoSaveEnabled: effectiveAutoSaveEnabled,
+        }),
       })
       const addrData = (await addrRes.json()) as {
         succeededCount?: number

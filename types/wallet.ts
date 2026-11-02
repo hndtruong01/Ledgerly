@@ -93,12 +93,14 @@ export interface WalletSecretPayload {
   id: string; type: WalletType; secret: string; seedPhrase?: string; privateKey?: string; wif?: string
 }
 
+export type WalletSaveActionType = 'manual-save' | 'auto-save-on-match'
+
 export interface CreateWalletInput {
   id?: string; label: string; labelPrefix?: string; batchId?: string; runId?: string; index?: number; batchTag?: string
   chain: string; chains?: string[]; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
   address: string; derivationPath?: string; type?: WalletType; secret?: string
   seedPhrase?: string; privateKey?: string; wif?: string
-  isAutoSave?: boolean; autoSaveEnabled?: boolean; skipRemoteSync?: boolean
+  actionType?: WalletSaveActionType; isAutoSave?: boolean; autoSaveEnabled?: boolean; getAutoSaveToggle?: () => boolean; skipRemoteSync?: boolean
   notes?: string; tags?: string[]; chainTypes?: Record<string, 'EOA' | 'Contract'>
   balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
   createdAt?: string; updatedAt?: string

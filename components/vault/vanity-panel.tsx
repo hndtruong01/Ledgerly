@@ -45,9 +45,9 @@ export const VanityPanel = (): React.ReactElement => {
   const [logLines, setLogLines] = useState<VanityActivityLogLine[]>([]), [bestMatch, setBestMatch] = useState<{ len: number; targetLen: number; address: string } | null>(null), [workerSpeed, setWorkerSpeed] = useState<number>(0), [nearMissCount, setNearMissCount] = useState<number>(0)
   const [patternStats, setPatternStats] = useState<VanityPerPatternCounters>({}), [isLogPaused, setIsLogPaused] = useState<boolean>(false)
   const [autoSaveMatches, setAutoSaveMatches] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true
+    if (typeof window === 'undefined') return false
     const rawSave = new URLSearchParams(window.location.search).get('save') ?? new URLSearchParams(window.location.search).get('autosave')
-    return rawSave === '0' || rawSave === 'false' ? false : readStoredPref(VANITY_AUTO_SAVE_KEY, true)
+    return rawSave === '0' || rawSave === 'false' ? false : readStoredPref(VANITY_AUTO_SAVE_KEY, false)
   })
   const [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false), [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const [lowSpecialnessModalOpen, setLowSpecialnessModalOpen] = useState<boolean>(false), [lowSpecialnessCount, setLowSpecialnessCount] = useState<number>(0)
@@ -75,7 +75,7 @@ export const VanityPanel = (): React.ReactElement => {
     const params = new URLSearchParams(window.location.search), q = parseAutostartQueryParams(params), allowed = readAllowLinkAutostart()
     setAutostartQuery({ requested: q.autostart, delay: q.delay, allowed })
     const rawSave = params.get('save') ?? params.get('autosave')
-    const resolvedSave = rawSave === '0' || rawSave === 'false' ? false : readStoredPref(VANITY_AUTO_SAVE_KEY, true)
+    const resolvedSave = rawSave === '0' || rawSave === 'false' ? false : readStoredPref(VANITY_AUTO_SAVE_KEY, false)
     setAutoSaveMatches(resolvedSave); autoSaveMatchesRef.current = resolvedSave; bufferCapRef.current = readRollingBufferCap()
     void hydrateAndSyncVanityPersistence().then((res) => { if (active) { setPresets(res.presets); setHistory(res.runs); if (res.matches.length > 0) setResults((prev) => { const seen = new Set(prev.map((m) => m.address.toLowerCase())); return [...prev, ...res.matches.filter((m) => !seen.has(m.address.toLowerCase()))] }); setVanitySyncState(res.syncState) } })
     return () => { active = false }
@@ -166,9 +166,11 @@ export const VanityPanel = (): React.ReactElement => {
         const matchWalletLabel = matchedLabel?.trim() ? `${matchedLabel.trim()}-${seenMatchesRef.current.size}` : `Vanity-${matchedPattern}`
         const matchEntry: VanityMatchEntry = { id: matchId, address: verified, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}), highlightRanges, attempts: total, elapsedMs: elapsed, syncStatus: 'Pending' as MatchSyncStatus, runId: baseRun.id }
         setResults((prev) => [matchEntry, ...prev.filter((r) => r.address.toLowerCase() !== keyLower)].slice(0, bufferCapRef.current))
+        const readLiveToggle = (): boolean => autoSaveMatchesRef.current && readStoredPref(VANITY_AUTO_SAVE_KEY, false)
+        if (!readLiveToggle()) return
         const cfg = readStorageManagementConfig()
         const { score } = computeAddressSpecialnessScore(verified, 'evm')
-        if (autoSaveMatchesRef.current && score < cfg.cleanupSpecialnessThreshold) {
+        if (score < cfg.cleanupSpecialnessThreshold) {
           lowSpecCountRef.current += 1
           if (lowSpecCountRef.current > cfg.autoSaveLowSpecialnessLimit && !lowSpecConfirmedRef.current) {
             setLowSpecialnessCount(lowSpecCountRef.current); setLowSpecialnessModalOpen(true); setAutoSaveCapped(true); return
@@ -176,14 +178,11 @@ export const VanityPanel = (): React.ReactElement => {
         }
         void (async () => {
           try {
+            if (!readLiveToggle()) return
             const savedDb = await writeThroughSaveVanityMatch(matchEntry)
-            await useWalletStore.getState().addWallet({ id: matchId, label: matchWalletLabel, labelPrefix: matchedLabel?.trim() || 'Vanity', batchId: baseRun.id, runId: baseRun.id, index: seenMatchesRef.current.size, batchTag: matchBatchTag, chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey, isAutoSave: false, autoSaveEnabled: true, skipRemoteSync: true })
-            if (!savedDb && autoSaveMatchesRef.current) {
-              const prog = await saveWalletsChunkedBulk([{ id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, runId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: privateKey, derivationPath: 'vanity/secp256k1' }], setBulkProgress)
-              setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: prog.failed === 0 ? 'Saved' : 'Local only' } : r))
-            } else {
-              setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: savedDb ? 'Saved' : 'Local only' } : r))
-            }
+            await useWalletStore.getState().addWallet({ id: matchId, label: matchWalletLabel, labelPrefix: matchedLabel?.trim() || 'Vanity', batchId: baseRun.id, runId: baseRun.id, index: seenMatchesRef.current.size, batchTag: matchBatchTag, chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey, actionType: 'auto-save-on-match', isAutoSave: true, autoSaveEnabled: readLiveToggle(), getAutoSaveToggle: readLiveToggle, skipRemoteSync: true })
+            const prog = await saveWalletsChunkedBulk([{ id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, runId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: privateKey, derivationPath: 'vanity/secp256k1' }], setBulkProgress, { actionType: 'auto-save-on-match', autoSaveEnabled: readLiveToggle() })
+            setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: prog.failed === 0 || savedDb ? 'Saved' : 'Local only' } : r))
           } catch { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Local only' } : r)) }
         })()
       },

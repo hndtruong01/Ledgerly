@@ -1,5 +1,6 @@
 // lib/db/mongo.ts — Cached MongoDB client, typed collections, and startup index creation (no TTL on wallet_addresses)
 import { Collection, Db, MongoClient } from 'mongodb'
+import { wrapWalletAddressesCollectionWithGuard, writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
 import type { ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, SeenInEntry } from '@/types/wallet'
 
 export interface WalletAddressDocument {
@@ -114,10 +115,14 @@ export const ensureWalletAddressStartupIndexes = async (col: Collection<WalletAd
       const fallbackUpdated = doc.updatedAt && doc.updatedAt.trim().length > 0
         ? doc.updatedAt
         : fallbackCreated
-      await col.updateOne(
-        { _id: doc._id },
-        { $set: { createdAt: fallbackCreated, updatedAt: fallbackUpdated } }
-      )
+      await writeWalletAddressRecord(col, {
+        actionType: 'metadata-update',
+        execute: (c) =>
+          c.updateOne(
+            { _id: doc._id },
+            { $set: { createdAt: fallbackCreated, updatedAt: fallbackUpdated } }
+          ),
+      })
     }
     cache.walletAddressIndexesEnsured = true
   } catch {}
@@ -125,9 +130,10 @@ export const ensureWalletAddressStartupIndexes = async (col: Collection<WalletAd
 
 export const getWalletAddressesCollection = async (): Promise<Collection<WalletAddressDocument>> => {
   const db: Db = await getMongoDb()
-  const col = db.collection<WalletAddressDocument>('wallet_addresses')
-  await ensureWalletAddressStartupIndexes(col)
-  return col
+  const rawCol = db.collection<WalletAddressDocument>('wallet_addresses')
+  const guardedCol = wrapWalletAddressesCollectionWithGuard(rawCol)
+  await ensureWalletAddressStartupIndexes(guardedCol)
+  return guardedCol
 }
 
 export const getRateLimitsCollection = async (): Promise<Collection<RateLimitDocument>> => {

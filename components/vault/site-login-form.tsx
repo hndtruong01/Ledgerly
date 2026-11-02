@@ -10,18 +10,25 @@ export interface SiteLoginFormProps {
   redirectTo?: string
 }
 
+export const resolvePostLoginRedirectTarget = (rawRedirectTo?: string): string => {
+  const trimmed = rawRedirectTo?.trim() ?? ''
+  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/login') || trimmed === '/') {
+    return '/wallets'
+  }
+  return trimmed
+}
+
 export const SiteLoginForm = ({
   initialError = null,
-  redirectTo = '/',
+  redirectTo = '/wallets',
 }: SiteLoginFormProps): React.ReactElement => {
   const router = useRouter()
   const [passcode, setPasscode] = useState<string>('')
   const [error, setError] = useState<string | null>(initialError)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
-    e.preventDefault()
-    if (!passcode || isSubmitting) return
+  const submitAuthPayload = async (payload: { passcode?: string; token?: string }): Promise<void> => {
+    if (isSubmitting) return
     setIsSubmitting(true)
     setError(null)
     try {
@@ -29,24 +36,32 @@ export const SiteLoginForm = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ passcode }),
+        body: JSON.stringify(payload),
       })
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string }
-      if (!res.ok || !data.ok) {
-        setError(data.error || 'Invalid passcode')
+      const raw: unknown = await res.json().catch(() => null)
+      const ok = typeof raw === 'object' && raw !== null && 'ok' in raw && typeof raw.ok === 'boolean' ? raw.ok : false
+      const errText = typeof raw === 'object' && raw !== null && 'error' in raw && typeof raw.error === 'string' ? raw.error : undefined
+      if (!res.ok || !ok) {
+        setError(errText || 'Invalid passcode')
         setIsSubmitting(false)
         return
       }
-      const safeTarget =
-        redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//') && !redirectTo.startsWith('/login')
-          ? redirectTo
-          : '/'
-      router.replace(safeTarget)
+      const safeTarget = resolvePostLoginRedirectTarget(redirectTo)
       router.refresh()
+      router.push(safeTarget)
+      if (typeof window !== 'undefined') {
+        window.location.href = safeTarget
+      }
     } catch {
       setError('Network error while verifying passcode')
       setIsSubmitting(false)
     }
+  }
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
+    e.preventDefault()
+    if (!passcode || isSubmitting) return
+    await submitAuthPayload({ passcode })
   }
 
   return (
