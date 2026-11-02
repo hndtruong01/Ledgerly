@@ -90,9 +90,9 @@ export const WordlistPanel = (): React.ReactElement => {
         <div
           role="tablist"
           aria-label="Wordlist and Phrase Tools Tabs"
-          className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:gap-2 bg-slate-900/90 p-1 rounded-lg border border-slate-800 w-full sm:w-fit"
+          className="grid grid-cols-3 gap-1.5 sm:flex sm:items-center sm:gap-1.5 bg-slate-900/80 p-1.5 rounded-lg border border-slate-800 w-full sm:w-fit"
         >
-          {TABS.map(({ id, label, Icon }) => {
+          {TABS.map(({ id, label, shortHint, Icon }) => {
             const isSelected = activeTab === id
             return (
               <button
@@ -100,12 +100,13 @@ export const WordlistPanel = (): React.ReactElement => {
                 role="tab"
                 type="button"
                 id={`tab-${id}`}
+                title={shortHint}
                 aria-selected={isSelected}
                 aria-controls={`panel-${id}`}
                 onClick={() => handleSelectTab(id)}
-                className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-4 py-2 rounded-md text-xs sm:text-sm font-medium cursor-pointer transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${
+                className={`wallets-btn-press inline-flex items-center justify-center gap-2 px-2.5 sm:px-3.5 py-2 rounded-md text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70 ${
                   isSelected
-                    ? 'bg-sky-400 text-slate-950 font-semibold shadow-sm'
+                    ? 'bg-sky-400 text-slate-950 shadow-xs'
                     : 'text-slate-300 hover:text-slate-100 hover:bg-slate-800/70'
                 }`}
               >
@@ -121,7 +122,11 @@ export const WordlistPanel = (): React.ReactElement => {
         id="panel-generate"
         role="tabpanel"
         aria-labelledby="tab-generate"
-        className={activeTab === 'generate' ? 'space-y-6 focus-visible:outline-none' : 'hidden'}
+        className={
+          activeTab === 'generate'
+            ? 'wordlist-tab-slide-fade space-y-6 focus-visible:outline-none'
+            : 'hidden'
+        }
       >
         <BatchGeneratorSection activeTab={activeTab} onTabChange={handleSelectTab} />
       </div>
@@ -131,7 +136,7 @@ export const WordlistPanel = (): React.ReactElement => {
           id="panel-inspect"
           role="tabpanel"
           aria-labelledby="tab-inspect"
-          className="space-y-6 focus-visible:outline-none"
+          className="wordlist-tab-slide-fade space-y-6 focus-visible:outline-none"
         >
           {!phraseInput.trim() && (
             <div className="rounded-lg border border-dashed border-slate-800 bg-slate-950/40 px-4 py-3 text-xs text-slate-400">
@@ -159,7 +164,7 @@ export const WordlistPanel = (): React.ReactElement => {
           id="panel-directory"
           role="tabpanel"
           aria-labelledby="tab-directory"
-          className="space-y-6 focus-visible:outline-none"
+          className="wordlist-tab-slide-fade space-y-6 focus-visible:outline-none"
         >
           <WordlistDirectorySection
             selectedLanguage={selectedLanguage}
