@@ -53,7 +53,7 @@ export const parseVanitySearchParams = (
   const applied: string[] = []
   const ignored: string[] = []
   for (const [key, val] of entries) {
-    if (!KNOWN_PARAMS.has(key)) ignored.push(`${key}=${val} (unknown param)`)
+    if (!KNOWN_PARAMS.has(key)) ignored.push(`${key}=${val}`)
   }
 
   const result: VanityUrlParseResult = { hasAnyParam: true, applied, ignored }

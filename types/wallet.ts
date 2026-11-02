@@ -15,6 +15,7 @@ export type SyncStatus = 'online' | 'offline' | 'syncing'
 export type PersistedBalanceStatus = 'ok' | 'zero' | 'error' | 'rate_limited'
 export type WalletType = 'seed' | 'key'
 export type SecretStorageState = 'stored' | 'missing' | 'watch-only'
+export type WalletActivityState = 'Fresh' | 'Active'
 
 export interface PersistedTokenAmount { raw: string; formatted: string }
 
@@ -23,6 +24,7 @@ export interface PersistedBalanceSnapshot {
   chain?: string; symbol?: string; status: PersistedBalanceStatus
   endpoint: string; blockNumber: number | null; checkedAt: string
   lastErrorAt?: string; confirmedSats?: number; unconfirmedSats?: number
+  nonce?: number; hasCode?: boolean; txCount?: number; activityState?: WalletActivityState
 }
 
 export interface ChainConfig {
@@ -118,6 +120,7 @@ export interface RowBalanceState {
   status: ShortBalanceStatus; isRefreshing?: boolean; retryTime?: string | null
   errorTooltip: string | null; updatedAt: string | null; isStale: boolean
   endpointUsed: string | null; blockNumber: number | null; snapshot?: PersistedBalanceSnapshot
+  nonce?: number | null; hasCode?: boolean; txCount?: number | null; activityState?: WalletActivityState
 }
 
 export interface UnifiedWalletRow {
@@ -143,6 +146,7 @@ export interface AddressChainBalanceRow {
 export interface FetchBalanceResult {
   rawWei: string; formatted: string; symbol: string; rpcUrl: string
   endpointUsed?: string; blockNumber?: number; latencyMs?: number; fetchedAt: string
+  nonce?: number; hasCode?: boolean; txCount?: number; activityState?: WalletActivityState
 }
 
 export interface VaultBackupPayload {

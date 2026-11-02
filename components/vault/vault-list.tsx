@@ -116,7 +116,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
     for (const r of allRows) {
       if (!next[r.rowKey]) {
         const cached = getCachedWalletBalance(r.chain, r.address)
-        if (cached) next[r.rowKey] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber }
+        if (cached) next[r.rowKey] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber, nonce: cached.entry.nonce ?? null, hasCode: cached.entry.hasCode ?? false, txCount: cached.entry.txCount ?? null, activityState: cached.entry.activityState }
         else if (r.persistedBalance) next[r.rowKey] = persistedSnapshotToRowBalance(r.persistedBalance, r.chain)
       }
       if (r.persistedBalances) for (const [cSlug, snap] of Object.entries(r.persistedBalances)) { const ck = `${cSlug}:${r.address.toLowerCase()}`; if (!next[ck]) next[ck] = persistedSnapshotToRowBalance(snap, cSlug) }

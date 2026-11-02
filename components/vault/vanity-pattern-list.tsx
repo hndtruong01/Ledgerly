@@ -1,62 +1,47 @@
-// components/vault/vanity-pattern-list.tsx — Per-pattern vanity mode builder with per-pattern targets (e.g. 123: 6/5 ✓, 456: 2/5) & hex words
+// components/vault/vanity-pattern-list.tsx — Per-pattern vanity mode builder with per-pattern targets (e.g. 123: 6/5 ✓, 456: 2/5)
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertTriangle, Ban, BookmarkPlus, ChevronDown, ChevronUp, Play, Plus, RotateCcw, Sparkles } from 'lucide-react'
+import { AlertTriangle, ChevronDown, ChevronUp, Plus, RotateCcw } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
-import { PickFromWallets } from '@/components/vault/pick-from-wallets'
-import { VanityHexWordsBrowser } from '@/components/vault/vanity-hex-words-browser'
 import { VanityPatternRow } from '@/components/vault/vanity-pattern-row'
 import {
-  formatDurationEta, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS,
-  MIN_VANITY_WORKERS, MAX_VANITY_WORKERS, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
-  type VanityPatternInput, type VanityPatternMode, type VanityPerPatternCounters, type VanitySearchConfigValidation,
+  formatDurationEta, MAX_VANITY_PATTERNS, MIN_VANITY_WORKERS, MAX_VANITY_WORKERS,
+  WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
+  type VanityPatternInput, type VanityPerPatternCounters, type VanitySearchConfigValidation,
 } from '@/lib/vanity'
-import { validateStrictHexInput } from '@/lib/vanity-hex-words'
-import type { HexPlacementMode } from '@/lib/vanity-presets'
-import { useWalletStore } from '@/store/wallets'
 
 const COLLAPSE_THRESHOLD = 8
 
 interface VanityPatternListProps {
-  patterns: VanityPatternInput[]; onChangePattern: (index: number, next: VanityPatternInput) => void; onAddPattern: () => void; onRemovePattern: (index: number) => void
-  onStartWithPatterns: (nextPatterns: VanityPatternInput[]) => void; onResetNewPattern: () => void; onStartCurrent: () => void
-  workerCount: number; onChangeWorkerCount: (count: number) => void; validation: VanitySearchConfigValidation; effectiveSpeed: number; patternStats?: VanityPerPatternCounters; disabled: boolean
+  patterns: VanityPatternInput[]
+  onChangePattern: (index: number, next: VanityPatternInput) => void
+  onAddPattern: () => void
+  onRemovePattern: (index: number) => void
+  onStartWithPatterns: (nextPatterns: VanityPatternInput[]) => void
+  onResetNewPattern: () => void
+  onStartCurrent: () => void
+  workerCount: number
+  onChangeWorkerCount: (count: number) => void
+  validation: VanitySearchConfigValidation
+  effectiveSpeed: number
+  patternStats?: VanityPerPatternCounters
+  disabled: boolean
 }
 
 export const VanityPatternList = ({
   patterns, onChangePattern, onAddPattern, onRemovePattern, onStartWithPatterns, onResetNewPattern, onStartCurrent,
   workerCount, onChangeWorkerCount, validation, effectiveSpeed, patternStats = {}, disabled,
 }: VanityPatternListProps): React.ReactElement => {
-  const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
   const [isExpanded, setIsExpanded] = useState<boolean>(false)
-  const [watchlistTarget, setWatchlistTarget] = useState<string>(''), [watchlistMsg, setWatchlistMsg] = useState<string | null>(null)
-  const [quickMode, setQuickMode] = useState<VanityPatternMode>('prefix')
-  const [quickPrefix, setQuickPrefix] = useState<string>(''), [quickSuffix, setQuickSuffix] = useState<string>('')
-  const [quickLabel, setQuickLabel] = useState<string>(''), [quickCase, setQuickCase] = useState<boolean>(false)
 
-  const quickPrefixVal = useMemo(() => {
-    if (quickMode === 'suffix' || quickMode === 'char-count' || quickMode === 'palindrome-anywhere' || quickMode === 'fixed-positions' || quickMode === 'multi-substring-and') return { valid: true, error: null }
-    return validateStrictHexInput(quickPrefix, { maxLength: MAX_VANITY_HEX_LENGTH, fieldName: 'Quick pattern prefix' })
-  }, [quickMode, quickPrefix])
-
-  const quickSuffixVal = useMemo(() => {
-    if (quickMode !== 'suffix' && quickMode !== 'both') return { valid: true, error: null }
-    return validateStrictHexInput(quickSuffix, { maxLength: MAX_VANITY_HEX_LENGTH, fieldName: 'Quick pattern suffix' })
-  }, [quickMode, quickSuffix])
-
-  const watchlistVal = useMemo(
-    () => validateStrictHexInput(watchlistTarget, { allow0xPrefix: true, requireExactLength: 40, fieldName: 'Watchlist 0x target address' }),
-    [watchlistTarget]
-  )
-
-  const meanSeconds = validation.valid ? validation.combinedExpectedAttempts / Math.max(1, effectiveSpeed) : 0, medianSeconds = meanSeconds * 0.693
+  const meanSeconds = validation.valid ? validation.combinedExpectedAttempts / Math.max(1, effectiveSpeed) : 0
+  const medianSeconds = meanSeconds * 0.693
   const showRedWarning = validation.valid && (validation.exceedsWarningThreshold || meanSeconds > WARN_EXPECTED_SECONDS)
   const canCollapse = patterns.length > COLLAPSE_THRESHOLD
   const visiblePatterns = canCollapse && !isExpanded ? patterns.slice(0, COLLAPSE_THRESHOLD) : patterns
   const hiddenCount = patterns.length - visiblePatterns.length
 
-  // Build the per-pattern progress status string e.g. "123: 6/5 ✓, 456: 2/5"
   const perPatternProgressSummary = useMemo(() => {
     const items = patterns
       .filter((p) => typeof p.targetMatches === 'number' && p.targetMatches > 0)
@@ -71,33 +56,8 @@ export const VanityPatternList = ({
     return items.length > 0 ? items.join(', ') : null
   }, [patterns, patternStats])
 
-  const handleAddTargetToWatchlist = (addr: string, label?: string, chain: string = 'ethereum', startImmediately: boolean = false): void => {
-    const clean = addr.trim()
-    if (!/^0x[0-9a-fA-F]{40}$/.test(clean)) return
-    const hexBody = clean.slice(2).toLowerCase()
-    const targetPattern: VanityPatternInput = { ...(patterns[0] ?? { id: `pat-${Date.now()}` }), mode: 'both', prefix: hexBody.slice(0, 4), suffix: hexBody.slice(-4), label: (label || `Target ${clean.slice(0, 6)}`).slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) }
-    onChangePattern(0, targetPattern)
-    toggleTrackedAddress({ address: clean, chain, label: label || `Vanity Target ${clean.slice(0, 6)}`, derivationPath: 'watch:VanityTarget' })
-    if (startImmediately) { onStartWithPatterns([targetPattern]); setWatchlistMsg(`Started 4+4 target pattern & synced ${clean.slice(0, 6)}…${clean.slice(-4)} to Watchlist`) }
-    else setWatchlistMsg(`Matched 4+4 hex rule & synced ${clean.slice(0, 6)}…${clean.slice(-4)} to Watchlist`)
-    setTimeout(() => setWatchlistMsg(null), 3000)
-  }
-
-  const handleAddHexWord = (word: string, mode: HexPlacementMode): void => {
-    if (patterns.length >= MAX_VANITY_PATTERNS) return
-    onChangePattern(patterns.length - 1, { id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : word, suffix: mode === 'suffix' ? word : '', label: `HexWord ${word}` })
-  }
-
   return (
     <div className="space-y-3.5">
-      <VanityHexWordsBrowser
-        effectiveSpeed={effectiveSpeed}
-        patternCount={patterns.length}
-        disabled={disabled}
-        onAddHexWord={handleAddHexWord}
-        onStartHexWord={(word, mode) => onStartWithPatterns([{ id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : word, suffix: mode === 'suffix' ? word : '', label: `HexWord ${word}` }])}
-      />
-
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <span className="text-xs font-medium text-slate-300">Pattern Rules ({patterns.length}/{MAX_VANITY_PATTERNS}) — OR logic (per-pattern targets supported)</span>

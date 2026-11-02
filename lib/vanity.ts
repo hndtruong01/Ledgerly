@@ -24,7 +24,7 @@ import {
   validatePalindromeOddLength, verifyAddressPalindrome, type VanityPalindromeLengthMode,
 } from '@/lib/vanity-palindrome'
 import {
-  compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
+  addPatternToVanityList, compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatDurationEta, formatProbabilityReadout,
   MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS,
   WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
   type CompiledVanityPattern, type VanityMatchMode, type VanityPatternCounter,
@@ -34,7 +34,7 @@ import {
 } from '@/lib/vanity-rules'
 
 export {
-  BATCH_INVERSION_SIZE, clampPalindromeOddLength, compileVanityConfig, computeMultinomialCharCountProbability,
+  addPatternToVanityList, BATCH_INVERSION_SIZE, clampPalindromeOddLength, compileVanityConfig, computeMultinomialCharCountProbability,
   computePalindromeAnywhereProbability, CONFIRM_EXPECTED_SECONDS, createPatternCounters, findPalindromeSubstring,
   formatDurationEta, formatProbabilityReadout, matchAddressAgainstRules, MAX_ALLOWED_EXPECTED_SECONDS,
   MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, parseCharCountSpec,

@@ -10,20 +10,11 @@ export const HOURLY_WINDOW_MS = 3_600_000
 export const WATCHLIST_COOLDOWN_MS = 120_000
 const STRICT_MODE_DEDUPE_WINDOW_MS = 250
 
-interface CooldownEntry {
-  cooldownUntil: number
-  lastDurationMs: number
-}
+interface CooldownEntry { cooldownUntil: number; lastDurationMs: number }
 
 export interface RpcNetworkLogEntry {
-  seq: number
-  timestamp: string
-  url: string
-  httpMethod: 'POST' | 'GET'
-  rpcMethods: string[]
-  batchSize: number
-  status: number
-  latencyMs: number
+  seq: number; timestamp: string; url: string; httpMethod: 'POST' | 'GET'
+  rpcMethods: string[]; batchSize: number; status: number; latencyMs: number
 }
 
 const endpointCooldownMap = new Map<string, CooldownEntry>()
@@ -39,12 +30,8 @@ let lastWatchlistRefreshMs = 0
 const normUrlKey = (url: string): string => url.trim().replace(/\/+$/, '').toLowerCase()
 const normAddressKey = (chain: string, address: string): string => `${chain.trim().toLowerCase()}:${address.trim().toLowerCase()}`
 
-export const getSessionCachedChainId = (url: string): number | null =>
-  sessionChainIdCache.get(normUrlKey(url)) ?? null
-
-export const setSessionCachedChainId = (url: string, chainId: number): void => {
-  sessionChainIdCache.set(normUrlKey(url), chainId)
-}
+export const getSessionCachedChainId = (url: string): number | null => sessionChainIdCache.get(normUrlKey(url)) ?? null
+export const setSessionCachedChainId = (url: string, chainId: number): void => { sessionChainIdCache.set(normUrlKey(url), chainId) }
 
 export const recordRpcHttpRequest = (entry: Omit<RpcNetworkLogEntry, 'seq' | 'timestamp'>): RpcNetworkLogEntry => {
   rpcNetworkSeq += 1
@@ -63,9 +50,7 @@ export const getHourlyChecksRemaining = (): number => {
 }
 
 export const consumeHourlyChecks = (requestedCount: number): number => {
-  const remaining = getHourlyChecksRemaining()
-  const allowed = Math.max(0, Math.min(requestedCount, remaining))
-  const now = Date.now()
+  const remaining = getHourlyChecksRemaining(), allowed = Math.max(0, Math.min(requestedCount, remaining)), now = Date.now()
   for (let i = 0; i < allowed; i += 1) hourlyCheckTimestamps.push(now)
   return allowed
 }
@@ -85,30 +70,13 @@ export const isAddressCheckInFlight = (chain: string, address: string): boolean 
   return inFlightAddressChecks.has(`${addrKey}:native`) || inFlightAddressChecks.has(`${addrKey}:tokens`)
 }
 
-export const dedupeAddressCheck = <T>(
-  chain: string,
-  address: string,
-  includeTokens: boolean,
-  run: () => Promise<T>
-): Promise<T> => {
+export const dedupeAddressCheck = <T>(chain: string, address: string, includeTokens: boolean, run: () => Promise<T>): Promise<T> => {
   const key = `${normAddressKey(chain, address)}:${includeTokens ? 'tokens' : 'native'}`
   const existing = inFlightAddressChecks.get(key)
   if (existing) return existing as Promise<T>
-
   const recent = recentCompletedChecks.get(key)
-  if (recent && Date.now() - recent.finishedAt < STRICT_MODE_DEDUPE_WINDOW_MS) {
-    return Promise.resolve(recent.result as T)
-  }
-
-  const promise = run()
-    .then((res) => {
-      recentCompletedChecks.set(key, { finishedAt: Date.now(), result: res })
-      return res
-    })
-    .finally(() => {
-      inFlightAddressChecks.delete(key)
-    })
-
+  if (recent && Date.now() - recent.finishedAt < STRICT_MODE_DEDUPE_WINDOW_MS) return Promise.resolve(recent.result as T)
+  const promise = run().then((res) => { recentCompletedChecks.set(key, { finishedAt: Date.now(), result: res }); return res }).finally(() => { inFlightAddressChecks.delete(key) })
   inFlightAddressChecks.set(key, promise)
   return promise
 }
@@ -123,57 +91,41 @@ export const markWatchlistRefreshStarted = (): void => { lastWatchlistRefreshMs 
 export const clearAllRpcCooldowns = (): void => { endpointCooldownMap.clear() }
 
 export const getActiveCooldownCount = (): number => {
-  const now = Date.now()
-  let count = 0
+  const now = Date.now(); let count = 0
   for (const entry of endpointCooldownMap.values()) if (entry.cooldownUntil > now) count += 1
   return count
 }
 
 export const recordEndpoint429 = (url: string): number => {
-  const key = normUrlKey(url)
-  const existing = endpointCooldownMap.get(key)
+  const key = normUrlKey(url), existing = endpointCooldownMap.get(key)
   const nextDuration = existing ? Math.min(MAX_429_COOLDOWN_MS, existing.lastDurationMs * 2) : INITIAL_429_COOLDOWN_MS
   endpointCooldownMap.set(key, { cooldownUntil: Date.now() + nextDuration, lastDurationMs: nextDuration })
   return nextDuration
 }
 
 export const recordEndpointSuccess = (url: string): void => { endpointCooldownMap.delete(normUrlKey(url)) }
-
 export const isEndpointCoolingDown = (url: string): boolean => {
   const entry = endpointCooldownMap.get(normUrlKey(url))
   return entry ? Date.now() < entry.cooldownUntil : false
 }
 
 export interface ChainCooldownStatus {
-  allCoolingDown: boolean
-  availableEndpoints: string[]
+  allCoolingDown: boolean; availableEndpoints: string[]
   cooledEndpoints: Array<{ url: string; cooldownUntil: number; secondsLeft: number }>
-  earliestRetryMs: number
-  secondsLeft: number
-  retryTimeFormatted: string | null
+  earliestRetryMs: number; secondsLeft: number; retryTimeFormatted: string | null
 }
 
 export const checkEndpointsCooldown = (urls: string[]): ChainCooldownStatus => {
-  const available: string[] = []
-  const cooled: Array<{ url: string; cooldownUntil: number; secondsLeft: number }> = []
-  const now = Date.now()
-
+  const available: string[] = [], cooled: Array<{ url: string; cooldownUntil: number; secondsLeft: number }> = [], now = Date.now()
   for (const url of urls) {
     const entry = endpointCooldownMap.get(normUrlKey(url))
-    if (entry && entry.cooldownUntil > now) {
-      cooled.push({ url, cooldownUntil: entry.cooldownUntil, secondsLeft: Math.max(1, Math.ceil((entry.cooldownUntil - now) / 1000)) })
-    } else available.push(url)
+    if (entry && entry.cooldownUntil > now) cooled.push({ url, cooldownUntil: entry.cooldownUntil, secondsLeft: Math.max(1, Math.ceil((entry.cooldownUntil - now) / 1000)) })
+    else available.push(url)
   }
-
-  if (available.length > 0 || cooled.length === 0) {
-    return { allCoolingDown: false, availableEndpoints: available, cooledEndpoints: cooled, earliestRetryMs: 0, secondsLeft: 0, retryTimeFormatted: null }
-  }
-
-  const earliestRetryMs = Math.min(...cooled.map((c) => c.cooldownUntil))
-  const secondsLeft = Math.max(1, Math.ceil((earliestRetryMs - now) / 1000))
+  if (available.length > 0 || cooled.length === 0) return { allCoolingDown: false, availableEndpoints: available, cooledEndpoints: cooled, earliestRetryMs: 0, secondsLeft: 0, retryTimeFormatted: null }
+  const earliestRetryMs = Math.min(...cooled.map((c) => c.cooldownUntil)), secondsLeft = Math.max(1, Math.ceil((earliestRetryMs - now) / 1000))
   let retryTimeFormatted: string | null = null
-  try { retryTimeFormatted = new Date(earliestRetryMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) }
-  catch { retryTimeFormatted = `${secondsLeft}s` }
+  try { retryTimeFormatted = new Date(earliestRetryMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) } catch { retryTimeFormatted = `${secondsLeft}s` }
   return { allCoolingDown: true, availableEndpoints: [], cooledEndpoints: cooled, earliestRetryMs, secondsLeft, retryTimeFormatted }
 }
 
@@ -181,18 +133,14 @@ export interface CachedWalletBalance {
   eth: string | null; ethRaw?: string | null; usdt: string | null; usdtRaw?: string | null
   usdc: string | null; usdcRaw?: string | null; updatedAt: string; fetchedAtMs: number
   endpointUsed: string | null; blockNumber: number | null; latencyMs: number | null
-  tokensIncluded?: boolean
+  tokensIncluded?: boolean; nonce?: number | null; hasCode?: boolean; txCount?: number | null; activityState?: 'Fresh' | 'Active'
 }
 
 const balanceCache = new Map<string, CachedWalletBalance>()
 
-export const getCachedWalletBalance = (
-  chain: string,
-  address: string
-): { entry: CachedWalletBalance; isFresh: boolean } | null => {
+export const getCachedWalletBalance = (chain: string, address: string): { entry: CachedWalletBalance; isFresh: boolean } | null => {
   const entry = balanceCache.get(normAddressKey(chain, address))
-  if (!entry) return null
-  return { entry, isFresh: Date.now() - entry.fetchedAtMs < BALANCE_CACHE_TTL_MS }
+  return entry ? { entry, isFresh: Date.now() - entry.fetchedAtMs < BALANCE_CACHE_TTL_MS } : null
 }
 
 export const setCachedWalletBalance = (chain: string, address: string, entry: CachedWalletBalance): void => {
@@ -201,17 +149,10 @@ export const setCachedWalletBalance = (chain: string, address: string, entry: Ca
 
 export const getAllCachedBalancesSnapshot = (): Array<{ key: string; entry: CachedWalletBalance; isFresh: boolean }> => {
   const now = Date.now()
-  return Array.from(balanceCache.entries()).map(([key, entry]) => ({
-    key, entry, isFresh: now - entry.fetchedAtMs < BALANCE_CACHE_TTL_MS,
-  }))
+  return Array.from(balanceCache.entries()).map(([key, entry]) => ({ key, entry, isFresh: now - entry.fetchedAtMs < BALANCE_CACHE_TTL_MS }))
 }
 
-interface QueuedTask<T> {
-  run: () => Promise<T>
-  resolve: (value: T) => void
-  reject: (reason?: unknown) => void
-}
-
+interface QueuedTask<T> { run: () => Promise<T>; resolve: (value: T) => void; reject: (reason?: unknown) => void }
 const pendingQueue: Array<QueuedTask<unknown>> = []
 let activeCount = 0
 let lastStartTimestamp = 0
@@ -220,23 +161,12 @@ let drainTimer: ReturnType<typeof setTimeout> | null = null
 const drainQueue = (): void => {
   if (drainTimer) { clearTimeout(drainTimer); drainTimer = null }
   if (activeCount >= MAX_CONCURRENT_REQUESTS || pendingQueue.length === 0) return
-
   const elapsed = Date.now() - lastStartTimestamp
-  if (elapsed < REQUEST_SPACING_MS) {
-    drainTimer = setTimeout(drainQueue, REQUEST_SPACING_MS - elapsed)
-    return
-  }
-
-  const nextTask = pendingQueue.shift()
-  if (!nextTask) return
-
-  activeCount += 1
-  lastStartTimestamp = Date.now()
+  if (elapsed < REQUEST_SPACING_MS) { drainTimer = setTimeout(drainQueue, REQUEST_SPACING_MS - elapsed); return }
+  const nextTask = pendingQueue.shift(); if (!nextTask) return
+  activeCount += 1; lastStartTimestamp = Date.now()
   void nextTask.run().then((res) => nextTask.resolve(res)).catch((err) => nextTask.reject(err)).finally(() => { activeCount -= 1; drainQueue() })
-
-  if (activeCount < MAX_CONCURRENT_REQUESTS && pendingQueue.length > 0) {
-    drainTimer = setTimeout(drainQueue, REQUEST_SPACING_MS)
-  }
+  if (activeCount < MAX_CONCURRENT_REQUESTS && pendingQueue.length > 0) drainTimer = setTimeout(drainQueue, REQUEST_SPACING_MS)
 }
 
 export const enqueueBalanceRequest = <T>(run: () => Promise<T>): Promise<T> =>

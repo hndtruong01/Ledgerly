@@ -33,6 +33,10 @@ const buildFallbackState = (
       updatedAt: string
       endpointUsed: string | null
       blockNumber: number | null
+      nonce?: number | null
+      hasCode?: boolean
+      txCount?: number | null
+      activityState?: 'Fresh' | 'Active'
     }
   }
 ) => ({
@@ -43,6 +47,10 @@ const buildFallbackState = (
   isStale: Boolean(prev?.eth !== null && prev?.eth !== undefined ? true : cached?.entry.eth),
   endpointUsed: prev?.endpointUsed ?? cached?.entry.endpointUsed ?? null,
   blockNumber: prev?.blockNumber ?? cached?.entry.blockNumber ?? null,
+  nonce: prev?.nonce ?? cached?.entry.nonce ?? null,
+  hasCode: prev?.hasCode ?? cached?.entry.hasCode ?? false,
+  txCount: prev?.txCount ?? cached?.entry.txCount ?? null,
+  activityState: prev?.activityState ?? cached?.entry.activityState,
 })
 
 export const fetchAddressBalanceQueued = (params: {
@@ -67,13 +75,18 @@ export const fetchAddressBalanceQueued = (params: {
     const cached = getCachedWalletBalance(chain, address)
     if (cached?.isFresh && !params.bypassCache && (!effectiveIncludeTokens || cached.entry.tokensIncluded)) {
       const isFun = (parseFloat(cached.entry.eth || '0') || 0) > 0 || (parseFloat(cached.entry.usdt || '0') || 0) > 0 || (parseFloat(cached.entry.usdc || '0') || 0) > 0
+      const actState: 'Fresh' | 'Active' = cached.entry.activityState ?? (isFun || (cached.entry.nonce ?? 0) > 0 || (cached.entry.txCount ?? 0) > 0 || Boolean(cached.entry.hasCode) ? 'Active' : 'Fresh')
       const snap: PersistedBalanceSnapshot = {
         eth: { raw: cached.entry.ethRaw ?? cached.entry.eth ?? '0', formatted: cached.entry.eth ?? (isBtc ? '0.00000000' : '0.0000') },
         usdt: { raw: cached.entry.usdtRaw ?? cached.entry.usdt ?? '0', formatted: cached.entry.usdt ?? '0.0000' },
         usdc: { raw: cached.entry.usdcRaw ?? cached.entry.usdc ?? '0', formatted: cached.entry.usdc ?? '0.0000' },
         symbol: entry.symbol, status: isFun ? 'ok' : 'zero', endpoint: cached.entry.endpointUsed ?? '', blockNumber: cached.entry.blockNumber ?? null, checkedAt: cached.entry.updatedAt,
+        ...(cached.entry.nonce !== undefined && cached.entry.nonce !== null ? { nonce: cached.entry.nonce } : {}),
+        ...(cached.entry.hasCode !== undefined ? { hasCode: cached.entry.hasCode } : {}),
+        ...(cached.entry.txCount !== undefined && cached.entry.txCount !== null ? { txCount: cached.entry.txCount } : {}),
+        activityState: actState,
       }
-      return { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, symbol: entry.symbol, status: 'OK', isRefreshing: false, errorTooltip: cached.entry.endpointUsed ? `Cached (60s TTL) · ${cached.entry.endpointUsed}` : 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: false, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber, snapshot: snap }
+      return { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, symbol: entry.symbol, status: 'OK', isRefreshing: false, errorTooltip: cached.entry.endpointUsed ? `Cached (60s TTL) · ${cached.entry.endpointUsed}` : 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: false, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber, nonce: cached.entry.nonce ?? null, hasCode: cached.entry.hasCode ?? false, txCount: cached.entry.txCount ?? null, activityState: actState, snapshot: snap }
     }
 
     if (consumeQuota && !consumeAddressCheckQuota(chain, address)) {
@@ -94,14 +107,16 @@ export const fetchAddressBalanceQueued = (params: {
         if (isBtc) {
           const btcRes = await fetchBitcoinEsploraBalance({ address })
           const nowIso = btcRes.fetchedAt, ep = btcRes.endpointUsed ?? btcRes.rpcUrl
+          const actState: 'Fresh' | 'Active' = btcRes.totalSats === 0 && btcRes.txCount === 0 ? 'Fresh' : 'Active'
           const snap: PersistedBalanceSnapshot = {
             eth: { raw: String(btcRes.totalSats), formatted: btcRes.formatted },
             usdt: { raw: '0', formatted: '0.0000' }, usdc: { raw: '0', formatted: '0.0000' },
             symbol: 'BTC', status: btcRes.totalSats > 0 ? 'ok' : 'zero', endpoint: ep, blockNumber: null, checkedAt: nowIso,
             confirmedSats: btcRes.confirmedSats, unconfirmedSats: btcRes.unconfirmedSats,
+            nonce: btcRes.txCount, hasCode: false, txCount: btcRes.txCount, activityState: actState,
           }
-          setCachedWalletBalance(chain, address, { eth: btcRes.formatted, ethRaw: String(btcRes.totalSats), usdt: null, usdtRaw: '0', usdc: null, usdcRaw: '0', updatedAt: nowIso, fetchedAtMs: Date.now(), endpointUsed: ep, blockNumber: null, latencyMs: btcRes.latencyMs ?? null, tokensIncluded: false })
-          return { eth: btcRes.formatted, usdt: null, usdc: null, symbol: 'BTC', status: 'OK', isRefreshing: false, errorTooltip: null, updatedAt: nowIso, isStale: false, endpointUsed: ep, blockNumber: null, snapshot: snap }
+          setCachedWalletBalance(chain, address, { eth: btcRes.formatted, ethRaw: String(btcRes.totalSats), usdt: null, usdtRaw: '0', usdc: null, usdcRaw: '0', updatedAt: nowIso, fetchedAtMs: Date.now(), endpointUsed: ep, blockNumber: null, latencyMs: btcRes.latencyMs ?? null, tokensIncluded: false, nonce: btcRes.txCount, hasCode: false, txCount: btcRes.txCount, activityState: actState })
+          return { eth: btcRes.formatted, usdt: null, usdc: null, symbol: 'BTC', status: 'OK', isRefreshing: false, errorTooltip: null, updatedAt: nowIso, isStale: false, endpointUsed: ep, blockNumber: null, nonce: btcRes.txCount, hasCode: false, txCount: btcRes.txCount, activityState: actState, snapshot: snap }
         }
 
         const nativeRes = await fetchNativeBalance({ address, chain, userRpcMap: rpcUrls, customChains, symbol: entry.symbol })
@@ -116,14 +131,20 @@ export const fetchAddressBalanceQueued = (params: {
 
         const nowIso = nativeRes.fetchedAt, ep = nativeRes.endpointUsed ?? nativeRes.rpcUrl
         const isFun = (parseFloat(nativeRes.formatted) || 0) > 0 || (parseFloat(usdtFmt || '0') || 0) > 0 || (parseFloat(usdcFmt || '0') || 0) > 0
+        const nonceVal = nativeRes.nonce ?? 0, hasCodeVal = Boolean(nativeRes.hasCode), txCountVal = nativeRes.txCount ?? nonceVal
+        const actState: 'Fresh' | 'Active' = isFun || nonceVal > 0 || txCountVal > 0 || hasCodeVal || nativeRes.activityState === 'Active' ? 'Active' : 'Fresh'
         const snap: PersistedBalanceSnapshot = {
           eth: { raw: nativeRes.rawWei, formatted: nativeRes.formatted },
           usdt: { raw: usdtRaw, formatted: usdtFmt ?? '0.0000' },
           usdc: { raw: usdcRaw, formatted: usdcFmt ?? '0.0000' },
           symbol: entry.symbol, status: isFun ? 'ok' : 'zero', endpoint: ep, blockNumber: nativeRes.blockNumber ?? null, checkedAt: nowIso,
+          ...(nativeRes.nonce !== undefined ? { nonce: nativeRes.nonce } : {}),
+          ...(nativeRes.hasCode !== undefined ? { hasCode: nativeRes.hasCode } : {}),
+          ...(nativeRes.txCount !== undefined ? { txCount: nativeRes.txCount } : {}),
+          activityState: actState,
         }
-        setCachedWalletBalance(chain, address, { eth: nativeRes.formatted, ethRaw: nativeRes.rawWei, usdt: usdtFmt, usdtRaw, usdc: usdcFmt, usdcRaw, updatedAt: nowIso, fetchedAtMs: Date.now(), endpointUsed: ep, blockNumber: nativeRes.blockNumber ?? null, latencyMs: nativeRes.latencyMs ?? null, tokensIncluded: effectiveIncludeTokens })
-        return { eth: nativeRes.formatted, usdt: usdtFmt, usdc: usdcFmt, symbol: entry.symbol, status: 'OK', isRefreshing: false, errorTooltip: null, updatedAt: nowIso, isStale: false, endpointUsed: ep, blockNumber: nativeRes.blockNumber ?? null, snapshot: snap }
+        setCachedWalletBalance(chain, address, { eth: nativeRes.formatted, ethRaw: nativeRes.rawWei, usdt: usdtFmt, usdtRaw, usdc: usdcFmt, usdcRaw, updatedAt: nowIso, fetchedAtMs: Date.now(), endpointUsed: ep, blockNumber: nativeRes.blockNumber ?? null, latencyMs: nativeRes.latencyMs ?? null, tokensIncluded: effectiveIncludeTokens, nonce: nativeRes.nonce ?? null, hasCode: hasCodeVal, txCount: nativeRes.txCount ?? null, activityState: actState })
+        return { eth: nativeRes.formatted, usdt: usdtFmt, usdc: usdcFmt, symbol: entry.symbol, status: 'OK', isRefreshing: false, errorTooltip: null, updatedAt: nowIso, isStale: false, endpointUsed: ep, blockNumber: nativeRes.blockNumber ?? null, nonce: nativeRes.nonce ?? null, hasCode: hasCodeVal, txCount: nativeRes.txCount ?? null, activityState: actState, snapshot: snap }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'RPC connection failed', is429 = isRateLimitError(msg), afterCheck = checkEndpointsCooldown(candidateUrls), fb = buildFallbackState(prevBalance, cached ?? undefined)
         const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '0', formatted: fb.eth ?? (isBtc ? '0.00000000' : '0.0000') }, usdt: { raw: fb.usdt ?? '0', formatted: fb.usdt ?? '0.0000' }, usdc: { raw: fb.usdc ?? '0', formatted: fb.usdc ?? '0.0000' }, symbol: entry.symbol, status: is429 ? 'rate_limited' : 'error', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? new Date().toISOString(), lastErrorAt: new Date().toISOString() }

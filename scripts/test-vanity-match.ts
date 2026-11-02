@@ -1,5 +1,5 @@
-// scripts/test-vanity-match.ts — Deterministic test suite for Vanity multi-pattern matcher & per-pattern counters
-import { compileVanityConfig, createPatternCounters, matchAddressAgainstRules, type VanityPatternInput } from '../lib/vanity'
+import { addPatternToVanityList, compileVanityConfig, createPatternCounters, matchAddressAgainstRules, type VanityPatternInput } from '../lib/vanity'
+import { parseUrlStateForPage } from '../lib/url-state/parser'
 
 interface TestCase {
   name: string
@@ -157,6 +157,50 @@ for (const tc of testCases) {
   const outcome = tc.verify(result, counters)
   console.log(`${outcome.passed ? 'PASS' : 'FAIL'} | ${tc.name} | ${outcome.detail}`)
   if (!outcome.passed) allPassed = false
+}
+
+// 6. Quick Patterns / Word-to-Hex addPatternToVanityList sync & odds test
+{
+  const initialPatterns: VanityPatternInput[] = [
+    { id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' },
+  ]
+  const quickPatternEntry: VanityPatternInput = {
+    id: 'pat-quick-cafe',
+    mode: 'prefix',
+    prefix: 'cafe',
+    suffix: '',
+    label: 'HexWord cafe',
+  }
+  const afterAdd = addPatternToVanityList(initialPatterns, quickPatternEntry)
+  const afterDuplicateAdd = addPatternToVanityList(afterAdd, quickPatternEntry)
+  const compiled = compileVanityConfig({ patterns: afterAdd })
+  const expectedCombinedOdds = 32768 // Two 4-hex prefix patterns: 1 / (2 / 65536) = 32768
+
+  const passed =
+    afterAdd.length === 2 &&
+    afterAdd[0]?.prefix === 'dead' &&
+    afterAdd[1]?.prefix === 'cafe' &&
+    afterAdd[1]?.label === 'HexWord cafe' &&
+    afterDuplicateAdd.length === 2 &&
+    compiled.valid &&
+    compiled.compiledPatterns.length === 2 &&
+    compiled.compiledPatterns[1]?.oddsOneIn === 65536 &&
+    Math.round(compiled.combinedExpectedAttempts) === expectedCombinedOdds
+
+  console.log(
+    `${passed ? 'PASS' : 'FAIL'} | 6. Quick Patterns addPatternToVanityList sync & odds | count=${afterAdd.length}, dedupCount=${afterDuplicateAdd.length}, singleOdds=1 in ${compiled.compiledPatterns[1]?.oddsOneIn}, combinedOdds=1 in ${Math.round(compiled.combinedExpectedAttempts)}`
+  )
+  if (!passed) allPassed = false
+}
+
+// 7. Loaded from link unrecognized parameter name and value test
+{
+  const parsed = parseUrlStateForPage('vanity', '?p=prefix:dead&customParam=xyz987')
+  const hasSpecificKeyValue = parsed.ignoredParts.includes('customParam=xyz987') && !parsed.ignoredParts.some((p) => p.includes('unknown key'))
+  console.log(
+    `${hasSpecificKeyValue ? 'PASS' : 'FAIL'} | 7. Loaded from link shows unrecognized parameter key=value | ignoredParts=${JSON.stringify(parsed.ignoredParts)}`
+  )
+  if (!hasSpecificKeyValue) allPassed = false
 }
 
 if (!allPassed) {

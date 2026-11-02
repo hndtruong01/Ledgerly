@@ -1,4 +1,4 @@
-// components/vault/wallet-table-row.tsx — Wallets table row with colored chain chips, ERC-8117 compressed display, 400ms balance update flash, and per-chain type check
+// components/vault/wallet-table-row.tsx — Wallets table row with colored chain chips, ERC-8117 compressed display, 400ms balance update flash, and Fresh/Active status
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
@@ -15,26 +15,13 @@ import { useWalletStore } from '@/store/wallets'
 import type { ChainConfig } from '@/types/wallet'
 
 interface WalletTableRowProps {
-  row: UnifiedWalletRow
-  balance?: RowBalanceState
-  chainBalancesMap?: Record<string, RowBalanceState>
-  evmChains: ChainConfig[]
-  selected: boolean
-  isRevealed: boolean
-  revealedSecret: string | null
-  isWatchlistFull?: boolean
-  onToggleSelect: (rowKey: string) => void
-  onToggleReveal: (row: UnifiedWalletRow) => void
-  onHideReveal: () => void
-  onDeriveNextAddress: (row: UnifiedWalletRow) => Promise<void>
-  onSaveLabel: (walletId: string, newLabel: string) => Promise<void>
-  onSaveTags?: (walletId: string, tags: string[]) => Promise<void>
-  onToggleTrack: (row: UnifiedWalletRow) => void
-  onCheckRow: (row: UnifiedWalletRow, targetChain?: string) => void
-  onCheckAllChains: (row: UnifiedWalletRow) => void
-  onDeleteRow: (row: UnifiedWalletRow) => void
-  onCopyAddressNotice: (row: UnifiedWalletRow) => void
-  onOpenDetail?: (row: UnifiedWalletRow) => void
+  row: UnifiedWalletRow; balance?: RowBalanceState; chainBalancesMap?: Record<string, RowBalanceState>
+  evmChains: ChainConfig[]; selected: boolean; isRevealed: boolean; revealedSecret: string | null; isWatchlistFull?: boolean
+  onToggleSelect: (rowKey: string) => void; onToggleReveal: (row: UnifiedWalletRow) => void; onHideReveal: () => void
+  onDeriveNextAddress: (row: UnifiedWalletRow) => Promise<void>; onSaveLabel: (walletId: string, newLabel: string) => Promise<void>
+  onSaveTags?: (walletId: string, tags: string[]) => Promise<void>; onToggleTrack: (row: UnifiedWalletRow) => void
+  onCheckRow: (row: UnifiedWalletRow, targetChain?: string) => void; onCheckAllChains: (row: UnifiedWalletRow) => void
+  onDeleteRow: (row: UnifiedWalletRow) => void; onCopyAddressNotice: (row: UnifiedWalletRow) => void; onOpenDetail?: (row: UnifiedWalletRow) => void
 }
 
 export const WalletTableRow = ({
@@ -74,8 +61,7 @@ export const WalletTableRow = ({
     row.chain === 'aptos' ? 'Aptos AIP-80 Key / Seed'
     : row.chain === 'ton' ? (row.derivationPath.includes('ton-native') ? 'TON Native Seed / Key' : 'TON BIP-39 Seed / Key')
     : row.walletType === 'key' ? (row.chainFamily === 'bitcoin' ? 'WIF' : row.chainFamily === 'solana' ? 'Base58 Key' : 'Key') : 'Seed'
-  const tonSchemeBadge =
-    row.chain === 'ton' ? (row.derivationPath.includes('ton-native') ? 'TON Native (Tonkeeper)' : "TON BIP-39 (Telegram m/44'/607'/0')") : null
+  const tonSchemeBadge = row.chain === 'ton' ? (row.derivationPath.includes('ton-native') ? 'TON Native (Tonkeeper)' : "TON BIP-39 (Telegram m/44'/607'/0')") : null
 
   const handleCopyAddress = async (): Promise<void> => {
     try {
@@ -95,9 +81,7 @@ export const WalletTableRow = ({
     setIsCheckingType(true)
     try {
       const res = await classify(row.address, chainId, { userRpcMap: rpcUrls, bypassCache: true })
-      if (res.kind === 'Contract' || res.kind === 'EOA') {
-        setWalletChainType({ address: row.address, chainFamily: row.chainFamily, chain: chainId, contractType: res.kind })
-      }
+      if (res.kind === 'Contract' || res.kind === 'EOA') setWalletChainType({ address: row.address, chainFamily: row.chainFamily, chain: chainId, contractType: res.kind })
     } finally { setIsCheckingType(false) }
   }
 
@@ -157,7 +141,7 @@ export const WalletTableRow = ({
           </div>
         </td>
 
-        <td className="py-2.5 px-2 sm:px-2.5 min-w-[115px] max-w-[160px] align-middle">
+        <td className="py-2.5 px-2 sm:px-2.5 min-w-[125px] max-w-[180px] align-middle">
           <div title={balInfo.tooltip} className={`inline-flex flex-col gap-0.5 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/80 cursor-help max-w-full truncate ${balanceFlash ? 'wallets-balance-flash' : ''}`}>
             <div className="inline-flex items-center gap-1.5 min-w-0">
               <span className={`w-2 h-2 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
@@ -166,9 +150,18 @@ export const WalletTableRow = ({
               ) : (
                 <span className="font-mono text-[11px] text-slate-300 tabular-nums truncate">{balInfo.statusLabel}</span>
               )}
+              {balInfo.activityState && (
+                <span className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 ${balInfo.activityState === 'Active' ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40' : 'bg-sky-950/70 text-sky-300 border-sky-500/40'}`}>
+                  {balInfo.activityState}
+                </span>
+              )}
               <span className="px-1 py-0.2 text-[9px] font-mono rounded bg-slate-900 text-slate-400 border border-slate-800 shrink-0">{entry.symbol}</span>
             </div>
-            {balInfo.checkedTimeShort && <span className="text-[10px] font-mono text-slate-400 tabular-nums truncate">Checked {balInfo.checkedTimeShort}</span>}
+            {balInfo.checkedTimeShort && (
+              <span className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
+                Checked {balInfo.checkedTimeShort}{balInfo.activityDetail ? ` · ${balInfo.activityDetail}` : ''}
+              </span>
+            )}
           </div>
         </td>
 

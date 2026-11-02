@@ -25,17 +25,9 @@ export const validateSchemasAgainstSecretDenylist = (): { ok: boolean; violation
   return { ok: violations.length === 0, violations }
 }
 
-const VALID_URL_MODES = [
-  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere',
-  'mirror', 'same-ends', 'char-count', 'palindrome-anywhere',
-  'multi-substring-and', 'fixed-positions',
-] as const
-
-const isVanityPatternMode = (v: string): v is VanityUrlState['patterns'][number]['mode'] =>
-  VALID_URL_MODES.some((m) => m === v)
-
-const isWalletsSortValue = (v: string): v is WalletsUrlState['sort'] =>
-  WALLETS_SORT_VALUES.some((s) => s === v)
+const VALID_URL_MODES = ['prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count', 'palindrome-anywhere', 'multi-substring-and', 'fixed-positions'] as const
+const isVanityPatternMode = (v: string): v is VanityUrlState['patterns'][number]['mode'] => VALID_URL_MODES.some((m) => m === v)
+const isWalletsSortValue = (v: string): v is WalletsUrlState['sort'] => WALLETS_SORT_VALUES.some((s) => s === v)
 
 export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => {
   const chunks = raw.split(/[|,]/).map((s) => s.trim()).filter(Boolean).slice(0, 30), out: VanityUrlState['patterns'] = []
@@ -58,12 +50,10 @@ export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => 
     }
     const cleanHex = (h: string): string => (cs ? h.replace(/^0x/i, '') : h.replace(/^0x/i, '').toLowerCase()), extra = { ...(cs ? { caseSensitive: true } : {}), ...(label ? { label } : {}) }
     if (mode === 'palindrome-anywhere') {
-      const parsedLen = length ?? (Number(body) || 7)
-      const oddLen = parsedLen % 2 === 0 ? Math.min(39, parsedLen + 1) : Math.max(3, Math.min(39, parsedLen))
+      const parsedLen = length ?? (Number(body) || 7), oddLen = parsedLen % 2 === 0 ? Math.min(39, parsedLen + 1) : Math.max(3, Math.min(39, parsedLen))
       out.push({ id: `pat-${out.length}`, mode: 'palindrome-anywhere', prefix: String(oddLen), suffix: '', length: oddLen, freeChars: true, ...(palindromeLengthMode ? { palindromeLengthMode } : {}), ...extra })
-    } else if (mode === 'char-count') {
-      out.push({ id: `pat-${out.length}`, mode: 'char-count', prefix: body.slice(0, 64), suffix: '', ...extra })
-    } else if (mode === 'both') {
+    } else if (mode === 'char-count') out.push({ id: `pat-${out.length}`, mode: 'char-count', prefix: body.slice(0, 64), suffix: '', ...extra })
+    else if (mode === 'both') {
       const bParts = body.includes('..') ? body.split('..') : body.split('~')
       if (bParts.length === 2 && /^[0-9a-fA-F]{1,12}$/.test(cleanHex(bParts[0])) && /^[0-9a-fA-F]{1,12}$/.test(cleanHex(bParts[1]))) out.push({ id: `pat-${out.length}`, mode: 'both', prefix: cleanHex(bParts[0]), suffix: cleanHex(bParts[1]), ...extra })
     } else if (mode === 'suffix') {
@@ -96,7 +86,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
     for (const key of params.keys()) {
       const lower = key.toLowerCase()
       if (SECRET_KEY_DENYLIST.includes(lower) && !(page === 'wordlist' && key === 'words')) ignored.push(`${key} (blocked secret key)`)
-      else if (!allowedKeys.has(key)) ignored.push(`${key} (unknown key)`)
+      else if (!allowedKeys.has(key)) ignored.push(`${key}=${params.get(key) ?? ''}`)
     }
   }
   const finish = (state: PageStateMap[UrlPageId]): ParsedUrlStateResult<UrlPageId> => ({ state, loadedFromLink: hasAnyParam && (applied.length > 0 || ignored.length > 0), appliedParts: applied, ignoredParts: ignored })
@@ -104,34 +94,26 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
   if (page === 'home') {
     checkUnknownAndSecrets(new Set(['v', 'tab', 'addr', 'label', 'chain', 'sort']))
     const st: HomeUrlState = { ...DEFAULT_HOME_URL_STATE }, rawTab = params.get('tab')?.trim().toLowerCase() ?? null
-    if (rawTab !== null) {
-      if (rawTab === 'overview' || rawTab === 'portfolio' || rawTab === 'alerts' || rawTab === 'address_book') { st.tab = rawTab; applied.push(`tab=${rawTab}`) }
-      else ignored.push('tab')
-    }
-    for (const [k, maxLen] of [['addr', 128], ['label', 64], ['chain', 32], ['sort', 40]] as const) {
-      const raw = params.get(k); if (raw !== null) { st[k] = raw.trim().slice(0, maxLen); applied.push(`${k}=${st[k]}`) }
-    }
+    if (rawTab !== null) { if (rawTab === 'overview' || rawTab === 'portfolio' || rawTab === 'alerts' || rawTab === 'address_book') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push(`tab=${rawTab}`) }
+    for (const [k, maxLen] of [['addr', 128], ['label', 64], ['chain', 32], ['sort', 40]] as const) { const raw = params.get(k); if (raw !== null) { st[k] = raw.trim().slice(0, maxLen); applied.push(`${k}=${st[k]}`) } }
     return finish(st)
   }
 
   if (page === 'vanity') {
     checkUnknownAndSecrets(new Set(['v', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay', 'sort', 'histSort']))
     const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }, rawP = params.get('patterns') ?? params.get('p'), rawW = params.get('workers') ?? params.get('w'), rawStop = params.get('stop'), rawPreset = params.get('preset'), rawSort = params.get('sort'), rawHistSort = params.get('histSort')
-    if (rawP !== null) { const parsedP = parseVanityPatterns(rawP); if (parsedP.length > 0) { st.patterns = parsedP; applied.push(`patterns=${parsedP.length}`) } else ignored.push('patterns (invalid)') }
-    if (rawW !== null) { const c = clampInt(rawW, 1, 16, st.workers); if (c.valid) { st.workers = c.val; applied.push(`workers=${c.val}`); if (c.clamped) ignored.push(`workers clamped to ${c.val}`) } else ignored.push('workers') }
-    if (rawStop !== null) {
-      if (rawStop === 'matches' || rawStop === 'duration' || rawStop === 'manual') { st.stop = rawStop; applied.push(`stop=${rawStop}`) }
-      else if (rawStop === 'until') { st.stop = 'manual'; applied.push('stop=manual') } else ignored.push('stop')
-    }
+    if (rawP !== null) { const parsedP = parseVanityPatterns(rawP); if (parsedP.length > 0) { st.patterns = parsedP; applied.push(`patterns=${parsedP.length}`) } else ignored.push(`patterns=${rawP}`) }
+    if (rawW !== null) { const c = clampInt(rawW, 1, 16, st.workers); if (c.valid) { st.workers = c.val; applied.push(`workers=${c.val}`); if (c.clamped) ignored.push(`workers=${rawW} (clamped to ${c.val})`) } else ignored.push(`workers=${rawW}`) }
+    if (rawStop !== null) { if (rawStop === 'matches' || rawStop === 'duration' || rawStop === 'manual') { st.stop = rawStop; applied.push(`stop=${rawStop}`) } else if (rawStop === 'until') { st.stop = 'manual'; applied.push('stop=manual') } else ignored.push(`stop=${rawStop}`) }
     for (const [k, min, max] of [['n', 1, 50], ['secs', 1, 86400], ['t', 1, 1440], ['max', 0, 1_000_000_000], ['delay', 1, 3600]] as const) {
-      const raw = params.get(k); if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(k) }
+      const raw = params.get(k); if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k}=${raw} (clamped to ${c.val})`) } else ignored.push(`${k}=${raw}`) }
     }
     if (rawPreset !== null) { st.preset = rawPreset.slice(0, 64); applied.push(`preset=${st.preset}`) }
     if (rawSort !== null) { st.sort = rawSort.trim().slice(0, 40); applied.push(`sort=${st.sort}`) }
     if (rawHistSort !== null) { st.histSort = rawHistSort.trim().slice(0, 40); applied.push(`histSort=${st.histSort}`) }
     for (const bk of ['save', 'autostart'] as const) {
       const b = parseBool(params.get(bk))
-      if (b !== null) { if (bk === 'autostart') st.autostart = b; if (b && !allowAuto) ignored.push(`${bk} (requires allowLinkAutostart)`); else { st[bk] = b; applied.push(`${bk}=${b}`) } }
+      if (b !== null) { if (b && !allowAuto) ignored.push(`${bk}=${params.get(bk)} (requires allowLinkAutostart)`); else { st[bk] = b; applied.push(`${bk}=${b}`) } }
     }
     return finish(st)
   }
@@ -139,26 +121,26 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
   if (page === 'wordlist') {
     checkUnknownAndSecrets(new Set(['v', 'tab', 'type', 'words', 'mode', 'qty', 'secs', 'prefix', 'throttle', 'source', 'effects', 'history', 'autosave', 'save', 'autostart', 'delay', 'sort']))
     const st: WordlistUrlState = { ...DEFAULT_WORDLIST_URL_STATE }, rawTab = params.get('tab')?.trim().toLowerCase() ?? null, rawType = params.get('type')?.trim().toLowerCase() ?? null, rawWords = params.get('words')?.trim() ?? null, rawMode = params.get('mode')?.trim().toLowerCase() ?? null
-    if (rawTab !== null) { if (rawTab === 'generate' || rawTab === 'inspect' || rawTab === 'directory') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push('tab') }
-    if (rawType !== null) { if (rawType === 'seed' || rawType === 'key') { st.type = rawType; applied.push(`type=${rawType}`) } else if (rawType === 'private-key') { st.type = 'key'; applied.push('type=key') } else ignored.push('type') }
-    if (rawWords !== null) { if (rawWords === '12') { st.words = 12; applied.push('words=12') } else if (rawWords === '24') { st.words = 24; applied.push('words=24') } else ignored.push('words (must be 12 or 24, never seed words)') }
+    if (rawTab !== null) { if (rawTab === 'generate' || rawTab === 'inspect' || rawTab === 'directory') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push(`tab=${rawTab}`) }
+    if (rawType !== null) { if (rawType === 'seed' || rawType === 'key') { st.type = rawType; applied.push(`type=${rawType}`) } else if (rawType === 'private-key') { st.type = 'key'; applied.push('type=key') } else ignored.push(`type=${rawType}`) }
+    if (rawWords !== null) { if (rawWords === '12') { st.words = 12; applied.push('words=12') } else if (rawWords === '24') { st.words = 24; applied.push('words=24') } else ignored.push(`words=${rawWords} (must be 12 or 24, never seed words)`) }
     if (rawMode !== null) {
       if (rawMode === 'qty' || rawMode === 'secs' || rawMode === 'until') { st.mode = rawMode; applied.push(`mode=${rawMode}`) }
       else if (rawMode === 'quantity') { st.mode = 'qty'; applied.push('mode=qty') }
       else if (rawMode === 'duration') { st.mode = 'secs'; applied.push('mode=secs') }
-      else if (rawMode === 'until-stopped') { st.mode = 'until'; applied.push('mode=until') } else ignored.push('mode')
+      else if (rawMode === 'until-stopped') { st.mode = 'until'; applied.push('mode=until') } else ignored.push(`mode=${rawMode}`)
     }
     for (const [k, min, max] of [['qty', 1, 1000], ['secs', 1, 60], ['delay', 1, 3600]] as const) {
-      const raw = params.get(k); if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(k) }
+      const raw = params.get(k); if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(`${k}=${raw}`) }
     }
     const rawPrefix = params.get('prefix'), rawThrottle = params.get('throttle')?.trim().toLowerCase() ?? null, rawSource = params.get('source')?.trim().toLowerCase() ?? null, rawAutosave = params.get('autosave') ?? params.get('save'), rawAutostart = params.get('autostart'), rawSort = params.get('sort')
-    if (rawPrefix !== null) { const sanitized = rawPrefix.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30); if (sanitized.length > 0) { st.prefix = sanitized; applied.push(`prefix=${st.prefix}`) } else ignored.push('prefix') }
-    if (rawThrottle !== null) { if (rawThrottle === 'low' || rawThrottle === 'medium' || rawThrottle === 'high') { st.throttle = rawThrottle; applied.push(`throttle=${rawThrottle}`) } else ignored.push('throttle') }
-    if (rawSource !== null) { if (rawSource === 'full' || rawSource === 'pool') { st.source = rawSource; applied.push(`source=${rawSource}`) } else ignored.push('source') }
+    if (rawPrefix !== null) { const sanitized = rawPrefix.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 30); if (sanitized.length > 0) { st.prefix = sanitized; applied.push(`prefix=${st.prefix}`) } else ignored.push(`prefix=${rawPrefix}`) }
+    if (rawThrottle !== null) { if (rawThrottle === 'low' || rawThrottle === 'medium' || rawThrottle === 'high') { st.throttle = rawThrottle; applied.push(`throttle=${rawThrottle}`) } else ignored.push(`throttle=${rawThrottle}`) }
+    if (rawSource !== null) { if (rawSource === 'full' || rawSource === 'pool') { st.source = rawSource; applied.push(`source=${rawSource}`) } else ignored.push(`source=${rawSource}`) }
     if (rawSort !== null) { st.sort = rawSort.trim().slice(0, 40); applied.push(`sort=${st.sort}`) }
-    for (const bk of ['effects', 'history'] as const) { const b = parseBool(params.get(bk)); if (b !== null) { st[bk] = b; applied.push(`${bk}=${b}`) } else if (params.get(bk) !== null) ignored.push(bk) }
-    if (rawAutosave !== null) { const b = parseBool(rawAutosave); if (b === false) { st.autosave = false; applied.push('autosave=false') } else ignored.push('autosave (cannot be enabled via URL)') }
-    if (rawAutostart !== null) { const b = parseBool(rawAutostart); if (b !== null) { st.autostart = b; if (b && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else applied.push(`autostart=${b}`) } else ignored.push('autostart') }
+    for (const bk of ['effects', 'history'] as const) { const b = parseBool(params.get(bk)); if (b !== null) { st[bk] = b; applied.push(`${bk}=${b}`) } else if (params.get(bk) !== null) ignored.push(`${bk}=${params.get(bk)}`) }
+    if (rawAutosave !== null) { const b = parseBool(rawAutosave); if (b === false) { st.autosave = false; applied.push('autosave=false') } else ignored.push(`autosave=${rawAutosave} (cannot be enabled via URL)`) }
+    if (rawAutostart !== null) { const b = parseBool(rawAutostart); if (b !== null) { if (b && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else { st.autostart = b; applied.push(`autostart=${b}`) } } else ignored.push(`autostart=${rawAutostart}`) }
     return finish(st)
   }
 
@@ -166,10 +148,10 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
     checkUnknownAndSecrets(new Set(['v', 'target', 'mode', 'missing', 'preset', 'from', 'to']))
     const st: RecoverUrlState = { ...DEFAULT_RECOVER_URL_STATE }, rawTarget = params.get('target'), rawMode = params.get('mode'), rawMissing = params.get('missing'), rawPreset = params.get('preset')
     if (rawTarget !== null) { st.target = rawTarget.trim().slice(0, 128); applied.push(`target=${st.target.slice(0, 12)}`) }
-    if (rawMode !== null) { if (rawMode === 'missing-words' || rawMode === 'passphrase' || rawMode === 'derivation-scan') { st.mode = rawMode; applied.push(`mode=${rawMode}`) } else ignored.push('mode') }
-    if (rawMissing !== null) { const c = clampInt(rawMissing, 1, 2, st.missing); if (c.valid) { st.missing = c.val; applied.push(`missing=${c.val}`); if (c.clamped) ignored.push(`missing clamped to ${c.val}`) } else ignored.push('missing') }
-    if (rawPreset !== null) { if (rawPreset === 'ethereum' || rawPreset === 'ledger-live' || rawPreset === 'legacy-mew' || rawPreset === 'bitcoin-bip84' || rawPreset === 'solana') { st.preset = rawPreset; applied.push(`preset=${rawPreset}`) } else ignored.push('preset') }
-    for (const [k, min, max] of [['from', 0, 999], ['to', 1, 1000]] as const) { const raw = params.get(k); if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(k) } }
+    if (rawMode !== null) { if (rawMode === 'missing-words' || rawMode === 'passphrase' || rawMode === 'derivation-scan') { st.mode = rawMode; applied.push(`mode=${rawMode}`) } else ignored.push(`mode=${rawMode}`) }
+    if (rawMissing !== null) { const c = clampInt(rawMissing, 1, 2, st.missing); if (c.valid) { st.missing = c.val; applied.push(`missing=${c.val}`); if (c.clamped) ignored.push(`missing clamped to ${c.val}`) } else ignored.push(`missing=${rawMissing}`) }
+    if (rawPreset !== null) { if (rawPreset === 'ethereum' || rawPreset === 'ledger-live' || rawPreset === 'legacy-mew' || rawPreset === 'bitcoin-bip84' || rawPreset === 'solana') { st.preset = rawPreset; applied.push(`preset=${rawPreset}`) } else ignored.push(`preset=${rawPreset}`) }
+    for (const [k, min, max] of [['from', 0, 999], ['to', 1, 1000]] as const) { const raw = params.get(k); if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k} clamped to ${c.val}`) } else ignored.push(`${k}=${raw}`) } }
     if (st.to <= st.from) st.to = Math.min(1000, st.from + 1)
     return finish(st)
   }
@@ -177,17 +159,14 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
   if (page === 'wallets') {
     checkUnknownAndSecrets(new Set(['v', 'tab', 'q', 'batch', 'group', 'runId', 'compare', 'tag', 'type', 'chain', 'filter', 'sort', 'batchSort', 'page', 'bal']))
     const st: WalletsUrlState = { ...DEFAULT_WALLETS_URL_STATE }, rawTab = params.get('tab')?.trim().toLowerCase() ?? null, rawType = params.get('type'), rawFilter = params.get('filter'), rawSort = params.get('sort'), rawBatchSort = params.get('batchSort'), rawPage = params.get('page'), rawBal = parseBool(params.get('bal')), rawGroup = params.get('group')
-    if (rawTab !== null) {
-      if (rawTab === 'my-wallets' || rawTab === 'create-import' || rawTab === 'batches' || rawTab === 'compatibility' || rawTab === 'analytics') { st.tab = rawTab; applied.push(`tab=${rawTab}`) }
-      else ignored.push('tab')
-    }
+    if (rawTab !== null) { if (rawTab === 'my-wallets' || rawTab === 'create-import' || rawTab === 'batches' || rawTab === 'compatibility' || rawTab === 'analytics') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push(`tab=${rawTab}`) }
     for (const [k, maxLen] of [['q', 80], ['batch', 64], ['runId', 80], ['compare', 240], ['tag', 40], ['chain', 32]] as const) { const raw = params.get(k); if (raw !== null) { st[k] = raw.slice(0, maxLen); applied.push(`${k}=${st[k]}`) } }
     if (rawGroup !== null && params.get('batch') === null) { st.batch = rawGroup.slice(0, 64); applied.push(`batch=${st.batch}`) }
-    if (rawType !== null) { if (rawType === 'all' || rawType === 'seed' || rawType === 'key' || rawType === 'watch' || rawType === 'eoa' || rawType === 'contract' || rawType === 'btc-address' || rawType === 'unknown') { st.type = rawType; applied.push(`type=${rawType}`) } else ignored.push('type') }
-    if (rawFilter !== null) { if (rawFilter === 'all' || rawFilter === 'funded' || rawFilter === 'empty' || rawFilter === 'zero' || rawFilter === 'unchecked' || rawFilter === 'not-checked' || rawFilter === 'errors' || rawFilter === 'tracked') { st.filter = rawFilter; applied.push(`filter=${rawFilter}`) } else ignored.push('filter') }
-    if (rawSort !== null) { if (isWalletsSortValue(rawSort)) { st.sort = rawSort; applied.push(`sort=${rawSort}`) } else ignored.push('sort') }
+    if (rawType !== null) { if (rawType === 'all' || rawType === 'seed' || rawType === 'key' || rawType === 'watch' || rawType === 'eoa' || rawType === 'contract' || rawType === 'btc-address' || rawType === 'unknown') { st.type = rawType; applied.push(`type=${rawType}`) } else ignored.push(`type=${rawType}`) }
+    if (rawFilter !== null) { if (rawFilter === 'all' || rawFilter === 'funded' || rawFilter === 'empty' || rawFilter === 'zero' || rawFilter === 'fresh' || rawFilter === 'active' || rawFilter === 'unchecked' || rawFilter === 'not-checked' || rawFilter === 'errors' || rawFilter === 'tracked') { st.filter = rawFilter; applied.push(`filter=${rawFilter}`) } else ignored.push(`filter=${rawFilter}`) }
+    if (rawSort !== null) { if (isWalletsSortValue(rawSort)) { st.sort = rawSort; applied.push(`sort=${rawSort}`) } else ignored.push(`sort=${rawSort}`) }
     if (rawBatchSort !== null) { st.batchSort = rawBatchSort.trim().slice(0, 40); applied.push(`batchSort=${st.batchSort}`) }
-    if (rawPage !== null) { const c = clampInt(rawPage, 1, 10_000, 1); if (c.valid) { st.page = c.val; applied.push(`page=${c.val}`); if (c.clamped) ignored.push(`page clamped to ${c.val}`) } else ignored.push('page') }
+    if (rawPage !== null) { const c = clampInt(rawPage, 1, 10_000, 1); if (c.valid) { st.page = c.val; applied.push(`page=${c.val}`); if (c.clamped) ignored.push(`page clamped to ${c.val}`) } else ignored.push(`page=${rawPage}`) }
     if (rawBal !== null) { st.bal = rawBal; applied.push(`bal=${rawBal}`) }
     return finish(st)
   }
@@ -196,21 +175,21 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
     checkUnknownAndSecrets(new Set(['v', 'chain', 'tab', 'blocks', 'dir', 'mine', 'min', 'hideContract', 'contains', 'addr', 'autostart', 'delay', 'sort']))
     const st: ActivityUrlState = { ...DEFAULT_ACTIVITY_URL_STATE }, rawChain = params.get('chain'), rawTab = params.get('tab'), rawBlocks = params.get('blocks'), rawDir = params.get('dir'), rawMin = params.get('min'), bAuto = parseBool(params.get('autostart')), rawDelay = params.get('delay'), rawSort = params.get('sort')
     if (rawChain !== null) { st.chain = rawChain.slice(0, 32); applied.push(`chain=${st.chain}`) }
-    if (rawTab !== null) { if (rawTab === 'feed' || rawTab === 'history' || rawTab === 'lookup') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push('tab') }
-    if (rawBlocks !== null) { const c = clampInt(rawBlocks, 1, 25, st.blocks); if (c.valid) { st.blocks = c.val; applied.push(`blocks=${c.val}`); if (c.clamped) ignored.push(`blocks clamped to ${c.val}`) } else ignored.push('blocks') }
-    if (rawDir !== null) { if (rawDir === 'ALL' || rawDir === 'IN' || rawDir === 'OUT' || rawDir === 'SELF') { st.dir = rawDir; applied.push(`dir=${rawDir}`) } else ignored.push('dir') }
+    if (rawTab !== null) { if (rawTab === 'feed' || rawTab === 'history' || rawTab === 'lookup') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push(`tab=${rawTab}`) }
+    if (rawBlocks !== null) { const c = clampInt(rawBlocks, 1, 25, st.blocks); if (c.valid) { st.blocks = c.val; applied.push(`blocks=${c.val}`); if (c.clamped) ignored.push(`blocks clamped to ${c.val}`) } else ignored.push(`blocks=${rawBlocks}`) }
+    if (rawDir !== null) { if (rawDir === 'ALL' || rawDir === 'IN' || rawDir === 'OUT' || rawDir === 'SELF') { st.dir = rawDir; applied.push(`dir=${rawDir}`) } else ignored.push(`dir=${rawDir}`) }
     for (const bk of ['mine', 'hideContract'] as const) { const b = parseBool(params.get(bk)); if (b !== null) { st[bk] = b; applied.push(`${bk}=${b}`) } }
-    if (rawMin !== null) { const n = Number(rawMin); if (Number.isFinite(n)) { st.min = Math.max(0, Math.min(1_000_000_000, n)); applied.push(`min=${st.min}`) } else ignored.push('min') }
+    if (rawMin !== null) { const n = Number(rawMin); if (Number.isFinite(n)) { st.min = Math.max(0, Math.min(1_000_000_000, n)); applied.push(`min=${st.min}`) } else ignored.push(`min=${rawMin}`) }
     for (const [k, maxLen] of [['contains', 64], ['addr', 128], ['sort', 40]] as const) { const raw = params.get(k); if (raw !== null) { st[k] = raw.slice(0, maxLen); applied.push(`${k}=${st[k]}`) } }
-    if (bAuto !== null) { st.autostart = bAuto; if (bAuto && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else applied.push(`autostart=${bAuto}`) }
-    if (rawDelay !== null) { const c = clampInt(rawDelay, 1, 3600, st.delay); if (c.valid) { st.delay = c.val; applied.push(`delay=${c.val}`) } else ignored.push('delay') }
+    if (bAuto !== null) { if (bAuto && !allowAuto) ignored.push('autostart (requires allowLinkAutostart)'); else { st.autostart = bAuto; applied.push(`autostart=${bAuto}`) } }
+    if (rawDelay !== null) { const c = clampInt(rawDelay, 1, 3600, st.delay); if (c.valid) { st.delay = c.val; applied.push(`delay=${c.val}`) } else ignored.push(`delay=${rawDelay}`) }
     if (rawSort !== null) { st.sort = rawSort.trim().slice(0, 40) }
     return finish(st)
   }
 
   checkUnknownAndSecrets(new Set(['v', 'tab']))
   const st: SettingsUrlState = { ...DEFAULT_SETTINGS_URL_STATE }, rawTab = params.get('tab')
-  if (rawTab !== null) { if (rawTab === 'chains' || rawTab === 'display' || rawTab === 'data' || rawTab === 'security') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push('tab') }
+  if (rawTab !== null) { if (rawTab === 'chains' || rawTab === 'display' || rawTab === 'data' || rawTab === 'security') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push(`tab=${rawTab}`) }
   return finish(st)
 }
 
@@ -241,32 +220,14 @@ export function serializeUrlStateForPage<K extends UrlPageId>(page: K, state: Pa
   return out.toString()
 }
 
-export interface UseInNavigationTargets {
-  activityLookupHref: string
-  activityHistoryHref: string
-  recoverTargetHref: string
-  addressBookHref: string
-}
+export interface UseInNavigationTargets { activityLookupHref: string; activityHistoryHref: string; recoverTargetHref: string; addressBookHref: string }
 
-export const buildUseInAddressUrls = (params: {
-  address: string
-  chain?: string
-  label?: string
-}): UseInNavigationTargets => {
-  const cleanAddr = params.address.trim()
-  const cleanChain = (params.chain ?? 'ethereum').trim() || 'ethereum'
-  const cleanLabel = (params.label ?? '').trim()
-
+export const buildUseInAddressUrls = (params: { address: string; chain?: string; label?: string }): UseInNavigationTargets => {
+  const cleanAddr = params.address.trim(), cleanChain = (params.chain ?? 'ethereum').trim() || 'ethereum', cleanLabel = (params.label ?? '').trim()
   const activityLookupQuery = serializeUrlStateForPage('activity', { tab: 'lookup', addr: cleanAddr, chain: cleanChain })
   const activityHistoryQuery = serializeUrlStateForPage('activity', { tab: 'history', addr: cleanAddr, chain: cleanChain })
   const recoverQuery = serializeUrlStateForPage('recover', { target: cleanAddr })
-  const addressBookQuery = serializeUrlStateForPage('home', {
-    tab: 'address_book',
-    addr: cleanAddr,
-    ...(cleanLabel ? { label: cleanLabel } : {}),
-    chain: cleanChain,
-  })
-
+  const addressBookQuery = serializeUrlStateForPage('home', { tab: 'address_book', addr: cleanAddr, ...(cleanLabel ? { label: cleanLabel } : {}), chain: cleanChain })
   return {
     activityLookupHref: activityLookupQuery ? `/activity?${activityLookupQuery}` : '/activity',
     activityHistoryHref: activityHistoryQuery ? `/activity?${activityHistoryQuery}` : '/activity',

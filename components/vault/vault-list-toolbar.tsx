@@ -77,7 +77,6 @@ export const VaultListToolbar = ({
           </p>
         </div>
 
-        {/* Always-visible search + Filters popover button + primary Add dropdown + secondary overflow menu */}
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <input
             type="search" value={searchQuery} onChange={(e) => onSearchChange(e.target.value)}
@@ -85,7 +84,6 @@ export const VaultListToolbar = ({
             className="flex-1 sm:w-64 px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
           />
 
-          {/* Consolidated Filters button + popover */}
           <div className="relative">
             <button
               type="button" onClick={() => setOpenMenu((m) => (m === 'filters' ? null : 'filters'))}
@@ -95,11 +93,7 @@ export const VaultListToolbar = ({
             >
               <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
               <span>Filters</span>
-              {activeFilterCount > 0 && (
-                <span className="px-1.5 py-0.2 text-[10px] font-mono font-bold rounded bg-sky-400 text-slate-950 tabular-nums">
-                  {activeFilterCount}
-                </span>
-              )}
+              {activeFilterCount > 0 && <span className="px-1.5 py-0.2 text-[10px] font-mono font-bold rounded bg-sky-400 text-slate-950 tabular-nums">{activeFilterCount}</span>}
               <ChevronDown className="w-3 h-3 text-slate-400" />
             </button>
 
@@ -147,31 +141,24 @@ export const VaultListToolbar = ({
                     </select>
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400 block">Balance</span>
-                    <select value={statusFilter} onChange={(e) => onStatusFilterChange(e.target.value as BalanceFilterStatus)} aria-label="Filter by balance status" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+                    <span className="text-[11px] text-slate-400 block">Balance &amp; Activity</span>
+                    <select value={statusFilter} onChange={(e) => onStatusFilterChange(e.target.value as BalanceFilterStatus)} aria-label="Filter by balance or activity status" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
                       <option value="all">All Balances</option>
                       <option value="funded">Funded</option><option value="zero">Zero</option><option value="empty">Empty</option>
+                      <option value="fresh">Fresh (0 bal, 0 nonce)</option><option value="active">Active (has history/funds)</option>
                       <option value="not-checked">Not checked</option><option value="unchecked">Unchecked</option><option value="errors">Errors</option><option value="tracked">Tracked (Watchlist)</option>
                     </select>
                   </label>
                   <label className="space-y-1">
                     <span className="text-[11px] text-slate-400 block">Sort</span>
                     <select value={sortBy} onChange={(e) => onSortChange(e.target.value as BalanceSortField)} aria-label="Sort wallets" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
-                      <option value="createdAt:desc">Created (Newest First)</option>
-                      <option value="createdAt:asc">Created (Oldest First)</option>
-                      <option value="newest">Newest (Legacy)</option>
-                      <option value="oldest">Oldest (Legacy)</option>
-                      <option value="label:asc">Label (A → Z)</option>
-                      <option value="label:desc">Label (Z → A)</option>
-                      <option value="address:asc">Address (Hex Asc)</option>
-                      <option value="address:desc">Address (Hex Desc)</option>
-                      <option value="balance:desc">Balance High → Low</option>
-                      <option value="balance:asc">Balance Low → High</option>
-                      <option value="chain:asc">Chain (A → Z)</option>
-                      <option value="batch:asc">Batch (A → Z)</option>
-                      <option value="secret:asc">Secret State</option>
-                      <option value="usdt_desc">USDT High → Low</option>
-                      <option value="usdc_desc">USDC High → Low</option>
+                      <option value="createdAt:desc">Created (Newest First)</option><option value="createdAt:asc">Created (Oldest First)</option>
+                      <option value="newest">Newest (Legacy)</option><option value="oldest">Oldest (Legacy)</option>
+                      <option value="label:asc">Label (A → Z)</option><option value="label:desc">Label (Z → A)</option>
+                      <option value="address:asc">Address (Hex Asc)</option><option value="address:desc">Address (Hex Desc)</option>
+                      <option value="balance:desc">Balance High → Low</option><option value="balance:asc">Balance Low → High</option>
+                      <option value="chain:asc">Chain (A → Z)</option><option value="batch:asc">Batch (A → Z)</option>
+                      <option value="secret:asc">Secret State</option><option value="usdt_desc">USDT High → Low</option><option value="usdc_desc">USDC High → Low</option>
                     </select>
                   </label>
                 </div>
@@ -182,12 +169,8 @@ export const VaultListToolbar = ({
           <Eip8117ToggleButton compact />
           {shareUrl && <CopyLinkButton shareUrl={shareUrl} label="Copy link" />}
 
-          {/* Primary Add dropdown */}
           <div className="relative">
-            <button
-              type="button" onClick={() => setOpenMenu((m) => (m === 'add' ? null : 'add'))}
-              className="wallets-btn-press inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer"
-            >
+            <button type="button" onClick={() => setOpenMenu((m) => (m === 'add' ? null : 'add'))} className="wallets-btn-press inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer">
               <Plus className="w-3.5 h-3.5" /><span>Add</span><ChevronDown className="w-3 h-3" />
             </button>
             {openMenu === 'add' && (
@@ -202,15 +185,9 @@ export const VaultListToolbar = ({
             )}
           </div>
 
-          {/* Secondary overflow menu */}
           <div className="relative">
-            <button
-              type="button" onClick={() => setOpenMenu((m) => (m === 'overflow' ? null : 'overflow'))}
-              aria-label="More actions"
-              className="wallets-btn-press inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer"
-            >
-              <MoreHorizontal className="w-4 h-4 text-slate-300" />
-              <span className="hidden sm:inline">Actions</span>
+            <button type="button" onClick={() => setOpenMenu((m) => (m === 'overflow' ? null : 'overflow'))} aria-label="More actions" className="wallets-btn-press inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer">
+              <MoreHorizontal className="w-4 h-4 text-slate-300" /><span className="hidden sm:inline">Actions</span>
             </button>
             {openMenu === 'overflow' && (
               <div className="wallets-popover-enter absolute right-0 mt-2 w-64 z-40 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl py-1.5 text-xs divide-y divide-slate-800">
@@ -221,31 +198,13 @@ export const VaultListToolbar = ({
                       <span>Include tokens (EVM Multicall3)</span>
                     </label>
                   )}
-                  <button type="button" disabled={!targetBatchLabel && visibleCount === 0} onClick={() => { setOpenMenu(null); onSelectBatch() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
-                    <Layers className="w-3.5 h-3.5 text-sky-400" /><span>Select group{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span>
-                  </button>
-                  {onExportScope && (
-                    <button type="button" disabled={visibleCount === 0} onClick={() => { setOpenMenu(null); onExportScope() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Export {selectedCount > 0 ? `selected (${selectedCount})` : batchFilter !== 'all' ? `group (${batchFilter})` : 'all'}</span>
-                    </button>
-                  )}
-                  {onCheckPageTypes && (
-                    <button type="button" disabled={isCheckingPageTypes || visibleCount === 0} onClick={() => { setOpenMenu(null); onCheckPageTypes() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
-                      <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingPageTypes ? 'animate-spin' : ''}`} />
-                      <span>{isCheckingPageTypes ? 'Checking types…' : 'Check page types (max 50)'}</span>
-                    </button>
-                  )}
+                  <button type="button" disabled={!targetBatchLabel && visibleCount === 0} onClick={() => { setOpenMenu(null); onSelectBatch() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Layers className="w-3.5 h-3.5 text-sky-400" /><span>Select group{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span></button>
+                  {onExportScope && <button type="button" disabled={visibleCount === 0} onClick={() => { setOpenMenu(null); onExportScope() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" /><span>Export {selectedCount > 0 ? `selected (${selectedCount})` : batchFilter !== 'all' ? `group (${batchFilter})` : 'all'}</span></button>}
+                  {onCheckPageTypes && <button type="button" disabled={isCheckingPageTypes || visibleCount === 0} onClick={() => { setOpenMenu(null); onCheckPageTypes() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingPageTypes ? 'animate-spin' : ''}`} /><span>{isCheckingPageTypes ? 'Checking types…' : 'Check page types (max 50)'}</span></button>}
                 </div>
                 <div className="py-1">
-                  {onOpenUploadSecrets && (
-                    <button type="button" onClick={() => { setOpenMenu(null); onOpenUploadSecrets() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-emerald-300 hover:bg-slate-800 cursor-pointer">
-                      <CloudUpload className="w-3.5 h-3.5 text-emerald-400" /><span>Upload local secrets</span>
-                    </button>
-                  )}
-                  <button type="button" disabled={selectedCount === 0} onClick={() => { setOpenMenu(null); onOpenDeleteSelected() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-rose-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
-                    <Trash2 className="w-3.5 h-3.5 text-rose-400" /><span>Delete selected ({selectedCount})</span>
-                  </button>
+                  {onOpenUploadSecrets && <button type="button" onClick={() => { setOpenMenu(null); onOpenUploadSecrets() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-emerald-300 hover:bg-slate-800 cursor-pointer"><CloudUpload className="w-3.5 h-3.5 text-emerald-400" /><span>Upload local secrets</span></button>}
+                  <button type="button" disabled={selectedCount === 0} onClick={() => { setOpenMenu(null); onOpenDeleteSelected() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-rose-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Trash2 className="w-3.5 h-3.5 text-rose-400" /><span>Delete selected ({selectedCount})</span></button>
                 </div>
               </div>
             )}
@@ -256,30 +215,14 @@ export const VaultListToolbar = ({
       {visibleCount > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md border border-slate-800 bg-slate-950/80 text-xs">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 text-slate-300 font-mono tabular-nums">
-              <CheckSquare className="w-3.5 h-3.5 text-sky-400" /><span>{selectedCount} selected</span>
-            </span>
-            <button type="button" onClick={onSelectAllMatching} className="text-sky-400 hover:text-sky-300 underline underline-offset-2 font-medium cursor-pointer">
-              Select all {visibleCount} matching filters
-            </button>
-            {selectedCount > 0 && (
-              <button type="button" onClick={onClearSelection} className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer">Clear selection</button>
-            )}
+            <span className="inline-flex items-center gap-1.5 text-slate-300 font-mono tabular-nums"><CheckSquare className="w-3.5 h-3.5 text-sky-400" /><span>{selectedCount} selected</span></span>
+            <button type="button" onClick={onSelectAllMatching} className="text-sky-400 hover:text-sky-300 underline underline-offset-2 font-medium cursor-pointer">Select all {visibleCount} matching filters</button>
+            {selectedCount > 0 && <button type="button" onClick={onClearSelection} className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer">Clear selection</button>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {onCheckSelected && (
-              <button type="button" disabled={selectedCount === 0} onClick={onCheckSelected} className="px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 font-medium cursor-pointer">
-                Check selected ({selectedCount})
-              </button>
-            )}
-            {onExportScope && (
-              <button type="button" onClick={onExportScope} className="px-2.5 py-1 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-900/70 font-medium cursor-pointer">
-                Export ({selectedCount > 0 ? selectedCount : visibleCount})
-              </button>
-            )}
-            <button type="button" disabled={selectedCount === 0} onClick={onOpenDeleteSelected} className="px-2.5 py-1 rounded bg-rose-950/80 border border-rose-500/40 text-rose-200 hover:bg-rose-900/70 disabled:opacity-40 font-medium cursor-pointer">
-              Delete ({selectedCount})
-            </button>
+            {onCheckSelected && <button type="button" disabled={selectedCount === 0} onClick={onCheckSelected} className="px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 font-medium cursor-pointer">Check selected ({selectedCount})</button>}
+            {onExportScope && <button type="button" onClick={onExportScope} className="px-2.5 py-1 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-900/70 font-medium cursor-pointer">Export ({selectedCount > 0 ? selectedCount : visibleCount})</button>}
+            <button type="button" disabled={selectedCount === 0} onClick={onOpenDeleteSelected} className="px-2.5 py-1 rounded bg-rose-950/80 border border-rose-500/40 text-rose-200 hover:bg-rose-900/70 disabled:opacity-40 font-medium cursor-pointer">Delete ({selectedCount})</button>
           </div>
         </div>
       )}
@@ -287,11 +230,7 @@ export const VaultListToolbar = ({
   )
 }
 
-export const VaultListPagination = ({
-  page, totalPages, pageSize, onPrev, onNext,
-}: {
-  page: number; totalPages: number; pageSize: number; onPrev: () => void; onNext: () => void
-}): React.ReactElement => (
+export const VaultListPagination = ({ page, totalPages, pageSize, onPrev, onNext }: { page: number; totalPages: number; pageSize: number; onPrev: () => void; onNext: () => void }): React.ReactElement => (
   <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5 py-3 border-t border-slate-800 bg-slate-950/60 text-xs text-slate-400">
     <span>Page <span className="font-mono text-slate-200">{page}</span> of <span className="font-mono text-slate-200">{totalPages}</span> ({pageSize}/page)</span>
     <div className="flex items-center gap-2">

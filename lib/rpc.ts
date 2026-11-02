@@ -73,7 +73,7 @@ const rpcBatchHttp = async (rpcUrl: string, batch: Array<{ id: number; method: s
   }
 }
 
-export const executeHardenedRpcCall = async (params: { chain: string; method: string; rpcParams: unknown[]; rpcUrl?: string; userRpcMap?: ChainRpcMap; expectedChainId?: number; timeoutMs?: number }): Promise<{ resultHex: string; blockNumber: number; endpointUsed: string; latencyMs: number }> => {
+export const executeHardenedRpcCall = async (params: { chain: string; method: string; rpcParams: unknown[]; extraBatch?: Array<{ id: number; method: string; params: unknown[] }>; rpcUrl?: string; userRpcMap?: ChainRpcMap; expectedChainId?: number; timeoutMs?: number }): Promise<{ resultHex: string; blockNumber: number; endpointUsed: string; latencyMs: number; extraResults: Map<number, string> }> => {
   const slug = normalizeChainSlug(params.chain), meta = getChainRegistryEntry(slug), expChainId = params.expectedChainId ?? meta.chainId
   const urls = params.rpcUrl?.trim() ? [params.rpcUrl.trim(), ...getChainRpcUrls(slug, params.userRpcMap).filter((u) => u !== params.rpcUrl?.trim())] : getChainRpcUrls(slug, params.userRpcMap)
   const cd = checkEndpointsCooldown(urls)
@@ -83,7 +83,7 @@ export const executeHardenedRpcCall = async (params: { chain: string; method: st
     if (isEndpointCoolingDown(url)) continue
     try {
       const cachedId = getSessionCachedChainId(url)
-      const batch: Array<{ id: number; method: string; params: unknown[] }> = [{ id: 1, method: params.method, params: params.rpcParams }, { id: 2, method: 'eth_blockNumber', params: [] }]
+      const batch: Array<{ id: number; method: string; params: unknown[] }> = [{ id: 1, method: params.method, params: params.rpcParams }, { id: 2, method: 'eth_blockNumber', params: [] }, ...(params.extraBatch ?? [])]
       if (cachedId === null && expChainId > 0) batch.push({ id: 3, method: 'eth_chainId', params: [] })
       const { map, latencyMs } = await rpcBatchHttp(url, batch, params.timeoutMs)
       if (map.has(3)) {
@@ -92,7 +92,7 @@ export const executeHardenedRpcCall = async (params: { chain: string; method: st
         if (expChainId > 0 && netId !== expChainId) throw new Error(`ChainId mismatch (${netId} !== ${expChainId})`)
       }
       recordEndpointSuccess(url)
-      return { resultHex: map.get(1) ?? '0x0', blockNumber: map.has(2) ? Number(BigInt(map.get(2)!)) : 0, endpointUsed: url, latencyMs }
+      return { resultHex: map.get(1) ?? '0x0', blockNumber: map.has(2) ? Number(BigInt(map.get(2)!)) : 0, endpointUsed: url, latencyMs, extraResults: map }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'RPC error'
       if (isRateLimitError(msg)) recordEndpoint429(url)
@@ -126,32 +126,41 @@ export const fetchNativeBalance = async (params: {
   if (entry.family === 'bitcoin' || isBitcoinChain(slug)) {
     if (slug === 'litecoin' || slug === 'dogecoin' || slug === 'bitcoincash') {
       const u = await fetchUtxoBalance(slug as UtxoChain, params.address)
-      return { rawWei: String(u.confirmedSats), formatted: u.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString() }
+      return { rawWei: String(u.confirmedSats), formatted: u.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: u.confirmedSats > 0 ? 'Active' : 'Fresh' }
     }
     return fetchBitcoinEsploraBalance({ address: params.address, timeoutMs: params.timeoutMs })
   }
-  if (entry.family === 'solana') return fetchSolanaNativeBalance({ address: params.address, endpoints: entry.rpcUrls, timeoutMs: params.timeoutMs })
-  if (entry.family === 'tron') return fetchTronNativeBalance({ address: params.address, endpoints: entry.rpcUrls, timeoutMs: params.timeoutMs })
+  if (entry.family === 'solana') {
+    const sol = await fetchSolanaNativeBalance({ address: params.address, endpoints: entry.rpcUrls, timeoutMs: params.timeoutMs })
+    return { ...sol, activityState: BigInt(sol.rawWei || '0') > BigInt(0) ? 'Active' : 'Fresh' }
+  }
+  if (entry.family === 'tron') {
+    const trx = await fetchTronNativeBalance({ address: params.address, endpoints: entry.rpcUrls, timeoutMs: params.timeoutMs })
+    return { ...trx, activityState: BigInt(trx.rawWei || '0') > BigInt(0) ? 'Active' : 'Fresh' }
+  }
   if (entry.family === 'ed25519') {
     const res = await fetchEd25519Balance(slug as Ed25519Chain, params.address)
-    const ep = res.endpointUsed ?? entry.defaultRpcUrl
-    return { rawWei: res.rawUnits ?? '0', formatted: res.balance, symbol: entry.symbol, rpcUrl: ep, endpointUsed: ep, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString() }
+    const ep = res.endpointUsed ?? entry.defaultRpcUrl, raw = res.rawUnits ?? '0'
+    return { rawWei: raw, formatted: res.balance, symbol: entry.symbol, rpcUrl: ep, endpointUsed: ep, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: BigInt(raw || '0') > BigInt(0) ? 'Active' : 'Fresh' }
   }
   if (entry.family === 'cosmos') {
     const res = await fetchCosmosBalance(params.address)
-    return { rawWei: String(res.uatom), formatted: res.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString() }
+    return { rawWei: String(res.uatom), formatted: res.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: res.uatom > 0 ? 'Active' : 'Fresh' }
   }
   if (entry.family === 'xrp') {
     const res = await fetchXrpBalance(params.address)
-    return { rawWei: String(res.drops), formatted: res.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString() }
+    return { rawWei: String(res.drops), formatted: res.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: res.drops > 0 ? 'Active' : 'Fresh' }
   }
   const cleanAddr = params.address.trim()
   if (!isPublicEvmAddress(cleanAddr)) throw new Error('Invalid 0x40-hex EVM address')
-  const { resultHex, blockNumber, endpointUsed, latencyMs } = await executeHardenedRpcCall({
-    chain: slug, method: 'eth_getBalance', rpcParams: [cleanAddr, 'latest'], rpcUrl: params.rpcUrl ?? params.rpcUrls?.[0], userRpcMap: params.userRpcMap, expectedChainId: entry.chainId, timeoutMs: params.timeoutMs,
+  const { resultHex, blockNumber, endpointUsed, latencyMs, extraResults } = await executeHardenedRpcCall({
+    chain: slug, method: 'eth_getBalance', rpcParams: [cleanAddr, 'latest'],
+    extraBatch: [{ id: 4, method: 'eth_getTransactionCount', params: [cleanAddr, 'latest'] }, { id: 5, method: 'eth_getCode', params: [cleanAddr, 'latest'] }],
+    rpcUrl: params.rpcUrl ?? params.rpcUrls?.[0], userRpcMap: params.userRpcMap, expectedChainId: entry.chainId, timeoutMs: params.timeoutMs,
   })
-  const wei = BigInt(resultHex)
-  return { rawWei: wei.toString(10), formatted: formatDecimalAmount(wei, entry.decimals ?? 18), symbol: params.symbol ?? entry.symbol, rpcUrl: endpointUsed, endpointUsed, blockNumber, latencyMs, fetchedAt: new Date().toISOString() }
+  const wei = BigInt(resultHex), nonce = Number(BigInt(extraResults.get(4) ?? '0x0')), codeBody = (extraResults.get(5) ?? '0x').replace(/^0x/i, ''), hasCode = codeBody.length > 0 && !/^0+$/.test(codeBody)
+  const activityState: 'Fresh' | 'Active' = wei === BigInt(0) && nonce === 0 && !hasCode ? 'Fresh' : 'Active'
+  return { rawWei: wei.toString(10), formatted: formatDecimalAmount(wei, entry.decimals ?? 18), symbol: params.symbol ?? entry.symbol, rpcUrl: endpointUsed, endpointUsed, blockNumber, latencyMs, fetchedAt: new Date().toISOString(), nonce, hasCode, txCount: nonce, activityState }
 }
 
 export const checkAddressContractTypeOnChain = async (params: {

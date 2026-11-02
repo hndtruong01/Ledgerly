@@ -112,6 +112,7 @@ export const fetchBitcoinEsploraBalance = async (params: {
 
       recordEndpointSuccess(baseUrl)
       const latencyMs = Math.round(performance.now() - start)
+      const activityState: 'Fresh' | 'Active' = totalSats === 0 && txCount === 0 ? 'Fresh' : 'Active'
       return {
         rawWei: String(totalSats),
         formatted: formatSatsToBtc8(totalSats),
@@ -125,6 +126,9 @@ export const fetchBitcoinEsploraBalance = async (params: {
         unconfirmedSats,
         totalSats,
         txCount,
+        nonce: txCount,
+        hasCode: false,
+        activityState,
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Esplora fetch failed'

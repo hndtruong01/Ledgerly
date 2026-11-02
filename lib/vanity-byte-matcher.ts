@@ -6,12 +6,15 @@ import { parseFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
 import { matchAddressAgainstRules } from '@/lib/vanity-matcher'
 import { parseMultiSubstrings } from '@/lib/vanity-multi-and'
 import { clampPalindromeOddLength } from '@/lib/vanity-palindrome'
+import { scoreDigestNibblePrefix } from '@/lib/vanity-prefix-scorer'
+
+export { scoreDigestNibblePrefix }
 
 const HEX_TABLE: string[] = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'))
 const SCRATCH_NIBBLE_COUNTS = new Uint8Array(16)
 
 export interface CompiledNibblePattern {
-  raw: ActiveWorkerPattern; id: string; costScore: number
+  raw: ActiveWorkerPattern; id: string; patternIndex: number; costScore: number
   prefixNibbles: Uint8Array; suffixNibbles: Uint8Array
   maskIndices: Uint8Array; maskValues: Uint8Array; maskTargets: Uint8Array
   hasByteMask: boolean; length: number; fixedNibble: number
@@ -28,17 +31,7 @@ const hexToNibbles = (hex: string): Uint8Array => {
   return out
 }
 
-const buildByteMasks = (prefixNibs: Uint8Array, suffixNibs: Uint8Array) => {
-  const maskMap = new Map<number, { mask: number; target: number }>()
-  const applyNibble = (nibblePos: number, nibbleVal: number): void => {
-    const byteIdx = 12 + (nibblePos >> 1), isHigh = (nibblePos & 1) === 0
-    const m = isHigh ? 0xf0 : 0x0f, t = isHigh ? (nibbleVal & 0x0f) << 4 : nibbleVal & 0x0f
-    const prev = maskMap.get(byteIdx) ?? { mask: 0, target: 0 }
-    maskMap.set(byteIdx, { mask: prev.mask | m, target: (prev.target & ~m) | t })
-  }
-  for (let i = 0; i < prefixNibs.length; i += 1) applyNibble(i, prefixNibs[i])
-  const suffixStart = 40 - suffixNibs.length
-  for (let i = 0; i < suffixNibs.length; i += 1) applyNibble(suffixStart + i, suffixNibs[i])
+const finalizeByteMaskMap = (maskMap: Map<number, { mask: number; target: number }>) => {
   const entries = Array.from(maskMap.entries()).sort((a, b) => b[1].mask - a[1].mask || a[0] - b[0])
   const maskIndices = new Uint8Array(entries.length), maskValues = new Uint8Array(entries.length), maskTargets = new Uint8Array(entries.length)
   for (let i = 0; i < entries.length; i += 1) {
@@ -47,25 +40,31 @@ const buildByteMasks = (prefixNibs: Uint8Array, suffixNibs: Uint8Array) => {
   return { maskIndices, maskValues, maskTargets }
 }
 
+const setNibbleInMaskMap = (maskMap: Map<number, { mask: number; target: number }>, nibblePos: number, nibbleVal: number): void => {
+  const byteIdx = 12 + (nibblePos >> 1), isHigh = (nibblePos & 1) === 0
+  const m = isHigh ? 0xf0 : 0x0f, t = isHigh ? (nibbleVal & 0x0f) << 4 : nibbleVal & 0x0f
+  const prev = maskMap.get(byteIdx) ?? { mask: 0, target: 0 }
+  maskMap.set(byteIdx, { mask: prev.mask | m, target: (prev.target & ~m) | t })
+}
+
+const buildByteMasks = (prefixNibs: Uint8Array, suffixNibs: Uint8Array) => {
+  const maskMap = new Map<number, { mask: number; target: number }>()
+  for (let i = 0; i < prefixNibs.length; i += 1) setNibbleInMaskMap(maskMap, i, prefixNibs[i])
+  const suffixStart = 40 - suffixNibs.length
+  for (let i = 0; i < suffixNibs.length; i += 1) setNibbleInMaskMap(maskMap, suffixStart + i, suffixNibs[i])
+  return finalizeByteMaskMap(maskMap)
+}
+
 const buildFixedPositionMasks = (positions: Record<number, string>) => {
   const maskMap = new Map<number, { mask: number; target: number }>()
   for (const [posStr, ch] of Object.entries(positions)) {
     const pos = Number.parseInt(posStr, 10)
     if (pos >= 0 && pos < 40) {
       const code = ch.toLowerCase().charCodeAt(0)
-      const val = code >= 97 ? code - 87 : code - 48
-      const byteIdx = 12 + (pos >> 1), isHigh = (pos & 1) === 0
-      const m = isHigh ? 0xf0 : 0x0f, t = isHigh ? (val & 0x0f) << 4 : val & 0x0f
-      const prev = maskMap.get(byteIdx) ?? { mask: 0, target: 0 }
-      maskMap.set(byteIdx, { mask: prev.mask | m, target: (prev.target & ~m) | t })
+      setNibbleInMaskMap(maskMap, pos, code >= 97 ? code - 87 : code - 48)
     }
   }
-  const entries = Array.from(maskMap.entries()).sort((a, b) => b[1].mask - a[1].mask || a[0] - b[0])
-  const maskIndices = new Uint8Array(entries.length), maskValues = new Uint8Array(entries.length), maskTargets = new Uint8Array(entries.length)
-  for (let i = 0; i < entries.length; i += 1) {
-    maskIndices[i] = entries[i][0]; maskValues[i] = entries[i][1].mask; maskTargets[i] = entries[i][1].target
-  }
-  return { maskIndices, maskValues, maskTargets }
+  return finalizeByteMaskMap(maskMap)
 }
 
 export const getDigestNibble = (digest: Uint8Array, nibbleIdx: number): number => {
@@ -85,6 +84,7 @@ export const compileNibblePatterns = (patterns: ActiveWorkerPattern[]): Compiled
     const pNib = isSpecial ? new Uint8Array(0) : hexToNibbles(p.cleanPrefix)
     let sNib = isSpecial ? new Uint8Array(0) : hexToNibbles(p.cleanSuffix)
     if (p.mode === 'same-ends' && !p.freeChars && sNib.length === 0) sNib = pNib
+    if (p.mode === 'mirror' && !p.freeChars && sNib.length === 0) sNib = hexToNibbles(p.cleanPrefix.split('').reverse().join(''))
     const len = p.mode === 'palindrome-anywhere' ? clampPalindromeOddLength(p.length || Number(p.cleanPrefix) || 7) : (p.length || 4)
     const fixedNibble = !p.freeChars && pNib.length > 0 ? pNib[0] : -1
     const hasByteMask = p.mode === 'prefix' || p.mode === 'suffix' || p.mode === 'both' || p.mode === 'fixed-positions' || ((p.mode === 'mirror' || p.mode === 'same-ends') && !p.freeChars)
@@ -104,7 +104,7 @@ export const compileNibblePatterns = (patterns: ActiveWorkerPattern[]): Compiled
     const charCountExact = p.charCountComparator === 'exact' && !p.caseSensitive
     const costScore = hasByteMask ? 10 + maskIndices.length : p.mode === 'repeat-start' ? 30 + len : p.mode === 'mirror' || p.mode === 'same-ends' ? 50 + len : p.mode === 'char-count' ? 75 + ccTargets.length : 100 + len
     return {
-      raw: p, id: p.id || `pat-${idx}`, costScore, prefixNibbles: pNib, suffixNibbles: sNib,
+      raw: p, id: p.id || `pat-${idx}`, patternIndex: idx, costScore, prefixNibbles: pNib, suffixNibbles: sNib,
       maskIndices, maskValues, maskTargets, hasByteMask, length: len, fixedNibble,
       charCountNibbles, charCountMinima, charCountExact,
     }
@@ -121,9 +121,7 @@ const isNibbleRun = (digest: Uint8Array, start: number, len: number, fixedNib: n
 
 const isNibblePalindrome = (digest: Uint8Array, start: number, len: number): boolean => {
   const half = len >> 1
-  for (let i = 0; i < half; i += 1) {
-    if (getDigestNibble(digest, start + i) !== getDigestNibble(digest, start + len - 1 - i)) return false
-  }
+  for (let i = 0; i < half; i += 1) if (getDigestNibble(digest, start + i) !== getDigestNibble(digest, start + len - 1 - i)) return false
   return true
 }
 
@@ -131,9 +129,7 @@ export const checkDigestSinglePattern = (digest: Uint8Array, pat: CompiledNibble
   if (pat.hasByteMask) {
     const idxArr = pat.maskIndices, mArr = pat.maskValues, tArr = pat.maskTargets
     if (idxArr.length === 0) return false
-    for (let i = 0; i < idxArr.length; i += 1) {
-      if ((digest[idxArr[i]] & mArr[i]) !== tArr[i]) return false
-    }
+    for (let i = 0; i < idxArr.length; i += 1) if ((digest[idxArr[i]] & mArr[i]) !== tArr[i]) return false
     return true
   }
   const mode = pat.raw.mode
@@ -143,8 +139,7 @@ export const checkDigestSinglePattern = (digest: Uint8Array, pat: CompiledNibble
     SCRATCH_NIBBLE_COUNTS.fill(0)
     for (let b = 12; b < 32; b += 1) {
       const byteVal = digest[b]
-      SCRATCH_NIBBLE_COUNTS[byteVal >> 4] += 1
-      SCRATCH_NIBBLE_COUNTS[byteVal & 0x0f] += 1
+      SCRATCH_NIBBLE_COUNTS[byteVal >> 4] += 1; SCRATCH_NIBBLE_COUNTS[byteVal & 0x0f] += 1
     }
     for (let i = 0; i < nibs.length; i += 1) {
       const c = SCRATCH_NIBBLE_COUNTS[nibs[i]]
@@ -161,9 +156,7 @@ export const checkDigestSinglePattern = (digest: Uint8Array, pat: CompiledNibble
       for (let st = 0; st <= 40 - nibs.length; st += 1) {
         if (getDigestNibble(digest, st) !== nibs[0]) continue
         let ok = true
-        for (let k = 1; k < nibs.length; k += 1) {
-          if (getDigestNibble(digest, st + k) !== nibs[k]) { ok = false; break }
-        }
+        for (let k = 1; k < nibs.length; k += 1) if (getDigestNibble(digest, st + k) !== nibs[k]) { ok = false; break }
         if (ok) { found = true; break }
       }
       if (!found) return false
@@ -171,8 +164,7 @@ export const checkDigestSinglePattern = (digest: Uint8Array, pat: CompiledNibble
     return true
   }
   if (mode === 'palindrome-anywhere') {
-    const len = pat.length
-    for (let st = 0; st <= 40 - len; st += 1) if (isNibblePalindrome(digest, st, len)) return true
+    for (let st = 0; st <= 40 - pat.length; st += 1) if (isNibblePalindrome(digest, st, pat.length)) return true
     return false
   }
   if (mode === 'repeat-start') return isNibbleRun(digest, 0, pat.length, pat.fixedNibble)
@@ -220,21 +212,4 @@ export const matchDigestAgainstCompiled = (
   if (!hit) return null
   for (const id of hit.matchedPatternIds) if (counters[id]) counters[id].hits += 1
   return { hit, bodyLower }
-}
-
-export const scoreDigestNibblePrefix = (digest: Uint8Array, compiled: CompiledNibblePattern[]) => {
-  let bestLen = 0, bestTarget = 4
-  for (let i = 0; i < compiled.length; i += 1) {
-    const cp = compiled[i]
-    const nibs = cp.prefixNibbles.length > 0 ? cp.prefixNibbles : cp.suffixNibbles
-    if (nibs.length === 0) continue
-    let m = 0
-    if (cp.raw.mode === 'suffix') {
-      while (m < nibs.length && getDigestNibble(digest, 39 - m) === nibs[nibs.length - 1 - m]) m += 1
-    } else {
-      while (m < nibs.length && getDigestNibble(digest, m) === nibs[m]) m += 1
-    }
-    if (m > bestLen || (m === bestLen && nibs.length < bestTarget)) { bestLen = m; bestTarget = nibs.length }
-  }
-  return { matchedPrefixLen: bestLen, targetLen: bestTarget, isNearMiss: bestTarget >= 2 && bestLen >= bestTarget - 1 }
 }

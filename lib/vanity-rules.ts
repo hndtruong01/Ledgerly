@@ -122,3 +122,32 @@ export const formatProbabilityReadout = (attempts: number, expectedAttempts: num
   if (pct < 0.001) return { text: `${pct.toExponential(3)}%`, barPct }
   return { text: `${Math.min(99.999, pct).toFixed(3)}%`, barPct }
 }
+
+export const addPatternToVanityList = (
+  prevPatterns: readonly VanityPatternInput[],
+  entry: VanityPatternInput
+): VanityPatternInput[] => {
+  const normMode = entry.mode ?? 'prefix'
+  const normPre = (entry.prefix || '').trim().toLowerCase()
+  const normSuf = (entry.suffix || '').trim().toLowerCase()
+  const normCs = Boolean(entry.caseSensitive)
+
+  if (
+    prevPatterns.length === 1 &&
+    !(prevPatterns[0].prefix || '').trim() &&
+    !(prevPatterns[0].suffix || '').trim() &&
+    prevPatterns[0].mode !== 'palindrome-anywhere'
+  ) {
+    return [entry]
+  }
+
+  const isDuplicate = prevPatterns.some((p) => {
+    const pMode = p.mode ?? 'prefix'
+    const pPre = (p.prefix || '').trim().toLowerCase()
+    const pSuf = (p.suffix || '').trim().toLowerCase()
+    const pCs = Boolean(p.caseSensitive)
+    return pMode === normMode && pPre === normPre && pSuf === normSuf && pCs === normCs
+  })
+  if (isDuplicate || prevPatterns.length >= MAX_VANITY_PATTERNS) return [...prevPatterns]
+  return [...prevPatterns, entry]
+}
