@@ -17,6 +17,8 @@ import {
   type VanityCharCountComparator, type VanityCharCountTarget,
 } from '@/lib/vanity-char-count'
 import { createPatternCounters, matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
+import { checkFixedPositionsMatch, parseFixedPositionsSpec, type FixedPositionMap } from '@/lib/vanity-fixed-positions'
+import { checkMultiSubstringAndMatch, parseMultiSubstrings } from '@/lib/vanity-multi-and'
 import {
   clampPalindromeOddLength, computePalindromeAnywhereProbability, findPalindromeSubstring,
   validatePalindromeOddLength, verifyAddressPalindrome, type VanityPalindromeLengthMode,
@@ -38,7 +40,7 @@ export {
   MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, parseCharCountSpec,
   scoreCandidatePrefix, serializeCharCountSpec, validateCharCountTargets, validatePalindromeOddLength,
   VANITY_RESEED_INTERVAL, verifyAddressCharCounts, verifyAddressPalindrome, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH,
-  type CompiledVanityPattern, type VanityCharCountComparator, type VanityCharCountTarget,
+  type CompiledVanityPattern, type FixedPositionMap, type VanityCharCountComparator, type VanityCharCountTarget,
   type VanityMatchMode, type VanityPalindromeLengthMode, type VanityPatternCounter, type VanityPatternInput,
   type VanityPatternMatchResult, type VanityPatternMode, type VanityPerPatternCounters,
   type VanitySearchConfigValidation, type VanityStopMode, type VanityStopReason,
@@ -61,7 +63,7 @@ export interface VanityCandidateSample {
 
 export type ActiveWorkerPattern = Pick<
   CompiledVanityPattern,
-  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode'
+  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode' | 'targetMatches' | 'fixedPositions' | 'substrings'
 >
 
 export type VanityWorkerCommand = { type: 'start'; patterns: ActiveWorkerPattern[] } | { type: 'stop' }
@@ -99,17 +101,25 @@ export const verifyAndFormatMatch = (
     for (const pat of charCountPats) {
       const targets = parseCharCountSpec(pat.cleanPrefix, pat.charCounts, Boolean(pat.caseSensitive))
       const directCheck = verifyAddressCharCounts(recomputed, targets, pat.charCountComparator ?? 'at-least', Boolean(pat.caseSensitive))
-      if (!directCheck.matches) {
-        throw new Error('Direct character-count verification failed on recomputed address')
-      }
+      if (!directCheck.matches) throw new Error('Direct character-count verification failed on recomputed address')
     }
     const palindromePats = patterns.filter((p) => p.mode === 'palindrome-anywhere' && ruleHit.matchedPatternIds.includes(p.id))
     for (const pat of palindromePats) {
       const oddLen = clampPalindromeOddLength(pat.length || Number(pat.cleanPrefix) || 7)
       const directPal = verifyAddressPalindrome(recomputed, oddLen, pat.palindromeLengthMode ?? 'exact', Boolean(pat.caseSensitive))
-      if (!directPal) {
-        throw new Error('Direct palindrome verification failed on recomputed address')
-      }
+      if (!directPal) throw new Error('Direct palindrome verification failed on recomputed address')
+    }
+    const fixedPosPats = patterns.filter((p) => p.mode === 'fixed-positions' && ruleHit.matchedPatternIds.includes(p.id))
+    for (const pat of fixedPosPats) {
+      const posMap = pat.fixedPositions ?? parseFixedPositionsSpec(pat.cleanPrefix)
+      const directPos = checkFixedPositionsMatch(recomputed, posMap, Boolean(pat.caseSensitive))
+      if (!directPos.matches) throw new Error('Direct fixed-positions verification failed on recomputed address')
+    }
+    const multiAndPats = patterns.filter((p) => p.mode === 'multi-substring-and' && ruleHit.matchedPatternIds.includes(p.id))
+    for (const pat of multiAndPats) {
+      const subs = pat.substrings ?? parseMultiSubstrings(pat.cleanPrefix)
+      const directMulti = checkMultiSubstringAndMatch(recomputed, subs, Boolean(pat.caseSensitive))
+      if (!directMulti.matches) throw new Error('Direct multi-substring AND verification failed on recomputed address')
     }
   }
   return recomputed

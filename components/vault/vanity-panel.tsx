@@ -158,7 +158,11 @@ export const VanityPanel = (): React.ReactElement => {
         }
       },
       onFound: (address, privateKey, matchedPattern, highlightRanges, total, elapsed, _stats, matchedLabel) => {
-        if (stopMode === 'matches' && seenMatchesRef.current.size >= targetMatches) return
+        const hasPerPatTargets = activeValidation.compiledPatterns.some((p) => typeof p.targetMatches === 'number' && p.targetMatches > 0)
+        const isTargetReached = hasPerPatTargets
+          ? activeValidation.compiledPatterns.every((p) => typeof p.targetMatches !== 'number' || p.targetMatches <= 0 || (patternStatsRef.current[p.id]?.hits ?? 0) >= p.targetMatches)
+          : seenMatchesRef.current.size >= targetMatches
+        if (stopMode === 'matches' && isTargetReached) return
         const verified = verifyAndFormatMatch(privateKey, address, activeValidation.compiledPatterns), keyLower = verified.toLowerCase()
         if (seenMatchesRef.current.has(keyLower)) return
         seenMatchesRef.current.add(keyLower); setAttempts(total); setElapsedMs(elapsed)

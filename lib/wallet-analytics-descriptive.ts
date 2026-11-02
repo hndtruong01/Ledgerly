@@ -80,6 +80,11 @@ export const computeRealTraitProbabilityOneIn = (
     const prob = binomialTailProbability(N, L, 6 / 16)
     return Math.max(1, Math.round(1 / prob))
   }
+  if (kind === 'alternating') {
+    const windows = Math.max(1, N - L + 1)
+    const prob = Math.min(1, windows * (15 / 16) * Math.pow(16, -(L - 2)))
+    return Math.max(1, Math.round(1 / Math.max(prob, 1e-15)))
+  }
   return 1
 }
 

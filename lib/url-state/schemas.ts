@@ -34,7 +34,11 @@ export const DEFAULT_HOME_URL_STATE: HomeUrlState = {
 
 export const vanityPatternItemSchema = z.object({
   id: z.string(),
-  mode: z.enum(['prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count', 'palindrome-anywhere']),
+  mode: z.enum([
+    'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere',
+    'mirror', 'same-ends', 'char-count', 'palindrome-anywhere',
+    'multi-substring-and', 'fixed-positions',
+  ]),
   prefix: z.string().max(64),
   suffix: z.string().regex(/^[0-9a-fA-F]{0,12}$/),
   length: z.number().int().min(1).max(40).optional(),

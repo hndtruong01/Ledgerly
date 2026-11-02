@@ -48,9 +48,19 @@ export const createVanityWorkerPool = (
   let lastPoolSampleMs = 0
 
   const seenAddresses = new Set<string>()
+  const perPatternHits: Record<string, number> = {}
   const startTimeMs = performance.now()
   let active = true
   let durationTimer: ReturnType<typeof setTimeout> | null = null
+
+  const hasPerPatternTargets = params.patterns.some((p) => typeof p.targetMatches === 'number' && p.targetMatches > 0)
+  const areAllPatternTargetsSatisfied = (): boolean => {
+    if (!hasPerPatternTargets) return seenAddresses.size >= maxMatches
+    return params.patterns.every((pat) => {
+      if (typeof pat.targetMatches !== 'number' || pat.targetMatches <= 0) return true
+      return (perPatternHits[pat.id] ?? 0) >= pat.targetMatches
+    })
+  }
 
   const getTotalAttempts = (): number => attemptsByWorker.reduce((sum, n) => sum + n, 0)
   const getTotalSpeed = (): number => speedByWorker.reduce((sum, n) => sum + n, 0)
@@ -115,7 +125,7 @@ export const createVanityWorkerPool = (
       if (!active) return
       const ev = e.data
       if (ev.type === 'progress') {
-        if (stopMode === 'matches' && seenAddresses.size >= maxMatches) return
+        if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) return
         attemptsByWorker[idx] = ev.attempts
         speedByWorker[idx] = ev.attemptsPerSecond
         nearMissByWorker[idx] = ev.nearMissCount
@@ -125,7 +135,7 @@ export const createVanityWorkerPool = (
         params.onProgress(snap.totalAttempts, snap.totalSpeed, snap.elapsedMs, snap)
         if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('Attempts limit reached')
       } else if (ev.type === 'sample') {
-        if (stopMode === 'matches' && seenAddresses.size >= maxMatches) return
+        if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) return
         speedByWorker[idx] = ev.workerAttemptsPerSec
         nearMissByWorker[idx] = ev.nearMissCount
         patternStatsByWorker[idx] = ev.patternStats
@@ -137,11 +147,14 @@ export const createVanityWorkerPool = (
           params.onSample?.(ev.sample, Math.round(snap.totalSpeed / Math.max(1, count)), snap)
         }
       } else if (ev.type === 'found') {
-        if (stopMode === 'matches' && seenAddresses.size >= maxMatches) return
+        if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) return
         try {
           const verified = verifyAndFormatMatch(ev.privateKey, ev.address, params.patterns)
           const lower = verified.toLowerCase()
           if (seenAddresses.has(lower)) return
+          for (const patId of ev.matchedPatternIds) {
+            perPatternHits[patId] = (perPatternHits[patId] ?? 0) + 1
+          }
           attemptsByWorker[idx] = ev.attempts
           nearMissByWorker[idx] = ev.nearMissCount
           patternStatsByWorker[idx] = ev.patternStats
@@ -149,7 +162,7 @@ export const createVanityWorkerPool = (
           seenAddresses.add(lower)
           const snap = getStatsSnapshot()
           params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, snap.totalAttempts, snap.elapsedMs, snap, ev.matchedLabel)
-          if (stopMode === 'matches' && seenAddresses.size >= maxMatches) {
+          if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) {
             finishWithReason('Target matches reached')
             return
           }

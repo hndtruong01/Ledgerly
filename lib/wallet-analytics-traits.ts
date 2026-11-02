@@ -1,17 +1,16 @@
-// lib/wallet-analytics-traits.ts — Single-address normalization, Shannon entropy, special numbers, runs, palindromes, mirrors, real probabilities, and profile builder
+// lib/wallet-analytics-traits.ts — Normalization, Shannon entropy, special runs, palindromes, mirrors, alternating patterns, and trait detection
+import { findAlternatingRuns } from '@/lib/wallet-analytics-alternating'
 import {
   computeRealTraitProbabilityOneIn,
   formatOneInProbabilityReadout,
-  resolveWalletFundingState,
 } from '@/lib/wallet-analytics-descriptive'
 import {
   CURATED_HEX_WORDS,
-  HEX_ALPHABET,
-  type AnalyzableWalletInput,
   type TraitKind,
-  type WalletAddressProfile,
   type WalletSpecialTrait,
 } from '@/lib/wallet-analytics-types'
+
+export { buildWalletAddressProfile } from '@/lib/wallet-analytics-profile'
 
 export const normalizeAddressParts = (
   address: string,
@@ -142,6 +141,19 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
         s = Math.max(s + 1, e - 1)
       }
     }
+
+    const altRuns = findAlternatingRuns(body, 4)
+    for (const alt of altRuns) {
+      traits.push(makeTrait({
+        id: `alt-${alt.startIndex}-${alt.endIndex}`, kind: 'alternating',
+        label: `Alternating Run ${alt.matchedText.toUpperCase()} (Unit "${alt.unit.toUpperCase()}")`,
+        matchedText: alt.matchedText,
+        startIndex: alt.startIndex, endIndex: alt.endIndex,
+        rarityPoints: Math.min(45, (alt.length - 2) * 9),
+        patternLen: alt.length, bodyLen: len,
+        description: `${alt.length}-char alternating sequence '${alt.matchedText}' with 2-char unit '${alt.unit}' at pos ${alt.startIndex}..${alt.endIndex - 1}`,
+      }))
+    }
   }
 
   let mirrorLen = 0
@@ -206,75 +218,4 @@ export const detectSpecialTraits = (body: string, isHex: boolean): WalletSpecial
   }
 
   return traits
-}
-
-export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletAddressProfile => {
-  const { prefix, rawBody, normalizedBody, isEvmHex } = normalizeAddressParts(input.address, input.chainFamily)
-  const charLength = normalizedBody.length
-  let digitCount = 0, letterCount = 0, uppercaseCount = 0, lowercaseCount = 0
-  const charCounts = new Map<string, number>()
-
-  for (let i = 0; i < charLength; i += 1) {
-    const ch = normalizedBody[i], rawCh = rawBody[i] ?? ch
-    if (ch >= '0' && ch <= '9') digitCount += 1
-    else letterCount += 1
-    if (rawCh >= 'A' && rawCh <= 'Z') uppercaseCount += 1
-    else if (rawCh >= 'a' && rawCh <= 'z') lowercaseCount += 1
-    charCounts.set(ch, (charCounts.get(ch) ?? 0) + 1)
-  }
-
-  const digitRatio = charLength > 0 ? digitCount / charLength : 0
-  let leadingZeroNibbles = 0
-  while (leadingZeroNibbles < charLength && normalizedBody[leadingZeroNibbles] === '0') leadingZeroNibbles += 1
-  const leadingZeroBytes = Math.floor(leadingZeroNibbles / 2)
-
-  let calldataZeroBytes = 0
-  if (isEvmHex) {
-    for (let i = 0; i < 40; i += 2) {
-      if (normalizedBody[i] === '0' && normalizedBody[i + 1] === '0') calldataZeroBytes += 1
-    }
-  }
-
-  let mostFrequentChar = { char: normalizedBody[0] ?? '0', count: 0 }
-  for (const [ch, count] of charCounts.entries()) {
-    if (count > mostFrequentChar.count) mostFrequentChar = { char: ch, count }
-  }
-
-  const missingHexChars = isEvmHex ? HEX_ALPHABET.filter((ch) => !charCounts.has(ch)) : []
-  const shannonEntropy = computeShannonEntropy(normalizedBody)
-  const traits = detectSpecialTraits(normalizedBody, isEvmHex)
-
-  if (charLength > 0 && digitRatio >= 0.72) {
-    traits.push(makeTrait({
-      id: 'numeric-heavy', kind: 'numeric_heavy',
-      label: `${Math.round(digitRatio * 100)}% Digits`, matchedText: `${digitCount}/${charLength}`,
-      startIndex: 0, endIndex: 0, rarityPoints: Math.round((digitRatio - 0.65) * 80),
-      patternLen: digitCount, bodyLen: charLength,
-      description: `Unusually high numeric density (${digitCount} digits vs ${letterCount} letters)`,
-    }))
-  } else if (charLength > 0 && digitRatio <= 0.35 && isEvmHex) {
-    traits.push(makeTrait({
-      id: 'alpha-heavy', kind: 'alpha_heavy',
-      label: `${Math.round((1 - digitRatio) * 100)}% Hex Letters`, matchedText: `${letterCount}/${charLength}`,
-      startIndex: 0, endIndex: 0, rarityPoints: Math.round((0.42 - digitRatio) * 80),
-      patternLen: letterCount, bodyLen: charLength,
-      description: `Unusually high hex letter density (${letterCount} letters vs ${digitCount} digits)`,
-    }))
-  }
-
-  const rawPoints = traits.reduce((sum, t) => sum + t.rarityPoints, 0) + (missingHexChars.length >= 4 ? (missingHexChars.length - 3) * 4 : 0)
-  const specialnessScore = Math.min(100, Math.round(rawPoints))
-  const rarestTrait = [...traits].sort((a, b) => b.probabilityOneIn - a.probabilityOneIn)[0]
-  const traitProbabilityOneIn = rarestTrait ? rarestTrait.probabilityOneIn : 1
-  const traitProbabilityReadout = formatOneInProbabilityReadout(traitProbabilityOneIn)
-
-  return {
-    id: input.id, label: input.label, address: input.address, prefix, normalizedBody, rawBody, isEvmHex,
-    chain: input.chain, chainFamily: input.chainFamily, source: input.source,
-    createdAt: input.createdAt ?? null, fundingState: resolveWalletFundingState(input),
-    batchId: input.batchId ?? null, batchTag: input.batchTag ?? null, charLength, digitCount, letterCount,
-    digitRatio, uppercaseCount, lowercaseCount, leadingZeroNibbles, leadingZeroBytes, calldataZeroBytes,
-    shannonEntropy, distinctCharCount: charCounts.size, mostFrequentChar, missingHexChars,
-    uniqueOneOfOneTokens: [], traits, specialnessScore, traitProbabilityOneIn, traitProbabilityReadout,
-  }
 }

@@ -18,6 +18,7 @@ export type TraitKind =
   | 'leading_zeros'
   | 'numeric_heavy'
   | 'alpha_heavy'
+  | 'alternating'
 
 export interface HighlightSpan {
   start: number

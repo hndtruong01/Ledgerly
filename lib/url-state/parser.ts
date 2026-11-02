@@ -26,7 +26,9 @@ export const validateSchemasAgainstSecretDenylist = (): { ok: boolean; violation
 }
 
 const VALID_URL_MODES = [
-  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count', 'palindrome-anywhere',
+  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere',
+  'mirror', 'same-ends', 'char-count', 'palindrome-anywhere',
+  'multi-substring-and', 'fixed-positions',
 ] as const
 
 const isVanityPatternMode = (v: string): v is VanityUrlState['patterns'][number]['mode'] =>
