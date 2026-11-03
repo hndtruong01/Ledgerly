@@ -1,12 +1,13 @@
-// components/vault/batch-generator-row.tsx — Memoized Wordlist row using shared PortalAddressMenu and ActivityTypeBadge
+// components/vault/batch-generator-row.tsx — Memoized Wordlist row using shared CompactAddressView, CompactSecretView, and PortalAddressMenu
 'use client'
 
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Check, CheckCircle2, Copy, ExternalLink, Eye, EyeOff, Layers, PlusCircle, RefreshCw, Trash2 } from 'lucide-react'
+import { CheckCircle2, ExternalLink, Eye, EyeOff, Layers, PlusCircle, RefreshCw, Trash2 } from 'lucide-react'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
-import { RowSecretRevealPanel } from '@/components/vault/row-secret-reveal-panel'
+import { CompactAddressView } from '@/components/vault/compact-address-view'
+import { CompactSecretView } from '@/components/vault/compact-secret-view'
 import { hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { getExplorerAddressUrl } from '@/lib/activity-rpc'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
@@ -44,7 +45,6 @@ export const BatchResultRow = React.memo(function BatchResultRow({
   item, chainFamily = 'evm', addressType = 'p2wpkh', defaultChain, evmChains, balance, chainBalancesMap, showBalance, isSelected, isSaved, isRevealed, isGeneratorRunning = false, hourlyRemaining,
   onToggleSelect, onToggleReveal, onHideReveal, onCheckRow, onCheckAllChains, onCopyAddress, onCopySeed, onSaveRow, onDeleteRow,
 }: BatchResultRowProps): React.ReactElement {
-  const [addrCopied, setAddrCopied] = useState<boolean>(false)
   const [rowChain, setRowChain] = useState<string>(defaultChain)
 
   useEffect(() => { setRowChain(defaultChain) }, [defaultChain])
@@ -59,14 +59,12 @@ export const BatchResultRow = React.memo(function BatchResultRow({
   const secretBadgeLabel = isRawKey ? (isBitcoin ? 'WIF' : effectiveFamily === 'solana' ? 'Base58' : 'Key') : 'Seed'
   const chainBadgeLabel = isBitcoin ? `BTC · ${resolvedAddrType}` : `${entry.name} · ${activeSymbol}`
 
-  const handleCopyAddrClick = (): void => { onCopyAddress(item.address, item.index); setAddrCopied(true); setTimeout(() => setAddrCopied(false), 1200) }
-
   const menuItems: PortalAddressMenuItem[] = [
     ...(isEvm ? [{ id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald' as const, onSelect: () => onCheckAllChains(item) }] : []),
-    { id: 'copy-addr', label: addrCopied ? 'Copied address' : 'Copy address', icon: addrCopied ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: handleCopyAddrClick },
+    { id: 'copy-addr', label: 'Copy address', onSelect: () => onCopyAddress(item.address, item.index) },
     { id: 'explorer', label: `Open in ${entry.name} Explorer`, icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky', href: getExplorerAddressUrl(activeChainKey, item.address) },
     { id: 'reveal', label: isRevealed ? 'Hide' : `Reveal ${secretBadgeLabel}`, icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.index) },
-    { id: 'copy-secret', label: `Copy ${secretBadgeLabel.toLowerCase()}`, icon: <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: () => onCopySeed(item) },
+    { id: 'copy-secret', label: `Copy ${secretBadgeLabel.toLowerCase()}`, onSelect: () => onCopySeed(item) },
     ...(isSaved
       ? [{ id: 'saved-link', label: 'Saved (View Wallets)', icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald' as const, href: '/wallets' }]
       : [{ id: 'save-row', label: 'Save to Wallets', icon: <PlusCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky' as const, onSelect: () => onSaveRow(item) }]),
@@ -74,81 +72,69 @@ export const BatchResultRow = React.memo(function BatchResultRow({
   ]
 
   return (
-    <>
-      <tr className={`h-11 scroll-mt-36 transition-colors motion-reduce:transition-none ${isMatched ? 'bg-emerald-950/45 hover:bg-emerald-950/60' : isFunded ? 'bg-emerald-950/25 hover:bg-emerald-950/40' : isSelected ? 'bg-sky-950/20 hover:bg-slate-800/50' : 'hover:bg-slate-800/40'}`}>
-        <td className="py-2 px-1.5 sm:px-2.5 w-7 sm:w-9 align-middle">
-          <input type="checkbox" aria-label={`Select wallet #${item.index}`} checked={isSelected} onChange={() => onToggleSelect(item.index)} className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" />
-        </td>
-        <td className="py-2 px-1 sm:px-2 w-10 sm:w-14 text-slate-400 font-mono tabular-nums text-[11px] sm:text-xs whitespace-nowrap truncate align-middle">
-          <span>#{item.index}</span>{isMatched && <span className="ml-1 text-[9px] font-bold text-emerald-300">★</span>}
-        </td>
-        <td className="py-2 px-1.5 sm:px-2.5 min-w-[150px] font-mono text-[11px] sm:text-xs text-sky-400 align-middle">
-          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap min-w-0">
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-sans font-semibold rounded border border-slate-700 bg-slate-900 text-slate-200 shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
-              <span>{chainBadgeLabel}</span>
+    <tr className={`h-11 scroll-mt-36 transition-colors motion-reduce:transition-none ${isMatched ? 'bg-emerald-950/45 hover:bg-emerald-950/60' : isFunded ? 'bg-emerald-950/25 hover:bg-emerald-950/40' : isSelected ? 'bg-sky-950/20 hover:bg-slate-800/50' : 'hover:bg-slate-800/40'}`}>
+      <td className="py-2 px-1.5 sm:px-2.5 w-7 sm:w-9 align-middle">
+        <input type="checkbox" aria-label={`Select wallet #${item.index}`} checked={isSelected} onChange={() => onToggleSelect(item.index)} className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" />
+      </td>
+      <td className="py-2 px-1 sm:px-2 w-10 sm:w-14 text-slate-400 font-mono tabular-nums text-[11px] sm:text-xs whitespace-nowrap truncate align-middle">
+        <span>#{item.index}</span>{isMatched && <span className="ml-1 text-[9px] font-bold text-emerald-300">★</span>}
+      </td>
+      <td className="py-2 px-1.5 sm:px-2.5 font-mono text-[11px] sm:text-xs text-sky-400 align-middle">
+        <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap min-w-0">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-sans font-semibold rounded border border-slate-700 bg-slate-900 text-slate-200 shrink-0">
+            <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
+            <span>{chainBadgeLabel}</span>
+          </span>
+          <CompactAddressView address={item.address} copyable />
+          <ActivityTypeBadge chain={activeChainKey} address={item.address} compact />
+          {item.syncStatus === 'Saved' || isSaved ? (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-950/60 text-[10px] font-sans font-semibold text-emerald-300 shrink-0">
+              <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" /><span>Saved</span>
+              {isSaved && <Link href="/wallets" className="underline text-sky-300 hover:text-sky-200 ml-0.5">Wallets</Link>}
             </span>
-            <span className="truncate min-w-0" title={item.address}>
-              <span className="md:hidden">{item.address.slice(0, 6)}…{item.address.slice(-4)}</span>
-              <span className="hidden md:inline xl:hidden">{item.address.slice(0, 10)}…{item.address.slice(-6)}</span>
-              <span className="hidden xl:inline">{item.address}</span>
+          ) : item.syncStatus === 'Pending' ? (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-sky-500/40 bg-sky-950/60 text-[10px] font-sans font-semibold text-sky-300 shrink-0">
+              <RefreshCw className="w-2.5 h-2.5 text-sky-400 animate-spin shrink-0" /><span>Pending</span>
             </span>
-            <ActivityTypeBadge chain={activeChainKey} address={item.address} compact />
-            <button type="button" onClick={handleCopyAddrClick} aria-label={`Copy address ${item.address}`} title="Copy address" className="p-1 text-slate-400 hover:text-slate-100 rounded hover:bg-slate-800 shrink-0 cursor-pointer">
-              {addrCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-            </button>
-            {item.syncStatus === 'Saved' || isSaved ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/40 bg-emerald-950/60 text-[10px] font-sans font-semibold text-emerald-300 shrink-0">
-                <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 shrink-0" /><span>Saved</span>
-                {isSaved && <Link href="/wallets" className="underline text-sky-300 hover:text-sky-200 ml-0.5">Wallets</Link>}
-              </span>
-            ) : item.syncStatus === 'Pending' ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-sky-500/40 bg-sky-950/60 text-[10px] font-sans font-semibold text-sky-300 shrink-0">
-                <RefreshCw className="w-2.5 h-2.5 text-sky-400 animate-spin shrink-0" /><span>Pending</span>
-              </span>
-            ) : item.syncStatus === 'Local only' ? (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-950/60 text-[10px] font-sans font-semibold text-amber-300 shrink-0">
-                <span>Local only</span>
-              </span>
-            ) : null}
-          </div>
-        </td>
-        {showBalance && (
-          <td className="py-2 px-1.5 sm:px-2.5 min-w-[125px] font-mono text-[11px] sm:text-xs tabular-nums align-middle">
-            <div className="flex items-center justify-between gap-1.5 min-w-0">
-              <div title={balDisplay.tooltip} className="inline-flex items-center gap-1.5 min-w-0 cursor-help truncate">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${balDisplay.dotClass}`} />
-                <span className={`truncate ${isFunded ? 'text-emerald-300 font-semibold' : activeBalance?.isStale ? 'text-amber-200' : 'text-slate-200'}`}>{balDisplay.nativeText}</span>
-              </div>
-              {isEvm && (
-                <select aria-label={`Select chain to check for wallet #${item.index}`} value={rowChain} onChange={(e) => setRowChain(e.target.value)} className="h-6 max-w-[78px] rounded border border-slate-700 bg-slate-950 px-1 text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer shrink-0">
-                  {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
-                </select>
-              )}
+          ) : item.syncStatus === 'Local only' ? (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-950/60 text-[10px] font-sans font-semibold text-amber-300 shrink-0">
+              <span>Local only</span>
+            </span>
+          ) : null}
+        </div>
+      </td>
+      {showBalance && (
+        <td className="py-2 px-1.5 sm:px-2.5 min-w-[125px] font-mono text-[11px] sm:text-xs tabular-nums align-middle">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <div title={balDisplay.tooltip} className="inline-flex items-center gap-1.5 min-w-0 cursor-help truncate">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${balDisplay.dotClass}`} />
+              <span className={`truncate ${isFunded ? 'text-emerald-300 font-semibold' : activeBalance?.isStale ? 'text-amber-200' : 'text-slate-200'}`}>{balDisplay.nativeText}</span>
             </div>
-          </td>
-        )}
-        <td className="py-2 px-1.5 sm:px-2.5 min-w-[115px] font-mono text-[11px] sm:text-xs align-middle">
-          <div className="inline-flex items-center gap-1.5 flex-wrap min-w-0">
-            <span className={`px-1.5 py-0.5 text-[10px] font-sans font-semibold rounded border shrink-0 ${isRawKey ? 'border-violet-500/40 bg-violet-950/60 text-violet-300' : 'border-sky-500/40 bg-sky-950/60 text-sky-300'}`}>
-              {secretBadgeLabel}
-            </span>
-            {isRevealed ? <span className="text-amber-300 font-sans font-semibold select-none text-[11px]">Revealed below</span> : <span className="text-slate-400 select-none text-[11px]">{isRawKey ? (isBitcoin ? 'K/L••••' : '•••• ••••') : '•••• ••••'}</span>}
+            {isEvm && (
+              <select aria-label={`Select chain to check for wallet #${item.index}`} value={rowChain} onChange={(e) => setRowChain(e.target.value)} className="h-6 max-w-[78px] rounded border border-slate-700 bg-slate-950 px-1 text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer shrink-0">
+                {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
+              </select>
+            )}
           </div>
         </td>
-        <td className="py-2 px-1.5 sm:px-2.5 text-right whitespace-nowrap align-middle">
-          <div className="inline-flex items-center justify-end gap-1 shrink-0">
-            <button type="button" disabled={isChecking || isGeneratorRunning || hourlyRemaining <= 0} onClick={() => onCheckRow(item, activeChainKey)} title={balDisplay.tooltip} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-sans font-medium text-slate-200 bg-slate-950 border border-slate-700 rounded hover:bg-slate-800 disabled:opacity-40 shrink-0 cursor-pointer">
-              <RefreshCw className={`w-3 h-3 text-sky-400 shrink-0 ${isChecking ? 'animate-spin' : ''}`} /><span>Check</span>
-            </button>
-            <button type="button" onClick={() => onToggleReveal(item.index)} title={isRevealed ? `Hide ${secretBadgeLabel}` : `Reveal ${secretBadgeLabel} (15s)`} className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-sans font-medium rounded border shrink-0 cursor-pointer ${isRevealed ? 'bg-amber-950/80 border-amber-500/60 text-amber-200' : 'bg-slate-950 border-slate-700 text-amber-300 hover:bg-slate-800'}`}>
-              {isRevealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}<span>{isRevealed ? 'Hide' : 'Reveal'}</span>
-            </button>
-            <PortalAddressMenu ariaLabel={`Actions for wallet #${item.index}`} items={menuItems} menuWidth={204} />
-          </div>
-        </td>
-      </tr>
-      {isRevealed && <RowSecretRevealPanel colSpan={showBalance ? 6 : 5} secret={item.phrase} label={`Revealed ${secretBadgeLabel} · Wallet #${item.index} (In-Memory Only)`} onClose={onHideReveal} />}
-    </>
+      )}
+      <td className="py-2 px-1.5 sm:px-2.5 font-mono text-[11px] sm:text-xs align-middle">
+        <CompactSecretView
+          secret={item.phrase}
+          secretType={isRawKey ? 'key' : 'seed'}
+          isRevealed={isRevealed}
+          onToggleReveal={() => onToggleReveal(item.index)}
+          onHide={onHideReveal}
+        />
+      </td>
+      <td className="py-2 px-1.5 sm:px-2.5 text-right whitespace-nowrap align-middle">
+        <div className="inline-flex items-center justify-end gap-1 shrink-0">
+          <button type="button" disabled={isChecking || isGeneratorRunning || hourlyRemaining <= 0} onClick={() => onCheckRow(item, activeChainKey)} title={balDisplay.tooltip} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-sans font-medium text-slate-200 bg-slate-950 border border-slate-700 rounded hover:bg-slate-800 disabled:opacity-40 shrink-0 cursor-pointer">
+            <RefreshCw className={`w-3 h-3 text-sky-400 shrink-0 ${isChecking ? 'animate-spin' : ''}`} /><span>Check</span>
+          </button>
+          <PortalAddressMenu ariaLabel={`Actions for wallet #${item.index}`} items={menuItems} menuWidth={204} />
+        </div>
+      </td>
+    </tr>
   )
 })

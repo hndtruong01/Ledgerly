@@ -1,13 +1,13 @@
-// components/vault/vanity-results-list.tsx — Virtualized Discovered Matches table with registry chains, per-row chain selector, Check all chains, and address-type filter
+// components/vault/vanity-results-list.tsx — Virtualized Discovered Matches table with stable unique row keys and hardened column layout
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { BookmarkPlus, CheckCircle2, PlusCircle, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import { ShieldCheck } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popover'
-import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
+import { VanityResultsToolbar } from '@/components/vault/vanity-results-toolbar'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
@@ -87,15 +87,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
 
   const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, VANITY_MATCH_SORT_COLS, { column: 'attempts', direction: 'asc' }) : undefined, [sortParam])
   const { sortedRows: sortedResults, sort: activeSort, toggleSort } = useSortableTable({
-    rows: filteredResults,
-    columns: matchColumns,
-    defaultSort: { column: 'attempts', direction: 'asc' },
-    externalSort,
+    rows: filteredResults, columns: matchColumns, defaultSort: { column: 'attempts', direction: 'asc' }, externalSort,
     onSortChange: (next) => onSortParamChange?.(serializeSortParam(next)),
     tieBreaker: (a, b) => (hasPositiveBalance(resolvedBalances[rowKeyFor(b.address)]) ? 1 : 0) - (hasPositiveBalance(resolvedBalances[rowKeyFor(a.address)]) ? 1 : 0),
   })
 
-  // Virtualized DOM windowing: only visible rows + overscan are rendered in the DOM regardless of 10,000-20,000 buffer size
   const startIndex = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT_PX) - OVERSCAN_ROWS)
   const visibleRowCount = Math.ceil(VIEWPORT_HEIGHT_PX / ROW_HEIGHT_PX) + OVERSCAN_ROWS * 2
   const endIndex = Math.min(sortedResults.length, startIndex + visibleRowCount)
@@ -166,66 +162,34 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
     <section style={{ ['--vanity-toolbar-h' as string]: `${toolbarHeight}px` }} className="w-full max-w-full overflow-hidden border border-slate-800 bg-slate-900/60 rounded-lg">
       {bulkProgress && <div className="p-3 border-b border-slate-800"><BulkSaveProgressBar progress={bulkProgress} label="Vanity Bulk Save" /></div>}
       {checkAllItem && <CheckAllChainsPopover address={checkAllItem.address} label={`Vanity ${checkAllItem.matchedPattern}`} onClose={() => setCheckAllItem(null)} onCompleted={() => setRemainingChecks(getHourlyChecksRemaining())} />}
-      <div ref={toolbarRef} className="sm:sticky sm:top-14 z-20 flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4 bg-slate-950 border-b border-slate-700 rounded-t-lg">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <h3 className="text-sm font-semibold text-slate-100">Discovered Matches ({sortedResults.length.toLocaleString()}/{results.length.toLocaleString()})</h3>
-          <span className="px-2 py-0.5 text-[11px] font-mono rounded bg-slate-900 border border-slate-800 text-slate-300 tabular-nums">
-            Hourly checks left: <strong className={remainingChecks > 0 ? 'text-sky-300' : 'text-rose-400'}>{remainingChecks}/60</strong>
-          </span>
-          {statusNote && <span className="text-xs text-emerald-300 font-mono">{statusNote}</span>}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <input type="text" value={labelPrefix} onChange={(e) => setLabelPrefix(e.target.value)} placeholder="Vanity-" className="w-28 sm:w-24 min-h-[44px] sm:min-h-0 px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
-          <select value={chain} onChange={(e) => setChain(e.target.value)} className="min-h-[44px] sm:min-h-0 px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
-            {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
-          </select>
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AddressTypeFilterOption)} aria-label="Filter vanity matches by address type" className="min-h-[44px] sm:min-h-0 px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
-            <option value="all">Type: All</option><option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
-          </select>
-          <button type="button" onClick={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer">
-            <span>{allSelected ? `Deselect all (${selectedIds.size})` : `Select all (${sortedResults.length})`}</span>
-          </button>
-          <button type="button" disabled={isCheckingTypes || virtualizedRows.length === 0} onClick={() => void handleCheckPageTypes()} title="Batch classify visible addresses (max 50 per click)" className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-slate-900 border border-sky-500/40 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer">
-            <RefreshCw className={`w-3 h-3 text-sky-400 ${isCheckingTypes ? 'animate-spin' : ''}`} /><span>Check types (max 50)</span>
-          </button>
-          <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
-            <input type="checkbox" checked={includeTokens} onChange={(e) => setIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /><span>Include tokens</span>
-          </label>
-          <button type="button" disabled={isGeneratorRunning || isCheckingBatch || selectedIds.size === 0 || remainingChecks <= 0} onClick={() => void handleCheckSelected()} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
-            <RefreshCw className={`w-3.5 h-3.5 ${isCheckingBatch ? 'animate-spin' : ''}`} /><span>Check selected ({Math.min(selectedIds.size, MAX_CHECK_PER_CLICK)}/{MAX_CHECK_PER_CLICK})</span>
-          </button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(false)} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded cursor-pointer"><PlusCircle className="w-3.5 h-3.5" /><span>Save to Vault ({selectedIds.size})</span></button>
-          <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleSaveSelected(true)} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 rounded cursor-pointer"><BookmarkPlus className="w-3.5 h-3.5 text-sky-400" /><span>Add to watchlist</span></button>
-          <PickFromWallets
-            evmOnly
-            buttonLabel="Pick from Wallets"
-            onSelect={(w) => {
-              setLabelPrefix(`${w.label.slice(0, 18)}-`)
-              if (evmChains.some((c) => c.id === w.chain)) setChain(w.chain)
-            }}
-          />
-          <button type="button" onClick={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-slate-900 border border-slate-800 hover:bg-rose-950/40 rounded cursor-pointer"><Trash2 className="w-3.5 h-3.5" /><span>Clear</span></button>
-        </div>
-      </div>
+      <VanityResultsToolbar
+        toolbarRef={toolbarRef} sortedCount={sortedResults.length} totalCount={results.length} remainingChecks={remainingChecks} statusNote={statusNote}
+        labelPrefix={labelPrefix} onLabelPrefixChange={setLabelPrefix} chain={chain} onChainChange={setChain} evmChains={evmChains}
+        typeFilter={typeFilter} onTypeFilterChange={setTypeFilter} allSelected={allSelected} selectedCount={selectedIds.size}
+        onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))}
+        isCheckingTypes={isCheckingTypes} virtualizedRowsCount={virtualizedRows.length} onCheckPageTypes={() => void handleCheckPageTypes()}
+        includeTokens={includeTokens} onIncludeTokensChange={setIncludeTokens} isGeneratorRunning={isGeneratorRunning} isCheckingBatch={isCheckingBatch}
+        maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w) => void handleSaveSelected(w)}
+        onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
+      />
       <div onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)} style={{ maxHeight: `${VIEWPORT_HEIGHT_PX}px` }} className="w-full max-w-full overflow-auto">
-        <table className="w-full min-w-[640px] md:min-w-0 table-auto text-left border-collapse">
+        <table className="w-full table-auto text-left border-collapse">
           <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
             <tr>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3 w-8 sm:w-10"><input type="checkbox" aria-label="Select all rows" checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} title="Select all rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-              <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Matched Address & Rule" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3" />
-              <SortableColumnHeader style={stickyHeaderStyle} column="attempts" label="Attempts" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2.5 px-2.5" />
-              <SortableColumnHeader style={stickyHeaderStyle} column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2.5 px-2.5" />
-              <SortableColumnHeader style={stickyHeaderStyle} column="balance" label="Balance" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-2.5" />
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-2.5">Private Key</th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-2 sm:px-3 text-right whitespace-nowrap">Actions</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-3 w-8 sm:w-10"><input type="checkbox" aria-label="Select all rows" checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} title="Select all rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
+              <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Matched Address & Rule" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-3" />
+              <SortableColumnHeader style={stickyHeaderStyle} column="attempts" label="Attempts" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2 px-2.5" />
+              <SortableColumnHeader style={stickyHeaderStyle} column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2 px-2.5" />
+              <SortableColumnHeader style={stickyHeaderStyle} column="balance" label="Balance" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-2.5" />
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-2.5">Private Key</th>
+              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-3 text-right whitespace-nowrap">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/80">
             {topSpacerPx > 0 && <tr aria-hidden="true"><td colSpan={7} style={{ height: `${topSpacerPx}px` }} /></tr>}
             {virtualizedRows.map((item) => (
               <VanityResultTableRow
-                key={item.id} item={item} defaultChain={chain} evmChains={evmChains} selected={selectedIds.has(item.id)} isRevealed={revealedId === item.id}
+                key={`${item.address}-${item.id || item.attempts}`} item={item} defaultChain={chain} evmChains={evmChains} selected={selectedIds.has(item.id)} isRevealed={revealedId === item.id}
                 balance={resolvedBalances[rowKeyFor(item.address)]} chainBalancesMap={resolvedBalances} isGeneratorRunning={isGeneratorRunning} remainingChecks={remainingChecks}
                 onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })}
                 onToggleReveal={(id) => setRevealedId((prev) => (prev === id ? null : id))} onHideReveal={() => setRevealedId(null)}

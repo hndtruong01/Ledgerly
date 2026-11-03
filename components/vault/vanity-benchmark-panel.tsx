@@ -1,4 +1,4 @@
-// components/vault/vanity-benchmark-panel.tsx — Per-stage 5s 1-worker Benchmark detail panel on the Vanity page
+// components/vault/vanity-benchmark-panel.tsx — Per-stage 5s 1-worker Benchmark detail panel on the Vanity page (Hardcoded Batched Affine 256)
 'use client'
 
 import { useState } from 'react'
@@ -28,7 +28,6 @@ const INITIAL_REPORT: VanityStageBenchmarkReport = {
 
 export const VanityBenchmarkPanel = ({ patterns, disabled = false }: VanityBenchmarkPanelProps): React.ReactElement => {
   const [expanded, setExpanded] = useState<boolean>(true)
-  const [mode, setMode] = useState<VanityStageBenchmarkReport['mode']>('batched-affine-256')
   const [running, setRunning] = useState<boolean>(false)
   const [report, setReport] = useState<VanityStageBenchmarkReport>(INITIAL_REPORT)
 
@@ -37,7 +36,7 @@ export const VanityBenchmarkPanel = ({ patterns, disabled = false }: VanityBench
     setRunning(true)
     window.setTimeout(() => {
       try {
-        const nextReport = runStageBenchmarkSync(mode, 5000, patterns)
+        const nextReport = runStageBenchmarkSync(5000, patterns)
         setReport(nextReport)
       } finally {
         setRunning(false)
@@ -58,16 +57,9 @@ export const VanityBenchmarkPanel = ({ patterns, disabled = false }: VanityBench
           </span>
         </div>
         <div className="flex items-center gap-2">
-          <select
-            value={mode}
-            disabled={running || disabled}
-            onChange={(e) => setMode(e.target.value as VanityStageBenchmarkReport['mode'])}
-            className="px-2.5 py-1 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-200"
-          >
-            <option value="batched-affine-256">Batched Affine 256 (Montgomery)</option>
-            <option value="byte-nibble-hotloop">Byte/Nibble Hot Loop</option>
-            <option value="baseline-projective-string">Baseline (Projective + String)</option>
-          </select>
+          <span className="px-2.5 py-1 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-emerald-400">
+            Batched Affine 256 (Montgomery)
+          </span>
           <button
             type="button"
             disabled={running || disabled}
@@ -105,7 +97,7 @@ export const VanityBenchmarkPanel = ({ patterns, disabled = false }: VanityBench
             </div>
             <div className="p-2 rounded bg-slate-950 border border-slate-800/80">
               <div className="text-[10px] uppercase text-slate-500">Engine Mode</div>
-              <div className="text-sm font-semibold text-emerald-400 truncate">{report.mode}</div>
+              <div className="text-sm font-semibold text-emerald-400 truncate">Batched Affine 256</div>
             </div>
           </div>
 

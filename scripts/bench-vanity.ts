@@ -1,4 +1,4 @@
-// scripts/bench-vanity.ts — 5-second 1-worker per-stage Vanity benchmark (Baseline vs Byte-Nibble Hot Loop vs 256-Point Batched Inversion)
+// scripts/bench-vanity.ts — 5-second 1-worker per-stage Vanity benchmark (Batched Affine 256 Montgomery)
 import { runStageBenchmarkSync, type VanityStageBenchmarkReport } from '../lib/vanity-stage-bench'
 
 const printReport = (title: string, r: VanityStageBenchmarkReport): void => {
@@ -17,21 +17,9 @@ const printReport = (title: string, r: VanityStageBenchmarkReport): void => {
 }
 
 function main(): void {
-  const modeArg = process.argv[2] ?? 'all'
-  const durationMs = Number(process.argv[3] ?? 5000)
-
-  if (modeArg === 'baseline' || modeArg === 'all') {
-    const baseline = runStageBenchmarkSync('baseline-projective-string', durationMs)
-    printReport('VANITY BENCHMARK: BASELINE (PROMPT 147)', baseline)
-  }
-  if (modeArg === 'byte' || modeArg === 'all') {
-    const byteLoop = runStageBenchmarkSync('byte-nibble-hotloop', durationMs)
-    printReport('VANITY BENCHMARK: BYTE/NIBBLE HOT LOOP (PROMPT 148)', byteLoop)
-  }
-  if (modeArg === 'batch' || modeArg === 'all') {
-    const batched = runStageBenchmarkSync('batched-affine-256', durationMs)
-    printReport('VANITY BENCHMARK: BATCHED AFFINE INVERSION 256 (PROMPT 149)', batched)
-  }
+  const durationMs = Number(process.argv[2] ?? 5000)
+  const batched = runStageBenchmarkSync(durationMs)
+  printReport('VANITY BENCHMARK: BATCHED AFFINE INVERSION 256 (MONTGOMERY)', batched)
 }
 
 main()
