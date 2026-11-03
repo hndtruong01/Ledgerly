@@ -61,6 +61,10 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
     if (count > mostFrequentChar.count) mostFrequentChar = { char: ch, count }
   }
 
+  const charBreakdown = Array.from(charCounts.entries())
+    .map(([char, count]) => ({ char, count }))
+    .sort((a, b) => b.count - a.count || a.char.localeCompare(b.char))
+
   const missingHexChars = isEvmHex ? HEX_ALPHABET.filter((ch) => !charCounts.has(ch)) : []
   const shannonEntropy = computeShannonEntropy(normalizedBody)
   const traits = detectSpecialTraits(normalizedBody, isEvmHex)
@@ -132,6 +136,7 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
     shannonEntropy,
     distinctCharCount: charCounts.size,
     mostFrequentChar,
+    charCounts: charBreakdown,
     missingHexChars,
     uniqueOneOfOneTokens: [],
     traits,
@@ -140,3 +145,16 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
     traitProbabilityReadout,
   }
 }
+
+export const computeAddressCharCounts = (address: string): Array<{ char: string; count: number }> => {
+  const clean = address.replace(/^0x/i, '').toLowerCase()
+  const map = new Map<string, number>()
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i]
+    map.set(ch, (map.get(ch) ?? 0) + 1)
+  }
+  return Array.from(map.entries())
+    .map(([char, count]) => ({ char, count }))
+    .sort((a, b) => b.count - a.count || a.char.localeCompare(b.char))
+}
+

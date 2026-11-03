@@ -12,76 +12,24 @@ import {
   type WalletSpecialTrait,
 } from '@/lib/wallet-analytics-types'
 
-export { buildWalletAddressProfile } from '@/lib/wallet-analytics-profile'
+export { buildWalletAddressProfile, computeAddressCharCounts } from '@/lib/wallet-analytics-profile'
 
-export const normalizeAddressParts = (
-  address: string,
-  chainFamily?: string
-): { prefix: string; rawBody: string; normalizedBody: string; isEvmHex: boolean } => {
-  const trimmed = address.trim()
-  if (/^0x[0-9a-fA-F]{40}$/.test(trimmed)) {
-    const rawBody = trimmed.slice(2)
-    return { prefix: '0x', rawBody, normalizedBody: rawBody.toLowerCase(), isEvmHex: true }
-  }
-  if (/^0x[0-9a-fA-F]+$/.test(trimmed)) {
-    const rawBody = trimmed.slice(2)
-    return {
-      prefix: '0x',
-      rawBody,
-      normalizedBody: rawBody.toLowerCase(),
-      isEvmHex: chainFamily === 'evm' && rawBody.length === 40,
-    }
-  }
-  return { prefix: '', rawBody: trimmed, normalizedBody: trimmed.toLowerCase(), isEvmHex: false }
-}
-
-export const computeShannonEntropy = (body: string): number => {
-  const len = body.length
-  if (len === 0) return 0
-  const counts = new Map<string, number>()
-  for (let i = 0; i < len; i += 1) {
-    const ch = body[i]
-    counts.set(ch, (counts.get(ch) ?? 0) + 1)
-  }
-  let entropy = 0
-  for (const count of counts.values()) {
-    const p = count / len
-    entropy -= p * Math.log2(p)
-  }
-  return Math.round(entropy * 1000) / 1000
-}
+export { normalizeAddressParts, computeShannonEntropy } from '@/lib/wallet-analytics-normalize'
 
 const hexCharVal = (ch: string): number => {
   const code = ch.charCodeAt(0)
-  if (code >= 48 && code <= 57) return code - 48
-  if (code >= 97 && code <= 102) return code - 87
-  return -99
+  return code >= 48 && code <= 57 ? code - 48 : code >= 97 && code <= 102 ? code - 87 : -99
 }
 
 const makeTrait = (params: {
-  id: string
-  kind: TraitKind
-  label: string
-  matchedText: string
-  startIndex: number
-  endIndex: number
-  rarityPoints: number
-  patternLen: number
-  bodyLen: number
-  description: string
+  id: string; kind: TraitKind; label: string; matchedText: string; startIndex: number; endIndex: number
+  rarityPoints: number; patternLen: number; bodyLen: number; description: string
 }): WalletSpecialTrait => {
   const probabilityOneIn = computeRealTraitProbabilityOneIn(params.kind, params.patternLen, params.bodyLen)
   return {
-    id: params.id,
-    kind: params.kind,
-    label: params.label,
-    matchedText: params.matchedText,
-    startIndex: params.startIndex,
-    endIndex: params.endIndex,
-    rarityPoints: params.rarityPoints,
-    probabilityOneIn,
-    probabilityReadout: formatOneInProbabilityReadout(probabilityOneIn),
-    description: params.description,
+    id: params.id, kind: params.kind, label: params.label, matchedText: params.matchedText,
+    startIndex: params.startIndex, endIndex: params.endIndex, rarityPoints: params.rarityPoints,
+    probabilityOneIn, probabilityReadout: formatOneInProbabilityReadout(probabilityOneIn), description: params.description,
   }
 }
 

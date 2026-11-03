@@ -1,12 +1,14 @@
 // components/vault/activity-transfer-row.tsx — Single row in Activity table with per-address From/To checkboxes, row Tx Hash checkbox, Type badge, Explain AI trigger, and PortalAddressMenu
 'use client'
 
-import { Bot, Copy, ExternalLink, Eye, Search } from 'lucide-react'
+import { useState } from 'react'
+import { Bot, Copy, ExternalLink, Eye, Search, Sparkles } from 'lucide-react'
 import { Eip8117Address } from '@/components/ui/eip8117-address'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import type { AiExplainTarget } from '@/components/vault/ai-explain-modal'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
+import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog'
 import { type ActivityTransferItem, formatRelativeAge, getExplorerAddressUrl, getExplorerTxUrl } from '@/lib/activity-rpc'
 
 export type TransferRowDirection = 'IN' | 'OUT' | 'SELF' | 'EXTERNAL'
@@ -70,8 +72,10 @@ export const ActivityTransferRow = ({
   onExplain,
 }: ActivityTransferRowProps): React.ReactElement => {
   const isMine = direction === 'IN' || direction === 'OUT' || direction === 'SELF'
+  const [quickUseAddr, setQuickUseAddr] = useState<string | null>(null)
 
   const buildItems = (address: string, tracked: boolean): PortalAddressMenuItem[] => [
+    { id: 'vanity', label: 'Quick Use → Vanity', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />, tone: 'amber', onSelect: () => setQuickUseAddr(address) },
     { id: 'copy', label: 'Copy address', icon: <Copy className="w-3.5 h-3.5 text-sky-400 shrink-0" />, onSelect: () => onCopyText(address, 'address') },
     { id: 'explorer', label: 'Open in explorer', icon: <ExternalLink className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, href: getExplorerAddressUrl(chain, address) },
     { id: 'watchlist', label: tracked ? 'In watchlist' : 'Add to watchlist', icon: <Eye className="w-3.5 h-3.5 text-amber-400 shrink-0" />, disabled: tracked, onSelect: () => onAddToWatchlist(address) },
@@ -159,7 +163,16 @@ export const ActivityTransferRow = ({
           {tx.txType === 'eth_transfer' ? (chain === 'bitcoin' ? 'BTC transfer' : 'Native transfer') : 'Contract call'}
         </span>
       </td>
-      <td className="py-2 px-1.5 sm:px-2 text-right font-mono text-[10px] sm:text-xs text-slate-400 tabular-nums whitespace-nowrap align-top">{tx.gasPriceGwei}</td>
+      <td className="py-2 px-1.5 sm:px-2 text-right font-mono text-[10px] sm:text-xs text-slate-400 tabular-nums whitespace-nowrap align-top">
+        {tx.gasPriceGwei}
+        {quickUseAddr && (
+          <QuickUseVanityDialog
+            address={quickUseAddr}
+            isOpen={Boolean(quickUseAddr)}
+            onClose={() => setQuickUseAddr(null)}
+          />
+        )}
+      </td>
     </tr>
   )
 }

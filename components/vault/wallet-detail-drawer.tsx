@@ -1,10 +1,12 @@
-// components/vault/wallet-detail-drawer.tsx — Slide-in detail drawer showing full address, ERC-8117 compression, substring uniqueness lookup, detected patterns, balances, and exposure
+// components/vault/wallet-detail-drawer.tsx — Slide-in detail drawer with full address, character breakdown, Quick Use → Vanity, and patterns
 'use client'
 
 import { useMemo, useState } from 'react'
 import { BookmarkCheck, Check, Copy, Eye, EyeOff, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { Eip8117Address, Eip8117ToggleButton } from '@/components/ui/eip8117-address'
+import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog'
 import { type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
+import { WalletDetailCharCard } from '@/components/vault/wallet-detail-char-card'
 import { WalletUniquenessLookup } from '@/components/vault/wallet-uniqueness-lookup'
 import { calculateExposureLevel, getWalletExposure } from '@/lib/exposure-ledger'
 import { analyzeWalletCohort, type WalletAddressProfile } from '@/lib/wallet-analytics'
@@ -30,25 +32,18 @@ export const WalletDetailDrawer = ({
   const revealSecret = useWalletStore((s) => s.revealSecret)
   const [copied, setCopied] = useState<boolean>(false)
   const [revealedText, setRevealedText] = useState<string | null>(null)
+  const [quickUseOpen, setQuickUseOpen] = useState<boolean>(false)
 
   const profile = useMemo(() => {
     if (!row) return null
     const id = row.walletId ?? row.trackedId ?? row.rowKey
     const existing = scopedProfiles?.find((p) => p.id === id)
     if (existing) return existing
-    const report = analyzeWalletCohort([
-      {
-        id,
-        label: row.label,
-        address: row.address,
-        chain: row.chain,
-        chainFamily: row.chainFamily,
-        source: row.walletId ? 'vault' : 'watchlist',
-        ...(row.batchId ? { batchId: row.batchId } : {}),
-        batchTag: row.batchTag,
-        tags: row.tags,
-      },
-    ])
+    const report = analyzeWalletCohort([{
+      id, label: row.label, address: row.address, chain: row.chain,
+      chainFamily: row.chainFamily, source: row.walletId ? 'vault' : 'watchlist',
+      ...(row.batchId ? { batchId: row.batchId } : {}), batchTag: row.batchTag, tags: row.tags,
+    }])
     return report.profiles[0] ?? null
   }, [row, scopedProfiles])
 
@@ -63,28 +58,17 @@ export const WalletDetailDrawer = ({
   const exposureInfo = exposureRecord ? calculateExposureLevel(exposureRecord) : { level: 'Low' as const, reasons: [] }
   const primaryBal = balancesMap[row.rowKey] ?? balancesMap[`${row.chain}:${row.address.toLowerCase()}`]
   const persistedChains = row.persistedBalances ? Object.entries(row.persistedBalances) : []
-  const primaryContractType = row.chainTypes?.[row.chain]
   const cohortForLookup = scopedProfiles && scopedProfiles.length > 0 ? scopedProfiles : [profile]
 
   const handleCopy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(row.address)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
-    } catch {
-      setCopied(false)
-    }
+    try { await navigator.clipboard.writeText(row.address); setCopied(true); window.setTimeout(() => setCopied(false), 1500) } catch { setCopied(false) }
   }
 
   const handleToggleReveal = (): void => {
-    if (revealedText) {
-      setRevealedText(null)
-      return
-    }
+    if (revealedText) { setRevealedText(null); return }
     if (!row.walletId || !row.hasSecret) return
     const p = revealSecret(row.walletId)
-    const secret = p?.seedPhrase ?? p?.privateKey ?? p?.wif ?? p?.secret ?? null
-    setRevealedText(secret)
+    setRevealedText(p?.seedPhrase ?? p?.privateKey ?? p?.wif ?? p?.secret ?? null)
   }
 
   return (
@@ -122,6 +106,14 @@ export const WalletDetailDrawer = ({
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied' : 'Copy Address'}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setQuickUseOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Quick Use → Vanity</span>
+            </button>
             {onToggleTrack && (
               <button
                 type="button" onClick={() => onToggleTrack(row)}
@@ -143,13 +135,9 @@ export const WalletDetailDrawer = ({
           {revealedText && <div className="p-2.5 rounded border border-amber-500/40 bg-amber-950/30 font-mono text-xs text-amber-200 break-all">{revealedText}</div>}
         </div>
 
-        <WalletUniquenessLookup
-          key={profile.id}
-          profile={profile}
-          scopedProfiles={cohortForLookup}
-          onSelectWalletById={onSelectWalletById}
-          compact
-        />
+        <WalletDetailCharCard profile={profile} onQuickUse={() => setQuickUseOpen(true)} />
+
+        <WalletUniquenessLookup key={profile.id} profile={profile} scopedProfiles={cohortForLookup} onSelectWalletById={onSelectWalletById} compact />
 
         <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between">
@@ -176,9 +164,7 @@ export const WalletDetailDrawer = ({
                 </div>
               ))}
             </div>
-          ) : (
-            <p className="text-xs text-slate-400">Standard random address distribution (no rare repeating runs, palindromes, or hex words detected).</p>
-          )}
+          ) : <p className="text-xs text-slate-400">Standard random address distribution.</p>}
         </div>
 
         <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3.5 space-y-2">
@@ -211,10 +197,19 @@ export const WalletDetailDrawer = ({
           <div className="text-[11px] font-mono text-slate-400 space-y-1">
             <div>Created: {new Date(row.createdAt).toLocaleString()}</div>
             <div>Derivation Path: {row.derivationPath || 'watch-only'}</div>
-            {primaryContractType && <div>Address Classification: {primaryContractType}</div>}
+            {row.chainTypes?.[row.chain] && <div>Address Classification: {row.chainTypes[row.chain]}</div>}
           </div>
         </div>
       </div>
+
+      {quickUseOpen && (
+        <QuickUseVanityDialog
+          address={row.address}
+          label={row.label}
+          isOpen={quickUseOpen}
+          onClose={() => setQuickUseOpen(false)}
+        />
+      )}
     </div>
   )
 }

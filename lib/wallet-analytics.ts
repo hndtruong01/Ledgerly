@@ -1,21 +1,10 @@
-// lib/wallet-analytics.ts — Cohort intersection engine (Shared by ALL vs 1-of-1 Unique), 40-slot heatmap, character distribution, and descriptive analytics
-import {
-  buildChainFamilyBreakdown,
-  buildFundingRatioBreakdown,
-  buildPrefixClusterReport,
-} from '@/lib/wallet-analytics-descriptive'
+// lib/wallet-analytics.ts — Cohort intersection engine, 40-slot heatmap, and descriptive analytics
+import { buildChainFamilyBreakdown, buildFundingRatioBreakdown, buildPrefixClusterReport } from '@/lib/wallet-analytics-descriptive'
 import { buildWalletAddressProfile } from '@/lib/wallet-analytics-traits'
 import {
-  HEX_ALPHABET,
-  type AnalyzableWalletInput,
-  type CharFrequencyItem,
-  type CohortAnalyticsReport,
-  type HighlightSpan,
-  type NgramLength,
-  type PositionalSlotStat,
-  type TokenCohortStat,
-  type TraitKind,
-  type WalletAddressProfile,
+  HEX_ALPHABET, type AnalyzableWalletInput, type CharFrequencyItem, type CohortAnalyticsReport,
+  type HighlightSpan, type NgramLength, type PositionalSlotStat, type TokenCohortStat,
+  type TraitKind, type WalletAddressProfile,
 } from '@/lib/wallet-analytics-types'
 
 export * from '@/lib/wallet-analytics-types'

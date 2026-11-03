@@ -107,12 +107,18 @@ export interface WalletAddressProfile {
   shannonEntropy: number
   distinctCharCount: number
   mostFrequentChar: { char: string; count: number }
+  charCounts: Array<{ char: string; count: number }>
   missingHexChars: string[]
   uniqueOneOfOneTokens: string[]
   traits: WalletSpecialTrait[]
   specialnessScore: number
   traitProbabilityOneIn: number
   traitProbabilityReadout: string
+}
+
+export interface CharCountEntry {
+  char: string
+  count: number
 }
 
 export interface CharFrequencyItem {
@@ -203,33 +209,5 @@ export const HEX_ALPHABET: readonly string[] = [
   '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
 ]
 
-export const CURATED_HEX_WORDS: ReadonlyArray<{ word: string; meaning: string; points: number }> = [
-  { word: 'deadbeef', meaning: 'Classic DEADBEEF magic hex', points: 45 },
-  { word: 'cafebabe', meaning: 'Java class magic CAFEBABE', points: 45 },
-  { word: 'c0ffee', meaning: 'Leet COFFEE (c0ffee)', points: 32 },
-  { word: 'defaced', meaning: 'Hex word DEFACED', points: 32 },
-  { word: 'facade', meaning: 'Hex word FACADE', points: 30 },
-  { word: 'decade', meaning: 'Hex word DECADE', points: 30 },
-  { word: 'efface', meaning: 'Hex word EFFACE', points: 28 },
-  { word: 'accede', meaning: 'Hex word ACCEDE', points: 28 },
-  { word: '7e51a', meaning: 'Leet TESLA (7e51a)', points: 26 },
-  { word: 'dead', meaning: 'Hex word DEAD', points: 18 },
-  { word: 'beef', meaning: 'Hex word BEEF', points: 18 },
-  { word: 'cafe', meaning: 'Hex word CAFE', points: 18 },
-  { word: 'babe', meaning: 'Hex word BABE', points: 18 },
-  { word: 'face', meaning: 'Hex word FACE', points: 18 },
-  { word: 'fade', meaning: 'Hex word FADE', points: 18 },
-  { word: 'feed', meaning: 'Hex word FEED', points: 18 },
-  { word: 'deaf', meaning: 'Hex word DEAF', points: 16 },
-  { word: 'deed', meaning: 'Hex word DEED', points: 16 },
-  { word: 'bead', meaning: 'Hex word BEAD', points: 16 },
-  { word: 'cede', meaning: 'Hex word CEDE', points: 16 },
-  { word: '1337', meaning: 'Leet 1337 (Elite)', points: 20 },
-  { word: 'c0de', meaning: 'Leet CODE (c0de)', points: 18 },
-  { word: 'f00d', meaning: 'Leet FOOD (f00d)', points: 18 },
-  { word: 'd00d', meaning: 'Leet DOOD (d00d)', points: 18 },
-  { word: 'def1', meaning: 'Leet DEFI (def1)', points: 18 },
-  { word: 'baad', meaning: 'Hex word BAAD', points: 16 },
-  { word: 'dada', meaning: 'Hex word DADA', points: 16 },
-  { word: 'b00b', meaning: 'Mirror Leet B00B', points: 16 },
-]
+export { CURATED_HEX_WORDS } from '@/lib/wallet-analytics-vocabulary'
+

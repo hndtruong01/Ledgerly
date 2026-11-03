@@ -2,10 +2,10 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, CheckCircle2, ChevronLeft, ChevronRight, Plus, QrCode, RefreshCw, Trash2 } from 'lucide-react'
-import { Eip8117Address, Eip8117ToggleButton } from '@/components/ui/eip8117-address'
-import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
-import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
+import { BookOpen, CheckCircle2, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
+import { useSortableTable } from '@/components/ui/sortable-table'
+import { AddressBookTable, resolveEntryChain, type AddressBookSortColumn } from '@/components/vault/address-book-table'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import { QrCodeDialog } from '@/components/vault/qr-code-dialog'
@@ -14,7 +14,6 @@ import {
   syncWalletsToAddressBookClient, upsertAddressBookEntryClient, type AddressBookEntry,
 } from '@/lib/address-book'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
-import { isValidBitcoinAddress } from '@/lib/btc'
 import {
   compareAddressesHex, compareDates, compareStrings, parseSortParam, serializeSortParam,
   type SortColumnComparatorMap, type TableSortState,
@@ -23,16 +22,9 @@ import { parseUrlStateForPage } from '@/lib/url-state'
 import { selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 const PAGE_SIZE = 50
-const resolveEntryChain = (entry: AddressBookEntry): string => {
-  if (isValidBitcoinAddress(entry.address)) return 'bitcoin'
-  const m = entry.note?.match(/Chain:\s*([a-z0-9_-]+)/i)
-  return m?.[1]?.toLowerCase() ?? 'ethereum'
-}
-
 const parseAddressTypeFilterOption = (raw: string): AddressTypeFilterOption =>
   raw === 'eoa' || raw === 'contract' || raw === 'btc-address' || raw === 'unknown' ? raw : 'all'
 
-type AddressBookSortColumn = 'label' | 'group' | 'source' | 'address' | 'createdAt'
 const ADDRESS_BOOK_SORT_COLUMNS: readonly AddressBookSortColumn[] = ['label', 'group', 'source', 'address', 'createdAt']
 const DEFAULT_ADDRESS_BOOK_SORT: TableSortState<AddressBookSortColumn> = { column: 'createdAt', direction: 'desc' }
 
@@ -202,59 +194,22 @@ export const AddressBookPanel = ({
         {sortedRows.length === 0 ? (
           <p className="py-6 text-center text-xs text-slate-500 font-mono">No Address Book entries match your current filter.</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/50">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/90">
-                  <th className="py-2.5 px-2.5 w-8">
-                    <input type="checkbox" aria-label="Select all entries on page" checked={allPageSelected} onChange={() => setSelectedIds((prev) => { const n = new Set(prev); for (const e of pageRows) { if (allPageSelected) n.delete(e.id); else n.add(e.id) }; return n })} title="Select all rows on this page" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
-                  </th>
-                  <SortableColumnHeader column="label" label="Label" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
-                  <SortableColumnHeader column="group" label="Group" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
-                  <SortableColumnHeader column="source" label="Source" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
-                  <SortableColumnHeader column="address" label="Address (Hex / ERC-8117)" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
-                  <SortableColumnHeader column="createdAt" label="Created" defaultDirection="desc" sortState={sortState} onToggle={toggleSort} className="py-2.5 px-3" />
-                  <th className="py-2.5 px-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80">
-                {pageRows.map((e) => {
-                  const entryChain = resolveEntryChain(e), isSel = selectedIds.has(e.id)
-                  return (
-                    <tr key={e.id} className={`hover:bg-slate-900/50 ${isSel ? 'bg-sky-950/20' : ''}`}>
-                      <td className="py-2.5 px-2.5 w-8">
-                        <input type="checkbox" aria-label={`Select ${e.label}`} checked={isSel} onChange={() => setSelectedIds((prev) => { const n = new Set(prev); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n })} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
-                      </td>
-                      <td className="py-2.5 px-3 font-semibold text-slate-100">{e.label}</td>
-                      <td className="py-2.5 px-3"><span className="px-1.5 py-0.5 text-[10px] rounded bg-slate-800 text-slate-300 font-mono">{e.group}</span></td>
-                      <td className="py-2.5 px-3"><span className="px-1.5 py-0.5 text-[10px] rounded bg-sky-950/60 text-sky-300 font-mono">{e.source}</span></td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-slate-300 break-all">
-                          <Eip8117Address address={e.address} />
-                          <ActivityTypeBadge chain={entryChain} address={e.address} compact />
-                          <LookalikeBadge address={e.address} />
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">{new Date(e.updatedAt).toLocaleDateString()}</td>
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button type="button" onClick={() => setQrTarget({ address: e.address, label: e.label })} className="p-1.5 text-slate-300 hover:text-sky-300 hover:bg-slate-800 rounded cursor-pointer" title="Show QR Code"><QrCode className="w-3.5 h-3.5" /></button>
-                          <button type="button" onClick={() => void deleteAddressBookEntryClient(e.id)} className="p-1.5 text-rose-400 hover:bg-rose-950/50 rounded cursor-pointer" title="Delete entry"><Trash2 className="w-3.5 h-3.5" /></button>
-                        </div>
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-slate-800 bg-slate-950/80 text-xs text-slate-400">
-              <span>Page <span className="font-mono text-slate-200">{safePage}</span> of <span className="font-mono text-slate-200">{totalPages}</span> ({PAGE_SIZE}/page)</span>
-              <div className="flex items-center gap-1.5">
-                <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 px-2 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
-                <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="inline-flex items-center gap-1 px-2 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
-              </div>
-            </div>
-          </div>
+          <AddressBookTable
+            pageRows={pageRows}
+            allPageSelected={allPageSelected}
+            selectedIds={selectedIds}
+            sortState={sortState}
+            safePage={safePage}
+            totalPages={totalPages}
+            pageSize={PAGE_SIZE}
+            onToggleSelectAll={() => setSelectedIds((prev) => { const n = new Set(prev); for (const e of pageRows) { if (allPageSelected) n.delete(e.id); else n.add(e.id) }; return n })}
+            onToggleSelectRow={(id) => setSelectedIds((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n })}
+            onToggleSort={toggleSort}
+            onShowQr={(target) => setQrTarget(target)}
+            onDeleteEntry={(id) => void deleteAddressBookEntryClient(id)}
+            onPrevPage={() => setPage((p) => Math.max(1, p - 1))}
+            onNextPage={() => setPage((p) => Math.min(totalPages, p + 1))}
+          />
         )}
       </div>
     </section>

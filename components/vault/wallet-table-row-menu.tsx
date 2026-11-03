@@ -1,8 +1,10 @@
 // components/vault/wallet-table-row-menu.tsx — Actions menu for wallet table row with Use in... submenu, Pre-funding check, Exposure ledger, and PortalAddressMenu
 'use client'
 
-import { Activity, Bookmark, BookmarkCheck, BookOpen, Check, Copy, ExternalLink, Eye, EyeOff, GitBranchPlus, History, KeyRound, Layers, RefreshCw, Share2, ShieldCheck, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { Activity, Bookmark, BookmarkCheck, BookOpen, Check, Copy, ExternalLink, Eye, EyeOff, GitBranchPlus, History, KeyRound, Layers, RefreshCw, Share2, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
+import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog'
 import { buildUseInAddressUrls } from '@/lib/url-state'
 import type { ChainConfig, UnifiedWalletRow } from '@/types/wallet'
 
@@ -33,6 +35,7 @@ export const WalletTableRowMenu = ({
   onCheckRow, onCopyAddress, onCheckAllChains, onDeriveNextAddress, onToggleReveal, onToggleTrack, onDeleteRow,
   onPrefundingCheck, onExposureLedger,
 }: WalletTableRowMenuProps): React.ReactElement => {
+  const [quickUseOpen, setQuickUseOpen] = useState<boolean>(false)
   const useInUrls = buildUseInAddressUrls({
     address: row.address,
     chain: activeChainKey,
@@ -46,6 +49,13 @@ export const WalletTableRowMenu = ({
       icon: <Share2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
       tone: 'sky',
       children: [
+        {
+          id: 'use-in-vanity',
+          label: 'Quick Use → Vanity',
+          icon: <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />,
+          tone: 'amber',
+          onSelect: () => setQuickUseOpen(true),
+        },
         {
           id: 'use-in-activity',
           label: 'Open in Activity',
@@ -119,13 +129,7 @@ export const WalletTableRowMenu = ({
         }]
       : []),
     ...(onExposureLedger && row.walletId
-      ? [{
-          id: 'exposure-ledger',
-          label: 'Exposure audit ledger',
-          icon: <History className="w-3.5 h-3.5 text-amber-400 shrink-0" />,
-          tone: 'amber' as const,
-          onSelect: onExposureLedger,
-        }]
+      ? [{ id: 'exposure-ledger', label: 'Exposure audit ledger', icon: <History className="w-3.5 h-3.5 text-amber-400 shrink-0" />, tone: 'amber' as const, onSelect: onExposureLedger }]
       : []),
     {
       id: 'toggle-track',
@@ -134,14 +138,7 @@ export const WalletTableRowMenu = ({
       disabled: !row.isTracked && isWatchlistFull,
       onSelect: onToggleTrack,
     },
-    {
-      id: 'delete',
-      label: 'Delete row',
-      icon: <Trash2 className="w-3.5 h-3.5 shrink-0" />,
-      tone: 'rose',
-      dividerBefore: true,
-      onSelect: onDeleteRow,
-    },
+    { id: 'delete', label: 'Delete row', icon: <Trash2 className="w-3.5 h-3.5 shrink-0" />, tone: 'rose', dividerBefore: true, onSelect: onDeleteRow },
   ]
 
   return (
@@ -187,6 +184,15 @@ export const WalletTableRowMenu = ({
         items={items}
         menuWidth={216}
       />
+
+      {quickUseOpen && (
+        <QuickUseVanityDialog
+          address={row.address}
+          label={row.label}
+          isOpen={quickUseOpen}
+          onClose={() => setQuickUseOpen(false)}
+        />
+      )}
     </div>
   )
 }
