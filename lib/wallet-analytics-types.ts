@@ -114,6 +114,8 @@ export interface WalletAddressProfile {
   specialnessScore: number
   traitProbabilityOneIn: number
   traitProbabilityReadout: string
+  balance?: PersistedBalanceSnapshot | null
+  balances?: Record<string, PersistedBalanceSnapshot>
 }
 
 export interface CharCountEntry {

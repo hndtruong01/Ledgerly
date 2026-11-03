@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getMongoDb } from '@/lib/db/mongo'
 
-export interface PortfolioDailySnapshotDoc {
+interface PortfolioDailySnapshotDoc {
   userId: string
   day: string // YYYY-MM-DD
   totalUsd: number

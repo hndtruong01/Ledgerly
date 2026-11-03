@@ -143,6 +143,8 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
     specialnessScore,
     traitProbabilityOneIn,
     traitProbabilityReadout,
+    balance: input.balance ?? null,
+    ...(input.balances ? { balances: input.balances } : {}),
   }
 }
 

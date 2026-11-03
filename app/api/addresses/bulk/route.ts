@@ -6,10 +6,9 @@ import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
 import { getAllEvmChainSlugs, mergeTags } from '@/lib/wallet-family-migration'
+import { MAX_BULK_ITEMS } from '@/lib/addresses/constants'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily } from '@/types/wallet'
-
-export const MAX_BULK_ITEMS = 500
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateSecretRoute(req)

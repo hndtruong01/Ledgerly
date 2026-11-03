@@ -14,7 +14,7 @@ import {
 
 export { buildWalletAddressProfile, computeAddressCharCounts } from '@/lib/wallet-analytics-profile'
 
-export { normalizeAddressParts, computeShannonEntropy } from '@/lib/wallet-analytics-normalize'
+export { normalizeAddressParts, computeShannonEntropy, computeHighlightMask } from '@/lib/wallet-analytics-normalize'
 
 const hexCharVal = (ch: string): number => {
   const code = ch.charCodeAt(0)

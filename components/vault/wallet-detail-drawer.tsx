@@ -1,4 +1,4 @@
-// components/vault/wallet-detail-drawer.tsx — Slide-in detail drawer with full address, character breakdown, Quick Use → Vanity, and patterns
+// components/vault/wallet-detail-drawer.tsx — Slide-in detail drawer with full address, character breakdown, distinctive traits, categories audit, and Quick Use
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -6,7 +6,9 @@ import { BookmarkCheck, Check, Copy, Eye, EyeOff, ShieldAlert, Sparkles, X } fro
 import { Eip8117Address, Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog'
 import { type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
+import { WalletDetailCategoriesCard } from '@/components/vault/wallet-detail-categories-card'
 import { WalletDetailCharCard } from '@/components/vault/wallet-detail-char-card'
+import { WalletDetailDistinctiveCard } from '@/components/vault/wallet-detail-distinctive-card'
 import { WalletUniquenessLookup } from '@/components/vault/wallet-uniqueness-lookup'
 import { calculateExposureLevel, getWalletExposure } from '@/lib/exposure-ledger'
 import { analyzeWalletCohort, type WalletAddressProfile } from '@/lib/wallet-analytics'
@@ -49,8 +51,7 @@ export const WalletDetailDrawer = ({
 
   const exposureRecord = useMemo(() => {
     if (!row) return null
-    const id = row.walletId ?? row.trackedId ?? row.address
-    return getWalletExposure(id)
+    return getWalletExposure(row.walletId ?? row.trackedId ?? row.address)
   }, [row])
 
   if (!row || !profile) return null
@@ -106,66 +107,27 @@ export const WalletDetailDrawer = ({
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied' : 'Copy Address'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setQuickUseOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Quick Use → Vanity</span>
+            <button type="button" onClick={() => setQuickUseOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer">
+              <Sparkles className="w-3.5 h-3.5" /><span>Quick Use → Vanity</span>
             </button>
             {onToggleTrack && (
-              <button
-                type="button" onClick={() => onToggleTrack(row)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border cursor-pointer ${
-                  row.isTracked ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'
-                }`}
-              >
-                <BookmarkCheck className="w-3.5 h-3.5" />
-                <span>{row.isTracked ? 'Tracked in Watchlist' : 'Track in Watchlist'}</span>
+              <button type="button" onClick={() => onToggleTrack(row)} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border cursor-pointer ${row.isTracked ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'}`}>
+                <BookmarkCheck className="w-3.5 h-3.5" /><span>{row.isTracked ? 'Tracked in Watchlist' : 'Track in Watchlist'}</span>
               </button>
             )}
             {row.hasSecret && row.walletId && (
               <button type="button" onClick={handleToggleReveal} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-amber-500/50 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50 cursor-pointer">
-                {revealedText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                <span>{revealedText ? 'Hide Secret' : 'Reveal Secret'}</span>
+                {revealedText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}<span>{revealedText ? 'Hide Secret' : 'Reveal Secret'}</span>
               </button>
             )}
           </div>
           {revealedText && <div className="p-2.5 rounded border border-amber-500/40 bg-amber-950/30 font-mono text-xs text-amber-200 break-all">{revealedText}</div>}
         </div>
 
+        <WalletDetailDistinctiveCard profile={profile} scopedProfiles={cohortForLookup} />
+        <WalletDetailCategoriesCard profile={profile} />
         <WalletDetailCharCard profile={profile} onQuickUse={() => setQuickUseOpen(true)} />
-
         <WalletUniquenessLookup key={profile.id} profile={profile} scopedProfiles={cohortForLookup} onSelectWalletById={onSelectWalletById} compact />
-
-        <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" /><span>Detected Patterns &amp; Specialness</span>
-            </span>
-            <span className="font-mono text-xs font-bold text-amber-300">Score: {profile.specialnessScore}/100</span>
-          </div>
-          <p className="text-xs text-slate-300 font-mono">{profile.traitProbabilityReadout}</p>
-          <div className="grid grid-cols-3 gap-2 text-[11px] font-mono text-slate-300 bg-slate-950 p-2 rounded border border-slate-800">
-            <div>Entropy: <strong className="text-slate-100">{profile.shannonEntropy.toFixed(2)}b</strong></div>
-            <div>Digits: <strong className="text-sky-300">{Math.round(profile.digitRatio * 100)}%</strong></div>
-            <div>Lead 0s: <strong className="text-emerald-300">{profile.leadingZeroNibbles}</strong></div>
-          </div>
-          {profile.traits.length > 0 ? (
-            <div className="space-y-1.5">
-              {profile.traits.map((t) => (
-                <div key={t.id} className="p-2 rounded bg-slate-950 border border-slate-800 text-xs">
-                  <div className="flex items-center justify-between font-mono">
-                    <span className="font-semibold text-sky-300">{t.label}</span>
-                    <span className="text-[11px] text-amber-300">1 in {t.probabilityOneIn.toLocaleString()}</span>
-                  </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5">{t.description} · {t.probabilityReadout}</p>
-                </div>
-              ))}
-            </div>
-          ) : <p className="text-xs text-slate-400">Standard random address distribution.</p>}
-        </div>
 
         <div className="rounded-lg border border-slate-800 bg-slate-900/70 p-3.5 space-y-2">
           <div className="text-xs font-semibold text-slate-200">Chain Balances</div>
