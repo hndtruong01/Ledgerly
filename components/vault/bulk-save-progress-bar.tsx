@@ -1,21 +1,28 @@
-'use client';
+// components/vault/bulk-save-progress-bar.tsx — Single progress indicator for chunked bulk saves (200/req or 500/req)
+'use client'
 
-import React from 'react';
-import { Loader2, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { BULK_CHUNK_SIZE, type BulkSaveProgress } from '@/lib/bulk-sync-client';
+import React from 'react'
+import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react'
+import { BULK_CHUNK_SIZE, type BulkSaveProgress } from '@/lib/bulk-sync-client'
 
 interface BulkSaveProgressBarProps {
-  progress: BulkSaveProgress | null;
-  label?: string;
+  progress: BulkSaveProgress | null
+  label?: string
+  chunkSize?: number
 }
 
-export function BulkSaveProgressBar({ progress, label = 'Chunked Bulk Sync (200/req)' }: BulkSaveProgressBarProps) {
-  if (!progress || progress.total === 0) return null;
+export function BulkSaveProgressBar({
+  progress,
+  label = 'Chunked Bulk Sync (200/req)',
+  chunkSize = BULK_CHUNK_SIZE,
+}: BulkSaveProgressBarProps): React.ReactElement | null {
+  if (!progress || progress.total === 0) return null
 
-  const pct = Math.min(100, Math.round((progress.processed / progress.total) * 100));
-  const isDone = progress.processed >= progress.total;
-  const totalChunks = Math.max(1, Math.ceil(progress.total / BULK_CHUNK_SIZE));
-  const chunkIndex = Math.min(totalChunks, Math.max(1, Math.ceil(progress.processed / BULK_CHUNK_SIZE)));
+  const effectiveChunk = Math.max(1, chunkSize)
+  const pct = Math.min(100, Math.round((progress.processed / progress.total) * 100))
+  const isDone = progress.processed >= progress.total
+  const totalChunks = Math.max(1, Math.ceil(progress.total / effectiveChunk))
+  const chunkIndex = Math.min(totalChunks, Math.max(1, Math.ceil(progress.processed / effectiveChunk)))
 
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900/90 px-3 py-2 text-xs text-slate-300 space-y-1.5">
@@ -56,5 +63,5 @@ export function BulkSaveProgressBar({ progress, label = 'Chunked Bulk Sync (200/
         />
       </div>
     </div>
-  );
+  )
 }

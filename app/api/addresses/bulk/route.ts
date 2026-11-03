@@ -1,5 +1,6 @@
-// app/api/addresses/bulk/route.ts — Bulk upsert endpoint (max 200 items/request) by (userId, family, address) with partial failure report
+// app/api/addresses/bulk/route.ts — Bulk upsert endpoint (max 500 items/request) by (userId, family, address) with batched bulkWrite and partial failure report
 import { NextRequest, NextResponse } from 'next/server'
+import type { AnyBulkWriteOperation } from 'mongodb'
 import { createAddressSchema, hasForbiddenSecretField } from '@/lib/address-api-schema'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
@@ -8,7 +9,7 @@ import { getAllEvmChainSlugs, mergeTags } from '@/lib/wallet-family-migration'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily } from '@/types/wallet'
 
-const MAX_BULK_ITEMS = 200
+export const MAX_BULK_ITEMS = 500
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateSecretRoute(req)
@@ -34,6 +35,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const userId = auth.ctx.userId
     const upsertedIds: string[] = []
     const failures: Array<{ index: number; address?: string; error: string }> = []
+    const bulkOps: Array<AnyBulkWriteOperation<WalletAddressDocument>> = []
     const nowIso = new Date().toISOString()
 
     for (let i = 0; i < items.length; i += 1) {
@@ -48,47 +50,63 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         failures.push({ index: i, address: addrHint, error: parsed.error.issues[0]?.message ?? 'Invalid address item' })
         continue
       }
-      try {
-        const d = parsed.data
-        const chainClean = d.chain.trim().toLowerCase()
-        const family: ChainFamily = d.chainFamily ?? inferChainFamily({ chain: chainClean, address: d.address })
-        const canonicalAddr = family === 'evm' ? d.address.trim().toLowerCase() : d.address.trim()
-        const batchId = d.batchId?.trim() || (typeof (rawItem as { batchId?: unknown })?.batchId === 'string' ? (rawItem as { batchId: string }).batchId.trim() : undefined)
-        const runId = d.runId?.trim() || (typeof (rawItem as { runId?: unknown })?.runId === 'string' ? (rawItem as { runId: string }).runId.trim() : undefined)
-        const docId = d.id?.trim() || crypto.randomUUID()
-        const initialChains = d.chains?.length ? d.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
+      const d = parsed.data
+      const chainClean = d.chain.trim().toLowerCase()
+      const family: ChainFamily = d.chainFamily ?? inferChainFamily({ chain: chainClean, address: d.address })
+      const canonicalAddr = family === 'evm' ? d.address.trim().toLowerCase() : d.address.trim()
+      const batchId = d.batchId?.trim() || (typeof (rawItem as { batchId?: unknown })?.batchId === 'string' ? (rawItem as { batchId: string }).batchId.trim() : undefined)
+      const runId = d.runId?.trim() || (typeof (rawItem as { runId?: unknown })?.runId === 'string' ? (rawItem as { runId: string }).runId.trim() : undefined)
+      const docId = d.id?.trim() || crypto.randomUUID()
+      const initialChains = d.chains?.length ? d.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
+      const tracked = d.tracked ?? false
+      const resolvedTrackedAt = tracked ? (d.trackedAt ?? nowIso) : null
 
-        const setFields: Partial<WalletAddressDocument> = {
-          userId,
-          family,
-          chainFamily: family,
-          label: d.label.trim(),
-          chain: chainClean,
-          chains: initialChains,
-          address: d.address.trim(),
-          addressLower: canonicalAddr,
-          tracked: d.tracked ?? false,
-          updatedAt: nowIso,
-          ...(batchId ? { batchId } : {}),
-          ...(runId ? { runId } : {}),
-          ...(d.type ? { type: d.type } : {}),
-          ...(d.tags ? { tags: mergeTags([], d.tags) } : {}),
-          ...(d.note ? { note: d.note.trim() } : {}),
-        }
-
-        await writeWalletAddressRecord(col, {
-          actionType: 'manual-save',
-          execute: (c) =>
-            c.updateOne(
-              { userId, family, address: d.address.trim() },
-              { $set: setFields, $setOnInsert: { id: docId, createdAt: nowIso } },
-              { upsert: true }
-            ),
-        })
-        upsertedIds.push(docId)
-      } catch (err: unknown) {
-        failures.push({ index: i, address: parsed.data.address, error: err instanceof Error ? err.message : 'Upsert failed' })
+      const setFields: Partial<WalletAddressDocument> = {
+        userId,
+        family,
+        chainFamily: family,
+        label: d.label.trim(),
+        chain: chainClean,
+        chains: initialChains,
+        address: d.address.trim(),
+        addressLower: canonicalAddr,
+        tracked,
+        ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}),
+        updatedAt: nowIso,
+        ...(batchId ? { batchId } : {}),
+        ...(runId ? { runId } : {}),
+        ...(d.type ? { type: d.type } : {}),
+        ...(d.tags ? { tags: mergeTags([], d.tags) } : {}),
+        ...(d.note ? { note: d.note.trim() } : {}),
+        ...(d.contractType ? { contractType: d.contractType } : {}),
+        ...(d.seenIn?.length ? { seenIn: d.seenIn } : {}),
       }
+
+      bulkOps.push({
+        updateOne: {
+          filter: { userId, family, address: d.address.trim() },
+          update: { $set: setFields, $setOnInsert: { id: docId, createdAt: nowIso } },
+          upsert: true,
+        },
+      })
+      upsertedIds.push(docId)
+    }
+
+    if (bulkOps.length > 0) {
+      await writeWalletAddressRecord(col, {
+        actionType: 'manual-save',
+        execute: async (c) => {
+          if (typeof c.bulkWrite === 'function') {
+            return c.bulkWrite(bulkOps, { ordered: false })
+          }
+          for (const op of bulkOps) {
+            if ('updateOne' in op && op.updateOne) {
+              await c.updateOne(op.updateOne.filter, op.updateOne.update, { upsert: op.updateOne.upsert })
+            }
+          }
+          return undefined
+        },
+      })
     }
 
     return NextResponse.json({

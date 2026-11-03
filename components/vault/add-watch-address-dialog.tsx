@@ -22,6 +22,7 @@ export const AddWatchAddressDialog = ({
 }: AddWatchAddressDialogProps): React.ReactElement | null => {
   const wallets = useWalletStore(selectWallets), trackedAddresses = useWalletStore(selectTrackedAddresses), customChains = useWalletStore(selectCustomChains)
   const addWatchAddress = useWalletStore((s) => s.addWatchAddress)
+  const addWatchAddressesBulk = useWalletStore((s) => s.addWatchAddressesBulk)
 
   const [tab, setTab] = useState<'single' | 'bulk'>(initialTab), [chain, setChain] = useState<string>('ethereum'), [tag, setTag] = useState<string>('Watch')
   const [sourcePrefix, setSourcePrefix] = useState<string>(() => readSourcePrefix('add')), [tagsInput, setTagsInput] = useState<string>('')
@@ -85,20 +86,23 @@ export const AddWatchAddressDialog = ({
     if (validRows.length === 0 || isSaving) return
     setIsSaving(true); setStatusMsg(null)
     try {
-      let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - currentTrackedCount)
       const parsedTags = parseTagsInput(tagsInput)
-      for (const row of validRows) {
-        const shouldTrack = trackOnSave && slotsLeft > 0
-        if (shouldTrack) slotsLeft -= 1
-        const rowLabel = applySourcePrefixToLabel(row.label, sourcePrefix, row.label)
-        await addWatchAddress({
-          address: row.normalizedAddress!, label: rowLabel, chain: row.chain, chainFamily: row.chainFamily,
-          ...(row.addressType ? { addressType: row.addressType } : {}),
-          ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), batchTag: row.tag, track: shouldTrack,
-        })
-      }
-      setBulkText(''); setStatusMsg(`Imported ${validRows.length} watch-only address${validRows.length === 1 ? '' : 'es'}.`)
-      onSavedToast?.(`Saved ${validRows.length} watch-only address${validRows.length === 1 ? '' : 'es'}`)
+      const bulkInputs = validRows.map((row) => ({
+        address: row.normalizedAddress!,
+        label: applySourcePrefixToLabel(row.label, sourcePrefix, row.label),
+        chain: row.chain,
+        chainFamily: row.chainFamily,
+        ...(row.addressType ? { addressType: row.addressType } : {}),
+        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
+        batchTag: row.tag,
+        track: trackOnSave,
+      }))
+      const result = await addWatchAddressesBulk(bulkInputs, { enforceCap: trackOnSave, maxCap: MAX_WATCHLIST_WALLETS })
+      const msg = result.warningMessage
+        ? `Imported ${result.allowedCount} watch-only address(es) (${result.warningMessage}).`
+        : `Imported ${result.allowedCount} watch-only address${result.allowedCount === 1 ? '' : 'es'}.`
+      setBulkText(''); setStatusMsg(msg)
+      onSavedToast?.(msg)
       setTimeout(() => { setStatusMsg(null); onClose() }, 700)
     } finally { setIsSaving(false) }
   }

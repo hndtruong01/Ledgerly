@@ -165,6 +165,18 @@ export interface SoftDeletedWalletBatch {
   encryptedSecrets: Record<string, EncryptedSecretRecord>; ramSecrets: Record<string, WalletSecretPayload>
 }
 
+export interface WatchlistBulkItemInput {
+  label: string; chain: string; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
+  address: string; batchTag?: string; runId?: string; track?: boolean; trackedAt?: string | null
+  balance?: PersistedBalanceSnapshot | null; tags?: string[]; note?: string
+  contractType?: 'EOA' | 'Contract'; seenIn?: SeenInEntry[]; sourceWalletId?: string
+}
+
+export interface WatchlistBulkSaveResult {
+  addedItems: TrackedAddress[]; allowedCount: number; excessCount: number
+  warningMessage: string | null; processed: number; succeeded: number; failed: number
+}
+
 export interface WalletStoreState {
   wallets: Wallet[]; trackedAddresses: TrackedAddress[]; batches: WalletBatchRecord[]
   customChains: ChainConfig[]; tokens: Erc20TokenConfig[]
@@ -178,12 +190,19 @@ export interface WalletStoreState {
   syncWithMongo: (options?: { force?: boolean }) => Promise<void>
   uploadLocalAddressesOnce: () => Promise<void>
   addWallet: (input: CreateWalletInput) => Promise<Wallet>
-  addWatchAddress: (input: {
-    label: string; chain: string; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
-    address: string; batchTag?: string; runId?: string; track?: boolean; trackedAt?: string | null; balance?: PersistedBalanceSnapshot | null
-    tags?: string[]; note?: string; contractType?: 'EOA' | 'Contract'
-    seenIn?: SeenInEntry[]; sourceWalletId?: string
-  }) => Promise<TrackedAddress>
+  addWatchAddress: (input: WatchlistBulkItemInput) => Promise<TrackedAddress>
+  addWatchAddressesBulk: (
+    items: readonly WatchlistBulkItemInput[],
+    options?: {
+      chunkSize?: number
+      enforceCap?: boolean
+      maxCap?: number
+      customFetch?: typeof fetch
+      onProgress?: (progress: {
+        processed: number; total: number; succeeded: number; failed: number; failures: Array<{ address?: string; error: string }>
+      }) => void
+    }
+  ) => Promise<WatchlistBulkSaveResult>
   updateWalletLabel: (id: string, label: string) => Promise<void>
   updateWalletTags: (id: string, tags: string[]) => Promise<void>
   updateAddressBalance: (params: {
@@ -213,3 +232,4 @@ export interface WalletStoreState {
   setRpcUrl: (chain: string, url: string) => void
   resetRpcUrls: () => void
 }
+

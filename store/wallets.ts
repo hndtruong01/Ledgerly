@@ -18,7 +18,8 @@ import { createVaultVerifier, decryptSecret, encryptSecret, verifyMasterPassword
 import { sanitizeWalletTags } from '@/lib/wallet-naming'
 import { applyLocalBalanceSnapshot, createWalletEntityId, DEFAULT_PRELOADED_TOKENS, inferBitcoinAddressType, inferChainFamily, mergePerChainBalancesMap, mergeRemoteDocsIntoState, migrateWalletChainSlug, syncOfflineBalanceSnapshotsToRemote } from '@/lib/wallet-store-helpers'
 import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
-import type { ChainConfig, ChainFamily, ChainRpcMap, CreateWalletInput, EncryptedSecretRecord, Erc20TokenConfig, PersistedWalletRecord, RemoteAddressDto, SoftDeletedWalletBatch, TrackedAddress, VaultBackupPayload, Wallet, WalletBatchRecord, WalletSecretPayload, WalletStoreState, WalletType } from '@/types/wallet'
+import { executeWatchlistBulkChunked } from '@/lib/watchlist-bulk'
+import type { ChainConfig, ChainFamily, ChainRpcMap, CreateWalletInput, EncryptedSecretRecord, Erc20TokenConfig, PersistedWalletRecord, RemoteAddressDto, SoftDeletedWalletBatch, TrackedAddress, VaultBackupPayload, Wallet, WalletBatchRecord, WalletSecretPayload, WalletStoreState, WalletType, WatchlistBulkItemInput, WatchlistBulkSaveResult } from '@/types/wallet'
 
 export { DEFAULT_PRELOADED_TOKENS }
 export const WALLET_STORAGE_KEY = LEDGERLY_STORAGE_KEY
@@ -357,6 +358,26 @@ export const useWalletStore = create<WalletStoreState>()(
         try { await postRemoteAddress({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, ...(nextT.trackedAt ? { trackedAt: nextT.trackedAt } : {}), tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
         catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline watch save' }) }
         return nextT
+      },
+
+      addWatchAddressesBulk: async (items: readonly WatchlistBulkItemInput[], options): Promise<WatchlistBulkSaveResult> => {
+        return executeWatchlistBulkChunked({
+          items,
+          getTrackedAddresses: () => get().trackedAddresses,
+          commitChunkToStore: (nextTrackedAddresses, succeeded, errorMsg) => {
+            if (succeeded) recordLastSyncAt()
+            set({
+              trackedAddresses: nextTrackedAddresses,
+              syncStatus: succeeded ? 'online' : 'offline',
+              syncError: succeeded ? null : (errorMsg ?? 'Offline bulk watch save'),
+            })
+          },
+          chunkSize: options?.chunkSize,
+          enforceCap: options?.enforceCap,
+          maxCap: options?.maxCap,
+          customFetch: options?.customFetch,
+          onProgress: options?.onProgress,
+        })
       },
 
       updateWalletLabel: async (id: string, label: string): Promise<void> => {

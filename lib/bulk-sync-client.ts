@@ -1,9 +1,10 @@
-// lib/bulk-sync-client.ts — Chunked bulk client (200 items/request) for /api/addresses/bulk and /api/secrets/bulk with progress reporting
+// lib/bulk-sync-client.ts — Chunked bulk client for /api/addresses/bulk and /api/secrets/bulk with progress reporting
 import type { BitcoinAddressType } from '@/lib/btc'
 import { ensureActiveSession } from '@/lib/secret-client'
-import type { ChainFamily, WalletSaveActionType } from '@/types/wallet'
+import type { ChainFamily, SeenInEntry, WalletSaveActionType } from '@/types/wallet'
 
 export const BULK_CHUNK_SIZE = 200
+export const WATCHLIST_BULK_CHUNK_SIZE = 500
 
 export interface BulkWalletSaveItem {
   id: string
@@ -14,6 +15,7 @@ export interface BulkWalletSaveItem {
   batchId?: string
   runId?: string
   tracked?: boolean
+  trackedAt?: string | null
   type: 'watch' | 'seed' | 'key'
   secretType?: 'seed' | 'key' | 'wif'
   secret?: string
@@ -21,6 +23,8 @@ export interface BulkWalletSaveItem {
   derivationPath?: string
   tags?: string[]
   note?: string
+  contractType?: 'EOA' | 'Contract'
+  seenIn?: SeenInEntry[]
 }
 
 export interface BulkSaveProgress {
@@ -34,6 +38,9 @@ export interface BulkSaveProgress {
 export interface BulkSaveOptions {
   actionType?: WalletSaveActionType
   autoSaveEnabled?: boolean
+  chunkSize?: number
+  customFetch?: typeof fetch
+  skipSessionBootstrap?: boolean
 }
 
 export const saveWalletsChunkedBulk = async (
@@ -54,10 +61,14 @@ export const saveWalletsChunkedBulk = async (
     throw new Error('Runtime Guard Violation: saveWalletsChunkedBulk blocked because auto-save is OFF.')
   }
 
-  await ensureActiveSession()
+  const chunkSize = Math.max(1, Math.min(500, options?.chunkSize ?? BULK_CHUNK_SIZE))
+  const fetchFn = options?.customFetch ?? fetch
+  if (!options?.skipSessionBootstrap && !options?.customFetch) {
+    await ensureActiveSession()
+  }
 
-  for (let offset = 0; offset < total; offset += BULK_CHUNK_SIZE) {
-    const chunk = items.slice(offset, offset + BULK_CHUNK_SIZE)
+  for (let offset = 0; offset < total; offset += chunkSize) {
+    const chunk = items.slice(offset, offset + chunkSize)
     const addressPayload = chunk.map((it) => ({
       id: it.id,
       label: it.label,
@@ -67,9 +78,12 @@ export const saveWalletsChunkedBulk = async (
       ...(it.batchId ? { batchId: it.batchId } : {}),
       ...(it.runId ? { runId: it.runId } : {}),
       tracked: Boolean(it.tracked),
+      ...(it.trackedAt ? { trackedAt: it.trackedAt } : {}),
       type: it.type,
       ...(it.tags ? { tags: it.tags } : {}),
       ...(it.note ? { note: it.note } : {}),
+      ...(it.contractType ? { contractType: it.contractType } : {}),
+      ...(it.seenIn?.length ? { seenIn: it.seenIn } : {}),
     }))
 
     const secretChunk = chunk.filter((it) => Boolean(it.secret && it.secretType))
@@ -87,7 +101,7 @@ export const saveWalletsChunkedBulk = async (
     }))
 
     try {
-      const addrRes = await fetch('/api/addresses/bulk', {
+      const addrRes = await fetchFn('/api/addresses/bulk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
@@ -113,7 +127,7 @@ export const saveWalletsChunkedBulk = async (
         if (addrData.failures?.length) state.failures.push(...addrData.failures)
 
         if (secretPayload.length > 0) {
-          const secRes = await fetch('/api/secrets/bulk', {
+          const secRes = await fetchFn('/api/secrets/bulk', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             credentials: 'same-origin',
