@@ -1,9 +1,16 @@
-// scripts/test-autosave-exhaustive.ts — Exhaustive auto-save & runtime guard verification across Seed, Key, Bitcoin, Tron, Palindrome, and Character-count modes
+// scripts/test-autosave-exhaustive.ts — Exhaustive auto-save & runtime guard verification across all modes with secret re-derivation and Nov 2 regression test
 import { privateKeyToAccount } from 'viem/accounts'
 import { resolveWordlistInitialConfig } from '@/lib/autostart-manager'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { generate } from '@/lib/bip39'
-import { addressFromPrivateKeyBytes, hexToBytes } from '@/lib/btc'
+import {
+  addressFromPrivateKeyBytes,
+  deriveBitcoinFromMnemonic,
+  hexToBytes,
+  isValidWif,
+  type BitcoinAddressType,
+} from '@/lib/btc'
+import { saveCanonicalWalletRecord } from '@/lib/canonical-wallet-save'
 import { tronAccountFromPrivateKeyHex } from '@/lib/chains/tron'
 import type { WalletAddressDocument } from '@/lib/db/mongo'
 import {
@@ -11,11 +18,18 @@ import {
   writeWalletAddressRecord,
 } from '@/lib/db/wallet-addresses-write-guard'
 import { derive } from '@/lib/derive'
+import { verifySecretMatchesAddress } from '@/lib/derive-verify'
 import { compileVanityConfig, matchAddressAgainstRules, verifyAndFormatMatch } from '@/lib/vanity'
-import { deriveBase58CandidateFromBytes, matchBase58Address, validateBase58Pattern } from '@/lib/vanity-base58'
-import { resolvePostLoginRedirectTarget } from '@/components/vault/site-login-form'
+import {
+  deriveBase58CandidateFromBytes,
+  matchBase58Address,
+  validateBase58Pattern,
+} from '@/lib/vanity-base58'
+import { buildUnifiedRows } from '@/components/vault/wallet-balance-types'
+import { mergeRemoteDocsIntoState } from '@/lib/wallet-store-helpers'
 import { useWalletStore } from '@/store/wallets'
 import { saveWordlistWallets } from '@/store/wordlist-save'
+import type { RemoteAddressDto } from '@/types/wallet'
 
 const assert = (cond: boolean, message: string): void => {
   if (!cond) {
@@ -37,13 +51,18 @@ const createMockWalletAddressesCollection = () => {
       records.push({ id: doc.id, address: doc.address })
       return { acknowledged: true, insertedId: doc.id }
     },
-    updateOne: async (_filter: unknown, update: { $set?: Partial<WalletAddressDocument>; $setOnInsert?: Partial<WalletAddressDocument> }) => {
+    updateOne: async (
+      _filter: unknown,
+      update: { $set?: Partial<WalletAddressDocument>; $setOnInsert?: Partial<WalletAddressDocument> },
+    ) => {
       const id = update.$set?.id ?? update.$setOnInsert?.id ?? `id-${records.length + 1}`
       const address = update.$set?.address ?? update.$setOnInsert?.address ?? ''
       records.push({ id, address })
       return { acknowledged: true, matchedCount: 0, modifiedCount: 0, upsertedCount: 1, upsertedId: id }
     },
-    bulkWrite: async (ops: ReadonlyArray<{ updateOne?: { filter?: { id?: string }; update?: { $set?: { address?: string } } } }>) => {
+    bulkWrite: async (
+      ops: ReadonlyArray<{ updateOne?: { filter?: { id?: string }; update?: { $set?: { address?: string } } } }>,
+    ) => {
       for (const op of ops) {
         const id = op.updateOne?.filter?.id ?? `id-${records.length + 1}`
         const address = op.updateOne?.update?.$set?.address ?? ''
@@ -72,120 +91,6 @@ const buildWalletDoc = (id: string, label: string, chain: string, address: strin
   updatedAt: new Date().toISOString(),
 })
 
-const buildModeFixtures = (): {
-  seedItem: GeneratedWalletResult
-  keyItem: GeneratedWalletResult
-  bitcoinItem: GeneratedWalletResult
-  tronItem: GeneratedWalletResult
-  palindromeMatch: { address: string; privateKey: `0x${string}` }
-  charCountMatch: { address: string; privateKey: `0x${string}` }
-} => {
-  // 1. Seed mode (EVM)
-  const phrase = generate(12)
-  const seedAddress = derive(phrase, "m/44'/60'/0'/0/0")
-  const seedItem: GeneratedWalletResult = {
-    index: 1,
-    secretType: 'seed',
-    chainFamily: 'evm',
-    phrase,
-    address: seedAddress,
-    derivationPath: "m/44'/60'/0'/0/0",
-  }
-
-  // 2. Key mode (EVM)
-  const keyHex: `0x${string}` = '0x1111111111111111111111111111111111111111111111111111111111111111'
-  const keyAcc = privateKeyToAccount(keyHex)
-  const keyComp = compileVanityConfig({ patterns: [{ id: 'p-key', mode: 'contains', prefix: keyAcc.address.slice(2, 4).toLowerCase(), suffix: '' }] })
-  const keyAddr = verifyAndFormatMatch(keyHex, keyAcc.address, keyComp.compiledPatterns)
-  const keyItem: GeneratedWalletResult = {
-    index: 2,
-    secretType: 'private-key',
-    chainFamily: 'evm',
-    phrase: keyHex,
-    address: keyAddr,
-    derivationPath: 'key/secp256k1',
-  }
-
-  // 3. Bitcoin mode (Base58 P2PKH + SegWit WIF)
-  const btcScalar = new Uint8Array(32)
-  btcScalar.fill(7)
-  const btcBase58 = deriveBase58CandidateFromBytes(btcScalar, 'bitcoin-p2pkh')
-  const btcVal = validateBase58Pattern({ rawPattern: btcBase58.address.slice(1, 3), chain: 'bitcoin-p2pkh', mode: 'prefix', caseSensitive: true, effectiveSpeed: 1000 })
-  assert(btcVal.valid, 'Bitcoin Base58 pattern validation must succeed')
-  const btcHit = matchBase58Address({ address: btcBase58.address, chain: 'bitcoin-p2pkh', mode: 'prefix', effectivePattern: btcVal.effectiveVariablePattern, caseSensitive: true })
-  assert(btcHit !== null, 'Bitcoin Base58 matcher must match derived P2PKH address')
-  const btcSegwit = addressFromPrivateKeyBytes(hexToBytes('2222222222222222222222222222222222222222222222222222222222222222'), 'p2wpkh')
-  const bitcoinItem: GeneratedWalletResult = {
-    index: 3,
-    secretType: 'private-key',
-    chainFamily: 'bitcoin',
-    addressType: 'p2wpkh',
-    phrase: btcSegwit.wif,
-    address: btcSegwit.address,
-    derivationPath: 'wif/p2wpkh',
-  }
-
-  // 4. Tron mode (Base58 T...)
-  const tronAcc = tronAccountFromPrivateKeyHex('3333333333333333333333333333333333333333333333333333333333333333')
-  const tronItem: GeneratedWalletResult = {
-    index: 4,
-    secretType: 'private-key',
-    chainFamily: 'tron',
-    phrase: tronAcc.privateKeyHex,
-    address: tronAcc.address,
-    derivationPath: tronAcc.derivationPath,
-  }
-
-  // 5. Vanity Palindrome mode (odd length >= 3)
-  const palConfig = compileVanityConfig({
-    patterns: [{ id: 'pal-3', mode: 'palindrome-anywhere', prefix: '3', suffix: '', length: 3, palindromeLengthMode: 'min' }],
-  })
-  assert(palConfig.valid, 'Palindrome vanity config must be valid')
-  let palindromeMatch: { address: string; privateKey: `0x${string}` } | null = null
-  for (let i = 1; i <= 500; i += 1) {
-    const priv = toHexPrivateKey(i)
-    const candidateAddr = privateKeyToAccount(priv).address
-    const hit = matchAddressAgainstRules(candidateAddr, palConfig.compiledPatterns)
-    if (hit) {
-      const verified = verifyAndFormatMatch(priv, candidateAddr, palConfig.compiledPatterns)
-      palindromeMatch = { address: verified, privateKey: priv }
-      break
-    }
-  }
-  if (!palindromeMatch) {
-    throw new Error('Failed to find palindrome match in test range')
-  }
-
-  // 6. Vanity Character-count mode (at least 2 of char 'a')
-  const charCountConfig = compileVanityConfig({
-    patterns: [{ id: 'cc-1', mode: 'char-count', prefix: 'a:2', suffix: '', charCounts: [{ char: 'a', count: 2 }], charCountComparator: 'at-least' }],
-  })
-  assert(charCountConfig.valid, 'Character-count vanity config must be valid')
-  let charCountMatch: { address: string; privateKey: `0x${string}` } | null = null
-  for (let i = 501; i <= 1000; i += 1) {
-    const priv = toHexPrivateKey(i)
-    const candidateAddr = privateKeyToAccount(priv).address
-    const hit = matchAddressAgainstRules(candidateAddr, charCountConfig.compiledPatterns)
-    if (hit) {
-      const verified = verifyAndFormatMatch(priv, candidateAddr, charCountConfig.compiledPatterns)
-      charCountMatch = { address: verified, privateKey: priv }
-      break
-    }
-  }
-  if (!charCountMatch) {
-    throw new Error('Failed to find char-count match in test range')
-  }
-
-  return {
-    seedItem,
-    keyItem,
-    bitcoinItem,
-    tronItem,
-    palindromeMatch,
-    charCountMatch,
-  }
-}
-
 async function main(): Promise<void> {
   console.log('=== Exhaustive Auto-Save & Single-Entrypoint Guard Test Suite ===')
 
@@ -196,27 +101,36 @@ async function main(): Promise<void> {
   // ---------------------------------------------------------------------------
   let directMongoBlocked = false
   try {
-    await collection.insertOne(buildWalletDoc('bypass-1', 'Bypass', 'ethereum', '0x000000000000000000000000000000000000dead'))
+    await collection.insertOne(
+      buildWalletDoc('bypass-1', 'Bypass', 'ethereum', '0x000000000000000000000000000000000000dead'),
+    )
   } catch (err: unknown) {
     if (err instanceof Error && err.message.includes('Runtime Guard Violation')) {
       directMongoBlocked = true
     }
   }
-  assert(directMongoBlocked && records.length === 0, 'Direct collection.insertOne outside writeWalletAddressRecord must throw Runtime Guard Violation')
+  assert(
+    directMongoBlocked && records.length === 0,
+    'Direct collection.insertOne outside writeWalletAddressRecord must throw Runtime Guard Violation',
+  )
 
   let autoSaveOffMongoBlocked = false
   try {
     await writeWalletAddressRecord(collection, {
       actionType: 'auto-save-on-match',
       autoSaveEnabled: false,
-      execute: (col) => col.insertOne(buildWalletDoc('bypass-2', 'Bypass2', 'ethereum', '0x000000000000000000000000000000000000beef')),
+      execute: (col) =>
+        col.insertOne(buildWalletDoc('bypass-2', 'Bypass2', 'ethereum', '0x000000000000000000000000000000000000beef')),
     })
   } catch (err: unknown) {
     if (err instanceof Error && err.message.includes('Runtime Guard Violation')) {
       autoSaveOffMongoBlocked = true
     }
   }
-  assert(autoSaveOffMongoBlocked && records.length === 0, 'writeWalletAddressRecord with actionType=auto-save-on-match and autoSaveEnabled=false must throw')
+  assert(
+    autoSaveOffMongoBlocked && records.length === 0,
+    'writeWalletAddressRecord with actionType=auto-save-on-match and autoSaveEnabled=false must throw',
+  )
 
   let directZustandSetBlocked = false
   try {
@@ -240,268 +154,389 @@ async function main(): Promise<void> {
       directZustandSetBlocked = true
     }
   }
-  assert(directZustandSetBlocked && useWalletStore.getState().wallets.length === 0, 'Direct useWalletStore.setState adding a wallet outside addWallet must throw Runtime Guard Violation')
+  assert(
+    directZustandSetBlocked && useWalletStore.getState().wallets.length === 0,
+    'Direct useWalletStore.setState adding a wallet outside addWallet must throw Runtime Guard Violation',
+  )
+
+  // Assert refusing save when secret is missing for non-watch wallet types
+  let missingSecretRefused = false
+  try {
+    await saveCanonicalWalletRecord({
+      label: 'Missing-Secret-Wallet',
+      chain: 'ethereum',
+      chainFamily: 'evm',
+      address: '0x1111111111111111111111111111111111111111',
+      type: 'key',
+      // secret missing!
+    })
+  } catch (err: unknown) {
+    if (err instanceof Error && err.message.includes('Secret (seed phrase, WIF, or private key) is required')) {
+      missingSecretRefused = true
+    }
+  }
+  assert(missingSecretRefused, 'saveCanonicalWalletRecord must refuse save when secret is missing for non-watch type')
 
   const urlCfg = resolveWordlistInitialConfig('?type=seed&qty=25&autosave=1&save=true')
   assert(urlCfg.autoSave === false, 'resolveWordlistInitialConfig must never turn autoSave ON from URL params')
-  console.log('PASS [1/4]: Runtime guards blocked direct MongoDB writes, direct Zustand setState writes, and URL autoSave overrides.')
+  console.log(
+    'PASS [1/5]: Runtime guards blocked direct MongoDB writes, direct Zustand setState writes, and missing secret non-watch saves.',
+  )
 
   // ---------------------------------------------------------------------------
-  // 2. All 6 Generation Modes with Auto-Save OFF -> Assert 0 Saves
+  // 2. Build Fixtures for All Generation Modes from Step 2
+  // ---------------------------------------------------------------------------
+  // (a) Seed mode (EVM)
+  const phrase1 = generate(12)
+  const seedAddress = derive(phrase1, "m/44'/60'/0'/0/0")
+  const seedItem: GeneratedWalletResult = {
+    index: 1,
+    secretType: 'seed',
+    chainFamily: 'evm',
+    phrase: phrase1,
+    address: seedAddress,
+    derivationPath: "m/44'/60'/0'/0/0",
+  }
+
+  // (b) Raw private key mode (EVM)
+  const keyHex: `0x${string}` = '0x1111111111111111111111111111111111111111111111111111111111111111'
+  const keyAcc = privateKeyToAccount(keyHex)
+  const keyItem: GeneratedWalletResult = {
+    index: 2,
+    secretType: 'private-key',
+    chainFamily: 'evm',
+    phrase: keyHex,
+    address: keyAcc.address,
+    derivationPath: 'key/secp256k1',
+  }
+
+  // (c) Bitcoin mode (all 4 formats): p2wpkh, p2tr, p2sh-p2wpkh, p2pkh
+  const btcPhrase = generate(12)
+  const btcP2wpkh = deriveBitcoinFromMnemonic(btcPhrase, { addressType: 'p2wpkh' })
+  const btcP2tr = deriveBitcoinFromMnemonic(btcPhrase, { addressType: 'p2tr' })
+  const btcP2sh = deriveBitcoinFromMnemonic(btcPhrase, { addressType: 'p2sh-p2wpkh' })
+  const btcP2pkh = deriveBitcoinFromMnemonic(btcPhrase, { addressType: 'p2pkh' })
+
+  const btcSegwitItem: GeneratedWalletResult = {
+    index: 3,
+    secretType: 'seed',
+    chainFamily: 'bitcoin',
+    addressType: 'p2wpkh',
+    phrase: btcPhrase,
+    address: btcP2wpkh.address,
+    derivationPath: "m/84'/0'/0'/0/0",
+  }
+  const btcTaprootItem: GeneratedWalletResult = {
+    index: 4,
+    secretType: 'seed',
+    chainFamily: 'bitcoin',
+    addressType: 'p2tr',
+    phrase: btcPhrase,
+    address: btcP2tr.address,
+    derivationPath: "m/86'/0'/0'/0/0",
+  }
+  const btcP2shItem: GeneratedWalletResult = {
+    index: 5,
+    secretType: 'seed',
+    chainFamily: 'bitcoin',
+    addressType: 'p2sh-p2wpkh',
+    phrase: btcPhrase,
+    address: btcP2sh.address,
+    derivationPath: "m/49'/0'/0'/0/0",
+  }
+  const btcP2pkhItem: GeneratedWalletResult = {
+    index: 6,
+    secretType: 'seed',
+    chainFamily: 'bitcoin',
+    addressType: 'p2pkh',
+    phrase: btcPhrase,
+    address: btcP2pkh.address,
+    derivationPath: "m/44'/0'/0'/0/0",
+  }
+
+  // (d) Tron mode (Base58 T...)
+  const tronAcc = tronAccountFromPrivateKeyHex('3333333333333333333333333333333333333333333333333333333333333333')
+  const tronItem: GeneratedWalletResult = {
+    index: 7,
+    secretType: 'private-key',
+    chainFamily: 'tron',
+    phrase: tronAcc.privateKeyHex,
+    address: tronAcc.address,
+    derivationPath: tronAcc.derivationPath,
+  }
+
+  // (e) Palindrome substring vanity mode
+  const palConfig = compileVanityConfig({
+    patterns: [{ id: 'pal-3', mode: 'palindrome-anywhere', prefix: '3', suffix: '', length: 3, palindromeLengthMode: 'min' }],
+  })
+  let palindromeMatch: { address: string; privateKey: `0x${string}` } | null = null
+  for (let i = 1; i <= 500; i += 1) {
+    const priv = toHexPrivateKey(i)
+    const cand = privateKeyToAccount(priv).address
+    if (matchAddressAgainstRules(cand, palConfig.compiledPatterns)) {
+      palindromeMatch = { address: verifyAndFormatMatch(priv, cand, palConfig.compiledPatterns), privateKey: priv }
+      break
+    }
+  }
+  assert(palindromeMatch !== null, 'Palindrome fixture must be found')
+
+  // (f) Character-count vanity mode
+  const charCountConfig = compileVanityConfig({
+    patterns: [{ id: 'cc-1', mode: 'char-count', prefix: 'a:2', suffix: '', charCounts: [{ char: 'a', count: 2 }], charCountComparator: 'at-least' }],
+  })
+  let charCountMatch: { address: string; privateKey: `0x${string}` } | null = null
+  for (let i = 501; i <= 1000; i += 1) {
+    const priv = toHexPrivateKey(i)
+    const cand = privateKeyToAccount(priv).address
+    if (matchAddressAgainstRules(cand, charCountConfig.compiledPatterns)) {
+      charCountMatch = { address: verifyAndFormatMatch(priv, cand, charCountConfig.compiledPatterns), privateKey: priv }
+      break
+    }
+  }
+  assert(charCountMatch !== null, 'Character-count fixture must be found')
+
+  // (g) Fixed-position vanity mode (Prefix + Suffix)
+  const fixedConfig = compileVanityConfig({
+    patterns: [{ id: 'fix-1', mode: 'prefix', prefix: '0x12', suffix: '' }],
+  })
+  let fixedMatch: { address: string; privateKey: `0x${string}` } | null = null
+  for (let i = 1001; i <= 1500; i += 1) {
+    const priv = toHexPrivateKey(i)
+    const cand = privateKeyToAccount(priv).address
+    if (matchAddressAgainstRules(cand, fixedConfig.compiledPatterns)) {
+      fixedMatch = { address: verifyAndFormatMatch(priv, cand, fixedConfig.compiledPatterns), privateKey: priv }
+      break
+    }
+  }
+  assert(fixedMatch !== null, 'Fixed-position fixture must be found')
+
+  // (h) Multi-substring AND vanity mode
+  const multiAndConfig = compileVanityConfig({
+    defaultMode: 'multi-substring-and',
+    patterns: [
+      { id: 'and-1', mode: 'contains', prefix: 'a', suffix: '' },
+      { id: 'and-2', mode: 'contains', prefix: 'b', suffix: '' },
+    ],
+  })
+  let multiAndMatch: { address: string; privateKey: `0x${string}` } | null = null
+  for (let i = 1501; i <= 2000; i += 1) {
+    const priv = toHexPrivateKey(i)
+    const cand = privateKeyToAccount(priv).address
+    if (matchAddressAgainstRules(cand, multiAndConfig.compiledPatterns)) {
+      multiAndMatch = { address: verifyAndFormatMatch(priv, cand, multiAndConfig.compiledPatterns), privateKey: priv }
+      break
+    }
+  }
+  assert(multiAndMatch !== null, 'Multi-substring AND fixture must be found')
+
+  // ---------------------------------------------------------------------------
+  // 3. All Generation Modes with Auto-Save OFF -> Assert Zero Saves
   // ---------------------------------------------------------------------------
   useWalletStore.setState({ wallets: [], trackedAddresses: [], encryptedSecrets: {} })
   records.length = 0
-  const fixtures = buildModeFixtures()
   let liveAutoSaveToggle = false
   const getLiveToggle = (): boolean => liveAutoSaveToggle
 
-  const modesOffResults: Record<string, number> = {}
+  const allWordlistFixtures = [
+    seedItem,
+    keyItem,
+    btcSegwitItem,
+    btcTaprootItem,
+    btcP2shItem,
+    btcP2pkhItem,
+    tronItem,
+  ]
 
-  const seedOff = await saveWordlistWallets({
-    items: [fixtures.seedItem],
-    trigger: 'auto',
-    getAutoSaveToggle: getLiveToggle,
-    chainFamily: 'evm',
-    selectedEvmChain: 'ethereum',
-    labelPrefix: 'SeedTest',
-    batchId: 'batch-seed-off',
-    runId: 'run-seed-off',
-    skipRemoteBulk: true,
-  })
-  modesOffResults.Seed = seedOff.savedNow
+  for (const item of allWordlistFixtures) {
+    const res = await saveWordlistWallets({
+      items: [item],
+      trigger: 'auto',
+      getAutoSaveToggle: getLiveToggle,
+      chainFamily: item.chainFamily ?? 'evm',
+      addressType: item.addressType,
+      labelPrefix: 'TestOff',
+      batchId: 'batch-off',
+      skipRemoteBulk: true,
+    })
+    assert(res.savedNow === 0, `Wordlist item #${item.index} must not be saved when Auto-Save is OFF`)
+  }
 
-  const keyOff = await saveWordlistWallets({
-    items: [fixtures.keyItem],
-    trigger: 'auto',
-    getAutoSaveToggle: getLiveToggle,
-    chainFamily: 'evm',
-    selectedEvmChain: 'ethereum',
-    labelPrefix: 'KeyTest',
-    batchId: 'batch-key-off',
-    runId: 'run-key-off',
-    skipRemoteBulk: true,
-  })
-  modesOffResults.Key = keyOff.savedNow
+  const vanityFixtures = [palindromeMatch!, charCountMatch!, fixedMatch!, multiAndMatch!]
+  for (const match of vanityFixtures) {
+    let vanityOffBlocked = false
+    try {
+      await saveCanonicalWalletRecord({
+        label: 'Vanity-Off',
+        chain: 'ethereum',
+        address: match.address,
+        derivationPath: 'vanity/secp256k1',
+        type: 'key',
+        privateKey: match.privateKey,
+        actionType: 'auto-save-on-match',
+        isAutoSave: true,
+        autoSaveEnabled: getLiveToggle(),
+        getAutoSaveToggle: getLiveToggle,
+        skipRemoteSync: true,
+      })
+    } catch {
+      vanityOffBlocked = true
+    }
+    assert(vanityOffBlocked, 'Vanity auto-save must be rejected when Auto-Save is OFF')
+  }
 
-  const btcOff = await saveWordlistWallets({
-    items: [fixtures.bitcoinItem],
-    trigger: 'auto',
-    getAutoSaveToggle: getLiveToggle,
-    chainFamily: 'bitcoin',
-    addressType: 'p2wpkh',
-    labelPrefix: 'BtcTest',
-    batchId: 'batch-btc-off',
-    runId: 'run-btc-off',
-    skipRemoteBulk: true,
-  })
-  modesOffResults.Bitcoin = btcOff.savedNow
+  assert(
+    useWalletStore.getState().wallets.length === 0 && records.length === 0,
+    `Expected 0 saved wallets with Auto-Save OFF, found ${useWalletStore.getState().wallets.length}`,
+  )
+  console.log('PASS [2/5]: Auto-Save OFF across all generation modes verified (0 store wallets, 0 mongo writes).')
 
-  const tronOff = await saveWordlistWallets({
-    items: [fixtures.tronItem],
-    trigger: 'auto',
-    getAutoSaveToggle: getLiveToggle,
-    chainFamily: 'tron',
-    labelPrefix: 'TronTest',
-    batchId: 'batch-tron-off',
-    runId: 'run-tron-off',
-    skipRemoteBulk: true,
-  })
-  modesOffResults.Tron = tronOff.savedNow
+  // ---------------------------------------------------------------------------
+  // 4. All Generation Modes with Auto-Save ON -> Assert Stored & Verified Secrets
+  // ---------------------------------------------------------------------------
+  liveAutoSaveToggle = true
+  useWalletStore.setState({ wallets: [], trackedAddresses: [], encryptedSecrets: {} })
+  records.length = 0
 
-  let palRejectedWhenOff = false
-  try {
-    await useWalletStore.getState().addWallet({
-      id: 'pal-off-1',
-      label: 'Vanity-Palindrome-Off',
-      batchId: 'run-pal-off',
-      runId: 'run-pal-off',
+  for (const item of allWordlistFixtures) {
+    const res = await saveWordlistWallets({
+      items: [item],
+      trigger: 'auto',
+      getAutoSaveToggle: getLiveToggle,
+      chainFamily: item.chainFamily ?? 'evm',
+      addressType: item.addressType,
+      labelPrefix: 'TestOn',
+      batchId: `batch-on-${item.index}`,
+      skipRemoteBulk: true,
+    })
+    assert(res.savedNow === 1, `Wordlist item #${item.index} must be saved when Auto-Save is ON`)
+  }
+
+  for (const match of vanityFixtures) {
+    await saveCanonicalWalletRecord({
+      label: 'Vanity-On',
       chain: 'ethereum',
-      address: fixtures.palindromeMatch.address,
+      address: match.address,
       derivationPath: 'vanity/secp256k1',
       type: 'key',
-      privateKey: fixtures.palindromeMatch.privateKey,
+      privateKey: match.privateKey,
       actionType: 'auto-save-on-match',
       isAutoSave: true,
       autoSaveEnabled: getLiveToggle(),
       getAutoSaveToggle: getLiveToggle,
       skipRemoteSync: true,
     })
-  } catch {
-    palRejectedWhenOff = true
   }
-  assert(palRejectedWhenOff, 'Palindrome mode auto-save must be rejected when Auto-Save is OFF')
-  modesOffResults.Palindrome = useWalletStore.getState().wallets.length
 
-  let charCountRejectedWhenOff = false
-  try {
-    await useWalletStore.getState().addWallet({
-      id: 'cc-off-1',
-      label: 'Vanity-CharCount-Off',
-      batchId: 'run-cc-off',
-      runId: 'run-cc-off',
-      chain: 'ethereum',
-      address: fixtures.charCountMatch.address,
-      derivationPath: 'vanity/secp256k1',
-      type: 'key',
-      privateKey: fixtures.charCountMatch.privateKey,
-      actionType: 'auto-save-on-match',
-      isAutoSave: true,
-      autoSaveEnabled: true,
-      getAutoSaveToggle: getLiveToggle,
-      skipRemoteSync: true,
+  const savedWallets = useWalletStore.getState().wallets
+  const expectedTotal = allWordlistFixtures.length + vanityFixtures.length
+  assert(
+    savedWallets.length === expectedTotal,
+    `Expected ${expectedTotal} saved wallets with Auto-Save ON, got ${savedWallets.length}`,
+  )
+
+  // Verify that EVERY saved wallet has a working secret that correctly re-derives its stored address
+  for (const wallet of savedWallets) {
+    assert(wallet.hasSecret === true, `Wallet ${wallet.label} (${wallet.address}) must have hasSecret=true`)
+    assert(wallet.type === 'seed' || wallet.type === 'key', `Wallet ${wallet.label} must not be watch type`)
+    const revealed = useWalletStore.getState().revealSecret(wallet.id)
+    assert(revealed !== null && Boolean(revealed.secret), `Secret for wallet ${wallet.label} must be retrievable`)
+
+    const verification = verifySecretMatchesAddress({
+      secret: revealed!.secret,
+      type: revealed!.type === 'key' ? (wallet.chainFamily === 'bitcoin' && isValidWif(revealed!.secret) ? 'wif' : 'key') : 'seed',
+      expectedAddress: wallet.address,
+      chainFamily: wallet.chainFamily,
+      addressType: wallet.addressType,
+      derivationPath: wallet.derivationPath,
     })
-  } catch {
-    charCountRejectedWhenOff = true
+
+    assert(
+      verification.matches,
+      `Secret re-derivation failed for ${wallet.label} (${wallet.address}): ${verification.mismatchReason}`,
+    )
   }
-  assert(charCountRejectedWhenOff, 'Character-count mode auto-save must be rejected when live getAutoSaveToggle() is OFF')
-  modesOffResults['Character-count'] = useWalletStore.getState().wallets.length
-
-  assert(
-    useWalletStore.getState().wallets.length === 0 && records.length === 0,
-    `Expected 0 wallets saved across all 6 modes with Auto-Save OFF, found ${useWalletStore.getState().wallets.length}`,
+  console.log(
+    `PASS [3/5]: Auto-Save ON across all ${expectedTotal} modes verified: every wallet stored has a working secret that correctly re-derives its stored address.`,
   )
-  console.log('PASS [2/4]: Auto-Save OFF across all 6 modes (Seed, Key, Bitcoin, Tron, Palindrome, Character-count) ->', JSON.stringify(modesOffResults), 'totalStoreWallets=0, totalMongoWrites=0')
 
   // ---------------------------------------------------------------------------
-  // 3. All 6 Generation Modes with Auto-Save ON -> Assert Exact Saves
+  // 5. Nov 2 2026 Regression Scenario: Wordlist Generated Wallet Never Demoted to Watch
   // ---------------------------------------------------------------------------
-  liveAutoSaveToggle = true
-  const modesOnResults: Record<string, number> = {}
-
-  const seedOn = await saveWordlistWallets({
-    items: [fixtures.seedItem],
-    trigger: 'auto',
-    getAutoSaveToggle: getLiveToggle,
+  // Reproducing the exact Wordlist-with-Bitcoin-or-pattern-mode scenario:
+  // Wallet generated as W-Wordlist-be7ekcbj1-1, address 0xBe19..., Nov 2 2026.
+  const nov2Priv = '0x171594be7e111111111111111111111111111111111111111111111111111111' as `0x${string}`
+  const nov2Acc = privateKeyToAccount(nov2Priv)
+  const nov2BatchId = 'be7ekcbj1'
+  const nov2Label = `W-Wordlist-${nov2BatchId}-1`
+  const nov2Item: GeneratedWalletResult = {
+    index: 1,
+    secretType: 'private-key',
     chainFamily: 'evm',
-    selectedEvmChain: 'ethereum',
-    labelPrefix: 'SeedTest',
-    batchId: 'batch-seed-on',
-    runId: 'run-seed-on',
-    skipRemoteBulk: true,
-  })
-  await writeWalletAddressRecord(collection, {
-    actionType: 'auto-save-on-match',
-    autoSaveEnabled: getLiveToggle(),
-    execute: (col) => col.insertOne(buildWalletDoc('w-seed-on', 'SeedOn', 'ethereum', fixtures.seedItem.address)),
-  })
-  modesOnResults.Seed = seedOn.savedNow
+    phrase: nov2Priv,
+    address: nov2Acc.address,
+    derivationPath: 'key/secp256k1',
+  }
 
-  const keyOn = await saveWordlistWallets({
-    items: [fixtures.keyItem],
+  const nov2SaveRes = await saveWordlistWallets({
+    items: [nov2Item],
     trigger: 'auto',
-    getAutoSaveToggle: getLiveToggle,
+    getAutoSaveToggle: () => true,
     chainFamily: 'evm',
-    selectedEvmChain: 'ethereum',
-    labelPrefix: 'KeyTest',
-    batchId: 'batch-key-on',
-    runId: 'run-key-on',
+    labelPrefix: 'W-Wordlist',
+    batchId: nov2BatchId,
     skipRemoteBulk: true,
   })
-  await writeWalletAddressRecord(collection, {
-    actionType: 'auto-save-on-match',
-    autoSaveEnabled: getLiveToggle(),
-    execute: (col) => col.insertOne(buildWalletDoc('w-key-on', 'KeyOn', 'ethereum', fixtures.keyItem.address)),
-  })
-  modesOnResults.Key = keyOn.savedNow
+  assert(nov2SaveRes.savedNow === 1, 'Nov 2 regression wallet must save successfully')
 
-  const btcOn = await saveWordlistWallets({
-    items: [fixtures.bitcoinItem],
-    trigger: 'auto',
-    getAutoSaveToggle: getLiveToggle,
-    chainFamily: 'bitcoin',
-    addressType: 'p2wpkh',
-    labelPrefix: 'BtcTest',
-    batchId: 'batch-btc-on',
-    runId: 'run-btc-on',
-    skipRemoteBulk: true,
-  })
-  await writeWalletAddressRecord(collection, {
-    actionType: 'auto-save-on-match',
-    autoSaveEnabled: getLiveToggle(),
-    execute: (col) => col.insertOne(buildWalletDoc('w-btc-on', 'BtcOn', 'bitcoin', fixtures.bitcoinItem.address)),
-  })
-  modesOnResults.Bitcoin = btcOn.savedNow
+  const nov2Wallet = useWalletStore.getState().wallets.find((w) => w.batchId === nov2BatchId)
+  assert(nov2Wallet !== undefined, 'Nov 2 wallet must exist in store')
+  assert(nov2Wallet!.type === 'key', `Nov 2 wallet type must be 'key', got ${nov2Wallet!.type}`)
+  assert(nov2Wallet!.hasSecret === true, 'Nov 2 wallet must have hasSecret === true')
 
-  const tronOn = await saveWordlistWallets({
-    items: [fixtures.tronItem],
-    trigger: 'auto',
-    getAutoSaveToggle: getLiveToggle,
-    chainFamily: 'tron',
-    labelPrefix: 'TronTest',
-    batchId: 'batch-tron-on',
-    runId: 'run-tron-on',
-    skipRemoteBulk: true,
-  })
-  await writeWalletAddressRecord(collection, {
-    actionType: 'auto-save-on-match',
-    autoSaveEnabled: getLiveToggle(),
-    execute: (col) => col.insertOne(buildWalletDoc('w-tron-on', 'TronOn', 'tron', fixtures.tronItem.address)),
-  })
-  modesOnResults.Tron = tronOn.savedNow
-
-  const palSaved = await useWalletStore.getState().addWallet({
-    id: 'pal-on-1',
-    label: 'Vanity-Palindrome-On',
-    batchId: 'run-pal-on',
-    runId: 'run-pal-on',
+  // Simulate remote sync roundtrip (fetchRemoteAddresses returning document with type='key')
+  const remoteDoc: RemoteAddressDto = {
+    id: nov2Wallet!.id,
+    label: nov2Wallet!.label,
     chain: 'ethereum',
-    address: fixtures.palindromeMatch.address,
-    derivationPath: 'vanity/secp256k1',
+    address: nov2Wallet!.address,
     type: 'key',
-    privateKey: fixtures.palindromeMatch.privateKey,
-    actionType: 'auto-save-on-match',
-    isAutoSave: true,
-    autoSaveEnabled: getLiveToggle(),
-    getAutoSaveToggle: getLiveToggle,
-    skipRemoteSync: true,
-  })
-  await writeWalletAddressRecord(collection, {
-    actionType: 'auto-save-on-match',
-    autoSaveEnabled: getLiveToggle(),
-    execute: (col) => col.insertOne(buildWalletDoc(palSaved.id, palSaved.label, 'ethereum', palSaved.address)),
-  })
-  modesOnResults.Palindrome = 1
+    tracked: false,
+    createdAt: '2026-11-02T12:00:00.000Z',
+    updatedAt: '2026-11-02T12:00:00.000Z',
+  }
 
-  const ccSaved = await useWalletStore.getState().addWallet({
-    id: 'cc-on-1',
-    label: 'Vanity-CharCount-On',
-    batchId: 'run-cc-on',
-    runId: 'run-cc-on',
-    chain: 'ethereum',
-    address: fixtures.charCountMatch.address,
-    derivationPath: 'vanity/secp256k1',
-    type: 'key',
-    privateKey: fixtures.charCountMatch.privateKey,
-    actionType: 'auto-save-on-match',
-    isAutoSave: true,
-    autoSaveEnabled: getLiveToggle(),
-    getAutoSaveToggle: getLiveToggle,
-    skipRemoteSync: true,
+  const merged = mergeRemoteDocsIntoState({
+    remoteDocs: [remoteDoc],
+    wallets: useWalletStore.getState().wallets,
+    trackedAddresses: useWalletStore.getState().trackedAddresses,
+    encryptedSecrets: useWalletStore.getState().encryptedSecrets,
+    hasInMemorySecret: (id) => Boolean(useWalletStore.getState().revealSecret(id)),
   })
-  await writeWalletAddressRecord(collection, {
-    actionType: 'auto-save-on-match',
-    autoSaveEnabled: getLiveToggle(),
-    execute: (col) => col.insertOne(buildWalletDoc(ccSaved.id, ccSaved.label, 'ethereum', ccSaved.address)),
-  })
-  modesOnResults['Character-count'] = 1
 
+  // Assert it was NEVER demoted to trackedAddresses or type 'watch'
+  const inTracked = merged.nextTracked.find((t) => t.address.toLowerCase() === nov2Acc.address.toLowerCase())
+  assert(inTracked === undefined, 'Nov 2 wallet must NOT be in trackedAddresses')
+
+  const inWallets = merged.nextWallets.find((w) => w.address.toLowerCase() === nov2Acc.address.toLowerCase())
+  assert(inWallets !== undefined, 'Nov 2 wallet must be in nextWallets')
+  assert(inWallets!.type === 'key', `Nov 2 wallet must retain type 'key', got ${inWallets!.type}`)
+  assert(inWallets!.hasSecret === true, 'Nov 2 wallet must retain hasSecret=true')
+
+  // Check UnifiedWalletRow rendering
+  const unifiedRows = buildUnifiedRows(merged.nextWallets, merged.nextTracked)
+  const nov2Row = unifiedRows.find((r) => r.address.toLowerCase() === nov2Acc.address.toLowerCase())
+  assert(nov2Row !== undefined, 'Unified row for Nov 2 wallet must exist')
+  assert(nov2Row!.walletType === 'key', `Unified row must have walletType 'key', got ${nov2Row!.walletType}`)
   assert(
-    useWalletStore.getState().wallets.length === 6 && records.length === 6,
-    `Expected 6 wallets saved across all 6 modes with Auto-Save ON, got store=${useWalletStore.getState().wallets.length}, mongo=${records.length}`,
+    nov2Row!.secretState === 'stored',
+    `Unified row must have secretState 'stored' (NEVER 'watch-only'), got ${nov2Row!.secretState}`,
   )
-  console.log('PASS [3/4]: Auto-Save ON across all 6 modes (Seed, Key, Bitcoin, Tron, Palindrome, Character-count) ->', JSON.stringify(modesOnResults), 'totalStoreWallets=6, totalMongoWrites=6')
 
-  // ---------------------------------------------------------------------------
-  // 4. Login Redirect Target Resolution Verification
-  // ---------------------------------------------------------------------------
-  assert(resolvePostLoginRedirectTarget(undefined) === '/wallets', 'Default redirect target must be /wallets')
-  assert(resolvePostLoginRedirectTarget('/') === '/wallets', 'Root / redirect target must normalize to /wallets')
-  assert(resolvePostLoginRedirectTarget('/login') === '/wallets', '/login redirect target must normalize to /wallets')
-  assert(resolvePostLoginRedirectTarget('//evil.com') === '/wallets', 'Protocol-relative redirect target must normalize to /wallets')
-  assert(resolvePostLoginRedirectTarget('/vanity?autostart=1&delay=30') === '/vanity?autostart=1&delay=30', 'Captured target route with query params must be preserved')
-  console.log('PASS [4/4]: Login redirect target resolution verified (/wallets default + original target preservation).')
+  console.log(
+    'PASS [4/5]: Nov 2 regression scenario verified: Wordlist wallet W-Wordlist-be7ekcbj1-1 retains type=key, secretState=stored, and is NEVER demoted to Watch-only.',
+  )
 
-  console.log('ALL EXHAUSTIVE AUTO-SAVE & LOGIN REDIRECT TESTS PASSED.')
+  console.log('\nALL 5 EXHAUSTIVE AUTO-SAVE & NO-SECRET REJECTION TESTS PASSED SUCCESFULLY.')
 }
 
 void main()

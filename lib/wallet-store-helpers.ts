@@ -253,7 +253,8 @@ export const mergeRemoteDocsIntoState = (params: {
     const canonicalCreatedAt = doc.createdAt || existingW?.createdAt || existingT?.createdAt || new Date().toISOString()
     const canonicalUpdatedAt = doc.updatedAt ?? existingW?.updatedAt ?? existingT?.updatedAt ?? canonicalCreatedAt
 
-    if (existingW || encryptedSecrets[doc.id]) {
+    const isWalletDoc = doc.type === 'key' || doc.type === 'seed'
+    if (existingW || encryptedSecrets[doc.id] || isWalletDoc) {
       const targetId = existingW?.id ?? doc.id
       const idx = nextWallets.findIndex((w) => w.id === targetId)
       const hasSec = Boolean(encryptedSecrets[targetId]) || hasInMemorySecret(targetId)
@@ -270,7 +271,7 @@ export const mergeRemoteDocsIntoState = (params: {
         ...(resolvedRunId ? { runId: resolvedRunId } : {}),
         chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}), address: doc.address,
         derivationPath: existingW?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH),
-        type: existingW?.type ?? 'seed', createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt, hasSecret: hasSec,
+        type: existingW?.type ?? (doc.type === 'key' ? 'key' : 'seed'), createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt, hasSecret: hasSec,
         ...(existingW?.exportedAt !== undefined ? { exportedAt: existingW.exportedAt } : {}),
         ...(existingW?.verifiedRestore !== undefined ? { verifiedRestore: existingW.verifiedRestore } : {}),
         ...(existingW?.notes || doc.note ? { notes: mergeNotes(existingW?.notes, doc.note) } : {}),

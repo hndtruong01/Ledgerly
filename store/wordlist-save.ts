@@ -7,6 +7,7 @@ import { BITCOIN_DEFAULT_PATHS, isValidWif, type BitcoinAddressType } from '@/li
 import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import { SOLANA_DEFAULT_PATH } from '@/lib/chains/solana'
 import { TRON_DEFAULT_PATH } from '@/lib/chains/tron'
+import { saveCanonicalWalletRecord } from '@/lib/canonical-wallet-save'
 import { applySourcePrefixToLabel } from '@/lib/wallet-naming'
 import { useWalletStore } from '@/store/wallets'
 import type { ChainFamily, PersistedBalanceSnapshot } from '@/types/wallet'
@@ -124,7 +125,7 @@ export const saveWordlistWallets = async (
       continue
     }
 
-    const created = await useWalletStore.getState().addWallet({
+    const created = await saveCanonicalWalletRecord({
       id: `wlt-${Date.now()}-${item.index}`,
       label: canonicalLabel,
       labelPrefix: cleanPrefix,
@@ -138,11 +139,7 @@ export const saveWordlistWallets = async (
       address: item.address,
       derivationPath: dPath,
       type: isKey ? 'key' : 'seed',
-      ...(isKey
-        ? rowFamily === 'bitcoin'
-          ? { wif: rawSecret }
-          : { privateKey: rawSecret }
-        : { seedPhrase: rawSecret }),
+      secret: rawSecret,
       ...(snap ? { balance: snap } : {}),
       actionType: isAuto ? 'auto-save-on-match' : 'manual-save',
       isAutoSave: isAuto,

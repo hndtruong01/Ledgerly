@@ -1,12 +1,9 @@
-// components/vault/activity-address-selection-bar.tsx — Address-centric selection bar (From/To breakdown, Copy, Add all to Watchlist dialog with chunked bulk save & 500-item cap validation, Add all to Address Book) and separate Tx Hash row selection bar
+// components/vault/activity-address-selection-bar.tsx — Address-centric & Tx Hash selection bar
 'use client'
 
 import { useMemo, useState } from 'react'
 import { BookMarked, CheckCircle2, Copy, Eye } from 'lucide-react'
-import {
-  ActivityWatchlistDialog,
-  type GroupedActivityWatchAddress,
-} from '@/components/vault/activity-watchlist-dialog'
+import { ActivityWatchlistDialog, type GroupedActivityWatchAddress } from '@/components/vault/activity-watchlist-dialog'
 import { upsertAddressBookEntryClient } from '@/lib/address-book'
 import type { SeenInEntry } from '@/types/wallet'
 
@@ -103,9 +100,7 @@ export const ActivityAddressSelectionBar = ({
             address: item.address,
             label: `Activity ${item.address.slice(0, 6)}…${item.address.slice(-4)}`,
             group: 'Activity',
-            note: firstTx
-              ? `Seen (${firstTx.direction}) in tx ${firstTx.hash.slice(0, 10)}… (Block #${firstTx.block})`
-              : `Selected from ${chain} activity`,
+            note: firstTx ? `Seen (${firstTx.direction}) in tx ${firstTx.hash.slice(0, 10)}… (Block #${firstTx.block})` : `Selected from ${chain} activity`,
             source: 'activity',
           })
         }),
@@ -126,115 +121,55 @@ export const ActivityAddressSelectionBar = ({
           {groupedAddresses.length > 0 && groupedAddresses.length !== totalSelectedOccurrences && (
             <span className="text-[11px] font-mono text-slate-400">({groupedAddresses.length} unique)</span>
           )}
-          <button
-            type="button"
-            onClick={onSelectAllFrom}
-            className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-sky-400 hover:text-sky-300 font-medium cursor-pointer"
-          >
+          <button type="button" onClick={onSelectAllFrom} className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-sky-400 hover:text-sky-300 font-medium cursor-pointer">
             {allFromSelected ? 'Deselect all From' : `Select all From (${totalFromAvailable})`}
           </button>
-          <button
-            type="button"
-            onClick={onSelectAllTo}
-            className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer"
-          >
+          <button type="button" onClick={onSelectAllTo} className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-emerald-400 hover:text-emerald-300 font-medium cursor-pointer">
             {allToSelected ? 'Deselect all To' : `Select all To (${totalToAvailable})`}
           </button>
           {totalSelectedOccurrences > 0 && (
-            <button
-              type="button"
-              onClick={onClearAddresses}
-              className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer"
-            >
-              Clear
-            </button>
+            <button type="button" onClick={onClearAddresses} className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer">Clear</button>
           )}
         </div>
-
         <div className="flex flex-wrap items-center gap-1.5">
           {notice && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-mono text-[11px]">
-              <CheckCircle2 className="w-3 h-3" />
-              <span>{notice}</span>
+              <CheckCircle2 className="w-3 h-3" /><span>{notice}</span>
             </span>
           )}
           {totalSelectedOccurrences > 0 && (
             <>
-              <button
-                type="button"
-                onClick={() => void handleCopyAddresses()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200 hover:bg-slate-800 cursor-pointer"
-              >
-                <Copy className="w-3 h-3 text-sky-400" />
-                <span>Copy addresses</span>
+              <button type="button" onClick={() => void handleCopyAddresses()} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-950 border border-slate-800 text-slate-200 hover:bg-slate-800 cursor-pointer">
+                <Copy className="w-3 h-3 text-sky-400" /><span>Copy addresses</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setWatchlistDialogOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 hover:bg-amber-500/25 font-medium cursor-pointer"
-              >
-                <Eye className="w-3 h-3 text-amber-400" />
-                <span>Add all to Watchlist</span>
+              <button type="button" onClick={() => setWatchlistDialogOpen(true)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 hover:bg-amber-500/25 font-medium cursor-pointer">
+                <Eye className="w-3 h-3 text-amber-400" /><span>Add all to Watchlist</span>
               </button>
-              <button
-                type="button"
-                disabled={isSavingAddressBook}
-                onClick={() => void handleAddAllToAddressBook()}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-violet-500/15 border border-violet-500/40 text-violet-200 hover:bg-violet-500/25 font-medium cursor-pointer disabled:opacity-50"
-              >
-                <BookMarked className="w-3 h-3 text-violet-400" />
-                <span>Add all to Address Book</span>
+              <button type="button" disabled={isSavingAddressBook} onClick={() => void handleAddAllToAddressBook()} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-violet-500/15 border border-violet-500/40 text-violet-200 hover:bg-violet-500/25 font-medium cursor-pointer disabled:opacity-50">
+                <BookMarked className="w-3 h-3 text-violet-400" /><span>Add all to Address Book</span>
               </button>
             </>
           )}
         </div>
       </div>
-
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-lg border border-slate-800/80 bg-slate-950/60 text-xs">
         <div className="flex items-center gap-2.5">
-          <span className="font-mono text-slate-400 tabular-nums">
-            Transaction rows: {selectedTxHashes.length} selected
-          </span>
-          <button
-            type="button"
-            onClick={onSelectAllTxHashes}
-            className="text-sky-400 hover:text-sky-300 underline underline-offset-2 font-medium cursor-pointer"
-          >
-            {allTxSelected
-              ? `Deselect all rows (${selectedTxHashes.length})`
-              : `Select all tx rows (${totalTxAvailable})`}
+          <span className="font-mono text-slate-400 tabular-nums">Transaction rows: {selectedTxHashes.length} selected</span>
+          <button type="button" onClick={onSelectAllTxHashes} className="text-sky-400 hover:text-sky-300 underline underline-offset-2 font-medium cursor-pointer">
+            {allTxSelected ? `Deselect all rows (${selectedTxHashes.length})` : `Select all tx rows (${totalTxAvailable})`}
           </button>
           {selectedTxHashes.length > 0 && (
-            <button
-              type="button"
-              onClick={onClearTxHashes}
-              className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer"
-            >
-              Clear rows
-            </button>
+            <button type="button" onClick={onClearTxHashes} className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer">Clear rows</button>
           )}
         </div>
         {selectedTxHashes.length > 0 && (
-          <button
-            type="button"
-            onClick={() => void handleCopyTxHashes()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-sky-500/15 border border-sky-500/40 text-sky-200 hover:bg-sky-500/25 font-medium cursor-pointer"
-          >
-            <Copy className="w-3 h-3 text-sky-400" />
-            <span>Copy selected hashes ({selectedTxHashes.length})</span>
+          <button type="button" onClick={() => void handleCopyTxHashes()} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-sky-500/15 border border-sky-500/40 text-sky-200 hover:bg-sky-500/25 font-medium cursor-pointer">
+            <Copy className="w-3 h-3 text-sky-400" /><span>Copy selected hashes ({selectedTxHashes.length})</span>
           </button>
         )}
       </div>
-
       {watchlistDialogOpen && (
-        <ActivityWatchlistDialog
-          chain={chain}
-          fromSelectedCount={fromSelectedCount}
-          toSelectedCount={toSelectedCount}
-          groupedAddresses={groupedAddresses}
-          onClose={() => setWatchlistDialogOpen(false)}
-          onCompleted={(msg) => flashNotice(msg)}
-        />
+        <ActivityWatchlistDialog chain={chain} fromSelectedCount={fromSelectedCount} toSelectedCount={toSelectedCount} groupedAddresses={groupedAddresses} onClose={() => setWatchlistDialogOpen(false)} onCompleted={(msg) => flashNotice(msg)} />
       )}
     </div>
   )
