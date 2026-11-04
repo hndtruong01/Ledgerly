@@ -4,7 +4,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, AlertCircle, Bookmark, Cloud, CloudOff, Coins, Compass, Play, RefreshCw, RotateCcw, Search, Sparkles, Square } from 'lucide-react'
 import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
-import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { AutostartCountdownBanner } from '@/components/vault/autostart-countdown-banner'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { LowSpecialnessAutoSavePauseModal, StorageLimitBanner } from '@/components/vault/storage-limit-banner'
@@ -219,7 +218,11 @@ export const VanityPanel = (): React.ReactElement => {
           </div>
           <div className="flex items-center gap-1.5 text-xs text-slate-300 font-mono">
             <span>Workers:</span>
-            <NumberStepperInput ariaLabel="Global worker count" min={MIN_VANITY_WORKERS} max={MAX_VANITY_WORKERS} step={1} value={workerCount} onChange={(c) => { setIsBenchmarking(true); setWorkerCount(c) }} compact className="w-28 sm:w-24" />
+            <div role="group" aria-label="Global worker count" className="inline-flex rounded-md border border-slate-800 bg-slate-950 p-0.5 gap-0.5">
+              {Array.from({ length: MAX_VANITY_WORKERS - MIN_VANITY_WORKERS + 1 }, (_, i) => MIN_VANITY_WORKERS + i).map((w) => (
+                <button key={w} type="button" onClick={() => { setIsBenchmarking(true); setWorkerCount(w) }} className={`px-2 py-1 text-xs font-mono rounded cursor-pointer transition-colors ${workerCount === w ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:bg-slate-800/80 hover:text-slate-100'}`}>{w}</button>
+              ))}
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">

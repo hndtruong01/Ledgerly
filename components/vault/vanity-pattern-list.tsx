@@ -3,7 +3,6 @@
 
 import { useMemo, useState } from 'react'
 import { AlertTriangle, ChevronDown, ChevronUp, Plus, RotateCcw } from 'lucide-react'
-import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { VanityOddsModeToggle, VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { VanityPatternRow } from '@/components/vault/vanity-pattern-row'
 import {
@@ -66,9 +65,13 @@ export const VanityPatternList = ({
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           <VanityOddsModeToggle />
-          <div className="flex items-center gap-2 text-xs text-slate-300">
-            <span>Workers ({MIN_VANITY_WORKERS}–{MAX_VANITY_WORKERS}):</span>
-            <NumberStepperInput ariaLabel="Worker count" min={MIN_VANITY_WORKERS} max={MAX_VANITY_WORKERS} step={1} disabled={disabled} value={workerCount} onChange={onChangeWorkerCount} compact className="w-28" />
+          <div className="flex items-center gap-2 text-xs text-slate-300 font-mono">
+            <span>Workers:</span>
+            <div role="group" aria-label="Worker count" className="inline-flex rounded-md border border-slate-800 bg-slate-950 p-0.5 gap-0.5">
+              {Array.from({ length: MAX_VANITY_WORKERS - MIN_VANITY_WORKERS + 1 }, (_, i) => MIN_VANITY_WORKERS + i).map((w) => (
+                <button key={w} type="button" disabled={disabled} onClick={() => onChangeWorkerCount(w)} className={`px-2 py-1 text-xs font-mono rounded cursor-pointer transition-colors disabled:opacity-40 ${workerCount === w ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:bg-slate-800/80 hover:text-slate-100'}`}>{w}</button>
+              ))}
+            </div>
           </div>
           {canCollapse && (
             <button type="button" onClick={() => setIsExpanded((prev) => !prev)} className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer">
