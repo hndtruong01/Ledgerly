@@ -1,12 +1,12 @@
-// components/vault/vanity-pattern-row.tsx — Single vanity pattern row with per-pattern target matches (e.g. 6/5 ✓), mode selectors, and quick-start
+// components/vault/vanity-pattern-row.tsx — Single vanity pattern row with per-pattern target matches, mode selectors, and 2^160 address-space count readout
 'use client'
 
-import { useMemo } from 'react'
-import { Ban, Check, Play, Tag, Trash2 } from 'lucide-react'
+import { Ban, Play, Tag, Trash2 } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { VanityCharCountRow } from '@/components/vault/vanity-char-count-row'
 import { VanityFixedPositionsPicker } from '@/components/vault/vanity-fixed-positions-picker'
 import { VanityMultiAndRow } from '@/components/vault/vanity-multi-and-row'
+import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { validateStrictHexInput } from '@/lib/vanity-hex-words'
 import {
   MAX_VANITY_HEX_LENGTH,
@@ -191,6 +191,13 @@ export const VanityPatternRow = ({
           </div>
         </div>
       </div>
+
+      {compiled && !rowInvalidErr && mode !== 'char-count' && mode !== 'fixed-positions' && mode !== 'multi-substring-and' && (
+        <div className="pt-1 border-t border-slate-800/70 text-[11px] font-mono text-slate-300 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-slate-400">{compiled.label}:</span>
+          <VanityOddsReadout oddsOneIn={compiled.oddsOneIn} probability={compiled.probability} />
+        </div>
+      )}
 
       {rowInvalidErr && (
         <p role="alert" className="flex items-center gap-1 text-[11px] font-mono text-rose-400">

@@ -1,9 +1,10 @@
-// components/vault/vanity-pattern-list.tsx — Per-pattern vanity mode builder with per-pattern targets (e.g. 123: 6/5 ✓, 456: 2/5)
+// components/vault/vanity-pattern-list.tsx — Per-pattern vanity mode builder with per-pattern targets, "Show as: Odds / Absolute count / Both" toggle, and 2^160 space count
 'use client'
 
 import { useMemo, useState } from 'react'
 import { AlertTriangle, ChevronDown, ChevronUp, Plus, RotateCcw } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
+import { VanityOddsModeToggle, VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { VanityPatternRow } from '@/components/vault/vanity-pattern-row'
 import {
   formatDurationEta, MAX_VANITY_PATTERNS, MIN_VANITY_WORKERS, MAX_VANITY_WORKERS,
@@ -64,6 +65,7 @@ export const VanityPatternList = ({
           <p className="text-[11px] text-slate-400">All hex inputs validate 0–9 and a–f immediately on input; invalid patterns halt probability/odds calculation.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
+          <VanityOddsModeToggle />
           <div className="flex items-center gap-2 text-xs text-slate-300">
             <span>Workers ({MIN_VANITY_WORKERS}–{MAX_VANITY_WORKERS}):</span>
             <NumberStepperInput ariaLabel="Worker count" min={MIN_VANITY_WORKERS} max={MAX_VANITY_WORKERS} step={1} disabled={disabled} value={workerCount} onChange={onChangeWorkerCount} compact className="w-28" />
@@ -122,12 +124,14 @@ export const VanityPatternList = ({
       <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-md border border-slate-800 bg-slate-950/60 text-xs font-mono">
         {validation.valid ? (
           <>
-            <div>
-              <span className="text-slate-400">Combined Probability: </span>
-              <strong className="text-emerald-300">{validation.combinedProbability >= 0.001 ? `${(validation.combinedProbability * 100).toFixed(4)}%` : validation.combinedProbability.toExponential(3)}</strong>
-              <span className="text-slate-400 ml-3">Expected Attempts: </span>
-              <strong className="text-sky-300">1 in {validation.combinedExpectedAttempts.toLocaleString()}</strong>
-              <span className="text-slate-500 ml-2">(Max eff. hex: {validation.maxHexChars.toFixed(2)})</span>
+            <div className="space-y-1">
+              <div>
+                <span className="text-slate-400">Combined Probability: </span>
+                <strong className="text-emerald-300">{validation.combinedProbability >= 0.001 ? `${(validation.combinedProbability * 100).toFixed(4)}%` : validation.combinedProbability.toExponential(3)}</strong>
+                <span className="text-slate-400 ml-3">Expected Attempts: </span>
+                <VanityOddsReadout oddsOneIn={validation.combinedExpectedAttempts} probability={validation.combinedProbability} />
+                <span className="text-slate-500 ml-2">(Max eff. hex: {validation.maxHexChars.toFixed(2)})</span>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-4">
               <span>Mean time: <strong className="text-emerald-300">{formatDurationEta(meanSeconds)}</strong></span>

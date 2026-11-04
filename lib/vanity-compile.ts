@@ -1,4 +1,5 @@
-// lib/vanity-compile.ts — Pattern validation, difficulty thresholds, and composite probability compiler for all vanity modes
+// lib/vanity-compile.ts — Pattern validation, difficulty thresholds, 2^160 address-space count, and composite probability compiler for all vanity modes
+import { computeEvmAddressSpaceCount } from '@/lib/vanity-address-space'
 import {
   parseCharCountSpec,
   serializeCharCountSpec,
@@ -80,6 +81,7 @@ export const compileVanityConfig = (params: {
         cleanPrefix: serializeFixedPositionsSpec(val.positions), cleanSuffix: '', length: val.count,
         freeChars: false, caseSensitive, alphaCount: val.alphaCount, effectiveHexChars: val.effectiveHexChars,
         probability: val.probability, oddsOneIn: val.oddsOneIn,
+        matchingSpaceCount: computeEvmAddressSpaceCount({ probability: val.probability, oddsOneIn: val.oddsOneIn }),
         fixedPositions: val.positions, ...(targetMatches ? { targetMatches } : {}), warning: val.warning,
       })
       continue
@@ -103,6 +105,7 @@ export const compileVanityConfig = (params: {
         cleanPrefix: serializeMultiSubstrings(val.substrings), cleanSuffix: '', length: val.totalLen,
         freeChars: false, caseSensitive, alphaCount: val.alphaCount, effectiveHexChars: val.effectiveHexChars,
         probability: val.probability, oddsOneIn: val.oddsOneIn,
+        matchingSpaceCount: computeEvmAddressSpaceCount({ probability: val.probability, oddsOneIn: val.oddsOneIn }),
         substrings: val.substrings, ...(targetMatches ? { targetMatches } : {}), warning: val.warning,
       })
       continue
@@ -128,6 +131,7 @@ export const compileVanityConfig = (params: {
         cleanPrefix: serializeCharCountSpec(rawTargets), cleanSuffix: '', length: val.totalRequestedPositions,
         freeChars: false, caseSensitive, alphaCount: rawTargets.reduce((acc, t) => acc + (/[a-fA-F]/.test(t.char) ? t.count : 0), 0),
         effectiveHexChars: val.effectiveHexChars, probability: val.probability, oddsOneIn: val.oddsOneIn,
+        matchingSpaceCount: computeEvmAddressSpaceCount({ probability: val.probability, oddsOneIn: val.oddsOneIn }),
         charCounts: rawTargets, charCountComparator: comparator, ...(targetMatches ? { targetMatches } : {}), warning: val.warning,
       })
       continue
@@ -153,6 +157,7 @@ export const compileVanityConfig = (params: {
       const oddLen = pVal.oddLength
       const prob = computePalindromeAnywhereProbability(oddLen, caseSensitive)
       const effHex = Number((Math.log(1 / prob) / Math.log(16)).toFixed(2))
+      const oddsOneIn = Math.max(1, Math.round(1 / prob))
       if (effHex > maxHexChars) maxHexChars = effHex
       compiled.push({
         id: pat.id || `pat-${i}`, mode,
@@ -160,7 +165,8 @@ export const compileVanityConfig = (params: {
         ...(customLabel ? { customLabel } : {}),
         cleanPrefix: String(oddLen), cleanSuffix: '', length: oddLen,
         freeChars: true, caseSensitive, alphaCount: 0, effectiveHexChars: effHex,
-        probability: prob, oddsOneIn: Math.max(1, Math.round(1 / prob)),
+        probability: prob, oddsOneIn,
+        matchingSpaceCount: computeEvmAddressSpaceCount({ probability: prob, oddsOneIn }),
         palindromeLengthMode: lengthMode, ...(targetMatches ? { targetMatches } : {}), warning: pVal.warning,
       })
       continue
@@ -232,11 +238,13 @@ export const compileVanityConfig = (params: {
       }
     }
     if (effHex > maxHexChars) maxHexChars = effHex
+    const oddsOneIn = Math.max(1, Math.round(1 / prob))
     compiled.push({
       id: pat.id || `pat-${i}`, mode, label, ...(customLabel ? { customLabel } : {}),
       cleanPrefix: cleanP, cleanSuffix: cleanS, length: len,
       freeChars, caseSensitive, alphaCount: alpha, effectiveHexChars: effHex,
-      probability: prob, oddsOneIn: Math.max(1, Math.round(1 / prob)),
+      probability: prob, oddsOneIn,
+      matchingSpaceCount: computeEvmAddressSpaceCount({ probability: prob, oddsOneIn }),
       ...(targetMatches ? { targetMatches } : {}),
     })
   }
@@ -248,9 +256,11 @@ export const compileVanityConfig = (params: {
     }
   }
   const sumProb = Math.min(1, compiled.reduce((acc, c) => acc + c.probability, 0))
+  const combinedExpectedAttempts = Math.max(1, Math.round(1 / sumProb))
   return {
     valid: true, compiledPatterns: compiled, combinedProbability: sumProb,
-    combinedExpectedAttempts: Math.max(1, Math.round(1 / sumProb)),
+    combinedExpectedAttempts,
+    combinedSpaceCount: computeEvmAddressSpaceCount({ probability: sumProb, oddsOneIn: combinedExpectedAttempts }),
     maxHexChars, exceedsWarningThreshold: maxHexChars > WARN_VANITY_HEX_LENGTH || nearImpossibleWarnings.length > 0,
     ...(nearImpossibleWarnings.length > 0 ? { nearImpossibleWarnings } : {}),
     error: null,

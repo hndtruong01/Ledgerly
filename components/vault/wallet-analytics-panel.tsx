@@ -75,7 +75,7 @@ export const WalletAnalyticsPanel = ({
     setResolvedBalances(next)
   }, [allRows])
 
-  const explicitlyTrackedCount = useMemo(() => trackedAddresses.filter((t) => !t.isInternalBatch && !t.isVaultRecovery).length, [trackedAddresses])
+  const explicitlyTrackedCount = useMemo(() => trackedAddresses.filter((t) => t.tracked).length, [trackedAddresses])
 
   const allInputs = useMemo<AnalyzableWalletInput[]>(() => [
     ...wallets.map((w): AnalyzableWalletInput => ({

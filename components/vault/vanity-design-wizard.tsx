@@ -1,9 +1,10 @@
-// components/vault/vanity-design-wizard.tsx — Guided 3-step "Design your wallet" flow composing existing vanity modes, live odds/safeguards, and Analytics Specialness Score comparison
+// components/vault/vanity-design-wizard.tsx — Guided 3-step "Design your wallet" flow composing existing vanity modes, 2^160 space count, live odds/safeguards, and Analytics Specialness Score comparison
 'use client'
 
 import React, { useMemo, useState } from 'react'
 import { AlertTriangle, Award, Ban, BookOpen, CheckCircle2, Compass, Flame, FlipHorizontal, Hash, Play, Plus, Sliders, Sparkles, Square } from 'lucide-react'
 import { Eip8117Address } from '@/components/ui/eip8117-address'
+import { VanityOddsModeToggle, VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
 import { buildLeadingZeroGasContext } from '@/lib/eip8117'
 import { CONFIRM_EXPECTED_SECONDS, formatDurationEta, MAX_ALLOWED_EXPECTED_SECONDS, type VanityPatternInput, type VanitySearchConfigValidation } from '@/lib/vanity'
@@ -95,9 +96,12 @@ export const VanityDesignWizard = ({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
         <div>
           <h2 className="text-sm sm:text-base font-semibold text-slate-100 flex items-center gap-2"><Compass className="w-4 h-4 text-sky-400" /><span>Design Your Wallet — Guided 3-Step Flow</span></h2>
-          <p className="text-xs text-slate-400 mt-0.5">Step 1: Pick a goal preset · Step 2: Check live odds &amp; benchmark ETA with safeguards · Step 3: Compare your match&apos;s Specialness Score against saved wallets.</p>
+          <p className="text-xs text-slate-400 mt-0.5">Step 1: Pick a goal preset · Step 2: Check live odds &amp; 2^160 space count · Step 3: Compare your match&apos;s Specialness Score against saved wallets.</p>
         </div>
-        <span className="px-2.5 py-1 rounded text-[11px] font-mono bg-slate-950 border border-slate-800 text-sky-300">Benchmark: {Math.round(effectiveSpeed).toLocaleString()} addr/s</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <VanityOddsModeToggle />
+          <span className="px-2.5 py-1 rounded text-[11px] font-mono bg-slate-950 border border-slate-800 text-sky-300">Benchmark: {Math.round(effectiveSpeed).toLocaleString()} addr/s</span>
+        </div>
       </div>
 
       <div className="space-y-3">
@@ -121,7 +125,7 @@ export const VanityDesignWizard = ({
                 <span className="text-slate-300 font-medium">Leading zero nibbles (after 0x):</span>
                 {[2, 3, 4, 5, 6].map((n) => (<button key={n} type="button" onClick={() => { setZeroCount(n); applyGoalPattern('leading-zeros', { zeros: n }) }} className={`px-2.5 py-1 rounded font-mono text-xs border cursor-pointer ${zeroCount === n ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>{n} zeros (0x{'0'.repeat(n)}…)</button>))}
               </div>
-              <span className="font-mono text-cyan-300">Rarity: 1 in {(16 ** zeroCount).toLocaleString()}</span>
+              <VanityOddsReadout oddsOneIn={16 ** zeroCount} probability={16 ** -zeroCount} oddsPrefixLabel="Rarity:" />
             </div>
             <p className="text-[11px] text-slate-400">{buildLeadingZeroGasContext(zeroCount)}</p>
           </div>
@@ -181,12 +185,11 @@ export const VanityDesignWizard = ({
       <div className="rounded-lg border border-slate-800 bg-slate-950/90 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">Step 2 · Live Computed Odds &amp; Benchmark Time Estimate</div>
-            <div className="text-xs font-mono text-slate-200">
-              Active Rule: <strong className="text-sky-300">{validation.compiledPatterns.map((c) => c.label).join(' | ') || 'Configure pattern'}</strong>
-              {' · '}Odds: <strong className="text-amber-300">1 in {Math.round(validation.combinedExpectedAttempts).toLocaleString()}</strong>
-              {' · '}Mean ETA: <strong className="text-emerald-300">{formatDurationEta(meanSeconds)}</strong>
-              {' · '}50% Median: <strong className="text-slate-300">{formatDurationEta(medianSeconds)}</strong>
+            <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">Step 2 · Live Computed Odds, 2^160 Address Count &amp; Benchmark Time Estimate</div>
+            <div className="text-xs font-mono text-slate-200 flex flex-wrap items-center gap-1.5">
+              <span>Active Rule: <strong className="text-sky-300">{validation.compiledPatterns.map((c) => c.label).join(' | ') || 'Configure pattern'}</strong> ·</span>
+              <VanityOddsReadout oddsOneIn={Math.round(validation.combinedExpectedAttempts)} probability={validation.combinedProbability} oddsPrefixLabel="Odds:" />
+              <span>· Mean ETA: <strong className="text-emerald-300">{formatDurationEta(meanSeconds)}</strong> · 50% Median: <strong className="text-slate-300">{formatDurationEta(medianSeconds)}</strong></span>
             </div>
           </div>
           <div className="flex items-center gap-2">

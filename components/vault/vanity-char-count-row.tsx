@@ -1,8 +1,9 @@
-// components/vault/vanity-char-count-row.tsx — Editor for Vanity "Character count" mode with immediate 0-9a-f validation, At-least/Exact toggle, multinomial probability, and ETA
+// components/vault/vanity-char-count-row.tsx — Editor for Vanity "Character count" mode with immediate 0-9a-f validation, At-least/Exact toggle, multinomial probability, 2^160 count, and ETA
 'use client'
 
 import { AlertTriangle, Ban, Plus, X } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
+import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import {
   formatDurationEta,
   parseCharCountSpec,
@@ -176,9 +177,7 @@ export const VanityCharCountRow = ({
                     : validation.probability.toExponential(3)}
                 </strong>
               </span>
-              <span>
-                Expected: <strong className="text-amber-300">1 in {validation.oddsOneIn.toLocaleString('en-US')}</strong>
-              </span>
+              <VanityOddsReadout oddsOneIn={validation.oddsOneIn} probability={validation.probability} oddsPrefixLabel="Expected:" />
               <span>
                 Est. time: <strong className="text-emerald-300">{formatDurationEta(meanSeconds)}</strong>
               </span>

@@ -1,8 +1,9 @@
-// components/vault/vanity-word-to-hex.tsx — Word-to-hex helper (2–8 chars) with immediate 0-9a-f validation, leet toggle, odds per mode, and ETA
+// components/vault/vanity-word-to-hex.tsx — Word-to-hex helper (2–8 chars) with immediate 0-9a-f validation, leet toggle, odds + 2^160 count per mode, and ETA
 'use client'
 
 import { useMemo, useState } from 'react'
 import { AlertTriangle, Ban, Play, Plus, Wand2 } from 'lucide-react'
+import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { formatDurationEta, MAX_VANITY_PATTERNS } from '@/lib/vanity'
 import { analyzeWordToHex, type HexPlacementMode } from '@/lib/vanity-presets'
 
@@ -114,17 +115,17 @@ export const VanityWordToHex = ({
                 <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono text-slate-300 bg-slate-950/70 p-1.5 rounded border border-slate-800/80">
                   <div>
                     <span className="text-slate-500 block">Prefix</span>
-                    <span>1:{cand.prefixOdds.toLocaleString()}</span>
+                    <VanityOddsReadout oddsOneIn={cand.prefixOdds} compact />
                     <span className="block text-sky-300">{formatDurationEta(cand.prefixOdds / Math.max(1, effectiveSpeed))}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Suffix</span>
-                    <span>1:{cand.suffixOdds.toLocaleString()}</span>
+                    <VanityOddsReadout oddsOneIn={cand.suffixOdds} compact />
                     <span className="block text-sky-300">{formatDurationEta(cand.suffixOdds / Math.max(1, effectiveSpeed))}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block">Contains</span>
-                    <span>1:{cand.containsOdds.toLocaleString()}</span>
+                    <VanityOddsReadout oddsOneIn={cand.containsOdds} compact />
                     <span className="block text-emerald-300">{formatDurationEta(cand.containsOdds / Math.max(1, effectiveSpeed))}</span>
                   </div>
                 </div>

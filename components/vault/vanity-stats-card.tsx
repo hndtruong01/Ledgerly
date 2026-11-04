@@ -1,7 +1,8 @@
-// components/vault/vanity-stats-card.tsx — Readout card for Vanity probability bar, speed, matches, and ETA
+// components/vault/vanity-stats-card.tsx — Readout card for Vanity probability bar, 2^160 address count, speed, matches, and ETA
 'use client'
 
 import React from 'react'
+import { VanityOddsModeToggle, VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { formatDurationEta } from '@/lib/vanity'
 
 export interface VanityStatsCardProps {
@@ -43,8 +44,15 @@ export const VanityStatsCard = ({
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono">
-        <span>Cumulative Probability: {probText} (1 in {expectedAttempts.toLocaleString()}) · Expected: {expectedMatches.toFixed(3)}</span>
-        <span>Mean: {formatDurationEta(meanSeconds)} · Median: {formatDurationEta(medianSeconds)}</span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span>Cumulative Probability: {probText} (</span>
+          <VanityOddsReadout oddsOneIn={expectedAttempts} />
+          <span>) · Expected: {expectedMatches.toFixed(3)}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <VanityOddsModeToggle compact />
+          <span>Mean: {formatDurationEta(meanSeconds)} · Median: {formatDurationEta(medianSeconds)}</span>
+        </div>
       </div>
       <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
         <div className="h-full bg-sky-400 transition-all duration-150" style={{ width: `${probBarPct}%` }} />

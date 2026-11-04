@@ -1,8 +1,9 @@
-// components/vault/vanity-multi-and-row.tsx — Substring chips, immediate hex validation & odds for multi-substring AND mode
+// components/vault/vanity-multi-and-row.tsx — Substring chips, immediate hex validation, 2^160 space count & odds for multi-substring AND mode
 'use client'
 
 import { useMemo, useState } from 'react'
 import { Ban, Plus, X } from 'lucide-react'
+import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { validateStrictHexInput } from '@/lib/vanity-hex-words'
 import {
   parseMultiSubstrings,
@@ -113,9 +114,7 @@ export const VanityMultiAndRow = ({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400">
         <div>
           {validation.valid ? (
-            <span>
-              All required simultaneously: <strong className="text-emerald-300">1 in {validation.oddsOneIn.toLocaleString()}</strong>
-            </span>
+            <VanityOddsReadout oddsOneIn={validation.oddsOneIn} probability={validation.probability} oddsPrefixLabel="All required simultaneously:" />
           ) : (
             <span className="text-amber-400">{validation.error ?? 'Add at least 2 substrings'}</span>
           )}

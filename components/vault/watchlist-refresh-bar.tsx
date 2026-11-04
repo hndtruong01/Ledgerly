@@ -1,21 +1,14 @@
-// components/vault/watchlist-refresh-bar.tsx — Dedicated toolbar strip for Check selected, Refresh watchlist (max 500, 20/batch, 2m cooldown), Refresh all (paged), and batch slice tracking
+// components/vault/watchlist-refresh-bar.tsx — Dedicated toolbar strip for Check selected (managed batches of 20), Refresh watchlist, Refresh all (paged), and batch slice tracking
 'use client'
 
 import { useState } from 'react'
 import { BookmarkCheck, BookmarkMinus, Clock, Layers, RefreshCw, XCircle } from 'lucide-react'
+import { MANAGED_CHECK_BATCH_SIZE, type ManagedCheckProgress } from '@/lib/addresses/paged-check-runner'
 
 export const MAX_WATCHLIST_WALLETS = 500
-export const WATCHLIST_BATCH_SIZE = 20
+export const WATCHLIST_BATCH_SIZE = MANAGED_CHECK_BATCH_SIZE
 
-export interface WatchlistRefreshSummary {
-  total: number
-  completed: number
-  funded: number
-  zero: number
-  errors: number
-  cancelled?: boolean
-  waitingCooldownSec?: number
-}
+export type WatchlistRefreshSummary = ManagedCheckProgress
 
 export interface WatchlistRefreshBarProps {
   viewMode: 'all' | 'watchlist'
@@ -69,6 +62,7 @@ export const WatchlistRefreshBar = ({
   const safeCursor = trackedCount > 0 ? watchlistCursor % trackedCount : 0
   const nextSliceEnd = Math.min(trackedCount, safeCursor + WATCHLIST_BATCH_SIZE)
   const activeCooldown = summary?.waitingCooldownSec && summary.waitingCooldownSec > 0 ? summary.waitingCooldownSec : cooldownSec
+  const isAnyRunning = isRefreshingWatchlist || isRefreshingBatch
 
   return (
     <div className="px-4 sm:px-5 py-3 border-b border-slate-800 bg-slate-950/70 space-y-2.5">
@@ -92,12 +86,11 @@ export const WatchlistRefreshBar = ({
 
           {hourlyQuotaLeft !== undefined && (
             <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-              Hourly quota: <strong className={hourlyQuotaLeft > 0 ? 'text-sky-300' : 'text-rose-400'}>{hourlyQuotaLeft}/60</strong>
+              Hourly quota: <strong className={hourlyQuotaLeft > 0 ? 'text-sky-300' : 'text-rose-400'}>{hourlyQuotaLeft}/60 remaining</strong>
             </span>
           )}
         </div>
 
-        {/* Dedicated toolbar strip for Check selected, Refresh watchlist (20/click), and Refresh all (paged) */}
         <div className="flex flex-wrap items-center gap-2">
           {activeCooldown > 0 && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono text-amber-300 bg-amber-950/40 border border-amber-800/60 rounded tabular-nums">
@@ -109,27 +102,29 @@ export const WatchlistRefreshBar = ({
           {onCheckSelected && (
             <button
               type="button"
-              disabled={selectedCount === 0 || isRefreshingBatch || isRefreshingWatchlist || cooldownSec > 0}
+              disabled={selectedCount === 0 || isAnyRunning || cooldownSec > 0}
               onClick={onCheckSelected}
-              title="Check native balance (and tokens for EVM if Include tokens is enabled) for ticked rows (max 20 per click)"
+              title={`Check selected wallets in managed sequential batches of ${maxRefreshBatch} through the hardened RPC queue (2 concurrent, 60s cache, hourly quota respected)`}
               className="wallets-btn-press inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingBatch ? 'animate-spin' : ''}`} />
               <span>
                 {isRefreshingBatch
-                  ? 'Checking selected...'
+                  ? `Checked ${summary?.completed ?? 0}/${summary?.total ?? selectedCount}...`
                   : cooldownSec > 0
                     ? `Check selected (${formatCooldown(cooldownSec)})`
-                    : `Check selected (${Math.min(selectedCount, maxRefreshBatch)}/${maxRefreshBatch})`}
+                    : selectedCount > maxRefreshBatch
+                      ? `Check selected (${selectedCount} · ${maxRefreshBatch}/batch)`
+                      : `Check selected (${selectedCount})`}
               </span>
             </button>
           )}
 
           <button
             type="button"
-            disabled={trackedCount === 0 || isRefreshingWatchlist || isRefreshingBatch || cooldownSec > 0}
+            disabled={trackedCount === 0 || isAnyRunning || cooldownSec > 0}
             onClick={onRefreshWatchlist}
-            title="Refresh next batch of up to 20 tracked wallets through the hardened queue (advances page across clicks, min 2m cooldown)"
+            title="Refresh next batch of up to 20 tracked wallets through the hardened queue"
             className="wallets-btn-press inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded-md cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingWatchlist ? 'animate-spin' : ''}`} />
@@ -144,12 +139,12 @@ export const WatchlistRefreshBar = ({
             </span>
           </button>
 
-          {onRefreshWatchlistPagedAll && trackedCount > WATCHLIST_BATCH_SIZE && !isRefreshingWatchlist && (
+          {onRefreshWatchlistPagedAll && trackedCount > WATCHLIST_BATCH_SIZE && !isAnyRunning && (
             <button
               type="button"
-              disabled={isRefreshingBatch || cooldownSec > 0}
+              disabled={isAnyRunning || cooldownSec > 0}
               onClick={onRefreshWatchlistPagedAll}
-              title="Run sequential batches of 20 across all tracked wallets with 2-minute cooldown between batches and 60s cache reuse"
+              title="Run sequential batches of 20 across all tracked wallets with hardened queue and 60s cache reuse"
               className="wallets-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 disabled:opacity-40 rounded-md cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
@@ -157,7 +152,7 @@ export const WatchlistRefreshBar = ({
             </button>
           )}
 
-          {isRefreshingWatchlist && (
+          {isAnyRunning && (
             <button
               type="button" onClick={onCancelWatchlist}
               className="wallets-btn-press inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-300 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/70 rounded-md cursor-pointer"
@@ -200,8 +195,10 @@ export const WatchlistRefreshBar = ({
         <div className="space-y-1.5 pt-1">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <span className="text-slate-300 tabular-nums">
-              Checked {summary.completed}/{summary.total} ({progressPct}%)
+              Checked {summary.completed}/{summary.total} ({progressPct}%) · Batch {summary.currentBatch}/{summary.totalBatches}
+              {' · '}Quota left: {summary.hourlyQuotaLeft}/{summary.hourlyQuotaCap}
               {summary.waitingCooldownSec && summary.waitingCooldownSec > 0 ? ` · Next batch in ${formatCooldown(summary.waitingCooldownSec)}` : ''}
+              {summary.quotaStopped ? ' · Paused (Hourly quota reached)' : ''}
               {summary.cancelled ? ' · Cancelled' : ''}
             </span>
             <div className="flex flex-wrap items-center gap-2 tabular-nums">

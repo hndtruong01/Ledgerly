@@ -72,14 +72,23 @@ const numBalUnchecked = getProfileNumericBalance(p1)
 if (numBalUnchecked !== -1) {
   throw new Error(`Expected -1 for unchecked balance, got ${numBalUnchecked}`)
 }
-const pFunded = {
-  ...p1,
+const pFunded = buildWalletAddressProfile({
+  id: 'w-1-funded',
+  label: 'Whale Alpha Funded',
+  address: '0x00007777abccba1234deadbeefcafe133711112222',
+  chain: 'ethereum',
+  chainFamily: 'evm',
+  source: 'vault',
   balance: {
     eth: { raw: '1500000000000000000', formatted: '1.5' },
-    status: 'ok' as const,
+    usdt: { raw: '0', formatted: '0.0000' },
+    usdc: { raw: '0', formatted: '0.0000' },
+    status: 'ok',
     checkedAt: new Date().toISOString(),
+    endpoint: 'https://eth.llamarpc.com',
+    blockNumber: 1,
   },
-}
+})
 const numBalFunded = getProfileNumericBalance(pFunded)
 if (numBalFunded !== 1.5) {
   throw new Error(`Expected 1.5 for funded balance, got ${numBalFunded}`)

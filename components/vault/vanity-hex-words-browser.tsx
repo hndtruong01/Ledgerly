@@ -1,8 +1,9 @@
-// components/vault/vanity-hex-words-browser.tsx — Browsable & searchable reference of all 102 valid English hex words (a-f, length 3-8) with odds and benchmark ETA
+// components/vault/vanity-hex-words-browser.tsx — Browsable & searchable reference of all 102 valid English hex words (a-f, length 3-8) with odds, 2^160 count, and benchmark ETA
 'use client'
 
 import { useMemo, useState } from 'react'
 import { BookOpen, Play, Plus, Search } from 'lucide-react'
+import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { buildHexWordReferenceList, VALID_HEX_DICTIONARY_WORDS } from '@/lib/vanity-hex-words'
 import type { HexPlacementMode } from '@/lib/vanity-presets'
 import { MAX_VANITY_PATTERNS } from '@/lib/vanity-rules'
@@ -118,8 +119,8 @@ export const VanityHexWordsBrowser = ({
               </span>
               <span className="text-[10px] text-slate-500">{item.length}c</span>
             </div>
-            <div className="text-[10px] text-slate-400 leading-tight">
-              <div>1 in {item.oddsOneIn.toLocaleString()}</div>
+            <div className="text-[10px] text-slate-400 leading-tight space-y-0.5">
+              <div><VanityOddsReadout oddsOneIn={item.oddsOneIn} compact /></div>
               <div className="text-sky-300">ETA: {item.etaFormatted}</div>
             </div>
             <div className="flex items-center justify-end gap-1 pt-1 border-t border-slate-800/70">

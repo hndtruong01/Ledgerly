@@ -1,13 +1,23 @@
-// lib/vanity-rules.ts — Per-pattern vanity modes (including fixed-positions & multi-substring AND), odds, and formatting helpers
-import type { FixedPositionMap } from '@/lib/vanity-fixed-positions'
+// lib/vanity-rules.ts — Per-pattern vanity modes (including fixed-positions & multi-substring AND), 2^160 space counts, odds, and formatting helpers
+import type { VanityAddressSpaceInfo, VanityOddsDisplayMode } from '@/lib/vanity-address-space'
+import { computeEvmAddressSpaceCount } from '@/lib/vanity-address-space'
 import type {
   VanityCharCountComparator,
   VanityCharCountTarget,
 } from '@/lib/vanity-char-count'
+import type { FixedPositionMap } from '@/lib/vanity-fixed-positions'
 import type { VanityPalindromeLengthMode } from '@/lib/vanity-palindrome'
 
 export { compileVanityConfig } from '@/lib/vanity-compile'
-export type { VanityCharCountComparator, VanityCharCountTarget, VanityPalindromeLengthMode, FixedPositionMap }
+export { computeEvmAddressSpaceCount }
+export type {
+  FixedPositionMap,
+  VanityAddressSpaceInfo,
+  VanityCharCountComparator,
+  VanityCharCountTarget,
+  VanityOddsDisplayMode,
+  VanityPalindromeLengthMode,
+}
 
 export const WARN_VANITY_HEX_LENGTH = 8
 export const WARN_EXPECTED_SECONDS = 36_000
@@ -71,6 +81,7 @@ export interface CompiledVanityPattern {
   effectiveHexChars: number
   probability: number
   oddsOneIn: number
+  matchingSpaceCount?: VanityAddressSpaceInfo
   targetMatches?: number
   charCounts?: VanityCharCountTarget[]
   charCountComparator?: VanityCharCountComparator
@@ -97,6 +108,7 @@ export interface VanitySearchConfigValidation {
   compiledPatterns: CompiledVanityPattern[]
   combinedProbability: number
   combinedExpectedAttempts: number
+  combinedSpaceCount?: VanityAddressSpaceInfo
   maxHexChars: number
   exceedsWarningThreshold: boolean
   nearImpossibleWarnings?: string[]

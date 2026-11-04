@@ -1,16 +1,17 @@
-// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: always-visible search, mobile-safe Filters popover, primary Add dropdown, and secondary overflow menu
+// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: search, Filters popover, Add/Actions menus, Select all (N matching current filters) checkbox/link, and Check selected bulk action
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CheckSquare, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Eye, FileSpreadsheet, KeyRound, Layers, MoreHorizontal, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react'
+import { CheckSquare, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Eye, FileSpreadsheet, KeyRound, Layers, MoreHorizontal, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sparkles, Trash2, XCircle } from 'lucide-react'
 import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { CopyLinkButton } from '@/components/ui/url-state-bar'
 import type { BalanceFilterStatus, BalanceSortField, SecretStateFilter, WalletTypeFilter } from '@/components/vault/wallet-balance-types'
+import type { ManagedCheckProgress } from '@/lib/addresses/paged-check-runner'
 
 export interface ChainFilterOption { id: string; label: string }
 
 interface VaultListToolbarProps {
-  visibleCount: number; totalCount: number; selectedCount: number
+  visibleCount: number; totalCount: number; selectedCount: number; allMatchingSelected?: boolean
   includeTokens: boolean; onToggleIncludeTokens: (checked: boolean) => void
   searchQuery: string; onSearchChange: (q: string) => void
   chainFilter: string; chainOptions: ChainFilterOption[]; onChainFilterChange: (chainId: string) => void
@@ -21,18 +22,21 @@ interface VaultListToolbarProps {
   sortBy: BalanceSortField; onSortChange: (s: BalanceSortField) => void
   shareUrl?: string; isCheckingPageTypes?: boolean; onCheckPageTypes?: () => void
   onSelectAllMatching: () => void; onSelectBatch: () => void; onClearSelection: () => void
-  onCheckSelected?: () => void; onExportScope?: () => void
+  onCheckSelected?: () => void; onCancelCheckSelected?: () => void
+  isCheckingSelected?: boolean; checkSelectedProgress?: ManagedCheckProgress | null; hourlyQuotaLeft?: number
+  onExportScope?: () => void
   onOpenDeleteSelected: () => void; onOpenAddAddress: () => void
   onOpenImportKey: () => void; onOpenImportWif: () => void; onOpenUploadSecrets?: () => void
   onOpenGenerateNew?: () => void; onOpenImportSeed?: () => void; onOpenBulkImport?: () => void
 }
 
 export const VaultListToolbar = ({
-  visibleCount, totalCount, selectedCount, includeTokens, onToggleIncludeTokens, searchQuery, onSearchChange,
+  visibleCount, totalCount, selectedCount, allMatchingSelected = false, includeTokens, onToggleIncludeTokens, searchQuery, onSearchChange,
   chainFilter, chainOptions, onChainFilterChange, typeFilter, onTypeFilterChange,
   secretStateFilter, onSecretStateFilterChange, batchFilter, batchTags, onBatchFilterChange,
   statusFilter, onStatusFilterChange, sortBy, onSortChange, shareUrl, isCheckingPageTypes = false, onCheckPageTypes,
-  onSelectAllMatching, onSelectBatch, onClearSelection, onCheckSelected, onExportScope, onOpenDeleteSelected,
+  onSelectAllMatching, onSelectBatch, onClearSelection, onCheckSelected, onCancelCheckSelected,
+  isCheckingSelected = false, checkSelectedProgress = null, hourlyQuotaLeft, onExportScope, onOpenDeleteSelected,
   onOpenAddAddress, onOpenImportKey, onOpenImportWif, onOpenUploadSecrets,
   onOpenGenerateNew, onOpenImportSeed, onOpenBulkImport,
 }: VaultListToolbarProps): React.ReactElement => {
@@ -198,6 +202,8 @@ export const VaultListToolbar = ({
                       <span>Include tokens (EVM Multicall3)</span>
                     </label>
                   )}
+                  <button type="button" disabled={visibleCount === 0} onClick={() => { setOpenMenu(null); onSelectAllMatching() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><CheckSquare className="w-3.5 h-3.5 text-sky-400" /><span>Select all ({visibleCount} matching current filters)</span></button>
+                  {onCheckSelected && <button type="button" disabled={selectedCount === 0 || isCheckingSelected} onClick={() => { setOpenMenu(null); onCheckSelected() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-sky-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingSelected ? 'animate-spin' : ''}`} /><span>Check selected ({selectedCount} · batches of 20)</span></button>}
                   <button type="button" disabled={!targetBatchLabel && visibleCount === 0} onClick={() => { setOpenMenu(null); onSelectBatch() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Layers className="w-3.5 h-3.5 text-sky-400" /><span>Select group{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span></button>
                   {onExportScope && <button type="button" disabled={visibleCount === 0} onClick={() => { setOpenMenu(null); onExportScope() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" /><span>Export {selectedCount > 0 ? `selected (${selectedCount})` : batchFilter !== 'all' ? `group (${batchFilter})` : 'all'}</span></button>}
                   {onCheckPageTypes && <button type="button" disabled={isCheckingPageTypes || visibleCount === 0} onClick={() => { setOpenMenu(null); onCheckPageTypes() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingPageTypes ? 'animate-spin' : ''}`} /><span>{isCheckingPageTypes ? 'Checking types…' : 'Check page types (max 50)'}</span></button>}
@@ -216,11 +222,42 @@ export const VaultListToolbar = ({
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-md border border-slate-800 bg-slate-950/80 text-xs">
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 text-slate-300 font-mono tabular-nums"><CheckSquare className="w-3.5 h-3.5 text-sky-400" /><span>{selectedCount} selected</span></span>
-            <button type="button" onClick={onSelectAllMatching} className="text-sky-400 hover:text-sky-300 underline underline-offset-2 font-medium cursor-pointer">Select all {visibleCount} matching filters</button>
+            <label className="inline-flex items-center gap-1.5 text-sky-400 hover:text-sky-300 font-medium cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={allMatchingSelected}
+                onChange={() => (allMatchingSelected ? onClearSelection() : onSelectAllMatching())}
+                aria-label={`Select all (${visibleCount} matching current filters)`}
+                className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer"
+              />
+              <button type="button" onClick={() => (allMatchingSelected ? onClearSelection() : onSelectAllMatching())} className="underline underline-offset-2 cursor-pointer">
+                Select all ({visibleCount} matching current filters)
+              </button>
+            </label>
             {selectedCount > 0 && <button type="button" onClick={onClearSelection} className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer">Clear selection</button>}
+            {hourlyQuotaLeft !== undefined && (
+              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                Quota remaining: <strong className={hourlyQuotaLeft > 0 ? 'text-sky-300' : 'text-rose-400'}>{hourlyQuotaLeft}/60</strong>
+              </span>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {onCheckSelected && <button type="button" disabled={selectedCount === 0} onClick={onCheckSelected} className="px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 font-medium cursor-pointer">Check selected ({selectedCount})</button>}
+            {isCheckingSelected && checkSelectedProgress && (
+              <span className="px-2 py-0.5 rounded bg-slate-900 border border-sky-500/40 font-mono text-[11px] text-sky-200 tabular-nums">
+                Checked {checkSelectedProgress.completed}/{checkSelectedProgress.total} (Batch {checkSelectedProgress.currentBatch}/{checkSelectedProgress.totalBatches})
+              </span>
+            )}
+            {onCheckSelected && (
+              <button type="button" disabled={selectedCount === 0 || isCheckingSelected} onClick={onCheckSelected} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 font-medium cursor-pointer">
+                <RefreshCw className={`w-3 h-3 ${isCheckingSelected ? 'animate-spin' : ''}`} />
+                <span>{isCheckingSelected && checkSelectedProgress ? `Checked ${checkSelectedProgress.completed}/${checkSelectedProgress.total}` : `Check selected (${selectedCount})`}</span>
+              </button>
+            )}
+            {isCheckingSelected && onCancelCheckSelected && (
+              <button type="button" onClick={onCancelCheckSelected} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-950/80 border border-rose-500/50 text-rose-200 hover:bg-rose-900/70 font-medium cursor-pointer">
+                <XCircle className="w-3 h-3" /><span>Cancel</span>
+              </button>
+            )}
             {onExportScope && <button type="button" onClick={onExportScope} className="px-2.5 py-1 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-900/70 font-medium cursor-pointer">Export ({selectedCount > 0 ? selectedCount : visibleCount})</button>}
             <button type="button" disabled={selectedCount === 0} onClick={onOpenDeleteSelected} className="px-2.5 py-1 rounded bg-rose-950/80 border border-rose-500/40 text-rose-200 hover:bg-rose-900/70 disabled:opacity-40 font-medium cursor-pointer">Delete ({selectedCount})</button>
           </div>

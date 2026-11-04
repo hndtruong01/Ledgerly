@@ -1,12 +1,10 @@
-// components/vault/vanity-fixed-positions-picker.tsx — Visual 40-slot position picker (16x40 style) with exact (1/16)^k odds & safeguards
+// components/vault/vanity-fixed-positions-picker.tsx — Visual 40-slot position picker (16x40 style) with exact (1/16)^k odds, 2^160 address count, & safeguards
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertCircle, Ban, Check, X } from 'lucide-react'
+import { AlertCircle, Ban, X } from 'lucide-react'
+import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import {
-  checkFixedPositionsMatch,
-  parseFixedPositionsSpec,
-  serializeFixedPositionsSpec,
   validateFixedPositions,
   type FixedPositionMap,
 } from '@/lib/vanity-fixed-positions'
@@ -87,7 +85,6 @@ export const VanityFixedPositionsPicker = ({
         </div>
       </div>
 
-      {/* Visual 40-slot grid: 4 rows of 10 positions (0..39) */}
       <div className="grid grid-cols-10 gap-1 font-mono text-[11px]">
         {Array.from({ length: 40 }, (_, idx) => {
           const char = positions[idx]
@@ -114,7 +111,6 @@ export const VanityFixedPositionsPicker = ({
         })}
       </div>
 
-      {/* Selected slot editor */}
       {selectedSlot !== null && (
         <div className="flex items-center gap-2 p-1.5 rounded bg-slate-950 border border-sky-600/40">
           <span className="text-[11px] text-sky-300">Set pos {selectedSlot}:</span>
@@ -160,13 +156,16 @@ export const VanityFixedPositionsPicker = ({
         </div>
       )}
 
-      {/* Statistics and odds */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-400 pt-1 border-t border-slate-800/80">
         <div>
-          <span>Odds: </span>
-          <strong className="text-sky-300">
-            {validation.valid ? `1 in ${validation.oddsOneIn.toLocaleString()} (1/16)^${validation.count}` : 'None'}
-          </strong>
+          {validation.valid ? (
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span>(1/16)^{validation.count}:</span>
+              <VanityOddsReadout oddsOneIn={validation.oddsOneIn} probability={validation.probability} oddsPrefixLabel="Odds:" />
+            </span>
+          ) : (
+            <span>Odds: <strong className="text-sky-300">None</strong></span>
+          )}
         </div>
         <div>
           <span>Est. Time: </span>
