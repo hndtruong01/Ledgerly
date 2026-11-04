@@ -73,7 +73,7 @@ export const AddWatchAddressDialog = ({
       await addWatchAddress({
         address: singleValidation.normalizedAddress, label: savedLabel, chain, chainFamily: singleValidation.chainFamily,
         ...(singleValidation.addressType ? { addressType: singleValidation.addressType } : {}),
-        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), batchTag: tag, track: canTrack,
+        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), batchTag: tag, track: canTrack, isInternalBatch: false,
       })
       setSingleAddress(''); setSingleLabel(''); setStatusMsg('Watch-only address saved and synced to /api/addresses.')
       onSavedToast?.(`Saved watch address ${savedLabel} (${chain.toUpperCase()})`)
@@ -96,6 +96,7 @@ export const AddWatchAddressDialog = ({
         ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
         batchTag: row.tag,
         track: trackOnSave,
+        isInternalBatch: false,
       }))
       const result = await addWatchAddressesBulk(bulkInputs, { enforceCap: trackOnSave, maxCap: MAX_WATCHLIST_WALLETS })
       const msg = result.warningMessage

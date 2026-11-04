@@ -89,7 +89,7 @@ export const RecoveryResultCard = ({
       const batchId = address.slice(2, 8).toLowerCase() || 'rec01'
       const prefixed = applySourcePrefixToLabel(walletLabel, activePrefix, 'Recovered').replace(/[-_\s]+$/, '') || 'Recovered'
       const canonicalLabel = formatCanonicalWalletLabel(prefixed, batchId, matchedIndex + 1)
-      await addWallet({ label: canonicalLabel, labelPrefix: prefixed, batchId, index: matchedIndex + 1, batchTag: prefixed, chain: 'ethereum', address, derivationPath: matchedPath, type: 'seed', seedPhrase: phrase })
+      await addWallet({ label: canonicalLabel, labelPrefix: prefixed, batchId, index: matchedIndex + 1, batchTag: prefixed, chain: 'ethereum', address, derivationPath: matchedPath, type: 'seed', seedPhrase: phrase, isVaultRecovery: true })
       setSavedSuccess(true)
     } catch (err: unknown) { setSaveError(err instanceof Error ? err.message : 'Failed to save recovered wallet') }
     finally { setIsSaving(false) }

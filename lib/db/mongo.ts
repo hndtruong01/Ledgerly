@@ -9,6 +9,7 @@ export interface WalletAddressDocument {
   type?: 'watch' | 'seed' | 'key'; tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
+  isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
 export interface RateLimitDocument {

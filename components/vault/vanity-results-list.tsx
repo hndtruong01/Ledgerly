@@ -144,9 +144,9 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
         let shouldTrack = false
         if (addToWatchlist && slotsLeft > 0) {
           slotsLeft -= 1; trackedAdded += 1; shouldTrack = true
-          toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id })
+          toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id, isInternalBatch: true })
         }
-        bulkItems.push({ id: created.id, label: created.label, chain, family: 'evm', address: item.address, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), tracked: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1' })
+        bulkItems.push({ id: created.id, label: created.label, chain, family: 'evm', address: item.address, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), tracked: shouldTrack, isInternalBatch: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1' })
       }
       await saveWalletsChunkedBulk(bulkItems, setBulkProgress)
       setStatusNote(addToWatchlist ? `Saved ${picked.length} & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s)`)

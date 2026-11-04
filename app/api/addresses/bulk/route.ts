@@ -79,6 +79,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         ...(d.note ? { note: d.note.trim() } : {}),
         ...(d.contractType ? { contractType: d.contractType } : {}),
         ...(d.seenIn?.length ? { seenIn: d.seenIn } : {}),
+        ...(d.isInternalBatch !== undefined ? { isInternalBatch: d.isInternalBatch } : {}),
+        ...(d.isVaultRecovery !== undefined ? { isVaultRecovery: d.isVaultRecovery } : {}),
       }
 
       bulkOps.push({

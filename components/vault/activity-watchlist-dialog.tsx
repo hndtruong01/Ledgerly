@@ -47,7 +47,7 @@ export const ActivityWatchlistDialog = ({
     try {
       const cleanPrefix = labelPrefix.trim() || 'Activity', cleanBatch = batchTag.trim() || 'Activity'
       const bulkInputs: WatchlistBulkItemInput[] = groupedAddresses.map((item, idx) => ({
-        label: `${cleanPrefix}-${idx + 1}-${item.address.slice(0, 6)}`, chain, address: item.address, batchTag: cleanBatch, track: true, seenIn: item.seenIn, note: noteInput.trim() || `Seen in ${item.seenIn.length} tx(s) on ${chain}`,
+        label: `${cleanPrefix}-${idx + 1}-${item.address.slice(0, 6)}`, chain, address: item.address, batchTag: cleanBatch, track: true, isInternalBatch: false, seenIn: item.seenIn, note: noteInput.trim() || `Seen in ${item.seenIn.length} tx(s) on ${chain}`,
       }))
       const result = await addWatchAddressesBulk(bulkInputs, { chunkSize: WATCHLIST_BULK_CHUNK_SIZE, enforceCap: true, maxCap: MAX_WATCHLIST_WALLETS, onProgress: setBulkProgress })
       const summary = result.warningMessage ? `Added ${result.allowedCount} address(es) to Watchlist (${result.warningMessage})` : `Added ${result.allowedCount} address(es) to Watchlist`

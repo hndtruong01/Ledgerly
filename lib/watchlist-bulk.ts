@@ -1,32 +1,9 @@
 // lib/watchlist-bulk.ts — Upfront 500-item Watchlist cap validation, O(N) single-pass chunk state merger, and 500-item chunked bulk sync
-import {
-  saveWalletsChunkedBulk,
-  WATCHLIST_BULK_CHUNK_SIZE,
-  type BulkSaveProgress,
-  type BulkWalletSaveItem,
-} from '@/lib/bulk-sync-client'
-import {
-  getAllEvmChainSlugs,
-  getFamilyAddressKey,
-  mergeBalancesMaps,
-  mergeChainsList,
-  mergeNotes,
-  mergeTags,
-} from '@/lib/wallet-family-migration'
+import { saveWalletsChunkedBulk, WATCHLIST_BULK_CHUNK_SIZE, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
+import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
 import { sanitizeWalletTags } from '@/lib/wallet-naming'
-import {
-  createWalletEntityId,
-  inferBitcoinAddressType,
-  inferChainFamily,
-  mergeSeenInList,
-  migrateWalletChainSlug,
-} from '@/lib/wallet-store-helpers'
-import type {
-  ChainFamily,
-  TrackedAddress,
-  WatchlistBulkItemInput,
-  WatchlistBulkSaveResult,
-} from '@/types/wallet'
+import { createWalletEntityId, inferBitcoinAddressType, inferChainFamily, mergeSeenInList, migrateWalletChainSlug } from '@/lib/wallet-store-helpers'
+import type { ChainFamily, TrackedAddress, WatchlistBulkItemInput, WatchlistBulkSaveResult } from '@/types/wallet'
 
 export { WATCHLIST_BULK_CHUNK_SIZE }
 export const MAX_WATCHLIST_WALLETS = 500
@@ -131,6 +108,8 @@ export const applyWatchlistChunkToState = (
         ...(mergedTags.length ? { tags: mergedTags } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
         ...(mergedSeenIn.length ? { seenIn: mergedSeenIn } : {}),
+        ...(input.isInternalBatch !== undefined ? { isInternalBatch: input.isInternalBatch } : {}),
+        ...(input.isVaultRecovery !== undefined ? { isVaultRecovery: input.isVaultRecovery } : {}),
       }
       if (found.index >= 0) updatedList[found.index] = updatedT
       else {
@@ -144,6 +123,8 @@ export const applyWatchlistChunkToState = (
         ...(updatedT.runId ? { runId: updatedT.runId } : {}), tracked: updatedT.tracked, trackedAt: updatedT.trackedAt ?? null,
         type: 'watch', ...(updatedT.tags?.length ? { tags: updatedT.tags } : {}), ...(updatedT.note ? { note: updatedT.note } : {}),
         ...(updatedT.contractType ? { contractType: updatedT.contractType } : {}), ...(updatedT.seenIn?.length ? { seenIn: updatedT.seenIn } : {}),
+        ...(updatedT.isInternalBatch !== undefined ? { isInternalBatch: updatedT.isInternalBatch } : {}),
+        ...(updatedT.isVaultRecovery !== undefined ? { isVaultRecovery: updatedT.isVaultRecovery } : {}),
       })
       continue
     }
@@ -155,7 +136,10 @@ export const applyWatchlistChunkToState = (
       chain: cleanChain, chains: initialChains, chainFamily, ...(addressType ? { addressType } : {}),
       address: cleanAddr, type: 'watch', derivationPath: watchPath,
       ...(input.runId ? { runId: input.runId } : {}), ...(input.sourceWalletId ? { sourceWalletId: input.sourceWalletId } : {}),
-      tracked: track, ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}), createdAt: nowIso, updatedAt: nowIso,
+      tracked: track, ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}),
+      isInternalBatch: input.isInternalBatch !== undefined ? input.isInternalBatch : !resolvedTrackedAt,
+      isVaultRecovery: Boolean(input.isVaultRecovery),
+      createdAt: nowIso, updatedAt: nowIso,
       ...(cleanTags.length ? { tags: cleanTags } : {}), ...(input.note ? { note: input.note } : {}),
       ...(input.contractType ? { contractType: input.contractType } : {}),
       ...(input.seenIn?.length ? { seenIn: mergeSeenInList([], input.seenIn) } : {}),
@@ -169,6 +153,8 @@ export const applyWatchlistChunkToState = (
       ...(nextT.runId ? { runId: nextT.runId } : {}), tracked: nextT.tracked, trackedAt: nextT.trackedAt ?? null,
       type: 'watch', ...(nextT.tags?.length ? { tags: nextT.tags } : {}), ...(nextT.note ? { note: nextT.note } : {}),
       ...(nextT.contractType ? { contractType: nextT.contractType } : {}), ...(nextT.seenIn?.length ? { seenIn: nextT.seenIn } : {}),
+      ...(nextT.isInternalBatch !== undefined ? { isInternalBatch: nextT.isInternalBatch } : {}),
+      ...(nextT.isVaultRecovery !== undefined ? { isVaultRecovery: nextT.isVaultRecovery } : {}),
     })
   }
   return { nextTrackedAddresses: [...prependedNew, ...updatedList], upsertedRecords, bulkSaveItems }

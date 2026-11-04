@@ -97,6 +97,8 @@ export const createAddressSchema = z
     seenIn: z.array(seenInEntrySchema).max(MAX_SEEN_IN_ENTRIES).optional(),
     balance: balanceSnapshotSchema.nullable().optional(),
     balances: z.record(z.string(), balanceSnapshotSchema).optional(),
+    isInternalBatch: z.boolean().optional(),
+    isVaultRecovery: z.boolean().optional(),
   })
   .strict()
 
@@ -113,6 +115,8 @@ export const updateAddressSchema = z
     type: z.enum(['watch', 'seed', 'key']).optional(),
     tracked: z.boolean().optional(),
     trackedAt: z.string().max(64).nullable().optional(),
+    isInternalBatch: z.boolean().optional(),
+    isVaultRecovery: z.boolean().optional(),
     tags: z.array(z.string().max(40)).max(20).optional(),
     replaceTags: z.boolean().optional(),
     note: z.string().max(500).optional(),

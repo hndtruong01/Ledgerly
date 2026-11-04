@@ -131,6 +131,7 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address, chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
       ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}), ...(tags.length > 0 ? { tags } : {}), ...(notes ? { notes } : {}),
       derivationPath: path, walletType, secretState, hasSecret: w.hasSecret, isSeedWallet: walletType === 'seed' && w.hasSecret, isTracked: Boolean(match?.tracked), trackedAt: match?.trackedAt ?? null,
+      isInternalBatch: Boolean(match?.isInternalBatch ?? w.isInternalBatch), isVaultRecovery: Boolean(match?.isVaultRecovery ?? w.isVaultRecovery),
       createdAt: w.createdAt, updatedAt: w.updatedAt ?? w.createdAt, exportedAt: w.exportedAt ?? null, verifiedRestore: Boolean(w.verifiedRestore),
       persistedBalance: pickNewerBalanceSnapshot(w.balance, match?.balance), persistedBalances,
     })
@@ -146,6 +147,7 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
         batchTag: extractBatchTag(t.label, true, path), address: t.address, chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
         ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}), ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.note ? { notes: t.note } : {}),
         derivationPath: path, walletType: 'watch', secretState: 'watch-only', hasSecret: false, isSeedWallet: false, isTracked: t.tracked, trackedAt: t.trackedAt ?? null,
+        isInternalBatch: Boolean(t.isInternalBatch), isVaultRecovery: Boolean(t.isVaultRecovery),
         createdAt: t.createdAt, updatedAt: t.updatedAt ?? t.createdAt, exportedAt: null, verifiedRestore: false, persistedBalance: t.balance ?? null, persistedBalances: balances,
       })
     }

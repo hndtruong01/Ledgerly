@@ -25,6 +25,8 @@ export interface BulkWalletSaveItem {
   note?: string
   contractType?: 'EOA' | 'Contract'
   seenIn?: SeenInEntry[]
+  isInternalBatch?: boolean
+  isVaultRecovery?: boolean
 }
 
 export interface BulkSaveProgress {
@@ -84,6 +86,8 @@ export const saveWalletsChunkedBulk = async (
       ...(it.note ? { note: it.note } : {}),
       ...(it.contractType ? { contractType: it.contractType } : {}),
       ...(it.seenIn?.length ? { seenIn: it.seenIn } : {}),
+      ...(it.isInternalBatch !== undefined ? { isInternalBatch: it.isInternalBatch } : {}),
+      ...(it.isVaultRecovery !== undefined ? { isVaultRecovery: it.isVaultRecovery } : {}),
     }))
 
     const secretChunk = chunk.filter((it) => Boolean(it.secret && it.secretType))

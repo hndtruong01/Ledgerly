@@ -142,8 +142,8 @@ export const computeStorageBreakdown = (params: {
     }
   }
 
-  const implicitWatchlistItems = params.trackedAddresses.filter((t) => t.tracked && !t.trackedAt)
-  const explicitWatchlistCount = params.trackedAddresses.filter((t) => t.tracked && Boolean(t.trackedAt)).length
+  const implicitWatchlistItems = params.trackedAddresses.filter((t) => t.tracked && (Boolean(t.isInternalBatch) || !t.trackedAt || Boolean(t.isVaultRecovery)))
+  const explicitWatchlistCount = params.trackedAddresses.filter((t) => t.tracked && !t.isInternalBatch && !t.isVaultRecovery && Boolean(t.trackedAt)).length
 
   // Estimate MongoDB + local storage footprint (~680 bytes per wallet metadata + ~420 bytes per secret)
   const secretRowsCount = params.wallets.filter((w) => w.hasSecret).length

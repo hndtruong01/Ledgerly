@@ -294,6 +294,8 @@ export const useWalletStore = create<WalletStoreState>()(
           hasSecret: true, exportedAt: null, verifiedRestore: false, ...(input.notes ? { notes: input.notes } : {}),
           ...(cleanInputTags.length > 0 ? { tags: cleanInputTags } : {}), ...(input.balance ? { balance: input.balance } : {}),
           balances: initialBalances,
+          ...(input.isInternalBatch !== undefined ? { isInternalBatch: input.isInternalBatch } : {}),
+          ...(input.isVaultRecovery !== undefined ? { isVaultRecovery: input.isVaultRecovery } : {}),
         }, true)
 
         withAuthorizedLocalWalletWrite(() =>
@@ -317,7 +319,7 @@ export const useWalletStore = create<WalletStoreState>()(
         return newWallet
       },
 
-      addWatchAddress: async ({ label, chain, chainFamily: rawFamily, addressType: rawAddrType, address, batchTag, runId, track = false, trackedAt, balance, tags, note, contractType, seenIn, sourceWalletId }): Promise<TrackedAddress> => {
+      addWatchAddress: async ({ label, chain, chainFamily: rawFamily, addressType: rawAddrType, address, batchTag, runId, track = false, trackedAt, balance, tags, note, contractType, seenIn, sourceWalletId, isInternalBatch, isVaultRecovery }): Promise<TrackedAddress> => {
         const cleanAddr = address.trim()
         const chainFamily = inferChainFamily({ chainFamily: rawFamily, chain, address: cleanAddr })
         const cleanChain = migrateWalletChainSlug({ chain, chainFamily, address: cleanAddr })
@@ -326,6 +328,8 @@ export const useWalletStore = create<WalletStoreState>()(
         const nowIso = new Date().toISOString()
         const cleanTags = sanitizeWalletTags(tags)
         const resolvedTrackedAt = track ? (trackedAt ?? nowIso) : null
+        const resolvedIsInternalBatch = isInternalBatch !== undefined ? isInternalBatch : !resolvedTrackedAt
+        const resolvedIsVaultRecovery = Boolean(isVaultRecovery)
 
         const existingT = get().trackedAddresses.find((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) === familyKey)
         if (existingT) {
@@ -339,6 +343,8 @@ export const useWalletStore = create<WalletStoreState>()(
             tracked: track || existingT.tracked,
             ...(track ? { trackedAt: existingT.trackedAt ?? nowIso } : {}),
             chains: mergedChains, balances: mergedBalances, ...(mergedTags.length ? { tags: mergedTags } : {}), ...(mergedNote ? { note: mergedNote } : {}),
+            ...(isInternalBatch !== undefined ? { isInternalBatch } : {}),
+            ...(isVaultRecovery !== undefined ? { isVaultRecovery } : {}),
           }
           set((state) => ({ trackedAddresses: state.trackedAddresses.map((t) => (t.id === existingT.id ? updatedT : t)) }))
           return updatedT
@@ -350,12 +356,14 @@ export const useWalletStore = create<WalletStoreState>()(
           id: createWalletEntityId('trk'), label: label.trim() || `A-Watch-${cleanAddr.slice(0, 6)}`, chain: cleanChain, chains: initialChains,
           chainFamily, ...(addressType ? { addressType } : {}), address: cleanAddr, type: 'watch', derivationPath: watchPath,
           ...(runId ? { runId } : {}),
-          ...(sourceWalletId ? { sourceWalletId } : {}), tracked: track, ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}), createdAt: nowIso, updatedAt: nowIso,
+          ...(sourceWalletId ? { sourceWalletId } : {}), tracked: track, ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}),
+          isInternalBatch: resolvedIsInternalBatch, isVaultRecovery: resolvedIsVaultRecovery,
+          createdAt: nowIso, updatedAt: nowIso,
           ...(cleanTags.length ? { tags: cleanTags } : {}), ...(note ? { note } : {}), ...(contractType ? { contractType } : {}),
           ...(seenIn?.length ? { seenIn } : {}), ...(balance ? { balance, balances: { [cleanChain]: balance } } : {}),
         }
         set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, ...(nextT.trackedAt ? { trackedAt: nextT.trackedAt } : {}), tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }) }))
-        try { await postRemoteAddress({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, ...(nextT.trackedAt ? { trackedAt: nextT.trackedAt } : {}), tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
+        try { await postRemoteAddress({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, type: 'watch', tracked: nextT.tracked, ...(nextT.trackedAt ? { trackedAt: nextT.trackedAt } : {}), isInternalBatch: nextT.isInternalBatch, isVaultRecovery: nextT.isVaultRecovery, tags: nextT.tags, note: nextT.note, contractType: nextT.contractType, seenIn: nextT.seenIn, balance: nextT.balance ?? null }); recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }
         catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline watch save' }) }
         return nextT
       },
@@ -529,21 +537,32 @@ export const useWalletStore = create<WalletStoreState>()(
         const cleanAddr = input.address.trim().toLowerCase(), cleanChain = normalizeChainSlug(input.chain, undefined, input.address)
         const existing = get().trackedAddresses.find((t) => t.address.toLowerCase() === cleanAddr && t.chain === cleanChain)
         const nowIso = new Date().toISOString()
+        const matchingWallet = get().wallets.find((w) => w.address.toLowerCase() === cleanAddr && (w.chain === cleanChain || w.chains?.includes(cleanChain)))
+        const isInternalBatch = input.isInternalBatch ?? false
+        const isVaultRecovery = input.isVaultRecovery ?? Boolean(matchingWallet?.isVaultRecovery)
         if (existing) {
           if (existing.tracked) {
             set((state) => ({ trackedAddresses: state.trackedAddresses.map((t) => (t.id === existing.id ? { ...t, tracked: false, trackedAt: null, updatedAt: nowIso } : t)) }))
             void patchRemoteAddress({ id: existing.id, tracked: false, trackedAt: null }).catch(() => set({ syncStatus: 'offline' }))
           } else {
-            set((state) => ({ trackedAddresses: state.trackedAddresses.map((t) => (t.id === existing.id ? { ...t, tracked: true, trackedAt: nowIso, updatedAt: nowIso } : t)) }))
-            void patchRemoteAddress({ id: existing.id, tracked: true, trackedAt: nowIso }).catch(() => set({ syncStatus: 'offline' }))
+            set((state) => ({ trackedAddresses: state.trackedAddresses.map((t) => (t.id === existing.id ? { ...t, tracked: true, trackedAt: nowIso, isInternalBatch, isVaultRecovery, updatedAt: nowIso } : t)) }))
+            void patchRemoteAddress({ id: existing.id, tracked: true, trackedAt: nowIso, isInternalBatch, isVaultRecovery }).catch(() => set({ syncStatus: 'offline' }))
           }
           return
         }
         const chainFamily = inferChainFamily({ chain: cleanChain, address: input.address })
         const addressType = inferBitcoinAddressType({ chainFamily, chain: cleanChain, address: input.address })
-        const nextT: TrackedAddress = { id: createWalletEntityId('trk'), label: input.label.trim(), chain: cleanChain, chainFamily, ...(addressType ? { addressType } : {}), address: input.address.trim(), type: 'watch', derivationPath: input.derivationPath, derivationIndex: input.derivationIndex, sourceWalletId: input.sourceWalletId, ...(input.runId ? { runId: input.runId } : {}), tracked: true, trackedAt: nowIso, createdAt: nowIso, updatedAt: nowIso }
-        set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, tracked: true, trackedAt: nowIso, actionType: 'manual-save' }) }))
-        void postRemoteAddress({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, tracked: true, trackedAt: nowIso, actionType: 'manual-save' }).then(() => { recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline track' }))
+        const nextT: TrackedAddress = {
+          id: createWalletEntityId('trk'), label: input.label.trim(), chain: cleanChain, chainFamily,
+          ...(addressType ? { addressType } : {}), address: input.address.trim(), type: 'watch',
+          derivationPath: input.derivationPath, derivationIndex: input.derivationIndex,
+          sourceWalletId: input.sourceWalletId ?? matchingWallet?.id,
+          ...(input.runId ? { runId: input.runId } : {}),
+          tracked: true, trackedAt: nowIso, isInternalBatch, isVaultRecovery,
+          createdAt: nowIso, updatedAt: nowIso,
+        }
+        set((state) => ({ trackedAddresses: [nextT, ...state.trackedAddresses], lastPostBodyLog: buildSafeAddressPostBody({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, tracked: true, trackedAt: nowIso, isInternalBatch, isVaultRecovery, actionType: 'manual-save' }) }))
+        void postRemoteAddress({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, tracked: true, trackedAt: nowIso, isInternalBatch, isVaultRecovery, actionType: 'manual-save' }).then(() => { recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline track' }))
       },
 
       removeTrackedAddress: (id: string): void => { set((state) => ({ trackedAddresses: state.trackedAddresses.filter((t) => t.id !== id) })); void deleteRemoteAddress(id).catch(() => set({ syncStatus: 'offline' })) },

@@ -75,7 +75,10 @@ export const WalletAnalyticsPanel = ({
     setResolvedBalances(next)
   }, [allRows])
 
-  const explicitlyTrackedCount = useMemo(() => trackedAddresses.filter((t) => t.tracked).length, [trackedAddresses])
+  const explicitlyTrackedCount = useMemo(
+    () => trackedAddresses.filter((t) => t.tracked && !t.isInternalBatch && !t.isVaultRecovery).length,
+    [trackedAddresses],
+  )
 
   const allInputs = useMemo<AnalyzableWalletInput[]>(() => [
     ...wallets.map((w): AnalyzableWalletInput => ({
@@ -125,7 +128,7 @@ export const WalletAnalyticsPanel = ({
         row={detailRow} balancesMap={resolvedBalances} scopedProfiles={report.profiles}
         onSelectWalletById={(wId) => { const found = rowByIdMap.get(wId); if (found) setDetailRow(found) }}
         onClose={() => setDetailRow(null)}
-        onToggleTrack={(r) => toggleTrackedAddress({ address: r.address, chain: r.chain, label: r.label, derivationPath: r.derivationPath })}
+        onToggleTrack={(r) => toggleTrackedAddress({ address: r.address, chain: r.chain, label: r.label, derivationPath: r.derivationPath, sourceWalletId: r.walletId ?? undefined, isInternalBatch: false, isVaultRecovery: r.isVaultRecovery })}
       />
 
       <WalletAnalyticsFilterBar

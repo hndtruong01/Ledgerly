@@ -50,6 +50,8 @@ const walletSchema = z.object({
   hasSecret: z.boolean(),
   exportedAt: z.string().nullable().optional(),
   verifiedRestore: z.boolean().optional(),
+  isInternalBatch: z.boolean().optional(),
+  isVaultRecovery: z.boolean().optional(),
 })
 
 const trackedAddressSchema = z.object({
@@ -64,6 +66,8 @@ const trackedAddressSchema = z.object({
   sourceWalletId: z.string().optional(),
   tracked: z.boolean(),
   createdAt: z.string().min(1),
+  isInternalBatch: z.boolean().optional(),
+  isVaultRecovery: z.boolean().optional(),
 })
 
 const customChainSchema = z.object({

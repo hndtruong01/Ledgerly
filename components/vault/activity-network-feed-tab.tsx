@@ -230,7 +230,7 @@ export const ActivityNetworkFeedTab = ({
                     toSelected={selectedToKeys.has(k)}
                     onToggleToSelect={tx.to ? () => setSelectedToKeys((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n }) : undefined}
                     onCopyText={(txt) => void navigator.clipboard.writeText(txt)}
-                    onAddToWatchlist={(addr) => toggleTracked({ address: addr, chain, label: `Feed ${addr.slice(0, 6)}`, derivationPath: 'watch:Feed' })}
+                    onAddToWatchlist={(addr) => toggleTracked({ address: addr, chain, label: `Feed ${addr.slice(0, 6)}`, derivationPath: 'watch:Feed', isInternalBatch: false })}
                     onLookupAddress={(addr) => onLookupAddress?.(addr, chain)}
                     onExplain={setExplainTarget}
                   />

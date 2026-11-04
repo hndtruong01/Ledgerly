@@ -15,38 +15,19 @@ import type {
 } from '@/types/wallet'
 
 export interface CreateRemoteAddressInput {
-  id: string
-  label: string
-  runId?: string
-  chain: string
-  address: string
-  type?: 'watch' | 'seed' | 'key'
-  tracked: boolean
-  trackedAt?: string | null
-  tags?: string[]
-  note?: string
-  contractType?: 'EOA' | 'Contract'
-  seenIn?: SeenInEntry[]
-  balance?: PersistedBalanceSnapshot | null
-  actionType?: WalletSaveActionType
-  autoSaveEnabled?: boolean
+  id: string; label: string; runId?: string; chain: string; address: string
+  type?: 'watch' | 'seed' | 'key'; tracked: boolean; trackedAt?: string | null
+  tags?: string[]; note?: string; contractType?: 'EOA' | 'Contract'; seenIn?: SeenInEntry[]
+  balance?: PersistedBalanceSnapshot | null; actionType?: WalletSaveActionType; autoSaveEnabled?: boolean
+  isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
 export interface UpdateRemoteAddressInput {
-  id: string
-  runId?: string
-  chain?: string
-  address?: string
-  label?: string
-  type?: 'watch' | 'seed' | 'key'
-  tracked?: boolean
-  trackedAt?: string | null
-  tags?: string[]
-  replaceTags?: boolean
-  note?: string
-  contractType?: 'EOA' | 'Contract'
-  seenIn?: SeenInEntry[]
-  balance?: PersistedBalanceSnapshot
+  id: string; runId?: string; chain?: string; address?: string; label?: string
+  type?: 'watch' | 'seed' | 'key'; tracked?: boolean; trackedAt?: string | null
+  tags?: string[]; replaceTags?: boolean; note?: string; contractType?: 'EOA' | 'Contract'
+  seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot
+  isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
 export interface RemoteAppSettingsPayload {
@@ -96,6 +77,8 @@ export const buildSafeAddressPostBody = (input: CreateRemoteAddressInput): strin
     ...(input.balance ? { balance: sanitizeBalanceSnapshot(input.balance) } : {}),
     ...(input.actionType ? { actionType: input.actionType } : {}),
     ...(input.autoSaveEnabled !== undefined ? { autoSaveEnabled: Boolean(input.autoSaveEnabled) } : {}),
+    ...(input.isInternalBatch !== undefined ? { isInternalBatch: input.isInternalBatch } : {}),
+    ...(input.isVaultRecovery !== undefined ? { isVaultRecovery: input.isVaultRecovery } : {}),
   }
   return JSON.stringify(safePayload)
 }
@@ -162,6 +145,8 @@ export const patchRemoteAddress = async (input: UpdateRemoteAddressInput): Promi
     ...(input.contractType ? { contractType: input.contractType } : {}),
     ...(input.seenIn !== undefined ? { seenIn: input.seenIn.slice(0, 20) } : {}),
     ...(input.balance !== undefined ? { balance: sanitizeBalanceSnapshot(input.balance) } : {}),
+    ...(input.isInternalBatch !== undefined ? { isInternalBatch: input.isInternalBatch } : {}),
+    ...(input.isVaultRecovery !== undefined ? { isVaultRecovery: input.isVaultRecovery } : {}),
   }
   const response: Response = await fetch('/api/addresses', {
     method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(safePayload),

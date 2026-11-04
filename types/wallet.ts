@@ -4,10 +4,7 @@ import type { BitcoinAddressType } from '@/lib/btc'
 
 export type { BitcoinAddressType }
 export type ChainFamily = 'evm' | 'bitcoin' | 'solana' | 'tron' | 'ed25519' | 'cosmos' | 'xrp'
-export type BuiltinChainId =
-  | 'ethereum' | 'bnb' | 'polygon' | 'arbitrum' | 'base' | 'optimism' | 'avalanche'
-  | 'bitcoin' | 'litecoin' | 'dogecoin' | 'bitcoincash' | 'solana' | 'near' | 'aptos'
-  | 'sui' | 'ton' | 'stellar' | 'tron' | 'cosmos' | 'xrp'
+export type BuiltinChainId = 'ethereum' | 'bnb' | 'polygon' | 'arbitrum' | 'base' | 'optimism' | 'avalanche' | 'bitcoin' | 'litecoin' | 'dogecoin' | 'bitcoincash' | 'solana' | 'near' | 'aptos' | 'sui' | 'ton' | 'stellar' | 'tron' | 'cosmos' | 'xrp'
 export type SupportedChain = BuiltinChainId | (string & {})
 export type MnemonicWordCount = 12 | 24
 export type ChainRpcMap = Record<string, string>
@@ -55,6 +52,7 @@ export interface Wallet {
   exportedAt?: string | null; verifiedRestore?: boolean; notes?: string; tags?: string[]
   chainTypes?: Record<string, 'EOA' | 'Contract'>
   balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
+  isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
 export interface PersistedWalletRecord extends Wallet {
@@ -73,6 +71,7 @@ export interface TrackedAddress {
   tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
+  isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
 export interface RemoteAddressDto {
@@ -81,6 +80,7 @@ export interface RemoteAddressDto {
   createdAt: string; updatedAt?: string; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
+  isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
 export interface Erc20TokenConfig {
@@ -105,7 +105,7 @@ export interface CreateWalletInput {
   actionType?: WalletSaveActionType; isAutoSave?: boolean; autoSaveEnabled?: boolean; getAutoSaveToggle?: () => boolean; skipRemoteSync?: boolean
   notes?: string; tags?: string[]; chainTypes?: Record<string, 'EOA' | 'Contract'>
   balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
-  createdAt?: string; updatedAt?: string
+  createdAt?: string; updatedAt?: string; isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
 export interface DerivedWalletPreview {
@@ -131,6 +131,7 @@ export interface UnifiedWalletRow {
   secretState: SecretStorageState; hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean; trackedAt?: string | null
   createdAt: string; updatedAt: string; exportedAt: string | null; verifiedRestore: boolean
   persistedBalance?: PersistedBalanceSnapshot | null; persistedBalances?: Record<string, PersistedBalanceSnapshot>
+  isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
 export const hasPositiveBalance = (b?: RowBalanceState): boolean =>
@@ -170,6 +171,7 @@ export interface WatchlistBulkItemInput {
   address: string; batchTag?: string; runId?: string; track?: boolean; trackedAt?: string | null
   balance?: PersistedBalanceSnapshot | null; tags?: string[]; note?: string
   contractType?: 'EOA' | 'Contract'; seenIn?: SeenInEntry[]; sourceWalletId?: string
+  isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
 export interface WatchlistBulkSaveResult {
@@ -191,18 +193,7 @@ export interface WalletStoreState {
   uploadLocalAddressesOnce: () => Promise<void>
   addWallet: (input: CreateWalletInput) => Promise<Wallet>
   addWatchAddress: (input: WatchlistBulkItemInput) => Promise<TrackedAddress>
-  addWatchAddressesBulk: (
-    items: readonly WatchlistBulkItemInput[],
-    options?: {
-      chunkSize?: number
-      enforceCap?: boolean
-      maxCap?: number
-      customFetch?: typeof fetch
-      onProgress?: (progress: {
-        processed: number; total: number; succeeded: number; failed: number; failures: Array<{ address?: string; error: string }>
-      }) => void
-    }
-  ) => Promise<WatchlistBulkSaveResult>
+  addWatchAddressesBulk: (items: readonly WatchlistBulkItemInput[], options?: { chunkSize?: number; enforceCap?: boolean; maxCap?: number; customFetch?: typeof fetch; onProgress?: (p: { processed: number; total: number; succeeded: number; failed: number; failures: Array<{ address?: string; error: string }> }) => void }) => Promise<WatchlistBulkSaveResult>
   updateWalletLabel: (id: string, label: string) => Promise<void>
   updateWalletTags: (id: string, tags: string[]) => Promise<void>
   updateAddressBalance: (params: {
@@ -216,6 +207,7 @@ export interface WalletStoreState {
   restoreSoftDeletedBulk: (snapshot: SoftDeletedWalletBatch) => Promise<void>
   toggleTrackedAddress: (input: {
     address: string; chain: string; label: string; derivationPath?: string; derivationIndex?: number; sourceWalletId?: string; runId?: string
+    isInternalBatch?: boolean; isVaultRecovery?: boolean
   }) => void
   removeTrackedAddress: (id: string) => void
   untrackWatchlistIds: (ids: readonly string[]) => Promise<number>

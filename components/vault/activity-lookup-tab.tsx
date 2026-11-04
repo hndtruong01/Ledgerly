@@ -85,7 +85,7 @@ export const ActivityLookupTab = ({
     try {
       await addWatchAddress({
         label: `${report.isContract ? 'Contract' : 'Watch'} ${report.address.slice(0, 6)}`,
-        chain: report.chain, address: report.address, batchTag: 'Lookup', track: true,
+        chain: report.chain, address: report.address, batchTag: 'Lookup', track: true, isInternalBatch: false,
         balance: report.balanceSnapshot,
       })
       setAddedMsg('Added to Watchlist & synced to /api/addresses')

@@ -101,6 +101,8 @@ export const toPublicDto = (doc: WalletAddressDocument): RemoteAddressDto => ({
   ...(doc.seenIn && doc.seenIn.length > 0 ? { seenIn: doc.seenIn } : {}),
   ...(doc.balance ? { balance: doc.balance } : {}),
   ...(doc.balances && Object.keys(doc.balances).length > 0 ? { balances: doc.balances } : {}),
+  ...(doc.isInternalBatch !== undefined ? { isInternalBatch: doc.isInternalBatch } : {}),
+  ...(doc.isVaultRecovery !== undefined ? { isVaultRecovery: doc.isVaultRecovery } : {}),
 })
 
 export const mergeAddressTags = (existing?: string[], incoming?: string[]): string[] => {

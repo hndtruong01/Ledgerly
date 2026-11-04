@@ -279,6 +279,8 @@ export const mergeRemoteDocsIntoState = (params: {
         ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
         ...(mergedBalance ? { balance: mergedBalance } : {}),
         ...(balances ? { balances } : {}),
+        ...(existingW?.isInternalBatch !== undefined ? { isInternalBatch: existingW.isInternalBatch } : doc.isInternalBatch !== undefined ? { isInternalBatch: doc.isInternalBatch } : {}),
+        ...(existingW?.isVaultRecovery !== undefined ? { isVaultRecovery: existingW.isVaultRecovery } : doc.isVaultRecovery !== undefined ? { isVaultRecovery: doc.isVaultRecovery } : {}),
       }
       if (idx >= 0) nextWallets[idx] = mergedW
       else nextWallets.push(mergedW)
@@ -299,7 +301,10 @@ export const mergeRemoteDocsIntoState = (params: {
         id: doc.id, label: doc.label, chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}),
         address: doc.address, type: 'watch', derivationPath: existingT?.derivationPath ?? defaultPath,
         ...(resolvedRunId ? { runId: resolvedRunId } : {}),
-        tracked: doc.tracked, ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}), createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt,
+        tracked: doc.tracked, ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}),
+        isInternalBatch: doc.isInternalBatch ?? existingT?.isInternalBatch ?? (!resolvedTrackedAt),
+        isVaultRecovery: doc.isVaultRecovery ?? existingT?.isVaultRecovery ?? false,
+        createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt,
         ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
         ...(Object.keys(chainTypes).length > 0 ? { chainTypes, contractType: chainTypes[chainSlug] ?? existingT?.contractType ?? doc.contractType } : {}),
