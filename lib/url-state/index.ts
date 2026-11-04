@@ -35,23 +35,18 @@ export function useUrlState<K extends UrlPageId>(
   currentState: Partial<PageStateMap[K]>,
   onInitialLoad?: (parsed: ParsedUrlStateResult<K>) => void
 ): UseUrlStateReturn<K> {
-  const [initialParsed, setInitialParsed] = useState<ParsedUrlStateResult<K>>(() => {
-    if (typeof window === 'undefined') {
-      return parseUrlStateForPage(page, '', { allowLinkAutostart: false })
-    }
-    return parseUrlStateForPage(page, window.location.search, {
-      allowLinkAutostart: readAllowLinkAutostart(),
-    })
-  })
-
-  const [bannerVisible, setBannerVisible] = useState<boolean>(initialParsed.loadedFromLink)
-  const [autostartRequested, setAutostartRequested] = useState<boolean>(() => {
-    const s = initialParsed.state
-    return 'autostart' in s ? Boolean(s.autostart) : false
-  })
-  const [allowAutostart, setAllowAutostart] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? readAllowLinkAutostart() : false
+  const [initialParsed, setInitialParsed] = useState<ParsedUrlStateResult<K>>(() =>
+    parseUrlStateForPage(page, '', { allowLinkAutostart: false })
   )
+
+  const [bannerVisible, setBannerVisible] = useState<boolean>(false)
+  const [autostartRequested, setAutostartRequested] = useState<boolean>(false)
+  const [allowAutostart, setAllowAutostart] = useState<boolean>(false)
+  const [clientBase, setClientBase] = useState<{ origin: string; pathname: string; hash: string }>({
+    origin: 'https://ledgerly.local',
+    pathname: `/${page === 'vanity' ? '' : page}`,
+    hash: '',
+  })
 
   const onInitialLoadRef = useRef<typeof onInitialLoad>(onInitialLoad)
   const didRunInitRef = useRef<boolean>(false)
@@ -61,6 +56,11 @@ export function useUrlState<K extends UrlPageId>(
   }, [onInitialLoad])
 
   useEffect(() => {
+    setClientBase({
+      origin: window.location.origin,
+      pathname: window.location.pathname,
+      hash: window.location.hash || '',
+    })
     const liveAllowed = readAllowLinkAutostart()
     setAllowAutostart((prev) => (prev === liveAllowed ? prev : liveAllowed))
     if (didRunInitRef.current) return
@@ -100,11 +100,9 @@ export function useUrlState<K extends UrlPageId>(
   }, [queryString, autostartRequested])
 
   const shareUrl = useMemo(() => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ledgerly.local'
-    const pathname = typeof window !== 'undefined' ? window.location.pathname : `/${page === 'vanity' ? '' : page}`
-    const hash = typeof window !== 'undefined' ? window.location.hash : ''
+    const { origin, pathname, hash } = clientBase
     return queryString ? `${origin}${pathname}?${queryString}${hash}` : `${origin}${pathname}${hash}`
-  }, [page, queryString])
+  }, [clientBase, queryString])
 
   const delaySeconds = useMemo(() => {
     const s = initialParsed.state
