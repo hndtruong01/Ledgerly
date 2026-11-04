@@ -4,11 +4,51 @@ import type { AnyBulkWriteOperation } from 'mongodb'
 import { createAddressSchema, hasForbiddenSecretField } from '@/lib/address-api-schema'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
-import { writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
+import { writeWalletAddressRecord, type WalletWriteActionType } from '@/lib/db/wallet-addresses-write-guard'
 import { getAllEvmChainSlugs, mergeTags } from '@/lib/wallet-family-migration'
 import { MAX_BULK_ITEMS } from '@/lib/addresses/constants'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily } from '@/types/wallet'
+
+const isWalletWriteActionType = (val: unknown): val is WalletWriteActionType =>
+  val === 'manual-save' || val === 'auto-save-on-match' || val === 'metadata-update'
+
+const getAddressHint = (val: unknown): string | undefined =>
+  typeof val === 'object' && val !== null && 'address' in val && typeof val.address === 'string'
+    ? val.address
+    : undefined
+
+const parseBulkRequestBody = (
+  raw: unknown,
+): {
+  items: unknown[]
+  actionType: WalletWriteActionType
+  autoSaveEnabled?: boolean
+  error?: string
+} => {
+  if (Array.isArray(raw)) {
+    return { items: raw, actionType: 'manual-save' }
+  }
+  if (typeof raw !== 'object' || raw === null) {
+    return { items: [], actionType: 'manual-save', error: 'Invalid bulk addresses payload' }
+  }
+  let actionType: WalletWriteActionType = 'manual-save'
+  if ('actionType' in raw && raw.actionType !== undefined) {
+    if (!isWalletWriteActionType(raw.actionType)) {
+      return { items: [], actionType: 'manual-save', error: 'Invalid actionType' }
+    }
+    actionType = raw.actionType
+  }
+  let autoSaveEnabled: boolean | undefined
+  if ('autoSaveEnabled' in raw && raw.autoSaveEnabled !== undefined) {
+    if (typeof raw.autoSaveEnabled !== 'boolean') {
+      return { items: [], actionType: 'manual-save', error: 'Invalid autoSaveEnabled flag' }
+    }
+    autoSaveEnabled = raw.autoSaveEnabled
+  }
+  const items: unknown[] = 'items' in raw && Array.isArray(raw.items) ? raw.items : []
+  return { items, actionType, autoSaveEnabled }
+}
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateSecretRoute(req)
@@ -16,12 +56,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   try {
     const raw: unknown = await req.json()
-    if (!raw || typeof raw !== 'object') {
-      return NextResponse.json({ error: 'Invalid bulk addresses payload' }, { status: 400 })
+    const { items, actionType, autoSaveEnabled, error: bodyError } = parseBulkRequestBody(raw)
+    if (bodyError) {
+      return NextResponse.json({ error: bodyError }, { status: 400 })
     }
-    const items: unknown[] = Array.isArray((raw as { items?: unknown[] }).items)
-      ? ((raw as { items: unknown[] }).items)
-      : Array.isArray(raw) ? raw : []
 
     if (items.length === 0) {
       return NextResponse.json({ error: 'Items array must not be empty' }, { status: 400 })
@@ -45,21 +83,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
       const parsed = createAddressSchema.safeParse(rawItem)
       if (!parsed.success) {
-        const addrHint = typeof (rawItem as { address?: unknown })?.address === 'string' ? (rawItem as { address: string }).address : undefined
-        failures.push({ index: i, address: addrHint, error: parsed.error.issues[0]?.message ?? 'Invalid address item' })
+        failures.push({ index: i, address: getAddressHint(rawItem), error: parsed.error.issues[0]?.message ?? 'Invalid address item' })
         continue
       }
       const d = parsed.data
       const chainClean = d.chain.trim().toLowerCase()
-      const family: ChainFamily = d.chainFamily ?? inferChainFamily({ chain: chainClean, address: d.address })
-      const canonicalAddr = family === 'evm' ? d.address.trim().toLowerCase() : d.address.trim()
-      const batchId = d.batchId?.trim() || (typeof (rawItem as { batchId?: unknown })?.batchId === 'string' ? (rawItem as { batchId: string }).batchId.trim() : undefined)
-      const runId = d.runId?.trim() || (typeof (rawItem as { runId?: unknown })?.runId === 'string' ? (rawItem as { runId: string }).runId.trim() : undefined)
+      const addressTrimmed = d.address.trim()
+      const family: ChainFamily = d.chainFamily ?? inferChainFamily({ chain: chainClean, address: addressTrimmed })
+      const canonicalAddr = family === 'evm' ? addressTrimmed.toLowerCase() : addressTrimmed
+      const batchId = d.batchId?.trim()
+      const runId = d.runId?.trim()
       const docId = d.id?.trim() || crypto.randomUUID()
       const initialChains = d.chains?.length ? d.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
       const tracked = d.tracked ?? false
       const resolvedTrackedAt = tracked ? (d.trackedAt ?? nowIso) : null
 
+      // Promote watch -> key/seed via $set; place watch in $setOnInsert so an existing key/seed is never overwritten
       const setFields: Partial<WalletAddressDocument> = {
         userId,
         family,
@@ -67,14 +106,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         label: d.label.trim(),
         chain: chainClean,
         chains: initialChains,
-        address: d.address.trim(),
+        address: addressTrimmed,
         addressLower: canonicalAddr,
         tracked,
         ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}),
         updatedAt: nowIso,
         ...(batchId ? { batchId } : {}),
         ...(runId ? { runId } : {}),
-        ...(d.type ? { type: d.type } : {}),
+        ...(d.type === 'key' || d.type === 'seed' ? { type: d.type } : {}),
         ...(d.tags ? { tags: mergeTags([], d.tags) } : {}),
         ...(d.note ? { note: d.note.trim() } : {}),
         ...(d.contractType ? { contractType: d.contractType } : {}),
@@ -83,10 +122,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         ...(d.isVaultRecovery !== undefined ? { isVaultRecovery: d.isVaultRecovery } : {}),
       }
 
+      const setOnInsertFields: Partial<WalletAddressDocument> = {
+        id: docId,
+        createdAt: nowIso,
+        ...(d.type === 'watch' ? { type: 'watch' } : {}),
+      }
+
       bulkOps.push({
         updateOne: {
-          filter: { userId, family, address: d.address.trim() },
-          update: { $set: setFields, $setOnInsert: { id: docId, createdAt: nowIso } },
+          filter: { userId, family, address: addressTrimmed },
+          update: { $set: setFields, $setOnInsert: setOnInsertFields },
           upsert: true,
         },
       })
@@ -95,7 +140,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     if (bulkOps.length > 0) {
       await writeWalletAddressRecord(col, {
-        actionType: 'manual-save',
+        actionType,
+        autoSaveEnabled,
         execute: async (c) => {
           if (typeof c.bulkWrite === 'function') {
             return c.bulkWrite(bulkOps, { ordered: false })
