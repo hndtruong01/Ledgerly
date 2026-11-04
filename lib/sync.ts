@@ -159,8 +159,10 @@ export const patchRemoteAddress = async (input: UpdateRemoteAddressInput): Promi
   return data.address
 }
 
-export const deleteRemoteAddress = async (id: string): Promise<void> => {
-  const response: Response = await fetch(`/api/addresses?id=${encodeURIComponent(id.trim())}`, {
+export const deleteRemoteAddress = async (id: string, address?: string): Promise<void> => {
+  const qs = new URLSearchParams({ id: id.trim() })
+  if (address?.trim()) qs.set('address', address.trim())
+  const response: Response = await fetch(`/api/addresses?${qs.toString()}`, {
     method: 'DELETE', credentials: 'same-origin',
   })
   if (response.status === 404) return

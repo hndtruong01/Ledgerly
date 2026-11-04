@@ -5,7 +5,7 @@ import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry
 import { isValidSolanaAddress } from '@/lib/chains/solana'
 import { isValidTronAddress } from '@/lib/chains/tron'
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
-import { patchRemoteAddress, postRemoteAddress } from '@/lib/sync'
+import { patchRemoteAddress } from '@/lib/sync'
 import { HARDCODED_CHAIN_TOKENS } from '@/lib/token-metadata'
 import { getFamilyAddressKey, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
 import type {
@@ -155,7 +155,6 @@ export const syncOfflineBalanceSnapshotsToRemote = async (
   trackedAddresses: TrackedAddress[],
   remoteDocs: RemoteAddressDto[]
 ): Promise<void> => {
-  const remoteKeys = new Set<string>()
   const localByKey = new Map<string, PersistedBalanceSnapshot>()
   const trackedByKey = new Map<string, TrackedAddress>()
   for (const w of wallets) {
@@ -172,7 +171,6 @@ export const syncOfflineBalanceSnapshotsToRemote = async (
   for (const doc of remoteDocs) {
     const slug = normalizeChainSlug(doc.chain, undefined, doc.address)
     const key = `${slug}:${doc.address.trim().toLowerCase()}`
-    remoteKeys.add(key)
     const localSnap = localByKey.get(key)
     const localTrk = trackedByKey.get(key)
     const hasNewSeenIn = (localTrk?.seenIn?.length ?? 0) > (doc.seenIn?.length ?? 0)
@@ -185,34 +183,6 @@ export const syncOfflineBalanceSnapshotsToRemote = async (
           ...(localTrk?.tags ? { tags: localTrk.tags } : {}),
           ...(localTrk?.note !== undefined ? { note: localTrk.note } : {}),
           ...(localTrk?.contractType ? { contractType: localTrk.contractType } : {}),
-        }).catch(() => {})
-      )
-    }
-  }
-  for (const w of wallets) {
-    const slug = migrateWalletChainSlug(w)
-    const key = `${slug}:${w.address.trim().toLowerCase()}`
-    if (!remoteKeys.has(key)) {
-      remoteKeys.add(key)
-      tasks.push(
-        postRemoteAddress({
-          id: w.id, label: w.label, chain: slug, address: w.address, type: w.type, tracked: false,
-          ...(w.tags && w.tags.length > 0 ? { tags: w.tags } : {}),
-          ...(w.notes ? { note: w.notes } : {}),
-          balance: w.balance ?? null,
-        }).catch(() => {})
-      )
-    }
-  }
-  for (const t of trackedAddresses) {
-    const slug = migrateWalletChainSlug(t)
-    const key = `${slug}:${t.address.trim().toLowerCase()}`
-    if (!remoteKeys.has(key)) {
-      remoteKeys.add(key)
-      tasks.push(
-        postRemoteAddress({
-          id: t.id, label: t.label, chain: slug, address: t.address, type: 'watch', tracked: t.tracked,
-          tags: t.tags, note: t.note, contractType: t.contractType, seenIn: t.seenIn, balance: t.balance ?? null,
         }).catch(() => {})
       )
     }
@@ -235,7 +205,11 @@ export const mergeRemoteDocsIntoState = (params: {
   const trackedByFamilyAddr = new Map(
     trackedAddresses.map((t) => [getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address), t])
   )
-  const nextWallets: Wallet[] = [...wallets]
+  // Only retain local-only wallets that actually hold a local encrypted or in-memory secret;
+  // any non-secret wallet missing from remoteDocs was deleted from MongoDB and must not come back.
+  const nextWallets: Wallet[] = wallets.filter(
+    (w) => Boolean(encryptedSecrets[w.id]) || hasInMemorySecret(w.id)
+  )
   const nextTracked: TrackedAddress[] = []
   const seenRemoteKeys = new Set<string>()
 

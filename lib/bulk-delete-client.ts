@@ -41,15 +41,19 @@ const appendSnapshot = (
 })
 
 export const deleteRemoteAddressesChunk = async (
-  ids: readonly string[]
+  ids: readonly string[],
+  addresses: readonly string[] = []
 ): Promise<{ ok: boolean; error: string | null }> => {
-  if (ids.length === 0) return { ok: true, error: null }
+  if (ids.length === 0 && addresses.length === 0) return { ok: true, error: null }
   try {
     const res = await fetch('/api/addresses/bulk-delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ ids }),
+      body: JSON.stringify({
+        ...(ids.length > 0 ? { ids } : {}),
+        ...(addresses.length > 0 ? { addresses } : {}),
+      }),
     })
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string }
@@ -108,10 +112,14 @@ export const executeChunkedBulkDelete = async (params: {
     const walletIds: string[] = []
     const trackedIds: string[] = []
     const remoteIds: string[] = []
+    const remoteAddresses: string[] = []
 
     for (const rk of chunkKeys) {
       const row = latestMap.get(rk)
       if (!row) continue
+      if (row.address) {
+        remoteAddresses.push(row.address)
+      }
       if (row.walletId) {
         walletIds.push(row.walletId)
         remoteIds.push(row.walletId)
@@ -122,7 +130,10 @@ export const executeChunkedBulkDelete = async (params: {
       }
     }
 
-    const remoteRes = await deleteRemoteAddressesChunk(Array.from(new Set(remoteIds)))
+    const remoteRes = await deleteRemoteAddressesChunk(
+      Array.from(new Set(remoteIds)),
+      Array.from(new Set(remoteAddresses))
+    )
     if (!remoteRes.ok && typeof window !== 'undefined' && navigator.onLine) {
       const remaining = activeRowKeys.slice(start)
       const progressState: BulkDeleteProgress = {

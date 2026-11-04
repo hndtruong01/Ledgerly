@@ -162,12 +162,20 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
 
 export async function DELETE(req: NextRequest): Promise<NextResponse> {
   try {
-    const id = new URL(req.url).searchParams.get('id')?.trim()
-    if (!id) return NextResponse.json({ error: 'Missing id query parameter' }, { status: 400 })
+    const params = new URL(req.url).searchParams
+    const id = params.get('id')?.trim()
+    const addr = params.get('address')?.trim()
+    if (!id && !addr) return NextResponse.json({ error: 'Missing id or address query parameter' }, { status: 400 })
     const col = await getWalletAddressesCollection()
-    const result = await col.deleteOne({ id })
+    const orClauses: Array<Record<string, unknown>> = []
+    if (id) orClauses.push({ id })
+    if (addr) {
+      orClauses.push({ address: addr })
+      orClauses.push({ addressLower: addr.toLowerCase() })
+    }
+    const result = await col.deleteMany({ $or: orClauses })
     if (result.deletedCount === 0) return NextResponse.json({ error: 'Address not found' }, { status: 404 })
-    return NextResponse.json({ success: true, id })
+    return NextResponse.json({ success: true, id, deletedCount: result.deletedCount })
   } catch (err: unknown) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Delete failed' }, { status: 500 })
   }

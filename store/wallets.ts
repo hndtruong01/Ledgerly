@@ -49,7 +49,18 @@ const checkWalletAdditionGuard = (prevWallets: readonly Wallet[], nextWallets: r
   }
 }
 
+const INITIAL_UPLOAD_DONE_KEY = 'ledgerly.initial_upload_done.v1'
 const recordLastSyncAt = (): void => { if (typeof window !== 'undefined') { try { window.localStorage.setItem(LAST_SYNC_STORAGE_KEY, new Date().toISOString()) } catch {} } }
+const hasCompletedInitialUpload = (stateFlag: boolean): boolean => {
+  if (stateFlag) return true
+  if (typeof window === 'undefined') return false
+  try { return window.localStorage.getItem(INITIAL_UPLOAD_DONE_KEY) === '1' } catch { return false }
+}
+const markInitialUploadCompleted = (): void => {
+  if (typeof window !== 'undefined') {
+    try { window.localStorage.setItem(INITIAL_UPLOAD_DONE_KEY, '1') } catch {}
+  }
+}
 
 export const inferWalletType = (w: Partial<Wallet> & { privateKey?: string; wif?: string; seedPhrase?: string }): WalletType => {
   if (w.type === 'key' || w.type === 'seed') return w.type
@@ -169,6 +180,11 @@ export const useWalletStore = create<WalletStoreState>()(
       markRemoteCacheDirty: (): void => { set({ isRemoteCacheFresh: false }) },
 
       uploadLocalAddressesOnce: async (): Promise<void> => {
+        if (hasCompletedInitialUpload(get().hasUploadedInitialLocal)) {
+          set({ hasUploadedInitialLocal: true })
+          return
+        }
+        markInitialUploadCompleted()
         const { wallets, trackedAddresses } = get()
         const allItems = [...wallets.map((w) => ({ id: w.id, label: w.label, chain: w.chain, chainFamily: w.chainFamily, address: w.address, batchId: w.batchId, ...(w.runId ? { runId: w.runId } : {}), tracked: false, type: w.type, ...(w.tags?.length ? { tags: w.tags } : {}), balance: w.balance ?? null })), ...trackedAddresses.map((t) => ({ id: t.id, label: t.label, chain: t.chain, chainFamily: t.chainFamily, address: t.address, ...(t.runId ? { runId: t.runId } : {}), tracked: t.tracked, ...(t.trackedAt ? { trackedAt: t.trackedAt } : {}), type: 'watch' as const, ...(t.tags?.length ? { tags: t.tags } : {}), balance: t.balance ?? null }))]
         for (let i = 0; i < allItems.length; i += 200) {
@@ -184,8 +200,15 @@ export const useWalletStore = create<WalletStoreState>()(
         inFlightSyncPromise = (async () => {
           set({ syncStatus: 'syncing', syncError: null })
           try {
-            if (!get().hasUploadedInitialLocal) await get().uploadLocalAddressesOnce()
             const [remoteDocs, remoteSettings] = await Promise.all([fetchRemoteAddresses(), fetchRemoteSettings()])
+            if (!hasCompletedInitialUpload(get().hasUploadedInitialLocal)) {
+              if (remoteDocs.length === 0 && (get().wallets.length > 0 || get().trackedAddresses.length > 0)) {
+                await get().uploadLocalAddressesOnce()
+              } else {
+                markInitialUploadCompleted()
+                set({ hasUploadedInitialLocal: true })
+              }
+            }
             void syncOfflineBalanceSnapshotsToRemote(get().wallets, get().trackedAddresses, remoteDocs); recordLastSyncAt()
             withAuthorizedLocalWalletWrite(() =>
               set((state) => {
@@ -490,27 +513,47 @@ export const useWalletStore = create<WalletStoreState>()(
       },
 
       removeWallet: (id: string): void => {
+        const found = get().wallets.find((w) => w.id === id)
         inMemorySecretMap.delete(id)
         set((state) => { const nextEnc = { ...state.encryptedSecrets }; delete nextEnc[id]; return { wallets: state.wallets.filter((w) => w.id !== id), encryptedSecrets: nextEnc } })
-        void deleteRemoteAddress(id).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline delete' }))
+        void deleteRemoteAddress(id, found?.address).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline delete' }))
       },
 
       softDeleteBulk: (walletIds: string[], trackedIds: string[], options?: { skipRemote?: boolean }): SoftDeletedWalletBatch => {
         const wSet = new Set(walletIds), tSet = new Set(trackedIds), state = get()
-        const removedWallets = state.wallets.filter((w) => wSet.has(w.id)), removedTracked = state.trackedAddresses.filter((t) => tSet.has(t.id))
+        const removedAddrSet = new Set<string>()
+        for (const w of state.wallets) { if (wSet.has(w.id)) removedAddrSet.add(w.address.trim().toLowerCase()) }
+        for (const t of state.trackedAddresses) { if (tSet.has(t.id)) removedAddrSet.add(t.address.trim().toLowerCase()) }
+        const removedWallets = state.wallets.filter((w) => wSet.has(w.id) || removedAddrSet.has(w.address.trim().toLowerCase()))
+        const removedTracked = state.trackedAddresses.filter((t) => tSet.has(t.id) || removedAddrSet.has(t.address.trim().toLowerCase()))
         const removedEnc: Record<string, EncryptedSecretRecord> = {}, removedRam: Record<string, WalletSecretPayload> = {}, nextEnc = { ...state.encryptedSecrets }
-        for (const id of wSet) {
-          if (nextEnc[id]) { removedEnc[id] = nextEnc[id]; delete nextEnc[id] }
-          const ram = inMemorySecretMap.get(id); if (ram) { removedRam[id] = { ...ram }; inMemorySecretMap.delete(id) }
+        for (const w of removedWallets) {
+          if (nextEnc[w.id]) { removedEnc[w.id] = nextEnc[w.id]; delete nextEnc[w.id] }
+          const ram = inMemorySecretMap.get(w.id); if (ram) { removedRam[w.id] = { ...ram }; inMemorySecretMap.delete(w.id) }
         }
-        set({ wallets: state.wallets.filter((w) => !wSet.has(w.id)), trackedAddresses: state.trackedAddresses.filter((t) => !tSet.has(t.id)), encryptedSecrets: nextEnc })
+        set({
+          wallets: state.wallets.filter((w) => !wSet.has(w.id) && !removedAddrSet.has(w.address.trim().toLowerCase())),
+          trackedAddresses: state.trackedAddresses.filter((t) => !tSet.has(t.id) && !removedAddrSet.has(t.address.trim().toLowerCase())),
+          encryptedSecrets: nextEnc,
+        })
         if (!options?.skipRemote) {
-          const allIds = Array.from(new Set([...walletIds, ...trackedIds]))
+          const allIds = Array.from(new Set([...walletIds, ...trackedIds, ...removedWallets.map((w) => w.id), ...removedTracked.map((t) => t.id)]))
+          const allAddrs = Array.from(new Set([...removedWallets.map((w) => w.address), ...removedTracked.map((t) => t.address)]))
           void (async () => {
             try {
-              for (let i = 0; i < allIds.length; i += 500) {
-                const chunk = allIds.slice(i, i + 500)
-                await fetch('/api/addresses/bulk-delete', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: chunk }) })
+              const total = Math.max(allIds.length, allAddrs.length)
+              for (let i = 0; i < total; i += 500) {
+                const chunkIds = allIds.slice(i, i + 500)
+                const chunkAddrs = allAddrs.slice(i, i + 500)
+                await fetch('/api/addresses/bulk-delete', {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    ...(chunkIds.length > 0 ? { ids: chunkIds } : {}),
+                    ...(chunkAddrs.length > 0 ? { addresses: chunkAddrs } : {}),
+                  }),
+                })
               }
               recordLastSyncAt(); set({ syncStatus: 'online', syncError: null })
             } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline bulk delete' }) }
@@ -565,7 +608,11 @@ export const useWalletStore = create<WalletStoreState>()(
         void postRemoteAddress({ id: nextT.id, label: nextT.label, ...(nextT.runId ? { runId: nextT.runId } : {}), chain: nextT.chain, address: nextT.address, tracked: true, trackedAt: nowIso, isInternalBatch, isVaultRecovery, actionType: 'manual-save' }).then(() => { recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }) }).catch((err: unknown) => set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline track' }))
       },
 
-      removeTrackedAddress: (id: string): void => { set((state) => ({ trackedAddresses: state.trackedAddresses.filter((t) => t.id !== id) })); void deleteRemoteAddress(id).catch(() => set({ syncStatus: 'offline' })) },
+      removeTrackedAddress: (id: string): void => {
+        const found = get().trackedAddresses.find((t) => t.id === id)
+        set((state) => ({ trackedAddresses: state.trackedAddresses.filter((t) => t.id !== id) }))
+        void deleteRemoteAddress(id, found?.address).catch(() => set({ syncStatus: 'offline' }))
+      },
 
       untrackWatchlistIds: async (ids: readonly string[]): Promise<number> => {
         const idSet = new Set(ids)

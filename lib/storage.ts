@@ -13,6 +13,7 @@ const LEGACY_PREFIXES: string[] = [
 
 const PROTECTED_STORAGE_KEYS = new Set<string>([
   LEDGERLY_STORAGE_KEY,
+  'ledgerly.initial_upload_done.v1',
   'ledgerly.vanity.presets.v1',
   'ledgerly.vanity.history.v1',
 ])
