@@ -8,7 +8,6 @@ import { VanityOddsModeToggle, VanityOddsReadout } from '@/components/vault/vani
 import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
 import { buildLeadingZeroGasContext } from '@/lib/eip8117'
 import { CONFIRM_EXPECTED_SECONDS, formatDurationEta, MAX_ALLOWED_EXPECTED_SECONDS, type VanityPatternInput, type VanitySearchConfigValidation } from '@/lib/vanity'
-import { VALID_HEX_DICTIONARY_WORDS } from '@/lib/vanity-hex-words'
 import { analyzeWordToHex, type HexPlacementMode } from '@/lib/vanity-presets'
 import { buildWalletAddressProfile } from '@/lib/wallet-analytics'
 import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
@@ -25,13 +24,14 @@ export interface VanityDesignWizardProps {
 
 const GOAL_CARDS: ReadonlyArray<{ id: DesignGoalId; title: string; subtitle: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'leading-zeros', title: 'Leading zeros', subtitle: 'Repeated-run at start (0x0000… gas saver)', icon: Flame },
-  { id: 'word', title: 'A word I like', subtitle: 'Hex dictionary or leet word (prefix/suffix/contains)', icon: BookOpen },
+  { id: 'word', title: 'A word I like', subtitle: 'Hex or leet word (prefix/suffix/contains)', icon: BookOpen },
   { id: 'number-pattern', title: 'A number pattern', subtitle: 'Character-count or fixed-position digits', icon: Hash },
   { id: 'symmetric', title: 'Symmetric/palindrome', subtitle: 'Mirror bookends or palindrome substring', icon: FlipHorizontal },
   { id: 'custom', title: 'Custom combination', subtitle: 'Manual multi-pattern builder in Search tab', icon: Sliders },
 ]
 
-const FEATURED_WORDS = ['dead', 'beef', 'cafe', 'babe', 'face', 'fade', 'deed', 'feed', 'acab', 'decade']
+const FEATURED_WORDS: readonly string[] = ['dead', 'beef', 'cafe', 'babe', 'face', 'fade', 'deed', 'feed', 'acab', 'decade']
+const WORD_PLACEMENT_MODES: readonly HexPlacementMode[] = ['prefix', 'suffix', 'contains']
 
 export const VanityDesignWizard = ({
   validation, effectiveSpeed, meanSeconds, medianSeconds, confirmedOver24h, onChangeConfirmedOver24h,
@@ -56,7 +56,7 @@ export const VanityDesignWizard = ({
     const dg = overrides?.digit ?? favDigit, dc = overrides?.dCount ?? digitTargetCount, fs = overrides?.fSpec ?? fixedSpec, sm = overrides?.sMode ?? symSubMode, ml = overrides?.mLen ?? mirrorLen, pl = overrides?.pLen ?? palLen
     if (nextGoal === 'leading-zeros') return { id: `design-zeros-${z}`, mode: 'repeat-start', prefix: '0', suffix: '', length: z, label: `${z} Leading Zeros` }
     if (nextGoal === 'word') {
-      const analyzed = analyzeWordToHex(w, false), hex = analyzed.candidates[0]?.hex ?? (VALID_HEX_DICTIONARY_WORDS.includes(w.toLowerCase()) ? w.toLowerCase() : 'cafe')
+      const analyzed = analyzeWordToHex(w, false), hex = analyzed.candidates[0]?.hex ?? (FEATURED_WORDS.includes(w.toLowerCase()) ? w.toLowerCase() : 'cafe')
       return { id: `design-word-${hex}-${wm}`, mode: wm, prefix: wm === 'suffix' ? '' : hex, suffix: wm === 'suffix' ? hex : '', label: `Word ${hex.toUpperCase()}` }
     }
     if (nextGoal === 'number-pattern') {
@@ -83,7 +83,8 @@ export const VanityDesignWizard = ({
       ...wallets.map((w) => buildWalletAddressProfile({ id: w.id, label: w.label, address: w.address, chain: w.chain, chainFamily: w.chainFamily, source: 'vault' })),
       ...tracked.map((t) => buildWalletAddressProfile({ id: t.id, label: t.label, address: t.address, chain: t.chain, chainFamily: t.chainFamily ?? 'evm', source: 'watchlist' })),
     ]
-    if (profiles.length === 0) return { count: 0, avgScore: 0, maxScore: 0, scores: [] as number[] }
+    const emptyScores: number[] = []
+    if (profiles.length === 0) return { count: 0, avgScore: 0, maxScore: 0, scores: emptyScores }
     const scores = profiles.map((p) => p.specialnessScore).sort((a, b) => b - a)
     return { count: profiles.length, avgScore: Math.round(scores.reduce((acc, s) => acc + s, 0) / profiles.length), maxScore: scores[0] ?? 0, scores }
   }, [wallets, tracked])
@@ -137,12 +138,12 @@ export const VanityDesignWizard = ({
               <span className="text-slate-300 font-medium">Word or Leet:</span>
               <input type="text" value={wordText} onChange={(e) => { setWordText(e.target.value); applyGoalPattern('word', { word: e.target.value }) }} placeholder="e.g. cafe, dead, coffee" className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-xs text-slate-100 w-40" />
               <div className="inline-flex rounded border border-slate-700 bg-slate-900 p-0.5">
-                {(['prefix', 'suffix', 'contains'] as const).map((m) => (<button key={m} type="button" onClick={() => { setWordMode(m); applyGoalPattern('word', { wMode: m }) }} className={`px-2 py-0.5 rounded font-mono text-[11px] uppercase cursor-pointer ${wordMode === m ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>{m}</button>))}
+                {WORD_PLACEMENT_MODES.map((m) => (<button key={m} type="button" onClick={() => { setWordMode(m); applyGoalPattern('word', { wMode: m }) }} className={`px-2 py-0.5 rounded font-mono text-[11px] uppercase cursor-pointer ${wordMode === m ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>{m}</button>))}
               </div>
               {wordAnalysis.candidates[0] && <span className="font-mono text-emerald-300">→ 0x{wordAnalysis.candidates[0].hex} ({wordAnalysis.candidates[0].note})</span>}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-slate-400">Dictionary picks ({VALID_HEX_DICTIONARY_WORDS.length} words):</span>
+              <span className="text-[11px] text-slate-400">Featured picks:</span>
               {FEATURED_WORDS.map((w) => (<button key={w} type="button" onClick={() => { setWordText(w); applyGoalPattern('word', { word: w }) }} className="px-2 py-0.5 rounded border border-slate-700 bg-slate-900 hover:border-sky-500/50 font-mono text-[11px] text-amber-300 cursor-pointer">{w.toUpperCase()}</button>))}
             </div>
           </div>

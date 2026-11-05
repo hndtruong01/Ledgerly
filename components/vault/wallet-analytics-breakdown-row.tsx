@@ -66,7 +66,7 @@ export const WalletAnalyticsBreakdownRow = ({
   const hiddenTraitCount = Math.max(0, p.traits.length - VISIBLE_TRAITS)
   const visibleUnique = isRowExpanded ? p.uniqueOneOfOneTokens : p.uniqueOneOfOneTokens.slice(0, VISIBLE_UNIQUE)
   const hiddenUniqueCount = Math.max(0, p.uniqueOneOfOneTokens.length - VISIBLE_UNIQUE)
-  const categoryAudit = useMemo(() => (isRowExpanded ? computeFullWalletCategoryAudit(p) : []), [isRowExpanded, p])
+  const categoryAudit = useMemo(() => (isRowExpanded ? computeFullWalletCategoryAudit(p).filter((cat) => cat.detected) : []), [isRowExpanded, p])
 
   const balDisp = useMemo(() => {
     const sym = p.chainFamily === 'btc' ? 'BTC' : p.chainFamily === 'tron' ? 'TRX' : p.chainFamily === 'solana' ? 'SOL' : p.chain === 'polygon' ? 'POL' : p.chain === 'binance' || p.chain === 'bsc' ? 'BNB' : p.chain === 'avalanche' ? 'AVAX' : 'ETH'
@@ -184,18 +184,22 @@ export const WalletAnalyticsBreakdownRow = ({
                   <Sparkles className="w-3 h-3" /><span>Quick Use → Vanity</span>
                 </button>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
-                {categoryAudit.map((cat) => (
-                  <div key={cat.id} className={`p-2 rounded border font-mono ${cat.accentClass}`}>
-                    <div className="flex items-center justify-between font-semibold">
-                      <span className="truncate">{cat.title}</span>
-                      <span className={cat.detected ? 'text-amber-300 text-[10px]' : 'text-slate-500 text-[10px]'}>{cat.detected ? `1 in ${cat.probabilityOneIn.toLocaleString('en-US')}` : 'Base'}</span>
+              {categoryAudit.length === 0 ? (
+                <p className="text-xs font-mono text-slate-400">No notable traits.</p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+                  {categoryAudit.map((cat) => (
+                    <div key={cat.id} className={`p-2 rounded border font-mono ${cat.accentClass}`}>
+                      <div className="flex items-center justify-between font-semibold">
+                        <span className="truncate">{cat.title}</span>
+                        <span className="text-amber-300 text-[10px]">1 in {cat.probabilityOneIn.toLocaleString('en-US')}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-300 mt-0.5">{cat.valueDisplay}</div>
+                      <div className="text-[10px] text-slate-400 truncate mt-0.5">{cat.description}</div>
                     </div>
-                    <div className="text-[11px] text-slate-300 mt-0.5">{cat.valueDisplay}</div>
-                    <div className="text-[10px] text-slate-400 truncate mt-0.5">{cat.description}</div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </td>
         </tr>

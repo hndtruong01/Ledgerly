@@ -36,8 +36,8 @@ export const WalletDetailCategoriesCard = ({
       </div>
 
       {matchedItems.length === 0 ? (
-        <p className="text-[11px] text-slate-400 py-2">
-          No special detection categories matched for this address.
+        <p className="text-[11px] font-mono text-slate-400 py-2">
+          No notable traits.
         </p>
       ) : (
         <>

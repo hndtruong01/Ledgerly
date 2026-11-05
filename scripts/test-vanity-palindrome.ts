@@ -1,14 +1,13 @@
-// scripts/test-vanity-palindrome.ts — Unit tests for palindrome-anywhere Vanity mode, dictionary hex words, and Base58 validation
+// scripts/test-vanity-palindrome.ts — Unit tests for palindrome-anywhere Vanity mode and Base58 validation
 
 import assert from 'node:assert/strict'
 import { compileVanityConfig } from '@/lib/vanity'
-import { VALID_HEX_DICTIONARY_WORDS } from '@/lib/vanity-hex-words'
 import { matchAddressAgainstRules } from '@/lib/vanity-matcher'
 import { computePalindromeAnywhereProbability, findPalindromeSubstring } from '@/lib/vanity-palindrome'
 import { validateBase58Pattern } from '@/lib/vanity-base58'
 
 function runPalindromeTests(): void {
-  console.log('=== Vanity Palindrome Anywhere & Hex Dictionary Unit Tests ===\n')
+  console.log('=== Vanity Palindrome Anywhere & Base58 Unit Tests ===\n')
 
   // 1. Known palindrome address containing 7-char palindrome 'abcdcba' at index 10..17
   const body40 = '1234567890abcdcba9876543210fedcba9876543'
@@ -49,13 +48,7 @@ function runPalindromeTests(): void {
   const noPalBody = '0123456789abcdef0123456789abcdef01234567'
   assert.equal(findPalindromeSubstring(noPalBody, 7, 'min'), null, 'Non-palindrome address must return null')
 
-  // 5. Verify dictionary hex words list
-  assert.equal(VALID_HEX_DICTIONARY_WORDS.length, 102, 'Expected 102 English dictionary hex words (a-f only, length 3-8)')
-  for (const w of VALID_HEX_DICTIONARY_WORDS) {
-    assert.ok(/^[a-f]{3,8}$/.test(w), `Hex word ${w} must contain only a-f and have length 3-8`)
-  }
-
-  // 6. Verify Base58 validation rejects 0, O, I, l immediately
+  // 5. Verify Base58 validation rejects 0, O, I, l immediately
   const badB58 = validateBase58Pattern({
     rawPattern: '10OIl',
     chain: 'bitcoin-p2pkh',
@@ -66,7 +59,7 @@ function runPalindromeTests(): void {
   assert.equal(badB58.valid, false, 'Base58 pattern containing 0, O, I, l must be rejected')
   assert.equal(badB58.probability, 0, 'Invalid Base58 pattern must have 0 probability')
 
-  console.log('[PASS] All palindrome-anywhere, dictionary hex words, and Base58 validation tests passed.')
+  console.log('[PASS] All palindrome-anywhere and Base58 validation tests passed.')
 }
 
 runPalindromeTests()

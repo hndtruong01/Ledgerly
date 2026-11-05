@@ -1,4 +1,4 @@
-// components/vault/vanity-panel.tsx — 4-Tab Vanity generator (Search, Quick Start, Presets & History, Diagnostics) with mobile-friendly 2x2 tab bar and persistent global status bar
+// components/vault/vanity-panel.tsx — 4-Tab Vanity generator (Search, Quick Start, Presets & History, Diagnostics) with collapsible live activity log under tab bar and 4Hz throttled UI updates
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -11,7 +11,6 @@ import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vaul
 import { VanityBase58Panel } from '@/components/vault/vanity-base58-panel'
 import { VanityBenchmarkPanel } from '@/components/vault/vanity-benchmark-panel'
 import { VanityDesignWizard } from '@/components/vault/vanity-design-wizard'
-import { VanityHexWordsBrowser } from '@/components/vault/vanity-hex-words-browser'
 import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
 import { VanityLinkBar } from '@/components/vault/vanity-link-bar'
 import { VanityMyPresets } from '@/components/vault/vanity-my-presets'
@@ -32,6 +31,7 @@ import { useWalletStore } from '@/store/wallets'
 type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
 export type VanitySectionTab = 'search' | 'quick-start' | 'presets-history' | 'diagnostics'
 const DEFAULT_BASELINE_SPEED = 45000
+const UI_NUMBER_INTERVAL_MS = 250
 
 export const VanityPanel = (): React.ReactElement => {
   const [activeTab, setActiveTab] = useState<VanitySectionTab>('search'), [chainMode, setChainMode] = useState<'evm' | 'base58'>('evm'), [funnelNotice, setFunnelNotice] = useState<string | null>(null)
@@ -59,6 +59,7 @@ export const VanityPanel = (): React.ReactElement => {
 
   const poolRef = useRef<{ stop: () => void } | null>(null), benchRef = useRef<{ cancel: () => void } | null>(null), ringBufferRef = useRef<VanityActivityLogLine[]>([])
   const bestMatchRef = useRef<{ len: number; targetLen: number; address: string } | null>(null), workerSpeedRef = useRef<number>(0), nearMissRef = useRef<number>(0), patternStatsRef = useRef<VanityPerPatternCounters>({})
+  const latestNumbersRef = useRef<{ total: number; rate: number; elapsed: number }>({ total: 0, rate: 0, elapsed: 0 }), lastProgressFlushMsRef = useRef<number>(0)
   const sampleIdRef = useRef<number>(0), isLogPausedRef = useRef<boolean>(false), lastRafFlushMsRef = useRef<number>(0), rafIdRef = useRef<number | null>(null), seenMatchesRef = useRef<Set<string>>(new Set()), activeRunRef = useRef<Omit<VanityRunHistoryEntry, 'stopReason' | 'interrupted'> | null>(null)
   const autoSaveMatchesRef = useRef<boolean>(autoSaveMatches), autoSaveQueueRef = useRef<AutoSaveQueueManager>(new AutoSaveQueueManager(10_000)), wakeLockReleaseRef = useRef<(() => void) | null>(null), bufferCapRef = useRef<number>(DEFAULT_ROLLING_BUFFER_CAP)
   const lowSpecCountRef = useRef<number>(0), lowSpecConfirmedRef = useRef<boolean>(false)
@@ -132,7 +133,7 @@ export const VanityPanel = (): React.ReactElement => {
     if (!activeValidation.valid || activeExceeds30d || (!bypassConfirm && activeBlocked)) return
     if (bypassConfirm && activeExceeds24h) setConfirmedOver24h(true)
     bufferCapRef.current = readRollingBufferCap()
-    handleStopAll(); seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; patternStatsRef.current = {}; autoSaveQueueRef.current.resetRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
+    handleStopAll(); seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; patternStatsRef.current = {}; latestNumbersRef.current = { total: 0, rate: 0, elapsed: 0 }; lastProgressFlushMsRef.current = 0; lastRafFlushMsRef.current = 0; autoSaveQueueRef.current.resetRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
     setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setLogLines([]); setBestMatch(null); setNearMissCount(0); setPatternStats({}); setAutoSaveCapped(false); setLowSpecialnessModalOpen(false); setLowSpecialnessCount(0); setBulkProgress(null); setStatus('running')
     void acquireWakeLock().then((rel) => { wakeLockReleaseRef.current = rel })
     const summaryText = activeValidation.compiledPatterns.map((c) => (c.customLabel ? `${c.customLabel} (${c.label})` : c.label)).join(' | ')
@@ -142,11 +143,18 @@ export const VanityPanel = (): React.ReactElement => {
     poolRef.current = createVanityWorkerPool({
       patterns: activeValidation.compiledPatterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunSeconds: maxRunMinutes * 60, maxAttempts: maxAttemptsCap, spawnWorker,
       onProgress: (total, rate, elapsed, stats) => {
-        setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed); if (rate > 0) setMeasuredSpeed(rate)
+        latestNumbersRef.current = { total, rate, elapsed }
         const cap = bufferCapRef.current, guardMb = computeMemoryGuardThresholdMb(cap), heapMb = readCurrentHeapUsageMb()
         if (heapMb !== null && heapMb >= guardMb) { handleStopAll(); setErrorMessage(`Memory guard triggered (${heapMb} MB >= ${guardMb} MB threshold).`); setStatus('stopped'); return }
         if (activeRunRef.current) { activeRunRef.current = { ...activeRunRef.current, attempts: total, durationMs: elapsed, speed: rate || effectiveSpeed, matchCount: seenMatchesRef.current.size }; saveInProgressVanityRun(activeRunRef.current) }
-        if (stats) { nearMissRef.current = stats.totalNearMisses; patternStatsRef.current = stats.perPatternStats; setNearMissCount(stats.totalNearMisses); setPatternStats(stats.perPatternStats); if (stats.bestMatch) { bestMatchRef.current = { len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address }; setBestMatch({ ...bestMatchRef.current }) } }
+        if (stats) { nearMissRef.current = stats.totalNearMisses; patternStatsRef.current = stats.perPatternStats; if (stats.bestMatch) bestMatchRef.current = { len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address } }
+        const nowMs = performance.now()
+        if (nowMs - lastProgressFlushMsRef.current >= UI_NUMBER_INTERVAL_MS) {
+          lastProgressFlushMsRef.current = nowMs
+          setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed); if (rate > 0) setMeasuredSpeed(rate)
+          setNearMissCount(nearMissRef.current); setPatternStats({ ...patternStatsRef.current })
+          if (bestMatchRef.current) setBestMatch({ ...bestMatchRef.current })
+        }
       },
       onSample: (sample, wSpeed, stats) => {
         workerSpeedRef.current = wSpeed; nearMissRef.current = stats.totalNearMisses; patternStatsRef.current = stats.perPatternStats
@@ -154,12 +162,12 @@ export const VanityPanel = (): React.ReactElement => {
         if (!isLogPausedRef.current) { sampleIdRef.current += 1; const now = new Date(); ringBufferRef.current = [{ id: sampleIdRef.current, timeText: `${now.toTimeString().slice(0, 8)}.${now.getMilliseconds().toString().padStart(3, '0')}`, ...sample }, ...ringBufferRef.current.slice(0, 49)] }
         if (rafIdRef.current === null) {
           rafIdRef.current = window.requestAnimationFrame((now) => {
-            rafIdRef.current = null; if (now - lastRafFlushMsRef.current < 200) return; lastRafFlushMsRef.current = now
+            rafIdRef.current = null; if (now - lastRafFlushMsRef.current < UI_NUMBER_INTERVAL_MS) return; lastRafFlushMsRef.current = now
             setLogLines([...ringBufferRef.current]); setBestMatch(bestMatchRef.current ? { ...bestMatchRef.current } : null); setWorkerSpeed(workerSpeedRef.current); setNearMissCount(nearMissRef.current); setPatternStats({ ...patternStatsRef.current })
           })
         }
       },
-      onFound: (address, privateKey, matchedPattern, highlightRanges, total, elapsed, _stats, matchedLabel) => {
+      onFound: (address, privateKey, matchedPattern, highlightRanges, total, elapsed, stats, matchedLabel) => {
         const hasPerPatTargets = activeValidation.compiledPatterns.some((p) => typeof p.targetMatches === 'number' && p.targetMatches > 0)
         const isTargetReached = hasPerPatTargets
           ? activeValidation.compiledPatterns.every((p) => typeof p.targetMatches !== 'number' || p.targetMatches <= 0 || (patternStatsRef.current[p.id]?.hits ?? 0) >= p.targetMatches)
@@ -167,9 +175,12 @@ export const VanityPanel = (): React.ReactElement => {
         if (stopMode === 'matches' && isTargetReached) return
         const verified = verifyAndFormatMatch(privateKey, address, activeValidation.compiledPatterns), keyLower = verified.toLowerCase()
         if (seenMatchesRef.current.has(keyLower)) return
-        seenMatchesRef.current.add(keyLower); setAttempts(total); setElapsedMs(elapsed)
+        seenMatchesRef.current.add(keyLower)
+        if (stats) { patternStatsRef.current = stats.perPatternStats; setPatternStats({ ...stats.perPatternStats }) }
+        setAttempts(total); setElapsedMs(elapsed)
+        const pendingSync: MatchSyncStatus = 'Pending'
         const matchId = `match-${Date.now()}-${seenMatchesRef.current.size}`, matchBatchTag = (matchedLabel?.trim() || matchedPattern).slice(0, 30), matchWalletLabel = matchedLabel?.trim() ? `${matchedLabel.trim()}-${seenMatchesRef.current.size}` : `Vanity-${matchedPattern}`
-        const matchEntry: VanityMatchEntry = { id: matchId, address: verified, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}), highlightRanges, attempts: total, elapsedMs: elapsed, syncStatus: 'Pending' as MatchSyncStatus, runId: baseRun.id }
+        const matchEntry: VanityMatchEntry = { id: matchId, address: verified, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}), highlightRanges, attempts: total, elapsedMs: elapsed, syncStatus: pendingSync, runId: baseRun.id }
         setResults((prev) => [matchEntry, ...prev.filter((r) => r.address.toLowerCase() !== keyLower)].slice(0, bufferCapRef.current))
         const readLiveToggle = (): boolean => autoSaveMatchesRef.current === true && (typeof window === 'undefined' ? false : readStoredPref(VANITY_AUTO_SAVE_KEY, false))
         if (!readLiveToggle()) return
@@ -191,7 +202,8 @@ export const VanityPanel = (): React.ReactElement => {
         })()
       },
       onStopped: (total, elapsed, reason) => {
-        wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; activeRunRef.current = null; clearInProgressVanityRun(); setAttempts(total); setElapsedMs(elapsed); setStopReason(reason); setStatus('stopped')
+        wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; activeRunRef.current = null; clearInProgressVanityRun()
+        setAttempts(total); setElapsedMs(elapsed); setNearMissCount(nearMissRef.current); setPatternStats({ ...patternStatsRef.current }); setStopReason(reason); setStatus('stopped')
         const entry: VanityRunHistoryEntry = { ...baseRun, attempts: total, durationMs: elapsed, speed: elapsed > 0 ? Math.round((total / elapsed) * 1000) : effectiveSpeed, stopReason: reason, interrupted: false, matchCount: seenMatchesRef.current.size }
         setHistory((prev) => saveVanityHistory([entry, ...prev.filter((r) => r.id !== entry.id)])); void writeThroughRecordRun(entry).then((ok) => setVanitySyncState(ok ? 'synced' : 'offline'))
       },
@@ -231,7 +243,10 @@ export const VanityPanel = (): React.ReactElement => {
           <Eip8117ToggleButton compact />
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border ${vanitySyncState === 'synced' ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300' : 'border-slate-800 bg-slate-900 text-slate-400'}`}>{vanitySyncState === 'offline' ? <CloudOff className="w-3.5 h-3.5" /> : <Cloud className="w-3.5 h-3.5" />}<span>{vanitySyncState === 'synced' ? 'MongoDB Synced' : 'Syncing…'}</span></span>
           <button type="button" onClick={() => void runMongoSync()} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-800 bg-slate-900 text-slate-300 hover:text-slate-100 cursor-pointer"><RefreshCw className="w-3 h-3" /><span>Sync</span></button>
-          <span className="text-slate-300">Status: <strong className={status === 'running' ? 'text-sky-400' : 'text-slate-400'}>{status.toUpperCase()}</strong></span>
+          <span className="inline-flex items-center gap-1.5 text-slate-300">
+            {status === 'running' && <span aria-hidden="true" className="w-2 h-2 rounded-full bg-sky-400 motion-safe:animate-pulse motion-reduce:animate-none" />}
+            <span>Status: <strong className={status === 'running' ? 'text-sky-400' : 'text-slate-400'}>{status.toUpperCase()}</strong></span>
+          </span>
         </div>
       </div>
 
@@ -241,6 +256,10 @@ export const VanityPanel = (): React.ReactElement => {
         <button type="button" onClick={() => setActiveTab('presets-history')} className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 text-xs font-semibold rounded-md cursor-pointer ${activeTab === 'presets-history' ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/70 text-slate-300 border border-slate-800 hover:bg-slate-800'}`}><Bookmark className="w-3.5 h-3.5 shrink-0" /><span className="truncate">3. Presets ({presets.length}/{history.length})</span></button>
         <button type="button" onClick={() => setActiveTab('diagnostics')} className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 text-xs font-semibold rounded-md cursor-pointer ${activeTab === 'diagnostics' ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/70 text-slate-300 border border-slate-800 hover:bg-slate-800'}`}><Activity className="w-3.5 h-3.5 shrink-0" /><span className="truncate">4. Diagnostics</span></button>
       </div>
+
+      {status === 'running' && (
+        <VanityActivityLog lines={logLines} bestMatch={bestMatch} workerAttemptsPerSec={workerSpeed} nearMissCount={nearMissCount} isLogPaused={isLogPaused} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0) }} />
+      )}
 
       {funnelNotice && activeTab === 'search' && (
         <div role="status" className="px-3.5 py-2 rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-200 flex items-center justify-between">
@@ -273,7 +292,6 @@ export const VanityPanel = (): React.ReactElement => {
       {activeTab === 'quick-start' && (
         <div className="space-y-5">
           <VanityDesignWizard validation={validation} effectiveSpeed={effectiveSpeed} meanSeconds={meanSeconds} medianSeconds={medianSeconds} confirmedOver24h={confirmedOver24h} onChangeConfirmedOver24h={setConfirmedOver24h} isRunning={status === 'running'} onApplyPatterns={(nextPats) => applyPatternsChange(nextPats)} onAddGoalPattern={(entry) => handleAddPatternAndSwitch(entry, `Added "${entry.label ?? entry.prefix}" to Search pattern list`)} onSwitchToSearch={() => { setChainMode('evm'); setActiveTab('search') }} onStart={() => { showFunnelToSearch('Started guided vanity search'); handleStart(false) }} onStop={handleStopAll} latestMatch={results[0] ?? null} matchCount={results.length} />
-          <VanityHexWordsBrowser effectiveSpeed={effectiveSpeed} patternCount={patterns.length} disabled={false} onAddHexWord={(word, mode) => handleAddPatternAndSwitch({ id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : word, suffix: mode === 'suffix' ? word : '', label: `HexWord ${word}` }, `Added Quick Pattern 0x${word.toUpperCase()} (${mode}) to Search`)} onStartHexWord={(word, mode) => { const entry: VanityPatternInput = { id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : word, suffix: mode === 'suffix' ? word : '', label: `HexWord ${word}` }; showFunnelToSearch(`Started Quick Pattern 0x${word.toUpperCase()} (${mode})`); handleStart(true, [entry]) }} />
           <VanityWordToHex effectiveSpeed={effectiveSpeed} patternCount={patterns.length} disabled={false} onAddHexCandidate={(hex, mode) => handleAddPatternAndSwitch({ id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: `Leet ${hex}` }, `Added Word-to-Hex 0x${hex.toUpperCase()} (${mode}) to Search`)} onStartWithCandidate={(hex, mode, wordLabel) => { const entry: VanityPatternInput = { id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: wordLabel.slice(0, 30) }; showFunnelToSearch(`Started Word-to-Hex 0x${hex.toUpperCase()} (${mode})`); handleStart(true, [entry]) }} />
         </div>
       )}
@@ -289,7 +307,6 @@ export const VanityPanel = (): React.ReactElement => {
       {activeTab === 'diagnostics' && (
         <div className="space-y-5">
           <VanityBenchmarkPanel patterns={validation.compiledPatterns} disabled={status === 'running'} />
-          <VanityActivityLog lines={logLines} bestMatch={bestMatch} workerAttemptsPerSec={workerSpeed} nearMissCount={nearMissCount} isLogPaused={isLogPaused} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0) }} />
         </div>
       )}
     </div>

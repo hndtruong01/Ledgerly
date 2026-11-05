@@ -1,14 +1,15 @@
-// components/vault/vanity-pattern-row.tsx — Single vanity pattern row with per-pattern target matches, mode selectors, and 2^160 address-space count readout
+// components/vault/vanity-pattern-row.tsx — Single vanity pattern row with labeled repeated-run character field, plain-language odds + ETA, and Hits flash
 'use client'
 
+import React, { useEffect, useRef, useState } from 'react'
 import { Ban, Play, Tag, Trash2 } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { VanityCharCountRow } from '@/components/vault/vanity-char-count-row'
 import { VanityFixedPositionsPicker } from '@/components/vault/vanity-fixed-positions-picker'
 import { VanityMultiAndRow } from '@/components/vault/vanity-multi-and-row'
-import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { validateStrictHexInput } from '@/lib/vanity-hex-words'
 import {
+  formatDurationEta,
   MAX_VANITY_HEX_LENGTH,
   MAX_VANITY_PATTERN_LABEL_LENGTH,
   type CompiledVanityPattern,
@@ -17,7 +18,7 @@ import {
   type VanityPatternMode,
 } from '@/lib/vanity-rules'
 
-export const MODE_OPTIONS: Array<{ value: VanityPatternMode; label: string }> = [
+export const MODE_OPTIONS: ReadonlyArray<{ value: VanityPatternMode; label: string }> = [
   { value: 'prefix', label: 'Prefix (0x…)' },
   { value: 'suffix', label: 'Suffix (…end)' },
   { value: 'both', label: 'Prefix + Suffix' },
@@ -31,6 +32,9 @@ export const MODE_OPTIONS: Array<{ value: VanityPatternMode; label: string }> = 
   { value: 'mirror', label: 'Mirror (reversed prefix)' },
   { value: 'same-ends', label: 'Same prefix & suffix' },
 ]
+
+const isVanityPatternMode = (v: string): v is VanityPatternMode =>
+  MODE_OPTIONS.some((m) => m.value === v)
 
 interface VanityPatternRowProps {
   index: number
@@ -55,9 +59,26 @@ export const VanityPatternRow = ({
   const isMirrorOrSame = mode === 'mirror' || mode === 'same-ends'
   const isSpecialMode = mode === 'char-count' || mode === 'palindrome-anywhere' || mode === 'fixed-positions' || mode === 'multi-substring-and'
 
+  const prevHitsRef = useRef<number>(pStat.hits)
+  const [hitsFlashing, setHitsFlashing] = useState<boolean>(false)
+
+  useEffect(() => {
+    if (pStat.hits > prevHitsRef.current) {
+      prevHitsRef.current = pStat.hits
+      const startTimer = window.setTimeout(() => setHitsFlashing(true), 0)
+      const endTimer = window.setTimeout(() => setHitsFlashing(false), 320)
+      return () => {
+        window.clearTimeout(startTimer)
+        window.clearTimeout(endTimer)
+      }
+    }
+    prevHitsRef.current = pStat.hits
+    return undefined
+  }, [pStat.hits])
+
   const pCheck = isSpecialMode
     ? { valid: true, error: null }
-    : validateStrictHexInput(pattern.prefix, { maxLength: MAX_VANITY_HEX_LENGTH, fieldName: `Pattern #${index + 1} prefix` })
+    : validateStrictHexInput(pattern.prefix, { maxLength: isRepeat ? 1 : MAX_VANITY_HEX_LENGTH, fieldName: `Pattern #${index + 1} ${isRepeat ? 'character' : 'prefix'}` })
   const sCheck = mode === 'suffix' || mode === 'both'
     ? validateStrictHexInput(pattern.suffix, { maxLength: MAX_VANITY_HEX_LENGTH, fieldName: `Pattern #${index + 1} suffix` })
     : { valid: true, error: null }
@@ -65,7 +86,9 @@ export const VanityPatternRow = ({
 
   const normalizeHex = (v: string): string => v.trim().replace(/^0x/i, '').slice(0, MAX_VANITY_HEX_LENGTH)
 
-  const handleModeChange = (nextMode: VanityPatternMode): void => {
+  const handleModeChange = (rawVal: string): void => {
+    if (!isVanityPatternMode(rawVal)) return
+    const nextMode = rawVal
     if (nextMode === 'fixed-positions') {
       onChangePattern(index, { ...pattern, mode: 'fixed-positions', fixedPositions: pattern.fixedPositions ?? { 0: 'a', 39: 'f' }, prefix: '0:a,39:f' })
       return
@@ -82,11 +105,17 @@ export const VanityPatternRow = ({
       onChangePattern(index, { ...pattern, mode: 'char-count', prefix: 'a:5', charCounts: [{ char: 'a', count: 5 }], charCountComparator: 'at-least' })
       return
     }
+    if (nextMode === 'repeat-start' || nextMode === 'repeat-anywhere') {
+      const charVal = (pattern.prefix || '0').replace(/^0x/i, '').slice(0, 1) || '0'
+      onChangePattern(index, { ...pattern, mode: nextMode, prefix: pattern.freeChars ? '' : charVal, length: pattern.length ?? 4 })
+      return
+    }
     onChangePattern(index, { ...pattern, mode: nextMode, prefix: isSpecialMode ? 'dead' : pattern.prefix })
   }
 
   const targetCount = pattern.targetMatches ?? 0
   const isTargetMet = targetCount > 0 && pStat.hits >= targetCount
+  const repeatCharValue = pattern.freeChars ? '' : pattern.prefix.slice(0, 1)
 
   return (
     <div className="p-2.5 rounded-md border border-slate-800 bg-slate-950/80 space-y-1.5">
@@ -95,7 +124,7 @@ export const VanityPatternRow = ({
           <select
             disabled={disabled}
             value={mode}
-            onChange={(e) => handleModeChange(e.target.value as VanityPatternMode)}
+            onChange={(e) => handleModeChange(e.target.value)}
             className="w-full px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
           >
             {MODE_OPTIONS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
@@ -125,7 +154,12 @@ export const VanityPatternRow = ({
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
               <span>Odd length L:</span>
               <NumberStepperInput ariaLabel="Palindrome odd length" min={3} max={39} step={2} disabled={disabled} value={pattern.length ?? 7} onChange={(val) => onChangePattern(index, { ...pattern, length: val, prefix: String(val) })} compact className="w-24" />
-              <select disabled={disabled} value={pattern.palindromeLengthMode ?? 'min'} onChange={(e) => onChangePattern(index, { ...pattern, palindromeLengthMode: e.target.value as 'exact' | 'min' })} className="px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
+              <select
+                disabled={disabled}
+                value={pattern.palindromeLengthMode ?? 'min'}
+                onChange={(e) => onChangePattern(index, { ...pattern, palindromeLengthMode: e.target.value === 'exact' ? 'exact' : 'min' })}
+                className="px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
+              >
                 <option value="min">At least ≥ L</option><option value="exact">Exact length L</option>
               </select>
             </div>
@@ -137,9 +171,27 @@ export const VanityPatternRow = ({
             <input type="text" disabled={disabled} value={pattern.suffix} onChange={(e) => onChangePattern(index, { ...pattern, suffix: normalizeHex(e.target.value) })} onKeyDown={(e) => { if (e.key === 'Enter') onStartCurrent() }} aria-invalid={!sCheck.valid} placeholder="Suffix (0-9, a-f)" className={`flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${!sCheck.valid ? 'border-rose-500' : 'border-slate-800'}`} />
           )}
           {isRepeat && (
-            <div className="flex items-center gap-1.5 text-xs text-slate-300">
-              <span>Run N:</span>
-              <NumberStepperInput ariaLabel="Repeat run length" min={4} max={8} step={1} disabled={disabled} value={pattern.length ?? 4} onChange={(val) => onChangePattern(index, { ...pattern, length: val })} compact className="w-24" />
+            <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-300">
+              <label className="inline-flex items-center gap-1.5">
+                <span>Run N:</span>
+                <NumberStepperInput ariaLabel="Repeat run length" min={3} max={8} step={1} disabled={disabled} value={pattern.length ?? 4} onChange={(val) => onChangePattern(index, { ...pattern, length: val })} compact className="w-24" />
+              </label>
+              <label className="inline-flex items-center gap-1.5">
+                <span>Character:</span>
+                <input
+                  type="text"
+                  maxLength={1}
+                  disabled={disabled}
+                  aria-label="Repeated hex character"
+                  value={repeatCharValue}
+                  onChange={(e) => {
+                    const nextCh = normalizeHex(e.target.value).slice(0, 1)
+                    onChangePattern(index, { ...pattern, prefix: nextCh, freeChars: nextCh.length === 0 })
+                  }}
+                  placeholder="Any"
+                  className={`w-12 px-2 py-1 text-xs font-mono text-center bg-slate-900 border rounded text-slate-100 ${!pCheck.valid ? 'border-rose-500' : 'border-slate-800'}`}
+                />
+              </label>
             </div>
           )}
           {isMirrorOrSame && !pattern.freeChars && (
@@ -171,7 +223,13 @@ export const VanityPatternRow = ({
             />
           </div>
 
-          <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-[11px] font-mono tabular-nums text-slate-300">
+          <span
+            className={`px-2 py-0.5 rounded border text-[11px] font-mono tabular-nums text-slate-300 motion-safe:transition-[transform,opacity] motion-safe:duration-300 motion-reduce:transition-none ${
+              hitsFlashing
+                ? 'motion-safe:scale-110 opacity-100 border-emerald-400 bg-emerald-950/70'
+                : 'scale-100 opacity-95 border-slate-800 bg-slate-900'
+            }`}
+          >
             {targetCount > 0 ? (
               <span className={isTargetMet ? 'text-emerald-400 font-bold' : 'text-sky-300'}>
                 {pattern.prefix || pattern.label || `Pat #${index + 1}`}: {pStat.hits}/{targetCount} {isTargetMet && '✓'}
@@ -194,8 +252,10 @@ export const VanityPatternRow = ({
 
       {compiled && !rowInvalidErr && mode !== 'char-count' && mode !== 'fixed-positions' && mode !== 'multi-substring-and' && (
         <div className="pt-1 border-t border-slate-800/70 text-[11px] font-mono text-slate-300 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-slate-400">{compiled.label}:</span>
-          <VanityOddsReadout oddsOneIn={compiled.oddsOneIn} probability={compiled.probability} />
+          <span className="text-slate-400">{compiled.label}</span>
+          <span>
+            Odds: <strong className="text-sky-300">1 in {Math.max(1, Math.round(compiled.oddsOneIn)).toLocaleString('en-US')}</strong> · ETA: <strong className="text-emerald-300">~{formatDurationEta(compiled.oddsOneIn / Math.max(1, effectiveSpeed))}</strong>
+          </span>
         </div>
       )}
 
