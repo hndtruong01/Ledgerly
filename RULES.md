@@ -1,70 +1,58 @@
-# Ledgerly — Engineering & Architecture Rules
+# Ledgerly — Engineering Rules
 
-## 1. Folder Organization
+## 1. Hard Boundaries (never build)
+- Anything that checks generated seeds/keys against external address lists.
+- Transaction signing or sending.
+- Live buy/sell signals. Markets = backtesting, descriptive, "not financial advice".
+- Mining integration.
+- Secrets leaving the browser except to MongoDB behind login (section 5).
 
-The codebase follows a strict, modular Next.js (App Router) structure with local-first (`localStorage` ciphertext + WebCrypto AES-GCM), MongoDB public address write-through synchronization, and volatile in-memory secret isolation:
+## 2. Structure
+app/            pages + api routes (addresses, secrets, vanity, auth, settings, alerts, portfolio, address-book)
+components/     vault/ (feature UI), layout/, ui/
+lib/            pure logic, db/ (mongo, write guard), auth/, addresses/, sync + bulk clients
+store/          Zustand store, wordlist-save
+types/          shared types
+scripts/        read-only diagnostics, never auto-run
+Package manager: bun. Stack: Next.js, TypeScript, MongoDB, Vercel.
 
-```text
-/
-├── app/                  # Next.js App Router pages, layouts, and API route handlers
-│   ├── api/              # Server-side endpoints (auth cookie exchange, public addresses CRUD, reveal)
-│   │   ├── addresses/    # Protected MongoDB CRUD for public wallet_addresses (no secrets)
-│   │   ├── auth/         # Single-user APP_ACCESS_KEY cookie exchange with IP rate limiting
-│   │   ├── vaults/       # Public vault metadata listing endpoint
-│   │   └── reveal/       # Dedicated secret/seed/private-key reveal endpoint
-│   ├── balances/         # Multi-chain native & ERC-20 balances view
-│   ├── settings/         # Chains, RPC URLs, ERC-20 tokens, and encrypted backup management
-│   ├── wallets/          # HD wallet generator, importer, and directory
-│   ├── globals.css       # Tailwind CSS imports
-│   ├── layout.tsx        # Root application layout with Header and VaultLockGate
-│   └── page.tsx          # Main entry view
-├── components/           # Presentational and interactive UI components
-│   ├── layout/           # Structural shell, header, navigation
-│   ├── vault/            # Lock screen, wallet forms, derive table, balances, settings panels
-│   └── ui/               # Reusable atomic UI primitives
-├── lib/                  # Pure utility modules, crypto helpers, and storage/sync adapters
-│   ├── db/               # MongoDB connection pooling (mongo.ts)
-│   ├── auth.ts           # Access key HMAC verification and per-IP rate limiting
-│   ├── backup.ts         # Encrypted vault JSON export and Zod schema import validation
-│   ├── bip39.ts          # BIP-39 mnemonic generation and validation
-│   ├── derive.ts         # BIP-44 EVM address and batch derivation
-│   ├── rpc.ts            # Multi-chain public JSON-RPC native & ERC-20 balance readers
-│   ├── storage.ts        # Legacy localStorage key migration to Ledgerly keys
-│   ├── sync.ts           # Write-through client sync adapter for /api/addresses
-│   └── vault.ts          # WebCrypto PBKDF2-SHA256 + AES-GCM encryption and decryption
-├── store/                # Client and in-memory state containers
-│   └── wallets.ts        # Zustand store for public metadata, MongoDB sync, and RAM secrets
-└── types/                # Shared TypeScript interfaces and domain contracts
-    └── wallet.ts         # Public vs. encrypted and ephemeral secret types
-```
+## 3. File Size
+- New files: max 200 code lines. Components 80-150. API routes under 100.
+- Existing files over the cap (store/wallets.ts) must not grow. New logic goes into new modules.
+- No dense one-line handlers over ~140 chars in new code.
 
----
+## 4. Module Boundaries
+types -> lib -> store -> components -> app. Imports flow one way only.
+- lib never imports store, components or app.
+- Known violation: lib/canonical-wallet-save.ts imports the store. Move it to store/.
 
-## 2. Maximum File Length
+## 5. Secrets
+- Seeds, keys and WIF never appear in: /api/addresses*, /api/vanity/*, logs, URLs, RPC calls, page props, state snapshots.
+- Remote secret paths allowed: POST /api/secrets, POST /api/secrets/bulk, GET /api/secrets/[id] (single reveal). All require login session, rate limit and address re-derivation check.
+- Owner decision: secrets are stored plain in wallet_secrets. MongoDB must stay private (IP allowlist, strong password).
+- Local persistence stores ciphertext only.
+- Revealed secrets live in component state only, max 15s, cleared on close, tab hide or idle lock. Never in store, localStorage or logs.
 
-- **Hard Cap**: No source file (`.ts`, `.tsx`) may exceed **200 lines of code** (excluding blank lines and comments).
-- **Component Target**: UI components in `/components` should aim for **80–150 lines**. If a component grows beyond 200 lines, decompose sub-views, hooks, or helper functions into dedicated modules.
-- **API Route Target**: Route handlers in `/app/api` must remain thin (**under 100 lines**), delegating business logic and sanitization to `/lib` and `/store`.
+## 6. Save Paths (from the Watch-only audit)
+- One canonical save function. No UI calls addWallet or postRemote* directly.
+- A key/seed wallet is never saved without its secret. Empty secret = throw.
+- Secret upload is awaited. No silent catch. Failure shows a visible "Not synced" state.
+- All wallet_addresses writes go through writeWalletAddressRecord.
+- type watch never overwrites key or seed. watch is insert-only.
+- PATCH updates existing docs only. It never inserts.
+- Auto-save writes anything only when the live toggle is ON, read at every write. Otherwise status is "Not saved".
+- Sync merge never turns a doc into watch-only because a field is missing.
 
----
+## 7. Code Standards
+- No type casts, no any, no ts-ignore.
+- Before finishing, any task that touches shared code runs: bun run typecheck, lint, build.
+- UI never adds re-renders to the search/worker loop. UI numbers update at most 4 times/s.
 
-## 3. Module Boundaries
-
-Strict unidirectional dependency flow is enforced across directories:
-
-1. **`types/`** is the foundational layer. It may not import from `lib/`, `store/`, `components/`, or `app/`.
-2. **`lib/`** may import only from `types/` and external packages. It must remain framework-agnostic and never import from `components/`, `store/`, or `app/`.
-3. **`store/`** may import from `lib/` and `types/`. It must never import React UI components from `components/` or route handlers from `app/`.
-4. **`components/`** may import from `store/`, `lib/`, and `types/`. Components must never directly read raw unmasked secrets from storage adapters; all secret access must flow through explicit reveal actions.
-5. **`app/`** (Pages & API Routes) orchestrates `components/`, `store/`, `lib/`, and `types/`. No other directory may import from `app/`.
-
----
-
-## 4. Security Rule: Strict Secret & Seed Phrase Isolation
-
-> **CRITICAL RULE**: Secrets, mnemonic seed phrases, and private keys **MUST NEVER** appear in list or `GET` responses, API address sync payloads, RPC calls, initial page props, or general state snapshots. They may **ONLY** be returned via dedicated, explicit reveal endpoints or dedicated single-record reveal actions when the vault is unlocked.
-
-### Enforcement Requirements:
-- **List & `GET` Sanitization**: Every `GET` endpoint and every list selector must return a sanitized DTO that strips `seedPhrase`, `privateKey`, and `secret` fields entirely.
-- **Ciphertext-Only Persistence**: Local persistence (`ledgerly.wallets.v1`) stores only WebCrypto AES-GCM ciphertext derived via PBKDF2-SHA256 with random 16-byte salt and 12-byte IV.
-- **Ephemeral Client Handling**: Revealed secrets are held only in transient component state for at most 15 seconds while actively viewed and cleared immediately upon modal close, timeout, tab hide, or 5-minute idle auto-lock.
+## 8. Agent Conduct
+- Read RULES.md first.
+- Read-only tasks change nothing. Say if any file was edited.
+- Never summarize evidence. Paste literal output, with "; echo EXIT:$?".
+- Tier 1 (UI only): typecheck + lint, reply pass/fail.
+- Tier 2 (save, secret, sync, shared code): also paste build output, full diff, and sha256sum of changed files.
+- If a command fails or hangs, paste the failure and stop.
+- Do not run scripts against real data unless told.
