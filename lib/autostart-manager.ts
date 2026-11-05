@@ -17,7 +17,7 @@ export const ROLLING_BUFFER_WARN_THRESHOLD = 3_000
 export const BASE_MEMORY_GUARD_MB = 300
 export const MAX_AUTO_SAVES_PER_RUN = 50
 
-export type MatchSyncStatus = 'Saved' | 'Pending' | 'Local only'
+export type MatchSyncStatus = 'Saved' | 'Pending' | 'Local only' | 'Not saved'
 
 export interface WordlistPersistedConfig {
   secretType: BatchSecretType; words: MnemonicWordCount; runMode: BatchRunMode

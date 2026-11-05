@@ -146,6 +146,11 @@ export const VanityResultTableRow = ({
                 Local only
               </span>
             )}
+            {item.syncStatus === 'Not saved' && (
+              <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-slate-800/80 text-slate-400 border border-slate-700/60 shrink-0">
+                Not saved
+              </span>
+            )}
           </div>
 
           {/* Line 2: Trait chip, score badge, and type badge */}

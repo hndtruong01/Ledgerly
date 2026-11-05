@@ -22,7 +22,7 @@ export interface GeneratedWalletResult {
   derivationPath?: string
   attempts?: number
   matchedTarget?: boolean
-  syncStatus?: 'Saved' | 'Pending' | 'Local only'
+  syncStatus?: 'Saved' | 'Pending' | 'Local only' | 'Not saved'
 }
 
 export interface BatchSampleEvent {

@@ -76,7 +76,7 @@ export const VanityPanel = (): React.ReactElement => {
     const params = new URLSearchParams(window.location.search), q = parseAutostartQueryParams(params), allowed = readAllowLinkAutostart()
     setAutostartQuery({ requested: q.autostart, delay: q.delay, allowed })
     const rawSave = params.get('save') ?? params.get('autosave'), resolvedSave = rawSave === '1' || rawSave === 'true'
-    setAutoSaveMatches(resolvedSave); autoSaveMatchesRef.current = resolvedSave; bufferCapRef.current = readRollingBufferCap()
+    setAutoSaveMatches(resolvedSave); autoSaveMatchesRef.current = resolvedSave; writeStoredPref(VANITY_AUTO_SAVE_KEY, resolvedSave); bufferCapRef.current = readRollingBufferCap()
     void hydrateAndSyncVanityPersistence().then((res) => { if (active) { setPresets(res.presets); setHistory(res.runs); if (res.matches.length > 0) setResults((prev) => { const seen = new Set(prev.map((m) => m.address.toLowerCase())); return [...prev, ...res.matches.filter((m) => !seen.has(m.address.toLowerCase()))] }); setVanitySyncState(res.syncState) } })
     return () => { active = false }
   }, [])
@@ -178,27 +178,32 @@ export const VanityPanel = (): React.ReactElement => {
         seenMatchesRef.current.add(keyLower)
         if (stats) { patternStatsRef.current = stats.perPatternStats; setPatternStats({ ...stats.perPatternStats }) }
         setAttempts(total); setElapsedMs(elapsed)
-        const pendingSync: MatchSyncStatus = 'Pending'
-        const matchId = `match-${Date.now()}-${seenMatchesRef.current.size}`, matchBatchTag = (matchedLabel?.trim() || matchedPattern).slice(0, 30), matchWalletLabel = matchedLabel?.trim() ? `${matchedLabel.trim()}-${seenMatchesRef.current.size}` : `Vanity-${matchedPattern}`
-        const matchEntry: VanityMatchEntry = { id: matchId, address: verified, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}), highlightRanges, attempts: total, elapsedMs: elapsed, syncStatus: pendingSync, runId: baseRun.id }
-        setResults((prev) => [matchEntry, ...prev.filter((r) => r.address.toLowerCase() !== keyLower)].slice(0, bufferCapRef.current))
         const readLiveToggle = (): boolean => autoSaveMatchesRef.current === true && (typeof window === 'undefined' ? false : readStoredPref(VANITY_AUTO_SAVE_KEY, false))
-        if (!readLiveToggle()) return
         const cleanPrivKey = privateKey.trim()
-        if (!cleanPrivKey) return
+        const canAutoSave = readLiveToggle() && cleanPrivKey.length > 0
+        const initialSync: MatchSyncStatus = canAutoSave ? 'Pending' : 'Not saved'
+        const matchId = `match-${Date.now()}-${seenMatchesRef.current.size}`, matchBatchTag = (matchedLabel?.trim() || matchedPattern).slice(0, 30), matchWalletLabel = matchedLabel?.trim() ? `${matchedLabel.trim()}-${seenMatchesRef.current.size}` : `Vanity-${matchedPattern}`
+        const matchEntry: VanityMatchEntry = { id: matchId, address: verified, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}), highlightRanges, attempts: total, elapsedMs: elapsed, syncStatus: initialSync, runId: baseRun.id }
+        setResults((prev) => [matchEntry, ...prev.filter((r) => r.address.toLowerCase() !== keyLower)].slice(0, bufferCapRef.current))
+        if (!canAutoSave) return
         const cfg = readStorageManagementConfig(), { score } = computeAddressSpecialnessScore(verified, 'evm')
         if (score < cfg.cleanupSpecialnessThreshold) {
           lowSpecCountRef.current += 1
-          if (lowSpecCountRef.current > cfg.autoSaveLowSpecialnessLimit && !lowSpecConfirmedRef.current) { setLowSpecialnessCount(lowSpecCountRef.current); setLowSpecialnessModalOpen(true); setAutoSaveCapped(true); return }
+          if (lowSpecCountRef.current > cfg.autoSaveLowSpecialnessLimit && !lowSpecConfirmedRef.current) {
+            setLowSpecialnessCount(lowSpecCountRef.current); setLowSpecialnessModalOpen(true); setAutoSaveCapped(true)
+            setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Not saved' } : r))
+            return
+          }
         }
         void (async () => {
           try {
-            if (!readLiveToggle()) return
-            await useWalletStore.getState().addWallet({ id: matchId, label: matchWalletLabel, labelPrefix: matchedLabel?.trim() || 'Vanity', batchId: baseRun.id, runId: baseRun.id, index: seenMatchesRef.current.size, batchTag: matchBatchTag, chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: cleanPrivKey, actionType: 'auto-save-on-match', isAutoSave: true, autoSaveEnabled: true, getAutoSaveToggle: () => true, skipRemoteSync: true })
-            const prog = await saveWalletsChunkedBulk([{ id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, runId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: cleanPrivKey, derivationPath: 'vanity/secp256k1' }], setBulkProgress, { actionType: 'auto-save-on-match', autoSaveEnabled: true })
-            const savedDb = prog.succeeded > 0 ? await writeThroughSaveVanityMatch(matchEntry) : false
+            if (!readLiveToggle() || !cleanPrivKey) { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Not saved' } : r)); return }
+            await useWalletStore.getState().addWallet({ id: matchId, label: matchWalletLabel, labelPrefix: matchedLabel?.trim() || 'Vanity', batchId: baseRun.id, runId: baseRun.id, index: seenMatchesRef.current.size, batchTag: matchBatchTag, chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: cleanPrivKey, actionType: 'auto-save-on-match', isAutoSave: true, autoSaveEnabled: readLiveToggle(), getAutoSaveToggle: readLiveToggle, skipRemoteSync: true })
+            if (!readLiveToggle()) { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Not saved' } : r)); return }
+            const prog = await saveWalletsChunkedBulk([{ id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, runId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: cleanPrivKey, derivationPath: 'vanity/secp256k1' }], setBulkProgress, { actionType: 'auto-save-on-match', autoSaveEnabled: readLiveToggle() })
+            const savedDb = prog.succeeded > 0 && readLiveToggle() ? await writeThroughSaveVanityMatch({ ...matchEntry, syncStatus: 'Saved' }) : false
             setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: prog.succeeded > 0 || savedDb ? 'Saved' : 'Local only' } : r))
-          } catch { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Local only' } : r)) }
+          } catch { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: readLiveToggle() ? 'Local only' : 'Not saved' } : r)) }
         })()
       },
       onStopped: (total, elapsed, reason) => {
