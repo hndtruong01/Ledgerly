@@ -141,6 +141,7 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
     bufferCapRef.current = readRollingBufferCap()
     const nextBatchId = createBatchId(), nextRunId = `wl-run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    autoSaveRef.current = autoSave
     batchIdRef.current = nextBatchId; runIdRef.current = nextRunId; setActiveBatchId(nextBatchId); setActiveRunId(nextRunId); autoSaveQueueRef.current.resetRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
     setResults([]); setDroppedCount(0); setMemoryGuardAlert(null); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setAttemptsPerValid(0); setSavedCount(0); setElapsedMs(0); setSpeedPerSec(0); setAutoSaveCapped(false); setLowSpecialnessModalOpen(false); setLowSpecialnessCount(0); setBulkProgress(null)
     pinnedIndicesRef.current = new Set(); ringBufferRef.current = []; setLogLines([]); setStatus('Running'); terminateWorkerNow()

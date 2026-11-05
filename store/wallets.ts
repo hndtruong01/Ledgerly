@@ -19,6 +19,7 @@ import { sanitizeWalletTags } from '@/lib/wallet-naming'
 import { applyLocalBalanceSnapshot, createWalletEntityId, DEFAULT_PRELOADED_TOKENS, inferBitcoinAddressType, inferChainFamily, mergePerChainBalancesMap, mergeRemoteDocsIntoState, migrateWalletChainSlug, syncOfflineBalanceSnapshotsToRemote } from '@/lib/wallet-store-helpers'
 import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
 import { executeWatchlistBulkChunked } from '@/lib/watchlist-bulk'
+import { saveWalletsChunkedBulk, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import type { ChainConfig, ChainFamily, ChainRpcMap, CreateWalletInput, EncryptedSecretRecord, Erc20TokenConfig, PersistedWalletRecord, RemoteAddressDto, SoftDeletedWalletBatch, TrackedAddress, VaultBackupPayload, Wallet, WalletBatchRecord, WalletSecretPayload, WalletStoreState, WalletType, WatchlistBulkItemInput, WatchlistBulkSaveResult } from '@/types/wallet'
 
 export { DEFAULT_PRELOADED_TOKENS }
@@ -186,10 +187,29 @@ export const useWalletStore = create<WalletStoreState>()(
         }
         markInitialUploadCompleted()
         const { wallets, trackedAddresses } = get()
-        const allItems = [...wallets.map((w) => ({ id: w.id, label: w.label, chain: w.chain, chainFamily: w.chainFamily, address: w.address, batchId: w.batchId, ...(w.runId ? { runId: w.runId } : {}), tracked: false, type: w.type, ...(w.tags?.length ? { tags: w.tags } : {}), balance: w.balance ?? null })), ...trackedAddresses.map((t) => ({ id: t.id, label: t.label, chain: t.chain, chainFamily: t.chainFamily, address: t.address, ...(t.runId ? { runId: t.runId } : {}), tracked: t.tracked, ...(t.trackedAt ? { trackedAt: t.trackedAt } : {}), type: 'watch' as const, ...(t.tags?.length ? { tags: t.tags } : {}), balance: t.balance ?? null }))]
-        for (let i = 0; i < allItems.length; i += 200) {
-          const chunk = allItems.slice(i, i + 200)
-          await fetch('/api/addresses/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify({ items: chunk, actionType: 'manual-save' }) }).catch(() => {})
+        const bulkItems: BulkWalletSaveItem[] = []
+        for (const w of wallets) {
+          const sec = await getLocalSecretForWallet(w.id)
+          if (!sec) continue
+          const fam = w.chainFamily ?? inferChainFamily(w)
+          const isKey = w.type === 'key'
+          bulkItems.push({
+            id: w.id, label: w.label, chain: w.chain, family: fam, address: w.address,
+            batchId: w.batchId, ...(w.runId ? { runId: w.runId } : {}), tracked: false,
+            type: w.type, secretType: isKey ? (fam === 'bitcoin' && isValidWif(sec) ? 'wif' : 'key') : 'seed',
+            secret: sec, derivationPath: w.derivationPath, ...(w.tags ? { tags: w.tags } : {}),
+          })
+        }
+        for (const t of trackedAddresses) {
+          bulkItems.push({
+            id: t.id, label: t.label, chain: t.chain, family: t.chainFamily ?? inferChainFamily(t),
+            address: t.address, ...(t.runId ? { runId: t.runId } : {}), tracked: t.tracked,
+            ...(t.trackedAt ? { trackedAt: t.trackedAt } : {}), type: 'watch',
+            ...(t.tags ? { tags: t.tags } : {}),
+          })
+        }
+        if (bulkItems.length > 0) {
+          await saveWalletsChunkedBulk(bulkItems, undefined, { actionType: 'manual-save' }).catch(() => {})
         }
         set({ hasUploadedInitialLocal: true })
       },

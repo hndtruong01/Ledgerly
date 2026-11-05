@@ -26,7 +26,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateSecretRoute(req)
   if (!auth.success) return auth.response
 
-  const isRateOk = await checkSecretRateLimit(auth.ctx.clientIp, 60)
+  const isRateOk = await checkSecretRateLimit(auth.ctx.clientIp, 300)
   if (!isRateOk) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Cache-Control': 'no-store' } })
   }

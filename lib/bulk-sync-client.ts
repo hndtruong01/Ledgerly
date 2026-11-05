@@ -71,26 +71,13 @@ export const saveWalletsChunkedBulk = async (
 
   for (let offset = 0; offset < total; offset += chunkSize) {
     const chunk = items.slice(offset, offset + chunkSize)
-    const addressPayload = chunk.map((it) => ({
-      id: it.id,
-      label: it.label,
-      chain: it.chain,
-      chainFamily: it.family,
-      address: it.address,
-      ...(it.batchId ? { batchId: it.batchId } : {}),
-      ...(it.runId ? { runId: it.runId } : {}),
-      tracked: Boolean(it.tracked),
-      ...(it.trackedAt ? { trackedAt: it.trackedAt } : {}),
-      type: it.type,
-      ...(it.tags ? { tags: it.tags } : {}),
-      ...(it.note ? { note: it.note } : {}),
-      ...(it.contractType ? { contractType: it.contractType } : {}),
-      ...(it.seenIn?.length ? { seenIn: it.seenIn } : {}),
-      ...(it.isInternalBatch !== undefined ? { isInternalBatch: it.isInternalBatch } : {}),
-      ...(it.isVaultRecovery !== undefined ? { isVaultRecovery: it.isVaultRecovery } : {}),
-    }))
 
-    const secretChunk = chunk.filter((it) => Boolean(it.secret && it.secretType))
+    const invalidItems = chunk.filter((it) => it.type !== 'watch' && (!it.secret || !it.secret.trim()))
+    if (invalidItems.length > 0) {
+      throw new Error(`Refusing to save ${invalidItems.length} wallet(s): non-watch wallet missing secret. Never saving secretless wallet.`)
+    }
+
+    const secretChunk = chunk.filter((it) => it.type !== 'watch')
     const secretPayload = secretChunk.map((it) => ({
       walletId: it.id,
       address: it.address,
@@ -100,65 +87,96 @@ export const saveWalletsChunkedBulk = async (
       chainFamily: it.family,
       addressType: it.addressType,
       derivationPath: it.derivationPath,
-      type: it.secretType ?? 'seed',
-      secret: it.secret ?? '',
+      type: it.secretType ?? (it.type === 'key' ? 'key' : 'seed'),
+      secret: it.secret ? it.secret.trim() : '',
     }))
 
-    try {
-      const addrRes = await fetchFn('/api/addresses/bulk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          items: addressPayload,
-          actionType: effectiveActionType,
-          autoSaveEnabled: effectiveAutoSaveEnabled,
-        }),
-      })
-      const addrData = (await addrRes.json()) as {
-        succeededCount?: number
-        failedCount?: number
-        failures?: Array<{ address?: string; error: string }>
-        error?: string
-      }
+    const failedAddresses = new Set<string>()
 
-      if (!addrRes.ok) {
-        state.failed += chunk.length
-        state.failures.push({ error: addrData.error ?? `Address bulk HTTP ${addrRes.status}` })
-      } else {
-        let chunkSucceeded = addrData.succeededCount ?? chunk.length
-        let chunkFailed = addrData.failedCount ?? 0
-        if (addrData.failures?.length) state.failures.push(...addrData.failures)
-
-        if (secretPayload.length > 0) {
-          const secRes = await fetchFn('/api/secrets/bulk', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ items: secretPayload }),
-          })
-          const secData = (await secRes.json()) as {
-            succeededCount?: number
-            failedCount?: number
-            failures?: Array<{ address?: string; error: string }>
-            error?: string
-          }
-          if (!secRes.ok) {
-            chunkFailed += secretPayload.length
-            chunkSucceeded = Math.max(0, chunkSucceeded - secretPayload.length)
-            state.failures.push({ error: secData.error ?? `Secret bulk HTTP ${secRes.status}` })
-          } else if (secData.failedCount && secData.failedCount > 0) {
-            chunkFailed += secData.failedCount
-            chunkSucceeded = Math.max(0, chunkSucceeded - secData.failedCount)
-            if (secData.failures?.length) state.failures.push(...secData.failures)
+    if (secretPayload.length > 0) {
+      try {
+        const secRes = await fetchFn('/api/secrets/bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ items: secretPayload }),
+        })
+        const secData = (await secRes.json()) as {
+          succeededCount?: number
+          failedCount?: number
+          failures?: Array<{ address?: string; error: string }>
+          error?: string
+        }
+        if (!secRes.ok) {
+          state.failed += secretPayload.length
+          state.failures.push({ error: secData.error ?? `Secret bulk HTTP ${secRes.status}` })
+          for (const it of secretChunk) failedAddresses.add(it.address.toLowerCase())
+        } else if (secData.failedCount && secData.failedCount > 0) {
+          state.failed += secData.failedCount
+          if (secData.failures?.length) {
+            state.failures.push(...secData.failures)
+            for (const f of secData.failures) {
+              if (f.address) failedAddresses.add(f.address.toLowerCase())
+            }
           }
         }
-        state.succeeded += chunkSucceeded
-        state.failed += chunkFailed
+      } catch (err: unknown) {
+        state.failed += secretPayload.length
+        state.failures.push({ error: err instanceof Error ? err.message : 'Network error during secret save' })
+        for (const it of secretChunk) failedAddresses.add(it.address.toLowerCase())
       }
-    } catch (err: unknown) {
-      state.failed += chunk.length
-      state.failures.push({ error: err instanceof Error ? err.message : 'Network error during bulk save' })
+    }
+
+    const eligibleItems = chunk.filter((it) => !failedAddresses.has(it.address.toLowerCase()))
+    if (eligibleItems.length > 0) {
+      const addressPayload = eligibleItems.map((it) => ({
+        id: it.id,
+        label: it.label,
+        chain: it.chain,
+        chainFamily: it.family,
+        address: it.address,
+        ...(it.batchId ? { batchId: it.batchId } : {}),
+        ...(it.runId ? { runId: it.runId } : {}),
+        tracked: Boolean(it.tracked),
+        ...(it.trackedAt ? { trackedAt: it.trackedAt } : {}),
+        type: it.type,
+        ...(it.tags ? { tags: it.tags } : {}),
+        ...(it.note ? { note: it.note } : {}),
+        ...(it.contractType ? { contractType: it.contractType } : {}),
+        ...(it.seenIn?.length ? { seenIn: it.seenIn } : {}),
+        ...(it.isInternalBatch !== undefined ? { isInternalBatch: it.isInternalBatch } : {}),
+        ...(it.isVaultRecovery !== undefined ? { isVaultRecovery: it.isVaultRecovery } : {}),
+      }))
+
+      try {
+        const addrRes = await fetchFn('/api/addresses/bulk', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            items: addressPayload,
+            actionType: effectiveActionType,
+            autoSaveEnabled: effectiveAutoSaveEnabled,
+          }),
+        })
+        const addrData = (await addrRes.json()) as {
+          succeededCount?: number
+          failedCount?: number
+          failures?: Array<{ address?: string; error: string }>
+          error?: string
+        }
+        if (!addrRes.ok) {
+          state.failed += eligibleItems.length
+          state.failures.push({ error: addrData.error ?? `Address bulk HTTP ${addrRes.status}` })
+        } else {
+          state.succeeded += addrData.succeededCount ?? eligibleItems.length
+          if (addrData.failedCount) state.failed += addrData.failedCount
+          if (addrData.failures?.length) state.failures.push(...addrData.failures)
+        }
+      } catch (err: unknown) {
+        state.failed += eligibleItems.length
+        state.failures.push({ error: err instanceof Error ? err.message : 'Network error during address save' })
+      }
     }
 
     state.processed = Math.min(total, offset + chunk.length)

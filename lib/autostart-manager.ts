@@ -1,5 +1,4 @@
 // lib/autostart-manager.ts — URL autostart parser, Settings permission guard, rolling buffer cap + 300MB RAM guard, Wordlist config, Wake Lock, and auto-save queue
-import { postRemoteAddress } from '@/lib/sync'
 import type { BatchRunMode, BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
 import { DEFAULT_SOURCE_PREFIXES, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import type { MnemonicWordCount } from '@/types/wallet'
@@ -95,12 +94,11 @@ export const writeStoredPref = (key: string, val: boolean): void => {
 }
 
 export const readWordlistRunConfig = (): WordlistPersistedConfig => {
-  if (typeof window === 'undefined') return { ...DEFAULT_WORDLIST_PERSISTED_CONFIG }
+  if (typeof window === 'undefined') return { ...DEFAULT_WORDLIST_PERSISTED_CONFIG, autoSave: false }
   try {
     const raw = window.localStorage.getItem(WORDLIST_CONFIG_STORAGE_KEY)
-    const fallbackAutoSave = readStoredPref(WORDLIST_AUTO_SAVE_KEY, DEFAULT_WORDLIST_PERSISTED_CONFIG.autoSave)
     const defaultPrefix = readSourcePrefix('wordlist')
-    if (!raw) return { ...DEFAULT_WORDLIST_PERSISTED_CONFIG, labelPrefix: defaultPrefix, autoSave: fallbackAutoSave }
+    if (!raw) return { ...DEFAULT_WORDLIST_PERSISTED_CONFIG, labelPrefix: defaultPrefix, autoSave: false }
     const parsed = JSON.parse(raw) as Partial<WordlistPersistedConfig>
     const secretType: BatchSecretType = parsed.secretType === 'private-key' ? 'private-key' : 'seed'
     const words: MnemonicWordCount = parsed.words === 24 ? 24 : 12
@@ -109,10 +107,9 @@ export const readWordlistRunConfig = (): WordlistPersistedConfig => {
     const seconds = typeof parsed.seconds === 'number' && Number.isFinite(parsed.seconds) ? Math.max(1, Math.min(60, Math.round(parsed.seconds))) : DEFAULT_WORDLIST_PERSISTED_CONFIG.seconds
     const rawLabelPrefix = typeof parsed.labelPrefix === 'string' ? parsed.labelPrefix : defaultPrefix
     const labelPrefix = rawLabelPrefix === 'Batch-Wallet-' ? defaultPrefix : rawLabelPrefix.slice(0, 30)
-    const autoSave = typeof parsed.autoSave === 'boolean' ? parsed.autoSave : fallbackAutoSave
     const throttle: BatchThrottle = parsed.throttle === 'Low' || parsed.throttle === 'High' ? parsed.throttle : 'Medium'
-    return { secretType, words, runMode, quantity, seconds, labelPrefix, autoSave, throttle }
-  } catch { return { ...DEFAULT_WORDLIST_PERSISTED_CONFIG } }
+    return { secretType, words, runMode, quantity, seconds, labelPrefix, autoSave: false, throttle }
+  } catch { return { ...DEFAULT_WORDLIST_PERSISTED_CONFIG, autoSave: false } }
 }
 
 export const writeWordlistRunConfig = (patch: Partial<WordlistPersistedConfig>): WordlistPersistedConfig => {
@@ -121,7 +118,7 @@ export const writeWordlistRunConfig = (patch: Partial<WordlistPersistedConfig>):
     try {
       window.localStorage.setItem(WORDLIST_CONFIG_STORAGE_KEY, JSON.stringify(next))
       if (patch.labelPrefix !== undefined) writeSourcePrefix('wordlist', patch.labelPrefix)
-      if (patch.autoSave !== undefined) writeStoredPref(WORDLIST_AUTO_SAVE_KEY, next.autoSave)
+      if (patch.autoSave !== undefined) writeStoredPref(WORDLIST_AUTO_SAVE_KEY, Boolean(patch.autoSave))
     } catch {}
   }
   return next
@@ -147,7 +144,7 @@ export const resolveWordlistInitialConfig = (searchInput: string | URLSearchPara
   const rawThrottle = params.get('throttle')?.trim().toLowerCase()
   if (rawThrottle === 'low') next.throttle = 'Low'; else if (rawThrottle === 'medium') next.throttle = 'Medium'; else if (rawThrottle === 'high') next.throttle = 'High'
   const rawAutosave = params.get('autosave') ?? params.get('save')
-  if (rawAutosave === '0' || rawAutosave === 'false') next.autoSave = false
+  next.autoSave = rawAutosave === '1' || rawAutosave === 'true'
   return next
 }
 
@@ -176,38 +173,15 @@ export const acquireWakeLock = async (): Promise<(() => void) | null> => {
   } catch { return null }
 }
 
-export interface FailedPostItem { id: string; label: string; chain: string; address: string; attempts: number; nextRetryMs: number }
-
 export class AutoSaveQueueManager {
   private savedAddresses = new Set<string>()
-  private failedQueue: FailedPostItem[] = []
-  private retryTimer: ReturnType<typeof setTimeout> | null = null
   private savedCountInRun = 0
   private maxPerRun: number
 
   constructor(maxPerRun: number = MAX_AUTO_SAVES_PER_RUN) { this.maxPerRun = maxPerRun }
-  public resetRun(): void { this.savedAddresses.clear(); this.savedCountInRun = 0; this.failedQueue = [] }
+  public resetRun(): void { this.savedAddresses.clear(); this.savedCountInRun = 0 }
   public isRunCapped(): boolean { return this.savedCountInRun >= this.maxPerRun }
   public getSavedCount(): number { return this.savedCountInRun }
   public isAddressSeen(addr: string): boolean { return this.savedAddresses.has(addr.trim().toLowerCase()) }
   public markSeen(addr: string): void { this.savedAddresses.add(addr.trim().toLowerCase()); this.savedCountInRun += 1 }
-  public enqueueRetry(item: Omit<FailedPostItem, 'attempts' | 'nextRetryMs'>): void {
-    if (!readStoredPref(WORDLIST_AUTO_SAVE_KEY, false) && !readStoredPref(VANITY_AUTO_SAVE_KEY, false)) return
-    this.failedQueue.push({ ...item, attempts: 1, nextRetryMs: Date.now() + 1000 })
-    this.scheduleRetry()
-  }
-  private scheduleRetry(): void {
-    if (this.retryTimer || this.failedQueue.length === 0) return
-    const delay = Math.max(0, this.failedQueue[0].nextRetryMs - Date.now())
-    this.retryTimer = setTimeout(() => { this.retryTimer = null; void this.processRetry() }, delay)
-  }
-  private async processRetry(): Promise<void> {
-    if (this.failedQueue.length === 0) return
-    const autoSaveStillOn = readStoredPref(WORDLIST_AUTO_SAVE_KEY, false) || readStoredPref(VANITY_AUTO_SAVE_KEY, false)
-    if (!autoSaveStillOn) { this.failedQueue = []; return }
-    const item = this.failedQueue.shift()!
-    try { await postRemoteAddress({ id: item.id, label: item.label, chain: item.chain, address: item.address, tracked: false, actionType: 'auto-save-on-match', autoSaveEnabled: true }) }
-    catch { if (item.attempts < 5) this.failedQueue.push({ ...item, attempts: item.attempts + 1, nextRetryMs: Date.now() + Math.pow(2, item.attempts) * 1000 }) }
-    this.scheduleRetry()
-  }
 }
