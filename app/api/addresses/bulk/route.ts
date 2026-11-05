@@ -125,12 +125,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const setOnInsertFields: Partial<WalletAddressDocument> = {
         id: docId,
         createdAt: nowIso,
-        ...(d.type === 'watch' ? { type: 'watch' } : {}),
+        ...(d.type === 'watch' || !d.type ? { type: 'watch' } : {}),
       }
 
       bulkOps.push({
         updateOne: {
-          filter: { userId, family, address: addressTrimmed },
+          filter: { chainFamily: family, addressLower: canonicalAddr },
           update: { $set: setFields, $setOnInsert: setOnInsertFields },
           upsert: true,
         },
