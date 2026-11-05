@@ -1,9 +1,9 @@
-// app/api/secrets/route.ts — POST endpoint for wallet_secrets with login middleware gate, rate limiting, and server-side address re-derivation
+// app/api/secrets/route.ts — POST endpoint for wallet_secrets storing plain-text secret with login gate, rate limit, and address re-derivation check
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateSecretRoute, checkSecretRateLimit } from '@/lib/auth/secret-auth'
+import type { BitcoinAddressType } from '@/lib/btc'
 import { getWalletSecretsCollection, type WalletSecretDocument } from '@/lib/db/secrets-db'
 import { verifySecretMatchesAddress } from '@/lib/derive-verify'
-import type { BitcoinAddressType } from '@/lib/btc'
 import type { ChainFamily } from '@/types/wallet'
 
 interface SingleSecretPayload {
@@ -14,6 +14,22 @@ interface SingleSecretPayload {
   chainFamily?: ChainFamily
   addressType?: BitcoinAddressType
   derivationPath?: string
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
+const isChainFamily = (v: unknown): v is ChainFamily => v === 'evm' || v === 'bitcoin' || v === 'solana' || v === 'tron'
+const isBtcAddrType = (v: unknown): v is BitcoinAddressType => v === 'p2wpkh' || v === 'p2tr' || v === 'p2sh-p2wpkh' || v === 'p2pkh'
+
+const parseItem = (raw: unknown): SingleSecretPayload => {
+  if (!isRecord(raw)) return { walletId: '', type: 'seed', secret: '' }
+  const walletId = typeof raw.walletId === 'string' ? raw.walletId.trim() : ''
+  const secret = typeof raw.secret === 'string' ? raw.secret.trim() : ''
+  const type = raw.type === 'key' || raw.type === 'wif' ? raw.type : 'seed'
+  const expectedAddress = typeof raw.expectedAddress === 'string' && raw.expectedAddress.trim() ? raw.expectedAddress.trim() : undefined
+  const chainFamily = isChainFamily(raw.chainFamily) ? raw.chainFamily : undefined
+  const addressType = isBtcAddrType(raw.addressType) ? raw.addressType : undefined
+  const derivationPath = typeof raw.derivationPath === 'string' && raw.derivationPath.trim() ? raw.derivationPath.trim() : undefined
+  return { walletId, type, secret, expectedAddress, chainFamily, addressType, derivationPath }
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
@@ -27,57 +43,52 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   try {
     const raw: unknown = await req.json()
-    if (!raw || typeof raw !== 'object') {
+    if (!isRecord(raw)) {
       return NextResponse.json({ error: 'Invalid secret payload' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
     }
 
-    const payloadObj = raw as Record<string, unknown>
-    const items: SingleSecretPayload[] = Array.isArray(payloadObj.items)
-      ? (payloadObj.items as SingleSecretPayload[])
-      : [payloadObj as unknown as SingleSecretPayload]
-
+    const rawList: unknown[] = Array.isArray(raw.items) ? raw.items : [raw]
+    const items: SingleSecretPayload[] = rawList.map(parseItem)
     const col = await getWalletSecretsCollection()
+    const nowIso = new Date().toISOString()
     const results: Array<{ walletId: string; verified: boolean; error?: string }> = []
 
     for (const item of items) {
-      const walletId = item.walletId?.trim()
-      const secret = item.secret?.trim()
-      const type = item.type === 'key' || item.type === 'wif' ? item.type : 'seed'
-
-      if (!walletId || !secret) {
-        results.push({ walletId: walletId || 'unknown', verified: false, error: 'Missing walletId or secret' })
+      if (!item.walletId || !item.secret) {
+        results.push({ walletId: item.walletId || 'unknown', verified: false, error: 'Missing walletId or secret' })
         continue
       }
 
       if (item.expectedAddress) {
         const verifyRes = verifySecretMatchesAddress({
-          secret,
-          type,
+          secret: item.secret,
+          type: item.type,
           expectedAddress: item.expectedAddress,
           chainFamily: item.chainFamily,
           addressType: item.addressType,
           derivationPath: item.derivationPath,
         })
-
         if (!verifyRes.matches) {
-          results.push({ walletId, verified: false, error: verifyRes.mismatchReason || 'Address derivation mismatch' })
+          results.push({ walletId: item.walletId, verified: false, error: verifyRes.mismatchReason || 'Address derivation mismatch' })
           continue
         }
       }
 
       const doc: WalletSecretDocument = {
-        walletId,
+        walletId: item.walletId,
         userId: auth.ctx.userId,
-        type,
-        secret,
-        createdAt: new Date().toISOString(),
+        ...(item.chainFamily ? { family: item.chainFamily } : {}),
+        ...(item.expectedAddress ? { address: item.expectedAddress } : {}),
+        type: item.type,
+        secret: item.secret,
+        createdAt: nowIso,
+        updatedAt: nowIso,
       }
 
-      await col.updateOne({ walletId, userId: auth.ctx.userId }, { $set: doc }, { upsert: true })
-      results.push({ walletId, verified: true })
+      await col.updateOne({ walletId: item.walletId, userId: auth.ctx.userId }, { $set: doc }, { upsert: true })
+      results.push({ walletId: item.walletId, verified: true })
     }
 
-    const anyFailed = results.some((r) => !r.verified)
     const allFailed = results.every((r) => !r.verified)
     const status = allFailed && items.length === 1 ? 400 : 200
 

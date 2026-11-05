@@ -1,4 +1,4 @@
-// app/api/secrets/bulk/route.ts — Bulk secret upsert endpoint (max 200 items/request, same auth, upsert by address & family, partial failure report)
+// app/api/secrets/bulk/route.ts — Bulk plain-text secret upsert endpoint (max 200 items/request, login gate, rate limit, address re-derivation check)
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateSecretRoute, checkSecretRateLimit } from '@/lib/auth/secret-auth'
 import type { BitcoinAddressType } from '@/lib/btc'
@@ -22,6 +22,26 @@ interface BulkSecretItemInput {
   secret: string
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
+const isChainFamily = (v: unknown): v is ChainFamily => v === 'evm' || v === 'bitcoin' || v === 'solana' || v === 'tron'
+const isBtcAddrType = (v: unknown): v is BitcoinAddressType => v === 'p2wpkh' || v === 'p2tr' || v === 'p2sh-p2wpkh' || v === 'p2pkh'
+
+const parseBulkItem = (raw: unknown): BulkSecretItemInput => {
+  if (!isRecord(raw)) return { type: 'seed', secret: '' }
+  return {
+    walletId: typeof raw.walletId === 'string' ? raw.walletId : undefined,
+    address: typeof raw.address === 'string' ? raw.address : undefined,
+    expectedAddress: typeof raw.expectedAddress === 'string' ? raw.expectedAddress : undefined,
+    chain: typeof raw.chain === 'string' ? raw.chain : undefined,
+    family: isChainFamily(raw.family) ? raw.family : undefined,
+    chainFamily: isChainFamily(raw.chainFamily) ? raw.chainFamily : undefined,
+    addressType: isBtcAddrType(raw.addressType) ? raw.addressType : undefined,
+    derivationPath: typeof raw.derivationPath === 'string' ? raw.derivationPath : undefined,
+    type: raw.type === 'key' || raw.type === 'wif' ? raw.type : 'seed',
+    secret: typeof raw.secret === 'string' ? raw.secret : '',
+  }
+}
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateSecretRoute(req)
   if (!auth.success) return auth.response
@@ -36,9 +56,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (!raw || typeof raw !== 'object') {
       return NextResponse.json({ error: 'Invalid bulk secrets payload' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
     }
-    const items: BulkSecretItemInput[] = Array.isArray((raw as { items?: unknown[] }).items)
-      ? ((raw as { items: BulkSecretItemInput[] }).items)
-      : Array.isArray(raw) ? (raw as BulkSecretItemInput[]) : []
+    const rawItems: unknown[] = Array.isArray(raw) ? raw : isRecord(raw) && Array.isArray(raw.items) ? raw.items : []
+    const items: BulkSecretItemInput[] = rawItems.map(parseBulkItem)
 
     if (items.length === 0) {
       return NextResponse.json({ error: 'Items array must not be empty' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
@@ -58,11 +77,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     for (let i = 0; i < items.length; i += 1) {
       const item = items[i]
-      const secret = item?.secret?.trim()
-      const addr = (item?.address ?? item?.expectedAddress ?? '').trim()
-      const walletId = (item?.walletId ?? addr)?.trim()
-      const type = item?.type === 'key' || item?.type === 'wif' ? item.type : 'seed'
-      const family: ChainFamily = item?.family ?? item?.chainFamily ?? inferChainFamily({ chain: item?.chain ?? 'ethereum', address: addr })
+      const secret = item.secret.trim()
+      const addr = (item.address ?? item.expectedAddress ?? '').trim()
+      const walletId = (item.walletId ?? addr).trim()
+      const type = item.type
+      const family: ChainFamily = item.family ?? item.chainFamily ?? inferChainFamily({ chain: item.chain ?? 'ethereum', address: addr })
 
       if (!walletId || !secret || !addr) {
         failures.push({ index: i, walletId, address: addr, error: 'Missing walletId, address, or secret' })
@@ -102,13 +121,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     return NextResponse.json(
-      {
-        ok: failures.length === 0,
-        total: items.length,
-        succeededCount,
-        failedCount: failures.length,
-        failures,
-      },
+      { ok: failures.length === 0, total: items.length, succeededCount, failedCount: failures.length, failures },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     )
   } catch (err: unknown) {

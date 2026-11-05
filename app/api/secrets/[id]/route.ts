@@ -1,14 +1,18 @@
 // app/api/secrets/[id]/route.ts — Single secret GET with audit log, PATCH update, rate limiting, and no-store caching
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateSecretRoute, checkSecretRateLimit } from '@/lib/auth/secret-auth'
+import type { BitcoinAddressType } from '@/lib/btc'
 import { getWalletSecretsCollection, recordSecretAudit } from '@/lib/db/secrets-db'
 import { verifySecretMatchesAddress } from '@/lib/derive-verify'
-import type { BitcoinAddressType } from '@/lib/btc'
 import type { ChainFamily } from '@/types/wallet'
 
 interface RouteParams {
   params: Promise<{ id: string }>
 }
+
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
+const isChainFamily = (v: unknown): v is ChainFamily => v === 'evm' || v === 'bitcoin' || v === 'solana' || v === 'tron'
+const isBtcAddrType = (v: unknown): v is BitcoinAddressType => v === 'p2wpkh' || v === 'p2tr' || v === 'p2sh-p2wpkh' || v === 'p2pkh'
 
 export async function GET(req: NextRequest, { params }: RouteParams): Promise<NextResponse> {
   const auth = await authenticateSecretRoute(req)
@@ -28,7 +32,10 @@ export async function GET(req: NextRequest, { params }: RouteParams): Promise<Ne
   try {
     await recordSecretAudit(cleanId, auth.ctx.clientIp)
     const col = await getWalletSecretsCollection()
-    const doc = await col.findOne({ walletId: cleanId, userId: auth.ctx.userId }, { projection: { _id: 0, userId: 0 } })
+    const doc = await col.findOne(
+      { userId: auth.ctx.userId, $or: [{ walletId: cleanId }, { address: cleanId }] },
+      { projection: { _id: 0, userId: 0 } }
+    )
 
     if (!doc) {
       return NextResponse.json({ error: 'Secret not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
@@ -63,43 +70,33 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
 
   try {
     const raw: unknown = await req.json()
-    if (!raw || typeof raw !== 'object') {
+    if (!isRecord(raw)) {
       return NextResponse.json({ error: 'Invalid update payload' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
     }
 
-    const body = raw as {
-      secret?: string
-      type?: 'seed' | 'key' | 'wif'
-      expectedAddress?: string
-      chainFamily?: ChainFamily
-      addressType?: BitcoinAddressType
-      derivationPath?: string
-    }
-
-    const secret = body.secret?.trim()
+    const secret = typeof raw.secret === 'string' ? raw.secret.trim() : ''
     if (!secret) {
       return NextResponse.json({ error: 'Secret is required for update' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
     }
 
-    const type = body.type === 'key' || body.type === 'wif' ? body.type : 'seed'
-    if (body.expectedAddress) {
-      const verifyRes = verifySecretMatchesAddress({
-        secret,
-        type,
-        expectedAddress: body.expectedAddress,
-        chainFamily: body.chainFamily,
-        addressType: body.addressType,
-        derivationPath: body.derivationPath,
-      })
+    const type = raw.type === 'key' || raw.type === 'wif' ? raw.type : 'seed'
+    const expectedAddress = typeof raw.expectedAddress === 'string' ? raw.expectedAddress.trim() : ''
+    const chainFamily = isChainFamily(raw.chainFamily) ? raw.chainFamily : undefined
+    const addressType = isBtcAddrType(raw.addressType) ? raw.addressType : undefined
+    const derivationPath = typeof raw.derivationPath === 'string' ? raw.derivationPath.trim() : undefined
+
+    if (expectedAddress) {
+      const verifyRes = verifySecretMatchesAddress({ secret, type, expectedAddress, chainFamily, addressType, derivationPath })
       if (!verifyRes.matches) {
         return NextResponse.json({ error: verifyRes.mismatchReason || 'Address derivation mismatch' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
       }
     }
 
     const col = await getWalletSecretsCollection()
+    const nowIso = new Date().toISOString()
     const updateResult = await col.updateOne(
       { walletId: cleanId, userId: auth.ctx.userId },
-      { $set: { secret, type, updatedAt: new Date().toISOString() }, $setOnInsert: { createdAt: new Date().toISOString() } },
+      { $set: { secret, type, updatedAt: nowIso }, $setOnInsert: { createdAt: nowIso } },
       { upsert: true }
     )
 

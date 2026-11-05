@@ -26,6 +26,29 @@ export interface SecretBatchUploadResult {
   results: Array<{ walletId: string; verified: boolean; error?: string }>
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
+
+const parseBatchResult = (raw: unknown, fallbackCount: number): SecretBatchUploadResult => {
+  if (!isRecord(raw)) {
+    return { success: false, uploadedCount: 0, failedCount: fallbackCount, results: [] }
+  }
+  const results: Array<{ walletId: string; verified: boolean; error?: string }> = Array.isArray(raw.results)
+    ? raw.results
+        .filter(isRecord)
+        .map((r) => ({
+          walletId: typeof r.walletId === 'string' ? r.walletId : 'unknown',
+          verified: Boolean(r.verified),
+          ...(typeof r.error === 'string' ? { error: r.error } : {}),
+        }))
+    : []
+  return {
+    success: Boolean(raw.success),
+    uploadedCount: typeof raw.uploadedCount === 'number' ? raw.uploadedCount : 0,
+    failedCount: typeof raw.failedCount === 'number' ? raw.failedCount : fallbackCount,
+    results,
+  }
+}
+
 let sessionInitPromise: Promise<boolean> | null = null
 
 export const ensureActiveSession = async (): Promise<boolean> => {
@@ -38,8 +61,8 @@ export const ensureActiveSession = async (): Promise<boolean> => {
         headers: { 'Content-Type': 'application/json' },
       })
       if (!res.ok) return false
-      const data = (await res.json().catch(() => ({}))) as { ok?: boolean }
-      return Boolean(data.ok)
+      const raw: unknown = await res.json().catch(() => null)
+      return isRecord(raw) && Boolean(raw.ok)
     } catch {
       return false
     } finally {
@@ -62,12 +85,13 @@ export const postRemoteSecret = async (
     })
 
     if (!res.ok) {
-      const errBody = (await res.json().catch(() => ({}))) as { error?: string }
-      return { success: false, verified: false, error: errBody.error || `HTTP ${res.status}` }
+      const errRaw: unknown = await res.json().catch(() => null)
+      const errMsg = isRecord(errRaw) && typeof errRaw.error === 'string' ? errRaw.error : `HTTP ${res.status}`
+      return { success: false, verified: false, error: errMsg }
     }
 
-    const data = (await res.json()) as SecretBatchUploadResult
-    const first = data.results?.[0]
+    const data = parseBatchResult(await res.json().catch(() => null), 1)
+    const first = data.results[0]
     return {
       success: Boolean(data.success),
       verified: Boolean(first?.verified),
@@ -97,13 +121,17 @@ export const postBatchRemoteSecrets = async (
       body: JSON.stringify({ items }),
     })
 
-    const data = (await res.json().catch(() => ({}))) as SecretBatchUploadResult
+    const raw: unknown = await res.json().catch(() => null)
+    const data = parseBatchResult(raw, items.length)
     if (!res.ok) {
       return {
         success: false,
-        uploadedCount: data.uploadedCount ?? 0,
-        failedCount: data.failedCount ?? items.length,
-        results: data.results ?? items.map((i) => ({ walletId: i.walletId, verified: false, error: `HTTP ${res.status}` })),
+        uploadedCount: data.uploadedCount,
+        failedCount: data.failedCount || items.length,
+        results:
+          data.results.length > 0
+            ? data.results
+            : items.map((i) => ({ walletId: i.walletId, verified: false, error: `HTTP ${res.status}` })),
       }
     }
     return data
@@ -132,7 +160,11 @@ export const fetchRemoteSecret = async (walletId: string): Promise<RemoteSecretR
       headers: { Accept: 'application/json' },
     })
     if (!res.ok) return null
-    return (await res.json()) as RemoteSecretResponse
+    const raw: unknown = await res.json().catch(() => null)
+    if (!isRecord(raw) || typeof raw.walletId !== 'string' || typeof raw.secret !== 'string') return null
+    const type = raw.type === 'key' || raw.type === 'wif' ? raw.type : 'seed'
+    const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : ''
+    return { walletId: raw.walletId, type, secret: raw.secret, createdAt }
   } catch {
     return null
   }
@@ -160,8 +192,9 @@ export const patchRemoteSecret = async (
       body: JSON.stringify(payload),
     })
     if (!res.ok) {
-      const err = (await res.json().catch(() => ({}))) as { error?: string }
-      return { success: false, error: err.error || `HTTP ${res.status}` }
+      const errRaw: unknown = await res.json().catch(() => null)
+      const errMsg = isRecord(errRaw) && typeof errRaw.error === 'string' ? errRaw.error : `HTTP ${res.status}`
+      return { success: false, error: errMsg }
     }
     return { success: true }
   } catch (err: unknown) {
