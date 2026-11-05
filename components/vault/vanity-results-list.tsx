@@ -1,7 +1,7 @@
-// components/vault/vanity-results-list.tsx — Virtualized Discovered Matches table with stable unique row keys and hardened column layout
+// components/vault/vanity-results-list.tsx — Virtualized Discovered Matches table filling its card with dedicated scroll container, sticky header, and sticky right action column
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
@@ -32,7 +32,7 @@ interface VanityResultsListProps {
   onClearResults: () => void
 }
 
-const MAX_CHECK_PER_CLICK = 20, ROW_HEIGHT_PX = 52, OVERSCAN_ROWS = 6, VIEWPORT_HEIGHT_PX = 480
+const MAX_CHECK_PER_CLICK = 20, ROW_HEIGHT_PX = 56, OVERSCAN_ROWS = 6, VIEWPORT_HEIGHT_PX = 480
 type VanityMatchSortCol = 'address' | 'attempts' | 'time' | 'balance'
 const VANITY_MATCH_SORT_COLS: readonly VanityMatchSortCol[] = ['address', 'attempts', 'time', 'balance']
 
@@ -47,20 +47,10 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all'), [typeTick, setTypeTick] = useState<number>(0)
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
   const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining()), [statusNote, setStatusNote] = useState<string | null>(null)
-  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [toolbarHeight, setToolbarHeight] = useState<number>(64), [scrollTop, setScrollTop] = useState<number>(0)
-  const toolbarRef = useRef<HTMLDivElement | null>(null)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [scrollTop, setScrollTop] = useState<number>(0)
   const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
 
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
-
-  useEffect(() => {
-    const el = toolbarRef.current; if (!el) return
-    const updateHeight = (): void => { const h = Math.ceil(el.getBoundingClientRect().height); if (h > 0) setToolbarHeight(h) }
-    updateHeight()
-    if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => updateHeight()); observer.observe(el)
-    return () => observer.disconnect()
-  }, [results.length, statusNote])
 
   const rowKeyFor = useCallback((addr: string, chainKey: string = chain): string => `${chainKey.toLowerCase()}:${addr.toLowerCase()}`, [chain])
 
@@ -80,9 +70,9 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
 
   const matchColumns = useMemo<ReadonlyArray<SortableColumnDef<VanityMatchEntry, VanityMatchSortCol>>>(() => [
     { key: 'address', kind: 'address', defaultDirection: 'asc', getValue: (r) => r.address },
+    { key: 'balance', kind: 'number', defaultDirection: 'desc', getValue: (r) => resolvedBalances[rowKeyFor(r.address)]?.eth ?? '0' },
     { key: 'attempts', kind: 'number', defaultDirection: 'asc', getValue: (r) => r.attempts },
     { key: 'time', kind: 'number', defaultDirection: 'asc', getValue: (r) => r.elapsedMs },
-    { key: 'balance', kind: 'number', defaultDirection: 'desc', getValue: (r) => resolvedBalances[rowKeyFor(r.address)]?.eth ?? '0' },
   ], [resolvedBalances, rowKeyFor])
 
   const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, VANITY_MATCH_SORT_COLS, { column: 'attempts', direction: 'asc' }) : undefined, [sortParam])
@@ -159,11 +149,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const stickyHeaderStyle = { top: '0px' }
 
   return (
-    <section style={{ ['--vanity-toolbar-h' as string]: `${toolbarHeight}px` }} className="w-full max-w-full overflow-hidden border border-slate-800 bg-slate-900/60 rounded-lg">
+    <section className="w-full min-w-0 border border-slate-800 bg-slate-950 rounded-lg">
       {bulkProgress && <div className="p-3 border-b border-slate-800"><BulkSaveProgressBar progress={bulkProgress} label="Vanity Bulk Save" /></div>}
       {checkAllItem && <CheckAllChainsPopover address={checkAllItem.address} label={`Vanity ${checkAllItem.matchedPattern}`} onClose={() => setCheckAllItem(null)} onCompleted={() => setRemainingChecks(getHourlyChecksRemaining())} />}
       <VanityResultsToolbar
-        toolbarRef={toolbarRef} sortedCount={sortedResults.length} totalCount={results.length} remainingChecks={remainingChecks} statusNote={statusNote}
+        sortedCount={sortedResults.length} totalCount={results.length} remainingChecks={remainingChecks} statusNote={statusNote}
         labelPrefix={labelPrefix} onLabelPrefixChange={setLabelPrefix} chain={chain} onChainChange={setChain} evmChains={evmChains}
         typeFilter={typeFilter} onTypeFilterChange={setTypeFilter} allSelected={allSelected} selectedCount={selectedIds.size}
         onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))}
@@ -172,20 +162,33 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
         maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w) => void handleSaveSelected(w)}
         onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
       />
-      <div onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)} style={{ maxHeight: `${VIEWPORT_HEIGHT_PX}px` }} className="w-full max-w-full overflow-auto">
-        <table className="w-full table-auto text-left border-collapse">
-          <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
+      <div
+        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+        style={{ maxHeight: `${VIEWPORT_HEIGHT_PX}px` }}
+        className="w-full overflow-auto bg-slate-950 [color-scheme:dark]"
+      >
+        <table className="w-full table-auto text-left border-collapse bg-slate-950">
+          <thead style={stickyHeaderStyle} className="sticky top-0 z-20 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
             <tr>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-3 w-8 sm:w-10"><input type="checkbox" aria-label="Select all rows" checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} title="Select all rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></th>
-              <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Matched Address & Rule" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-3" />
-              <SortableColumnHeader style={stickyHeaderStyle} column="attempts" label="Attempts" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2 px-2.5" />
-              <SortableColumnHeader style={stickyHeaderStyle} column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="hidden lg:table-cell sticky z-10 bg-slate-950 py-2 px-2.5" />
-              <SortableColumnHeader style={stickyHeaderStyle} column="balance" label="Balance" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-2.5" />
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-2.5">Private Key</th>
-              <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2 px-2 sm:px-3 text-right whitespace-nowrap">Actions</th>
+              <th style={stickyHeaderStyle} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5 sm:px-3 w-9">
+                <input
+                  type="checkbox"
+                  aria-label="Select all rows"
+                  checked={allSelected}
+                  onChange={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))}
+                  title="Select all rows"
+                  className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer"
+                />
+              </th>
+              <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Matched Address & Rule" activeSort={activeSort} onToggleSort={toggleSort} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5 sm:px-3" />
+              <SortableColumnHeader style={stickyHeaderStyle} column="balance" label="Balance" activeSort={activeSort} onToggleSort={toggleSort} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5" />
+              <SortableColumnHeader style={stickyHeaderStyle} column="attempts" label="Attempts" activeSort={activeSort} onToggleSort={toggleSort} className="hidden xl:table-cell sticky top-0 z-20 bg-slate-950 py-2 px-2 text-[11px] text-slate-500" />
+              <SortableColumnHeader style={stickyHeaderStyle} column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="hidden xl:table-cell sticky top-0 z-20 bg-slate-950 py-2 px-2 text-[11px] text-slate-500" />
+              <th style={stickyHeaderStyle} className="hidden xl:table-cell sticky top-0 z-20 bg-slate-950 py-2 px-2.5 text-[11px] text-slate-500">Private Key</th>
+              <th style={stickyHeaderStyle} className="sticky top-0 right-0 z-30 bg-slate-950 py-2 px-2.5 sm:px-3 text-right whitespace-nowrap border-l border-slate-800/80">Actions</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-800/80">
+          <tbody className="divide-y divide-slate-800/80 bg-slate-950">
             {topSpacerPx > 0 && <tr aria-hidden="true"><td colSpan={7} style={{ height: `${topSpacerPx}px` }} /></tr>}
             {virtualizedRows.map((item) => (
               <VanityResultTableRow
@@ -200,7 +203,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
           </tbody>
         </table>
       </div>
-      <div className="px-4 py-2.5 bg-slate-950/80 border-t border-slate-800 rounded-b-lg flex items-center justify-between gap-2 text-xs text-sky-300/90">
+      <div className="px-4 py-2.5 bg-slate-950 border-t border-slate-800 rounded-b-lg flex flex-wrap items-center justify-between gap-2 text-xs text-sky-300/90">
         <span className="inline-flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" /><span>Balance checks query public addresses only via the hardened RPC queue.</span></span>
         <span className="font-mono text-[11px] text-slate-400 tabular-nums">Virtualized DOM: {virtualizedRows.length}/{sortedResults.length.toLocaleString()} rows mounted</span>
       </div>

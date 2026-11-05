@@ -1,4 +1,4 @@
-// components/vault/vanity-result-row.tsx — Single row for Vanity Discovered Matches with CompactAddressView, in-place CompactSecretView, and PortalAddressMenu
+// components/vault/vanity-result-row.tsx — Fixed-height two-line row for Vanity Discovered Matches with merged Balance + chain tracker cell and sticky right actions
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -76,6 +76,15 @@ export const VanityResultTableRow = ({
     }
   }
 
+  const checkDisabled = isGeneratorRunning || isChecking || remainingChecks <= 0
+  const checkTooltip = isGeneratorRunning
+    ? 'Disabled: Stop the generator before checking balance'
+    : isChecking
+      ? 'Checking balance…'
+      : remainingChecks <= 0
+        ? 'Disabled: Hourly RPC check limit reached (60/60)'
+        : `Check ${entry.name} (${entry.symbol}) balance`
+
   const menuItems: PortalAddressMenuItem[] = [
     { id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', disabled: isGeneratorRunning || remainingChecks <= 0, onSelect: () => onCheckAllChains(item) },
     { id: 'copy-addr', label: copiedAddr ? 'Copied address' : 'Copy address', icon: copiedAddr ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: () => void handleCopyAddress() },
@@ -83,52 +92,116 @@ export const VanityResultTableRow = ({
     { id: 'reveal', label: isRevealed ? 'Hide Private Key' : 'Reveal Private Key (15s)', icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.id) },
   ]
 
+  const rowBgClass = isFunded
+    ? 'bg-emerald-950/30 hover:bg-emerald-950/45'
+    : selected
+      ? 'bg-sky-950/25 hover:bg-slate-900/80'
+      : 'bg-slate-950 hover:bg-slate-900/80'
+
+  const stickyCellBgClass = isFunded
+    ? 'bg-emerald-950 group-hover:bg-emerald-950'
+    : selected
+      ? 'bg-slate-900 group-hover:bg-slate-900'
+      : 'bg-slate-950 group-hover:bg-slate-900'
+
   return (
-    <tr className={`transition-colors ${isFunded ? 'bg-emerald-950/30 hover:bg-emerald-950/40' : selected ? 'bg-sky-950/20 hover:bg-slate-900/70' : 'hover:bg-slate-900/70'}`}>
-      <td className="py-2 px-2 sm:px-3 w-8 sm:w-10 align-middle">
-        <input type="checkbox" checked={selected} onChange={() => onToggleSelect(item.id)} aria-label={`Select ${item.address}`} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+    <tr className={`group h-14 max-h-14 transition-colors ${rowBgClass}`}>
+      <td className="h-14 py-1.5 px-2.5 sm:px-3 w-9 align-middle">
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={() => onToggleSelect(item.id)}
+          aria-label={`Select ${item.address}`}
+          className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer"
+        />
       </td>
-      <td className="py-2 px-2 sm:px-3 align-middle">
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0 flex-wrap sm:flex-nowrap">
-            <span className="inline-flex items-center gap-1 px-1 py-0.2 text-[9px] font-mono rounded border border-slate-700 bg-slate-900 text-slate-300 shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: entry.color }} />
-              <span>{entry.symbol}</span>
-            </span>
+
+      {/* Two-line Address + Trait/Score/Type cell */}
+      <td className="h-14 py-1.5 px-2.5 sm:px-3 align-middle min-w-[230px]">
+        <div className="flex flex-col justify-center gap-0.5 h-11 min-w-0 overflow-hidden">
+          {/* Line 1: Address with inline copy button & sync badge */}
+          <div className="flex items-center gap-1.5 min-w-0 leading-5">
             <CompactAddressView address={item.address} highlightRanges={item.highlightRanges} />
-            {item.syncStatus === 'Saved' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">Saved in DB</span>}
-            {item.syncStatus === 'Pending' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-950/80 text-sky-300 border border-sky-500/40 shrink-0">Saving…</span>}
-            {item.syncStatus === 'Local only' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/40 shrink-0">Local only</span>}
-            {isFunded && <span className="px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
-          </div>
-          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-            {item.matchedLabel ? (
-              <>
-                <span className="px-1.5 py-0.2 rounded bg-amber-500/20 border border-amber-500/40 text-[10px] font-mono font-semibold text-amber-200 shrink-0">
-                  {item.matchedLabel}
-                </span>
-                <span className="text-[10px] font-mono text-emerald-400 truncate">({item.matchedPattern})</span>
-              </>
-            ) : (
-              <span className="text-[10px] font-mono text-emerald-400 truncate">{item.matchedPattern}</span>
+            <button
+              type="button"
+              onClick={() => void handleCopyAddress()}
+              title={copiedAddr ? 'Copied!' : 'Copy address'}
+              aria-label={`Copy address ${item.address}`}
+              className="inline-flex items-center justify-center p-0.5 text-slate-400 hover:text-slate-100 rounded cursor-pointer shrink-0"
+            >
+              {copiedAddr ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+            </button>
+            {item.syncStatus === 'Saved' && (
+              <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">
+                Saved in DB
+              </span>
             )}
-            <span title={profile.traitProbabilityReadout} className="px-1.5 py-0.2 rounded bg-sky-950/80 border border-sky-500/40 text-[10px] font-mono font-semibold text-sky-200 shrink-0">
+            {item.syncStatus === 'Pending' && (
+              <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-950/80 text-sky-300 border border-sky-500/40 shrink-0">
+                Saving…
+              </span>
+            )}
+            {item.syncStatus === 'Local only' && (
+              <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/40 shrink-0">
+                Local only
+              </span>
+            )}
+          </div>
+
+          {/* Line 2: Trait chip, score badge, and type badge */}
+          <div className="flex items-center gap-1.5 min-w-0 leading-4 overflow-hidden whitespace-nowrap">
+            <span className="px-1.5 py-0.2 rounded bg-emerald-950/60 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 truncate max-w-[200px]">
+              {item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern}
+            </span>
+            <span
+              title={profile.traitProbabilityReadout}
+              className="px-1.5 py-0.2 rounded bg-sky-950/80 border border-sky-500/40 text-[10px] font-mono font-semibold text-sky-200 shrink-0"
+            >
               Score {profile.specialnessScore}/100
             </span>
             <ActivityTypeBadge chain={rowChain} address={item.address} compact />
           </div>
         </div>
       </td>
-      <td className="hidden lg:table-cell py-2 px-2.5 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap align-middle">{item.attempts.toLocaleString()}</td>
-      <td className="hidden lg:table-cell py-2 px-2.5 font-mono text-xs text-slate-300 tabular-nums whitespace-nowrap align-middle">{(item.elapsedMs / 1000).toFixed(2)}s</td>
-      <td className="py-2 px-2 sm:px-2.5 whitespace-nowrap align-middle">
-        <div title={balInfo.tooltip} className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/80 cursor-help max-w-full truncate">
+
+      {/* Merged Balance + Chain tracker column */}
+      <td className="h-14 py-1.5 px-2.5 whitespace-nowrap align-middle">
+        <div
+          title={balInfo.tooltip}
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/90 max-w-full"
+        >
           <span className={`w-2 h-2 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
-          {balInfo.mainAmountText ? <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums truncate">{balInfo.mainAmountText}</span> : <span className="font-mono text-[11px] text-slate-400 tabular-nums truncate">{balInfo.statusLabel}</span>}
-          <span className="px-1 py-0.2 text-[9px] font-mono rounded bg-slate-900 text-slate-400 border border-slate-800 shrink-0">{entry.symbol}</span>
+          {balInfo.mainAmountText ? (
+            <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums">{balInfo.mainAmountText}</span>
+          ) : (
+            <span className="font-mono text-[11px] text-slate-400 tabular-nums">{balInfo.statusLabel}</span>
+          )}
+          <select
+            aria-label={`Select chain for ${item.address}`}
+            value={rowChain}
+            onChange={(e) => setRowChain(e.target.value)}
+            className="h-5 max-w-[74px] rounded border border-slate-800 bg-slate-900 px-1 text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer shrink-0"
+          >
+            {evmChains.map((c) => (
+              <option key={c.id} value={c.id}>{c.symbol}</option>
+            ))}
+          </select>
+          {isFunded && (
+            <span className="px-1 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">
+              Funded
+            </span>
+          )}
         </div>
       </td>
-      <td className="py-2 px-2 sm:px-2.5 font-mono text-xs align-middle">
+
+      {/* Small muted secondary columns (hidden below 1280px / xl) */}
+      <td className="hidden xl:table-cell h-14 py-1.5 px-2 font-mono text-[11px] text-slate-500 tabular-nums whitespace-nowrap align-middle">
+        {item.attempts.toLocaleString()}
+      </td>
+      <td className="hidden xl:table-cell h-14 py-1.5 px-2 font-mono text-[11px] text-slate-500 tabular-nums whitespace-nowrap align-middle">
+        {(item.elapsedMs / 1000).toFixed(2)}s
+      </td>
+      <td className="hidden xl:table-cell h-14 py-1.5 px-2.5 font-mono text-xs align-middle whitespace-nowrap">
         <CompactSecretView
           secret={item.privateKey}
           secretType="key"
@@ -137,17 +210,22 @@ export const VanityResultTableRow = ({
           onHide={onHideReveal}
         />
       </td>
-      <td className="py-2 px-2 sm:px-3 text-right whitespace-nowrap align-middle">
-        <div className="inline-flex items-center justify-end gap-1 shrink-0">
-          <select aria-label={`Select chain for ${item.address}`} value={rowChain} onChange={(e) => setRowChain(e.target.value)} className="h-6 max-w-[78px] rounded border border-slate-800 bg-slate-950 px-1 text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer shrink-0">
-            {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
-          </select>
-          <button type="button" disabled={isGeneratorRunning || isChecking || remainingChecks <= 0} onClick={() => onCheckRow(item, rowChain)} title={`Check ${entry.name} (${entry.symbol}) balance`} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0">
-            <RefreshCw className={`w-3 h-3 text-sky-400 shrink-0 ${isChecking ? 'animate-spin' : ''}`} /><span>Check</span>
-          </button>
-          <button type="button" onClick={() => void handleCopyAddress()} title="Copy address" className="inline-flex items-center justify-center p-1 text-[11px] text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer shrink-0">
-            {copiedAddr ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-          </button>
+
+      {/* Sticky right action column: Check and "..." */}
+      <td className={`sticky right-0 z-10 h-14 py-1.5 px-2.5 sm:px-3 text-right whitespace-nowrap align-middle border-l border-slate-800/80 transition-colors ${stickyCellBgClass}`}>
+        <div className="inline-flex items-center justify-end gap-1.5 shrink-0">
+          <span title={checkTooltip} className="inline-flex">
+            <button
+              type="button"
+              disabled={checkDisabled}
+              onClick={() => onCheckRow(item, rowChain)}
+              title={checkTooltip}
+              className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3 h-3 text-sky-400 shrink-0 ${isChecking ? 'animate-spin' : ''}`} />
+              <span>Check</span>
+            </button>
+          </span>
           <PortalAddressMenu ariaLabel={`Actions for vanity match ${item.address}`} items={menuItems} menuWidth={204} />
         </div>
       </td>
