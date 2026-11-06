@@ -1,6 +1,6 @@
 // app/api/addresses/route.ts — Public CRUD API for wallet_addresses collection with family-based uniqueness and multi-chain merging
 import { NextRequest, NextResponse } from 'next/server'
-import { createAddressSchema, hasForbiddenSecretField, mergeSeenInEntries, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
+import { createAddressSchema, hasForbiddenSecretField, mergeAddressListIds, mergeSeenInEntries, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord, type WalletWriteActionType } from '@/lib/db/wallet-addresses-write-guard'
@@ -100,6 +100,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const mergedBalances = mergeBalancesMaps(duplicate.balances, parsed.data.balances, duplicate.balance, duplicate.chain, parsed.data.balance, chainClean)
       const mergedChainTypes = mergeChainTypesMaps(duplicate.chainTypes, parsed.data.chainTypes)
       const mergedTags = mergeTags(duplicate.tags, parsed.data.tags)
+      const mergedListIds = mergeAddressListIds(duplicate.listIds, parsed.data.listIds)
       const mergedNote = mergeNotes(duplicate.note, parsed.data.note)
       const mergedSeenIn = parsed.data.seenIn ? mergeSeenInEntries(duplicate.seenIn, parsed.data.seenIn) : duplicate.seenIn
       const resolvedType = resolveWalletType(duplicate.type, parsed.data.type)
@@ -116,8 +117,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         ...(resolvedType ? { type: resolvedType } : {}),
         ...(parsed.data.batchId ? { batchId: parsed.data.batchId.trim() } : {}),
         ...(parsed.data.runId ? { runId: parsed.data.runId.trim() } : {}),
+        ...(parsed.data.contractType ? { contractType: parsed.data.contractType } : {}),
         ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),
         ...(mergedTags.length ? { tags: mergedTags } : {}),
+        ...(mergedListIds.length ? { listIds: mergedListIds } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
         ...(mergedSeenIn?.length ? { seenIn: mergedSeenIn } : {}),
         ...(parsed.data.balance ? { balance: parsed.data.balance } : {}),
@@ -152,6 +155,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ...(parsed.data.isInternalBatch !== undefined ? { isInternalBatch: parsed.data.isInternalBatch } : {}),
       ...(parsed.data.isVaultRecovery !== undefined ? { isVaultRecovery: parsed.data.isVaultRecovery } : {}),
       ...(parsed.data.tags ? { tags: mergeTags([], parsed.data.tags) } : {}),
+      ...(parsed.data.listIds ? { listIds: mergeAddressListIds([], parsed.data.listIds) } : {}),
       ...(parsed.data.note ? { note: parsed.data.note.trim() } : {}),
       ...(parsed.data.contractType ? { contractType: parsed.data.contractType } : {}),
       ...(parsed.data.chainTypes ? { chainTypes: parsed.data.chainTypes } : {}),
@@ -222,6 +226,9 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     const resolvedTags = parsed.data.tags !== undefined
       ? (parsed.data.replaceTags ? mergeTags([], parsed.data.tags) : mergeTags(existing.tags, parsed.data.tags))
       : undefined
+    const resolvedListIds = parsed.data.listIds !== undefined
+      ? (parsed.data.replaceListIds ? mergeAddressListIds([], parsed.data.listIds) : mergeAddressListIds(existing.listIds, parsed.data.listIds))
+      : undefined
     const resolvedType = resolveWalletType(existing.type, parsed.data.type)
     const updateFields: Partial<WalletAddressDocument> = {
       userId,
@@ -241,6 +248,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       ...(parsed.data.isInternalBatch !== undefined ? { isInternalBatch: parsed.data.isInternalBatch } : {}),
       ...(parsed.data.isVaultRecovery !== undefined ? { isVaultRecovery: parsed.data.isVaultRecovery } : {}),
       ...(resolvedTags !== undefined ? { tags: resolvedTags } : {}),
+      ...(resolvedListIds !== undefined ? { listIds: resolvedListIds } : {}),
       ...(parsed.data.note !== undefined ? { note: parsed.data.note.trim() } : {}),
       ...(parsed.data.contractType !== undefined ? { contractType: parsed.data.contractType } : {}),
       ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),

@@ -13,6 +13,8 @@ export type PersistedBalanceStatus = 'ok' | 'zero' | 'error' | 'rate_limited'
 export type WalletType = 'seed' | 'key'
 export type SecretStorageState = 'stored' | 'missing' | 'watch-only'
 export type WalletActivityState = 'Fresh' | 'Active'
+export type StoredContractType = 'EOA' | 'Contract' | 'Address' | 'Unchecked'
+export type NamedListColor = 'emerald' | 'sky' | 'amber' | 'violet' | 'rose' | 'indigo' | 'cyan'
 
 export interface PersistedTokenAmount { raw: string; formatted: string }
 
@@ -49,8 +51,8 @@ export interface Wallet {
   chain: string; chains?: string[]; chainFamily: ChainFamily; addressType?: BitcoinAddressType
   address: string; derivationPath: string; type: WalletType
   createdAt: string; updatedAt?: string; hasSecret: boolean
-  exportedAt?: string | null; verifiedRestore?: boolean; notes?: string; tags?: string[]
-  chainTypes?: Record<string, 'EOA' | 'Contract'>
+  exportedAt?: string | null; verifiedRestore?: boolean; notes?: string; tags?: string[]; listIds?: string[]
+  chainTypes?: Record<string, StoredContractType>
   balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
   isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
@@ -68,8 +70,8 @@ export interface TrackedAddress {
   id: string; label: string; batchId?: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
   addressType?: BitcoinAddressType; address: string; type?: 'watch'; runId?: string
   derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
-  tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
-  contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
+  tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; listIds?: string[]; note?: string
+  contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
   isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
@@ -77,8 +79,8 @@ export interface TrackedAddress {
 export interface RemoteAddressDto {
   id: string; label: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
   address: string; type?: 'watch' | 'seed' | 'key'; runId?: string; tracked: boolean; trackedAt?: string | null
-  createdAt: string; updatedAt?: string; tags?: string[]; note?: string
-  contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
+  createdAt: string; updatedAt?: string; tags?: string[]; listIds?: string[]; note?: string
+  contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
   isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
@@ -103,7 +105,7 @@ export interface CreateWalletInput {
   address: string; derivationPath?: string; type?: WalletType; secret?: string
   seedPhrase?: string; privateKey?: string; wif?: string
   actionType?: WalletSaveActionType; isAutoSave?: boolean; autoSaveEnabled?: boolean; getAutoSaveToggle?: () => boolean; skipRemoteSync?: boolean
-  notes?: string; tags?: string[]; chainTypes?: Record<string, 'EOA' | 'Contract'>
+  notes?: string; tags?: string[]; listIds?: string[]; chainTypes?: Record<string, StoredContractType>
   balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
   createdAt?: string; updatedAt?: string; isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
@@ -121,13 +123,14 @@ export interface RowBalanceState {
   errorTooltip: string | null; updatedAt: string | null; isStale: boolean
   endpointUsed: string | null; blockNumber: number | null; snapshot?: PersistedBalanceSnapshot
   nonce?: number | null; hasCode?: boolean; txCount?: number | null; activityState?: WalletActivityState
+  syncFailed?: boolean
 }
 
 export interface UnifiedWalletRow {
   rowKey: string; walletId: string | null; trackedId: string | null; label: string
   batchId: string | null; batchTag: string; runId?: string | null; address: string; chain: string; chains?: string[]
-  chainFamily: ChainFamily; addressType?: BitcoinAddressType; chainTypes?: Record<string, 'EOA' | 'Contract'>
-  notes?: string; tags?: string[]; derivationPath: string; walletType: 'seed' | 'key' | 'watch'
+  chainFamily: ChainFamily; addressType?: BitcoinAddressType; chainTypes?: Record<string, StoredContractType>
+  notes?: string; tags?: string[]; listIds?: string[]; derivationPath: string; walletType: 'seed' | 'key' | 'watch'
   secretState: SecretStorageState; hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean; trackedAt?: string | null
   createdAt: string; updatedAt: string; exportedAt: string | null; verifiedRestore: boolean
   persistedBalance?: PersistedBalanceSnapshot | null; persistedBalances?: Record<string, PersistedBalanceSnapshot>
@@ -169,8 +172,8 @@ export interface SoftDeletedWalletBatch {
 export interface WatchlistBulkItemInput {
   label: string; chain: string; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
   address: string; batchTag?: string; runId?: string; track?: boolean; trackedAt?: string | null
-  balance?: PersistedBalanceSnapshot | null; tags?: string[]; note?: string
-  contractType?: 'EOA' | 'Contract'; seenIn?: SeenInEntry[]; sourceWalletId?: string
+  balance?: PersistedBalanceSnapshot | null; tags?: string[]; listIds?: string[]; note?: string
+  contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>; seenIn?: SeenInEntry[]; sourceWalletId?: string
   isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
@@ -200,7 +203,7 @@ export interface WalletStoreState {
     id?: string | null; chain: string; address: string; label?: string; balance: PersistedBalanceSnapshot
   }) => Promise<RemoteAddressDto | null>
   setWalletChainType: (params: {
-    address: string; chainFamily: ChainFamily; chain: string; contractType: 'EOA' | 'Contract'
+    address: string; chainFamily: ChainFamily; chain: string; contractType: StoredContractType
   }) => void
   removeWallet: (id: string) => void
   softDeleteBulk: (walletIds: string[], trackedIds: string[], options?: { skipRemote?: boolean }) => SoftDeletedWalletBatch

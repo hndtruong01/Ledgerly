@@ -1,7 +1,7 @@
 // lib/wallet-family-migration.ts — Unify wallets by (chainFamily, address), merge EVM duplicates, union chains, notes, tags & balances
 import { getEvmRegistryChains, normalizeChainId, sortAndDedupeChainSlugs } from '@/lib/chains/registry'
 import { inferBitcoinAddressType, inferChainFamily } from '@/lib/wallet-store-helpers'
-import type { ChainFamily, PersistedBalanceSnapshot, TrackedAddress, Wallet } from '@/types/wallet'
+import type { ChainFamily, PersistedBalanceSnapshot, StoredContractType, TrackedAddress, Wallet } from '@/types/wallet'
 
 export interface MigrationResultCounts {
   inputCount: number
@@ -24,7 +24,7 @@ const sanitizeLegacyAutoExpandedChains = (
   chains: string[] | undefined,
   primaryChain: string,
   balances?: Record<string, PersistedBalanceSnapshot>,
-  chainTypes?: Record<string, 'EOA' | 'Contract'>
+  chainTypes?: Record<string, StoredContractType>
 ): string[] | undefined => {
   if (!chains || chains.length === 0) return undefined
   const normalized = sortAndDedupeChainSlugs(chains)
@@ -55,6 +55,15 @@ export const mergeTags = (tagsA?: string[], tagsB?: string[]): string[] => {
   const set = new Set<string>()
   for (const t of [...(tagsA ?? []), ...(tagsB ?? [])]) {
     const clean = t.trim()
+    if (clean) set.add(clean)
+  }
+  return Array.from(set)
+}
+
+export const mergeListIds = (listA?: string[], listB?: string[]): string[] => {
+  const set = new Set<string>()
+  for (const id of [...(listA ?? []), ...(listB ?? [])]) {
+    const clean = id.trim()
     if (clean) set.add(clean)
   }
   return Array.from(set)
@@ -110,14 +119,14 @@ export const mergeBalancesMaps = (
 }
 
 export const mergeChainTypesMaps = (
-  typesA?: Record<string, 'EOA' | 'Contract'>,
-  typesB?: Record<string, 'EOA' | 'Contract'>,
-  contractTypeA?: 'EOA' | 'Contract',
+  typesA?: Record<string, StoredContractType>,
+  typesB?: Record<string, StoredContractType>,
+  contractTypeA?: StoredContractType,
   chainA?: string,
-  contractTypeB?: 'EOA' | 'Contract',
+  contractTypeB?: StoredContractType,
   chainB?: string
-): Record<string, 'EOA' | 'Contract'> => {
-  const out: Record<string, 'EOA' | 'Contract'> = {}
+): Record<string, StoredContractType> => {
+  const out: Record<string, StoredContractType> = {}
   if (typesA) {
     for (const [k, v] of Object.entries(typesA)) out[normalizeChainId(k)] = v
   }
@@ -170,6 +179,7 @@ export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; count
       ])
       const mergedNotes = mergeNotes(existing.notes, w.notes)
       const mergedTags = mergeTags(existing.tags, w.tags)
+      const mergedListIds = mergeListIds(existing.listIds, w.listIds)
       const earliestCreated = existing.createdAt <= wCreated ? existing.createdAt : wCreated
       const latestUpdated = (existing.updatedAt ?? existing.createdAt) >= wUpdated ? (existing.updatedAt ?? existing.createdAt) : wUpdated
 
@@ -183,6 +193,7 @@ export const migrateWalletsList = (wallets: Wallet[]): { merged: Wallet[]; count
         balances: mergedBalances,
         ...(mergedNotes ? { notes: mergedNotes } : {}),
         ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
+        ...(mergedListIds.length > 0 ? { listIds: mergedListIds } : {}),
         ...(Object.keys(mergedChainTypes).length > 0 ? { chainTypes: mergedChainTypes } : {}),
         hasSecret: existing.hasSecret || w.hasSecret,
       })
@@ -240,6 +251,7 @@ export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged
       ])
       const mergedNotes = mergeNotes(existing.note, t.note)
       const mergedTags = mergeTags(existing.tags, t.tags)
+      const mergedListIds = mergeListIds(existing.listIds, t.listIds)
       const earliestCreated = existing.createdAt <= tCreated ? existing.createdAt : tCreated
       const latestUpdated = (existing.updatedAt ?? existing.createdAt) >= tUpdated ? (existing.updatedAt ?? existing.createdAt) : tUpdated
 
@@ -254,6 +266,7 @@ export const migrateTrackedAddressesList = (tracked: TrackedAddress[]): { merged
         tracked: existing.tracked || t.tracked,
         ...(mergedNotes ? { note: mergedNotes } : {}),
         ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
+        ...(mergedListIds.length > 0 ? { listIds: mergedListIds } : {}),
         ...(Object.keys(mergedChainTypes).length > 0 ? { chainTypes: mergedChainTypes } : {}),
       })
     }

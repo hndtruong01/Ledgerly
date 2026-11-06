@@ -143,7 +143,7 @@ export const ActivityAddressSelectionBar = ({
                 <Copy className="w-3 h-3 text-sky-400" /><span>Copy addresses</span>
               </button>
               <button type="button" onClick={() => setWatchlistDialogOpen(true)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500/15 border border-amber-500/40 text-amber-200 hover:bg-amber-500/25 font-medium cursor-pointer">
-                <Eye className="w-3 h-3 text-amber-400" /><span>Add all to Watchlist</span>
+                <Eye className="w-3 h-3 text-amber-400" /><span>Add to Watchlist / List</span>
               </button>
               <button type="button" disabled={isSavingAddressBook} onClick={() => void handleAddAllToAddressBook()} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-violet-500/15 border border-violet-500/40 text-violet-200 hover:bg-violet-500/25 font-medium cursor-pointer disabled:opacity-50">
                 <BookMarked className="w-3 h-3 text-violet-400" /><span>Add all to Address Book</span>

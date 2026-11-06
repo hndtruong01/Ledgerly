@@ -1,16 +1,29 @@
-// lib/watchlist-bulk.ts — Upfront 500-item Watchlist cap validation, O(N) single-pass chunk state merger, and 500-item chunked bulk sync
+// lib/watchlist-bulk.ts — Unlimited Watchlist shared count source, O(N) single-pass chunk state merger, and 500-item chunked bulk sync
 import { saveWalletsChunkedBulk, WATCHLIST_BULK_CHUNK_SIZE, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
-import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
+import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeListIds, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
 import { sanitizeWalletTags } from '@/lib/wallet-naming'
 import { createWalletEntityId, inferBitcoinAddressType, inferChainFamily, mergeSeenInList, migrateWalletChainSlug } from '@/lib/wallet-store-helpers'
 import type { ChainFamily, TrackedAddress, WatchlistBulkItemInput, WatchlistBulkSaveResult } from '@/types/wallet'
 
 export { WATCHLIST_BULK_CHUNK_SIZE }
-export const MAX_WATCHLIST_WALLETS = 500
 
-export interface WatchlistBulkCapValidation<T> {
+export interface WatchlistBulkSelectionSummary<T> {
   allowedItems: T[]; excessCount: number; availableSlots: number
-  currentTrackedCount: number; warningMessage: string | null
+  currentTrackedCount: number; warningMessage: null
+}
+
+/**
+ * Single shared source of truth for Watchlist tracked count across buttons, dialogs, and bulk add logic.
+ */
+export const getSharedWatchlistTrackedCount = (
+  trackedAddresses: readonly TrackedAddress[],
+): number => {
+  const trackedKeys = new Set<string>()
+  for (const t of trackedAddresses) {
+    if (!t.tracked) continue
+    trackedKeys.add(getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address))
+  }
+  return trackedKeys.size
 }
 
 export const validateWatchlistBulkCap = <
@@ -18,49 +31,28 @@ export const validateWatchlistBulkCap = <
 >(
   items: readonly T[],
   existingTrackedAddresses: readonly TrackedAddress[],
-  maxCap: number = MAX_WATCHLIST_WALLETS,
-): WatchlistBulkCapValidation<T> => {
-  const existingTrackedKeys = new Set<string>()
-  for (const t of existingTrackedAddresses) {
-    if (!t.tracked) continue
-    existingTrackedKeys.add(getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address))
-  }
-  const currentTrackedCount = existingTrackedKeys.size
-  const availableSlots = Math.max(0, maxCap - currentTrackedCount)
-  let remainingNewSlots = availableSlots
+): WatchlistBulkSelectionSummary<T> => {
+  const currentTrackedCount = getSharedWatchlistTrackedCount(existingTrackedAddresses)
   const seenInBatchKeys = new Set<string>()
   const allowedItems: T[] = []
-  let excessCount = 0
 
   for (const item of items) {
     const cleanAddr = item.address.trim()
     if (!cleanAddr) continue
     const family = inferChainFamily({ chainFamily: item.chainFamily, chain: item.chain, address: cleanAddr })
     const familyKey = getFamilyAddressKey(family, cleanAddr)
-    const wantsTrack = item.track ?? true
-
-    if (!wantsTrack || existingTrackedKeys.has(familyKey) || seenInBatchKeys.has(familyKey)) {
-      if (allowedItems.length < maxCap) {
-        seenInBatchKeys.add(familyKey)
-        allowedItems.push(item)
-      } else {
-        excessCount += 1
-      }
-      continue
-    }
-    if (remainingNewSlots > 0 && allowedItems.length < maxCap) {
-      remainingNewSlots -= 1
-      seenInBatchKeys.add(familyKey)
-      allowedItems.push(item)
-    } else {
-      excessCount += 1
-    }
+    if (seenInBatchKeys.has(familyKey)) continue
+    seenInBatchKeys.add(familyKey)
+    allowedItems.push(item)
   }
 
-  const warningMessage = excessCount > 0
-    ? `Only the first ${allowedItems.length} will be added; ${excessCount} exceed the limit`
-    : null
-  return { allowedItems, excessCount, availableSlots, currentTrackedCount, warningMessage }
+  return {
+    allowedItems,
+    excessCount: 0,
+    availableSlots: allowedItems.length,
+    currentTrackedCount,
+    warningMessage: null,
+  }
 }
 
 export const applyWatchlistChunkToState = (
@@ -90,6 +82,7 @@ export const applyWatchlistChunkToState = (
     const cleanTags = sanitizeWalletTags(input.tags)
     const track = input.track ?? true
     const resolvedTrackedAt = track ? (input.trackedAt ?? nowIso) : null
+    const incomingListIds = mergeListIds(input.listIds, track ? ['watchlist'] : [])
 
     const found = existingByKey.get(familyKey)
     if (found) {
@@ -97,8 +90,18 @@ export const applyWatchlistChunkToState = (
       const mergedChains = mergeChainsList(existingT.chains, undefined, cleanChain)
       const mergedBalances = mergeBalancesMaps(existingT.balances, undefined, input.balance, cleanChain)
       const mergedTags = sanitizeWalletTags(mergeTags(existingT.tags, cleanTags))
+      const mergedListIds = mergeListIds(existingT.listIds, incomingListIds)
       const mergedNote = mergeNotes(existingT.note, input.note)
       const mergedSeenIn = mergeSeenInList(existingT.seenIn, input.seenIn)
+      const mergedChainTypes = mergeChainTypesMaps(
+        existingT.chainTypes,
+        input.chainTypes,
+        existingT.contractType,
+        existingT.chain,
+        input.contractType,
+        cleanChain,
+      )
+      const resolvedContractType = input.contractType ?? existingT.contractType ?? mergedChainTypes[cleanChain]
       const updatedT: TrackedAddress = {
         ...existingT, createdAt: existingT.createdAt || nowIso, updatedAt: nowIso,
         ...(input.runId ? { runId: input.runId } : {}),
@@ -106,7 +109,10 @@ export const applyWatchlistChunkToState = (
         ...(track ? { trackedAt: existingT.trackedAt ?? nowIso } : {}),
         chains: mergedChains, balances: mergedBalances,
         ...(mergedTags.length ? { tags: mergedTags } : {}),
+        ...(mergedListIds.length ? { listIds: mergedListIds } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
+        ...(resolvedContractType ? { contractType: resolvedContractType } : {}),
+        ...(Object.keys(mergedChainTypes).length > 0 ? { chainTypes: mergedChainTypes } : {}),
         ...(mergedSeenIn.length ? { seenIn: mergedSeenIn } : {}),
         ...(input.isInternalBatch !== undefined ? { isInternalBatch: input.isInternalBatch } : {}),
         ...(input.isVaultRecovery !== undefined ? { isVaultRecovery: input.isVaultRecovery } : {}),
@@ -121,8 +127,13 @@ export const applyWatchlistChunkToState = (
       bulkSaveItems.push({
         id: updatedT.id, label: updatedT.label, chain: cleanChain, family: chainFamily, address: updatedT.address,
         ...(updatedT.runId ? { runId: updatedT.runId } : {}), tracked: updatedT.tracked, trackedAt: updatedT.trackedAt ?? null,
-        type: 'watch', ...(updatedT.tags?.length ? { tags: updatedT.tags } : {}), ...(updatedT.note ? { note: updatedT.note } : {}),
-        ...(updatedT.contractType ? { contractType: updatedT.contractType } : {}), ...(updatedT.seenIn?.length ? { seenIn: updatedT.seenIn } : {}),
+        type: 'watch',
+        ...(updatedT.tags?.length ? { tags: updatedT.tags } : {}),
+        ...(updatedT.listIds?.length ? { listIds: updatedT.listIds } : {}),
+        ...(updatedT.note ? { note: updatedT.note } : {}),
+        ...(updatedT.contractType ? { contractType: updatedT.contractType } : {}),
+        ...(updatedT.chainTypes && Object.keys(updatedT.chainTypes).length > 0 ? { chainTypes: updatedT.chainTypes } : {}),
+        ...(updatedT.seenIn?.length ? { seenIn: updatedT.seenIn } : {}),
         ...(updatedT.isInternalBatch !== undefined ? { isInternalBatch: updatedT.isInternalBatch } : {}),
         ...(updatedT.isVaultRecovery !== undefined ? { isVaultRecovery: updatedT.isVaultRecovery } : {}),
       })
@@ -131,6 +142,7 @@ export const applyWatchlistChunkToState = (
 
     const watchPath = `watch:${(input.batchTag ?? 'Watch').trim() || 'Watch'}`
     const initialChains = chainFamily === 'evm' ? getAllEvmChainSlugs() : [cleanChain]
+    const initialChainTypes = mergeChainTypesMaps(input.chainTypes, undefined, input.contractType, cleanChain)
     const nextT: TrackedAddress = {
       id: createWalletEntityId('trk'), label: input.label.trim() || `A-Watch-${cleanAddr.slice(0, 6)}`,
       chain: cleanChain, chains: initialChains, chainFamily, ...(addressType ? { addressType } : {}),
@@ -140,8 +152,11 @@ export const applyWatchlistChunkToState = (
       isInternalBatch: input.isInternalBatch !== undefined ? input.isInternalBatch : !resolvedTrackedAt,
       isVaultRecovery: Boolean(input.isVaultRecovery),
       createdAt: nowIso, updatedAt: nowIso,
-      ...(cleanTags.length ? { tags: cleanTags } : {}), ...(input.note ? { note: input.note } : {}),
+      ...(cleanTags.length ? { tags: cleanTags } : {}),
+      ...(incomingListIds.length ? { listIds: incomingListIds } : {}),
+      ...(input.note ? { note: input.note } : {}),
       ...(input.contractType ? { contractType: input.contractType } : {}),
+      ...(Object.keys(initialChainTypes).length > 0 ? { chainTypes: initialChainTypes } : {}),
       ...(input.seenIn?.length ? { seenIn: mergeSeenInList([], input.seenIn) } : {}),
       ...(input.balance ? { balance: input.balance, balances: { [cleanChain]: input.balance } } : {}),
     }
@@ -151,8 +166,13 @@ export const applyWatchlistChunkToState = (
     bulkSaveItems.push({
       id: nextT.id, label: nextT.label, chain: nextT.chain, family: chainFamily, address: nextT.address,
       ...(nextT.runId ? { runId: nextT.runId } : {}), tracked: nextT.tracked, trackedAt: nextT.trackedAt ?? null,
-      type: 'watch', ...(nextT.tags?.length ? { tags: nextT.tags } : {}), ...(nextT.note ? { note: nextT.note } : {}),
-      ...(nextT.contractType ? { contractType: nextT.contractType } : {}), ...(nextT.seenIn?.length ? { seenIn: nextT.seenIn } : {}),
+      type: 'watch',
+      ...(nextT.tags?.length ? { tags: nextT.tags } : {}),
+      ...(nextT.listIds?.length ? { listIds: nextT.listIds } : {}),
+      ...(nextT.note ? { note: nextT.note } : {}),
+      ...(nextT.contractType ? { contractType: nextT.contractType } : {}),
+      ...(nextT.chainTypes && Object.keys(nextT.chainTypes).length > 0 ? { chainTypes: nextT.chainTypes } : {}),
+      ...(nextT.seenIn?.length ? { seenIn: nextT.seenIn } : {}),
       ...(nextT.isInternalBatch !== undefined ? { isInternalBatch: nextT.isInternalBatch } : {}),
       ...(nextT.isVaultRecovery !== undefined ? { isVaultRecovery: nextT.isVaultRecovery } : {}),
     })
@@ -167,17 +187,18 @@ export const executeWatchlistBulkChunked = async (params: {
   chunkSize?: number; enforceCap?: boolean; maxCap?: number; customFetch?: typeof fetch
   onProgress?: (progress: BulkSaveProgress) => void
 }): Promise<WatchlistBulkSaveResult> => {
-  const { items, getTrackedAddresses, commitChunkToStore, chunkSize = WATCHLIST_BULK_CHUNK_SIZE, enforceCap = true, maxCap = MAX_WATCHLIST_WALLETS, customFetch, onProgress } = params
-  const capResult = enforceCap
-    ? validateWatchlistBulkCap(items, getTrackedAddresses(), maxCap)
-    : { allowedItems: [...items], excessCount: 0, availableSlots: items.length, currentTrackedCount: getTrackedAddresses().filter((t) => t.tracked).length, warningMessage: null }
-
-  const targetItems = capResult.allowedItems, total = targetItems.length, effectiveChunk = Math.max(1, Math.min(500, chunkSize))
-  const addedItems: TrackedAddress[] = [], failures: Array<{ address?: string; error: string }> = []
+  const { items, getTrackedAddresses, commitChunkToStore, chunkSize = WATCHLIST_BULK_CHUNK_SIZE, customFetch, onProgress } = params
+  const selection = validateWatchlistBulkCap(items, getTrackedAddresses())
+  const targetItems = selection.allowedItems
+  const total = targetItems.length
+  const effectiveChunk = Math.max(1, Math.min(500, chunkSize))
+  const addedItems: TrackedAddress[] = []
+  const failures: Array<{ address?: string; error: string }> = []
   let processed = 0, succeeded = 0, failed = 0
+
   if (total === 0) {
     onProgress?.({ processed: 0, total: 0, succeeded: 0, failed: 0, failures: [] })
-    return { addedItems: [], allowedCount: 0, excessCount: capResult.excessCount, warningMessage: capResult.warningMessage, processed: 0, succeeded: 0, failed: 0 }
+    return { addedItems: [], allowedCount: 0, excessCount: 0, warningMessage: null, processed: 0, succeeded: 0, failed: 0 }
   }
 
   for (let offset = 0; offset < total; offset += effectiveChunk) {
@@ -192,5 +213,5 @@ export const executeWatchlistBulkChunked = async (params: {
     commitChunkToStore(nextTrackedAddresses, chunkProg.failed === 0, chunkProg.failures[0]?.error ?? null)
     onProgress?.({ processed, total, succeeded, failed, failures: [...failures] })
   }
-  return { addedItems, allowedCount: total, excessCount: capResult.excessCount, warningMessage: capResult.warningMessage, processed, succeeded, failed }
+  return { addedItems, allowedCount: total, excessCount: 0, warningMessage: null, processed, succeeded, failed }
 }

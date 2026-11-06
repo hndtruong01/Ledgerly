@@ -1,7 +1,7 @@
 // app/api/addresses/bulk/route.ts — Bulk upsert endpoint (max 500 items/request) by (userId, family, address) with batched bulkWrite and partial failure report
 import { NextRequest, NextResponse } from 'next/server'
 import type { AnyBulkWriteOperation } from 'mongodb'
-import { createAddressSchema, hasForbiddenSecretField } from '@/lib/address-api-schema'
+import { createAddressSchema, hasForbiddenSecretField, mergeAddressListIds } from '@/lib/address-api-schema'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord, type WalletWriteActionType } from '@/lib/db/wallet-addresses-write-guard'
@@ -97,6 +97,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const initialChains = d.chains?.length ? d.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
       const tracked = d.tracked ?? false
       const resolvedTrackedAt = tracked ? (d.trackedAt ?? nowIso) : null
+      const cleanListIds = d.listIds ? mergeAddressListIds([], d.listIds) : []
 
       // Promote watch -> key/seed via $set; place watch in $setOnInsert so an existing key/seed is never overwritten
       const setFields: Partial<WalletAddressDocument> = {
@@ -117,6 +118,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         ...(d.tags ? { tags: mergeTags([], d.tags) } : {}),
         ...(d.note ? { note: d.note.trim() } : {}),
         ...(d.contractType ? { contractType: d.contractType } : {}),
+        ...(d.chainTypes ? { chainTypes: d.chainTypes } : {}),
         ...(d.seenIn?.length ? { seenIn: d.seenIn } : {}),
         ...(d.isInternalBatch !== undefined ? { isInternalBatch: d.isInternalBatch } : {}),
         ...(d.isVaultRecovery !== undefined ? { isVaultRecovery: d.isVaultRecovery } : {}),
@@ -131,7 +133,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       bulkOps.push({
         updateOne: {
           filter: { chainFamily: family, addressLower: canonicalAddr },
-          update: { $set: setFields, $setOnInsert: setOnInsertFields },
+          update: {
+            $set: setFields,
+            $setOnInsert: setOnInsertFields,
+            ...(cleanListIds.length > 0 ? { $addToSet: { listIds: { $each: cleanListIds } } } : {}),
+          },
           upsert: true,
         },
       })

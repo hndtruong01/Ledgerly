@@ -17,7 +17,7 @@ import type { ChainConfig } from '@/types/wallet'
 
 interface WalletTableRowProps {
   row: UnifiedWalletRow; balance?: RowBalanceState; chainBalancesMap?: Record<string, RowBalanceState>
-  evmChains: ChainConfig[]; selected: boolean; isRevealed: boolean; revealedSecret: string | null; isWatchlistFull?: boolean
+  evmChains: ChainConfig[]; selected: boolean; isRevealed: boolean; revealedSecret: string | null
   onToggleSelect: (rowKey: string) => void; onToggleReveal: (row: UnifiedWalletRow) => void; onHideReveal: () => void
   onDeriveNextAddress: (row: UnifiedWalletRow) => Promise<void>; onSaveLabel: (walletId: string, newLabel: string) => Promise<void>
   onSaveTags?: (walletId: string, tags: string[]) => Promise<void>; onToggleTrack: (row: UnifiedWalletRow) => void
@@ -26,7 +26,7 @@ interface WalletTableRowProps {
 }
 
 export const WalletTableRow = ({
-  row, balance, chainBalancesMap, evmChains, selected, isRevealed, revealedSecret, isWatchlistFull = false,
+  row, balance, chainBalancesMap, evmChains, selected, isRevealed, revealedSecret,
   onToggleSelect, onToggleReveal, onHideReveal, onDeriveNextAddress, onSaveLabel, onSaveTags, onToggleTrack, onCheckRow, onCheckAllChains, onDeleteRow, onCopyAddressNotice, onOpenDetail,
 }: WalletTableRowProps): React.ReactElement => {
   const [copied, setCopied] = useState<boolean>(false), [copyNotice, setCopyNotice] = useState<boolean>(false)
@@ -166,6 +166,11 @@ export const WalletTableRow = ({
                   {balInfo.activityState}
                 </span>
               )}
+              {activeBalance?.syncFailed && (
+                <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/50 shrink-0" title="Balance checked locally, but PATCH /api/addresses failed to sync">
+                  Not synced
+                </span>
+              )}
               <span className="px-1 py-0.2 text-[9px] font-mono rounded bg-slate-900 text-slate-400 border border-slate-800 shrink-0">{entry.symbol}</span>
             </div>
             {balInfo.checkedTimeShort && (
@@ -196,7 +201,7 @@ export const WalletTableRow = ({
         <td className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap align-middle">
           <WalletTableRowMenu
             row={row} isEvm={isEvm} isChecking={isChecking} activeChainKey={activeChainKey} entry={entry} explorerUrl={explorerUrl} secretKeyLabel={secretKeyLabel}
-            copied={copied} isRevealed={isRevealed} isDbRevealed={dbRevealOpen} isWatchlistFull={isWatchlistFull}
+            copied={copied} isRevealed={isRevealed} isDbRevealed={dbRevealOpen}
             onCheckRow={() => onCheckRow(row, activeChainKey)} onCopyAddress={() => void handleCopyAddress()}
             onCheckAllChains={() => onCheckAllChains(row)} onDeriveNextAddress={() => void onDeriveNextAddress(row)}
             onToggleReveal={handleToggleLocalReveal} onToggleDbReveal={handleToggleDbReveal}

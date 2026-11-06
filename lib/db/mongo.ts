@@ -1,13 +1,13 @@
 // lib/db/mongo.ts — Cached MongoDB client, typed collections, and startup index creation (no TTL on wallet_addresses)
 import { Collection, Db, MongoClient } from 'mongodb'
 import { wrapWalletAddressesCollectionWithGuard, writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
-import type { ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, SeenInEntry } from '@/types/wallet'
+import type { ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, SeenInEntry, StoredContractType } from '@/types/wallet'
 
 export interface WalletAddressDocument {
   id: string; userId?: string; family?: ChainFamily; chainFamily?: ChainFamily; batchId?: string; runId?: string
   label: string; chain: string; chains?: string[]; address: string; addressLower: string
-  type?: 'watch' | 'seed' | 'key'; tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; note?: string
-  contractType?: 'EOA' | 'Contract'; chainTypes?: Record<string, 'EOA' | 'Contract'>
+  type?: 'watch' | 'seed' | 'key'; tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; listIds?: string[]; note?: string
+  contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
   isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
@@ -57,11 +57,11 @@ interface GlobalMongoCache {
   addressBookIndexesEnsured: boolean
 }
 
-const globalForMongo = globalThis as unknown as {
-  __ledgerlyMongoCache?: GlobalMongoCache
+declare global {
+  var __ledgerlyMongoCache: GlobalMongoCache | undefined
 }
 
-const cache: GlobalMongoCache = globalForMongo.__ledgerlyMongoCache ?? {
+const cache: GlobalMongoCache = globalThis.__ledgerlyMongoCache ?? {
   clientPromise: null,
   rateLimitIndexesEnsured: false,
   walletAddressIndexesEnsured: false,
@@ -69,7 +69,7 @@ const cache: GlobalMongoCache = globalForMongo.__ledgerlyMongoCache ?? {
   addressBookIndexesEnsured: false,
 }
 
-globalForMongo.__ledgerlyMongoCache = cache
+globalThis.__ledgerlyMongoCache = cache
 
 export const getMongoClient = async (): Promise<MongoClient> => {
   const uri: string | undefined = process.env.MONGODB_URI?.trim()

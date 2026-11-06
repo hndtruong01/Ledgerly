@@ -9,7 +9,6 @@ import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popov
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { VanityResultsToolbar } from '@/components/vault/vanity-results-toolbar'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
-import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
@@ -17,7 +16,7 @@ import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
-import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
+import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 
 export interface VanityMatchEntry {
   id: string; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
@@ -38,7 +37,7 @@ const VANITY_MATCH_SORT_COLS: readonly VanityMatchSortCol[] = ['address', 'attem
 
 export const VanityResultsList = ({ results, isGeneratorRunning = false, activeRunId, sortParam, onSortParamChange, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
   const addWallet = useWalletStore((s) => s.addWallet), toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
-  const trackedAddresses = useWalletStore(selectTrackedAddresses), customChains = useWalletStore(selectCustomChains)
+  const customChains = useWalletStore(selectCustomChains)
   const tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()), [revealedId, setRevealedId] = useState<string | null>(null)
@@ -118,10 +117,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
     finally { setIsCheckingTypes(false) }
   }
 
-  const handleSaveSelected = async (addToWatchlist: boolean): Promise<void> => {
+  const handleSaveSelected = async (addToWatchlist: boolean, listId?: string): Promise<void> => {
     const picked = sortedResults.filter((r) => selectedIds.has(r.id)); if (picked.length === 0) return
     const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Vanity', batchId = createBatchId()
-    let slotsLeft = Math.max(0, MAX_WATCHLIST_WALLETS - trackedAddresses.filter((t) => t.tracked).length), trackedAdded = 0
+    const listIds = listId ? [listId] : addToWatchlist ? ['watchlist'] : []
+    let trackedAdded = 0
     const bulkItems: BulkWalletSaveItem[] = []
     try {
       for (let i = 0; i < picked.length; i += 1) {
@@ -130,16 +130,16 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
         const patternBatchTag = (item.matchedLabel?.trim() || item.matchedPattern || cleanPrefix).slice(0, 30)
         const itemPrefix = item.matchedLabel?.trim() || cleanPrefix, canonicalLabel = formatCanonicalWalletLabel(itemPrefix, batchId, i + 1)
         const resolvedRunId = item.runId ?? activeRunId ?? undefined
-        const created = await addWallet({ label: canonicalLabel, labelPrefix: itemPrefix, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), index: i + 1, batchTag: patternBatchTag, chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, balance: snap, skipRemoteSync: true })
-        let shouldTrack = false
-        if (addToWatchlist && slotsLeft > 0) {
-          slotsLeft -= 1; trackedAdded += 1; shouldTrack = true
+        const created = await addWallet({ label: canonicalLabel, labelPrefix: itemPrefix, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), index: i + 1, batchTag: patternBatchTag, chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, ...(listIds.length > 0 ? { listIds } : {}), balance: snap, skipRemoteSync: true })
+        const shouldTrack = addToWatchlist || listId === 'watchlist'
+        if (shouldTrack) {
+          trackedAdded += 1
           toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id, isInternalBatch: true })
         }
-        bulkItems.push({ id: created.id, label: created.label, chain, family: 'evm', address: item.address, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), tracked: shouldTrack, isInternalBatch: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1' })
+        bulkItems.push({ id: created.id, label: created.label, chain, family: 'evm', address: item.address, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), ...(listIds.length > 0 ? { listIds } : {}), tracked: shouldTrack, isInternalBatch: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1' })
       }
       await saveWalletsChunkedBulk(bulkItems, setBulkProgress)
-      setStatusNote(addToWatchlist ? `Saved ${picked.length} & tracked ${trackedAdded} in Watchlist` : `Saved ${picked.length} vanity wallet(s)`)
+      setStatusNote(addToWatchlist ? `Saved ${picked.length} & tracked ${trackedAdded} in Watchlist` : listId ? `Saved ${picked.length} to list` : `Saved ${picked.length} vanity wallet(s)`)
     } catch (err: unknown) { setStatusNote(err instanceof Error ? err.message : 'Failed to save vanity wallet') }
     setTimeout(() => setStatusNote(null), 3500)
   }
@@ -159,7 +159,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
         onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))}
         isCheckingTypes={isCheckingTypes} virtualizedRowsCount={virtualizedRows.length} onCheckPageTypes={() => void handleCheckPageTypes()}
         includeTokens={includeTokens} onIncludeTokensChange={setIncludeTokens} isGeneratorRunning={isGeneratorRunning} isCheckingBatch={isCheckingBatch}
-        maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w) => void handleSaveSelected(w)}
+        maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w, listId) => void handleSaveSelected(w, listId)}
         onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
       />
       <div

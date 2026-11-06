@@ -90,7 +90,9 @@ export const WalletChainChips = ({
                       ? 'bg-purple-950 text-purple-300 border border-purple-500/40'
                       : chainType.startsWith('Address')
                         ? 'bg-amber-950 text-amber-300 border border-amber-500/40'
-                        : 'bg-slate-900 text-slate-300'
+                        : chainType === 'Unchecked'
+                          ? 'bg-slate-900/90 text-slate-400 border border-slate-700'
+                          : 'bg-slate-900 text-slate-300'
                   }`}
                 >
                   {chainType}
@@ -116,7 +118,7 @@ export const WalletChainChips = ({
           >
             {isCheckingType ? (
               <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-400" />
-            ) : activeDisplay ? (
+            ) : activeDisplay && activeDisplay !== 'Unchecked' ? (
               <CheckCircle className="w-2.5 h-2.5 text-emerald-400" />
             ) : (
               <HelpCircle className="w-2.5 h-2.5 text-slate-400" />

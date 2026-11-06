@@ -14,9 +14,9 @@ export const hasForbiddenSecretField = (obj: unknown): boolean => {
   for (const key of FORBIDDEN_SECRET_KEYS) {
     if (key in obj) return true
   }
-  const rec = obj as Record<string, unknown>
-  if (rec.balance && typeof rec.balance === 'object') {
-    return FORBIDDEN_SECRET_KEYS.some((k) => k in (rec.balance as Record<string, unknown>))
+  if ('balance' in obj && obj.balance && typeof obj.balance === 'object') {
+    const bal = obj.balance
+    return FORBIDDEN_SECRET_KEYS.some((k) => k in bal)
   }
   return false
 }
@@ -95,6 +95,7 @@ export const toPublicDto = (doc: WalletAddressDocument): RemoteAddressDto => ({
   createdAt: doc.createdAt,
   updatedAt: doc.updatedAt ?? doc.createdAt,
   ...(doc.tags && doc.tags.length > 0 ? { tags: doc.tags } : {}),
+  ...(doc.listIds && doc.listIds.length > 0 ? { listIds: doc.listIds } : {}),
   ...(doc.note ? { note: doc.note } : {}),
   ...(doc.contractType ? { contractType: doc.contractType } : {}),
   ...(doc.chainTypes && Object.keys(doc.chainTypes).length > 0 ? { chainTypes: doc.chainTypes } : {}),
@@ -112,4 +113,13 @@ export const mergeAddressTags = (existing?: string[], incoming?: string[]): stri
     if (clean) s.add(clean)
   }
   return Array.from(s).slice(0, 20)
+}
+
+export const mergeAddressListIds = (existing?: string[], incoming?: string[]): string[] => {
+  const s = new Set<string>()
+  for (const id of [...(existing ?? []), ...(incoming ?? [])]) {
+    const clean = id.trim()
+    if (clean) s.add(clean)
+  }
+  return Array.from(s)
 }

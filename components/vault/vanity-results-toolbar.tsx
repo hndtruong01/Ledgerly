@@ -3,6 +3,7 @@
 
 import React, { useState } from 'react'
 import { BookmarkPlus, CheckCircle2, PlusCircle, RefreshCw, Trash2 } from 'lucide-react'
+import { AddToListDropdown } from '@/components/vault/named-lists-selector'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import type { AddressTypeFilterOption } from '@/lib/address-type'
 import type { ChainConfig } from '@/types/wallet'
@@ -31,7 +32,7 @@ export interface VanityResultsToolbarProps {
   isCheckingBatch: boolean
   maxCheckPerClick: number
   onCheckSelected: () => void
-  onSaveSelected: (addToWatchlist: boolean) => void
+  onSaveSelected: (addToWatchlist: boolean, listId?: string) => void
   onClear: () => void
 }
 
@@ -177,7 +178,7 @@ export const VanityResultsToolbar = ({
           </label>
         </div>
 
-        {/* Right: Bulk actions (Check selected, Save to Vault, Add to watchlist, Pick from Wallets, Clear) */}
+        {/* Right: Bulk actions (Check selected, Save to Vault, Add to watchlist, Add to list, Pick from Wallets, Clear) */}
         <div className="flex flex-wrap items-center gap-2 w-full xl:w-auto xl:justify-end">
           <span title={checkSelectedTooltip} className="inline-flex">
             <button
@@ -217,6 +218,8 @@ export const VanityResultsToolbar = ({
               <span>Add to watchlist</span>
             </button>
           </span>
+
+          <AddToListDropdown disabled={selectedCount === 0} onAddToList={(listId) => onSaveSelected(listId === 'watchlist', listId)} />
 
           <PickFromWallets
             evmOnly

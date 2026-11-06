@@ -1,10 +1,11 @@
-// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: search, Filters popover, Add/Actions menus, Select all (N matching current filters) checkbox/link, and Check selected bulk action
+// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: search, Filters popover, Add/Actions menus, Add to list bulk action, Select all matching, and Check selected
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckSquare, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Eye, FileSpreadsheet, KeyRound, Layers, MoreHorizontal, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sparkles, Trash2, XCircle } from 'lucide-react'
 import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { CopyLinkButton } from '@/components/ui/url-state-bar'
+import { AddToListDropdown } from '@/components/vault/named-lists-selector'
 import type { BalanceFilterStatus, BalanceSortField, SecretStateFilter, WalletTypeFilter } from '@/components/vault/wallet-balance-types'
 import type { ManagedCheckProgress } from '@/lib/addresses/paged-check-runner'
 
@@ -24,10 +25,40 @@ interface VaultListToolbarProps {
   onSelectAllMatching: () => void; onSelectBatch: () => void; onClearSelection: () => void
   onCheckSelected?: () => void; onCancelCheckSelected?: () => void
   isCheckingSelected?: boolean; checkSelectedProgress?: ManagedCheckProgress | null; hourlyQuotaLeft?: number
+  onAddSelectedToList?: (listId: string) => void
   onExportScope?: () => void
   onOpenDeleteSelected: () => void; onOpenAddAddress: () => void
   onOpenImportKey: () => void; onOpenImportWif: () => void; onOpenUploadSecrets?: () => void
   onOpenGenerateNew?: () => void; onOpenImportSeed?: () => void; onOpenBulkImport?: () => void
+}
+
+const parseWalletTypeFilter = (val: string): WalletTypeFilter => {
+  if (val === 'seed' || val === 'key' || val === 'watch' || val === 'eoa' || val === 'contract' || val === 'btc-address' || val === 'unknown') return val
+  return 'all'
+}
+
+const parseSecretStateFilter = (val: string): SecretStateFilter => {
+  if (val === 'stored' || val === 'missing' || val === 'watch-only') return val
+  return 'all'
+}
+
+const parseBalanceFilterStatus = (val: string): BalanceFilterStatus => {
+  if (val === 'funded' || val === 'zero' || val === 'empty' || val === 'fresh' || val === 'active' || val === 'not-checked' || val === 'unchecked' || val === 'errors' || val === 'tracked') return val
+  return 'all'
+}
+
+const parseBalanceSortField = (val: string): BalanceSortField => {
+  switch (val) {
+    case 'createdAt:desc': case 'createdAt:asc': case 'newest': case 'oldest': case 'default':
+    case 'label:asc': case 'label:desc': case 'label':
+    case 'address:asc': case 'address:desc':
+    case 'balance:desc': case 'balance:asc': case 'balance': case 'eth_desc': case 'eth_asc':
+    case 'chain:asc': case 'chain:desc': case 'batch:asc': case 'batch:desc':
+    case 'secret:asc': case 'secret:desc': case 'usdt_desc': case 'usdc_desc':
+      return val
+    default:
+      return 'createdAt:desc'
+  }
 }
 
 export const VaultListToolbar = ({
@@ -36,7 +67,7 @@ export const VaultListToolbar = ({
   secretStateFilter, onSecretStateFilterChange, batchFilter, batchTags, onBatchFilterChange,
   statusFilter, onStatusFilterChange, sortBy, onSortChange, shareUrl, isCheckingPageTypes = false, onCheckPageTypes,
   onSelectAllMatching, onSelectBatch, onClearSelection, onCheckSelected, onCancelCheckSelected,
-  isCheckingSelected = false, checkSelectedProgress = null, hourlyQuotaLeft, onExportScope, onOpenDeleteSelected,
+  isCheckingSelected = false, checkSelectedProgress = null, hourlyQuotaLeft, onAddSelectedToList, onExportScope, onOpenDeleteSelected,
   onOpenAddAddress, onOpenImportKey, onOpenImportWif, onOpenUploadSecrets,
   onOpenGenerateNew, onOpenImportSeed, onOpenBulkImport,
 }: VaultListToolbarProps): React.ReactElement => {
@@ -48,7 +79,7 @@ export const VaultListToolbar = ({
   useEffect(() => {
     if (!openMenu) return
     const handleOutside = (e: MouseEvent): void => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpenMenu(null)
+      if (containerRef.current && e.target instanceof Node && !containerRef.current.contains(e.target)) setOpenMenu(null)
     }
     document.addEventListener('mousedown', handleOutside)
     return () => document.removeEventListener('mousedown', handleOutside)
@@ -122,7 +153,7 @@ export const VaultListToolbar = ({
                   </label>
                   <label className="space-y-1">
                     <span className="text-[11px] text-slate-400 block">Type</span>
-                    <select value={typeFilter} onChange={(e) => onTypeFilterChange(e.target.value as WalletTypeFilter)} aria-label="Filter by wallet or address type" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+                    <select value={typeFilter} onChange={(e) => onTypeFilterChange(parseWalletTypeFilter(e.target.value))} aria-label="Filter by wallet or address type" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
                       <option value="all">All Types</option>
                       <option value="eoa">EOA only</option><option value="contract">Contract only</option>
                       <option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
@@ -131,7 +162,7 @@ export const VaultListToolbar = ({
                   </label>
                   <label className="space-y-1">
                     <span className="text-[11px] text-slate-400 block">Secret state</span>
-                    <select value={secretStateFilter} onChange={(e) => onSecretStateFilterChange(e.target.value as SecretStateFilter)} aria-label="Filter by secret state" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+                    <select value={secretStateFilter} onChange={(e) => onSecretStateFilterChange(parseSecretStateFilter(e.target.value))} aria-label="Filter by secret state" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
                       <option value="all">All States</option>
                       <option value="stored">Stored on this device</option><option value="missing">Missing</option><option value="watch-only">Watch-only</option>
                     </select>
@@ -146,7 +177,7 @@ export const VaultListToolbar = ({
                   </label>
                   <label className="space-y-1">
                     <span className="text-[11px] text-slate-400 block">Balance &amp; Activity</span>
-                    <select value={statusFilter} onChange={(e) => onStatusFilterChange(e.target.value as BalanceFilterStatus)} aria-label="Filter by balance or activity status" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+                    <select value={statusFilter} onChange={(e) => onStatusFilterChange(parseBalanceFilterStatus(e.target.value))} aria-label="Filter by balance or activity status" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
                       <option value="all">All Balances</option>
                       <option value="funded">Funded</option><option value="zero">Zero</option><option value="empty">Empty</option>
                       <option value="fresh">Fresh (0 bal, 0 nonce)</option><option value="active">Active (has history/funds)</option>
@@ -155,7 +186,7 @@ export const VaultListToolbar = ({
                   </label>
                   <label className="space-y-1">
                     <span className="text-[11px] text-slate-400 block">Sort</span>
-                    <select value={sortBy} onChange={(e) => onSortChange(e.target.value as BalanceSortField)} aria-label="Sort wallets" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+                    <select value={sortBy} onChange={(e) => onSortChange(parseBalanceSortField(e.target.value))} aria-label="Sort wallets" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
                       <option value="createdAt:desc">Created (Newest First)</option><option value="createdAt:asc">Created (Oldest First)</option>
                       <option value="newest">Newest (Legacy)</option><option value="oldest">Oldest (Legacy)</option>
                       <option value="label:asc">Label (A → Z)</option><option value="label:desc">Label (Z → A)</option>
@@ -203,7 +234,7 @@ export const VaultListToolbar = ({
                     </label>
                   )}
                   <button type="button" disabled={visibleCount === 0} onClick={() => { setOpenMenu(null); onSelectAllMatching() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><CheckSquare className="w-3.5 h-3.5 text-sky-400" /><span>Select all ({visibleCount} matching current filters)</span></button>
-                  {onCheckSelected && <button type="button" disabled={selectedCount === 0 || isCheckingSelected} onClick={() => { setOpenMenu(null); onCheckSelected() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-sky-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingSelected ? 'animate-spin' : ''}`} /><span>Check selected ({selectedCount} · batches of 20)</span></button>}
+                  {onCheckSelected && <button type="button" disabled={selectedCount === 0 || isCheckingSelected} onClick={() => { setOpenMenu(null); onCheckSelected() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-sky-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingSelected ? 'animate-spin' : ''}`} /><span>Check selected ({selectedCount} · batches of 50)</span></button>}
                   <button type="button" disabled={!targetBatchLabel && visibleCount === 0} onClick={() => { setOpenMenu(null); onSelectBatch() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Layers className="w-3.5 h-3.5 text-sky-400" /><span>Select group{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span></button>
                   {onExportScope && <button type="button" disabled={visibleCount === 0} onClick={() => { setOpenMenu(null); onExportScope() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" /><span>Export {selectedCount > 0 ? `selected (${selectedCount})` : batchFilter !== 'all' ? `group (${batchFilter})` : 'all'}</span></button>}
                   {onCheckPageTypes && <button type="button" disabled={isCheckingPageTypes || visibleCount === 0} onClick={() => { setOpenMenu(null); onCheckPageTypes() }} className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingPageTypes ? 'animate-spin' : ''}`} /><span>{isCheckingPageTypes ? 'Checking types…' : 'Check page types (max 50)'}</span></button>}
@@ -242,15 +273,18 @@ export const VaultListToolbar = ({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {onAddSelectedToList && (
+              <AddToListDropdown disabled={selectedCount === 0} onAddToList={onAddSelectedToList} />
+            )}
             {isCheckingSelected && checkSelectedProgress && (
               <span className="px-2 py-0.5 rounded bg-slate-900 border border-sky-500/40 font-mono text-[11px] text-sky-200 tabular-nums">
-                Checked {checkSelectedProgress.completed}/{checkSelectedProgress.total} (Batch {checkSelectedProgress.currentBatch}/{checkSelectedProgress.totalBatches})
+                {checkSelectedProgress.progressLine} (Batch {checkSelectedProgress.currentBatch}/{checkSelectedProgress.totalBatches})
               </span>
             )}
             {onCheckSelected && (
               <button type="button" disabled={selectedCount === 0 || isCheckingSelected} onClick={onCheckSelected} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 font-medium cursor-pointer">
                 <RefreshCw className={`w-3 h-3 ${isCheckingSelected ? 'animate-spin' : ''}`} />
-                <span>{isCheckingSelected && checkSelectedProgress ? `Checked ${checkSelectedProgress.completed}/${checkSelectedProgress.total}` : `Check selected (${selectedCount})`}</span>
+                <span>{isCheckingSelected && checkSelectedProgress ? checkSelectedProgress.progressLine : `Check selected (${selectedCount})`}</span>
               </button>
             )}
             {isCheckingSelected && onCancelCheckSelected && (

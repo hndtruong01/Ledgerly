@@ -19,7 +19,6 @@ interface WalletTableRowMenuProps {
   copied: boolean
   isRevealed: boolean
   isDbRevealed?: boolean
-  isWatchlistFull: boolean
   onCheckRow: () => void
   onCopyAddress: () => void
   onCheckAllChains: () => void
@@ -33,7 +32,7 @@ interface WalletTableRowMenuProps {
 }
 
 export const WalletTableRowMenu = ({
-  row, isEvm, isChecking, activeChainKey, entry, explorerUrl, secretKeyLabel, copied, isRevealed, isDbRevealed = false, isWatchlistFull,
+  row, isEvm, isChecking, activeChainKey, entry, explorerUrl, secretKeyLabel, copied, isRevealed, isDbRevealed = false,
   onCheckRow, onCopyAddress, onCheckAllChains, onDeriveNextAddress, onToggleReveal, onToggleDbReveal, onToggleTrack, onDeleteRow,
   onPrefundingCheck, onExposureLedger,
 }: WalletTableRowMenuProps): React.ReactElement => {
@@ -164,7 +163,6 @@ export const WalletTableRowMenu = ({
       id: 'toggle-track',
       label: row.isTracked ? 'Untrack wallet' : 'Track wallet',
       icon: row.isTracked ? <BookmarkCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Bookmark className="w-3.5 h-3.5 text-slate-400 shrink-0" />,
-      disabled: !row.isTracked && isWatchlistFull,
       onSelect: onToggleTrack,
     },
     {

@@ -7,7 +7,7 @@ import { isValidTronAddress } from '@/lib/chains/tron'
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
 import { patchRemoteAddress } from '@/lib/sync'
 import { HARDCODED_CHAIN_TOKENS } from '@/lib/token-metadata'
-import { getFamilyAddressKey, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
+import { getFamilyAddressKey, mergeChainsList, mergeChainTypesMaps, mergeListIds, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
 import type {
   BitcoinAddressType,
   ChainFamily,
@@ -147,7 +147,7 @@ export const pickNewerBalanceSnapshot = (
   if (!local && !remote) return null
   if (local && !remote) return local
   if (!local && remote) return remote
-  return snapshotTimestampMs(local) > snapshotTimestampMs(remote) ? local! : remote!
+  return snapshotTimestampMs(local) > snapshotTimestampMs(remote) ? (local ?? null) : (remote ?? null)
 }
 
 export const syncOfflineBalanceSnapshotsToRemote = async (
@@ -181,6 +181,7 @@ export const syncOfflineBalanceSnapshotsToRemote = async (
           ...(localSnap ? { balance: localSnap } : {}),
           ...(localTrk?.seenIn ? { seenIn: localTrk.seenIn } : {}),
           ...(localTrk?.tags ? { tags: localTrk.tags } : {}),
+          ...(localTrk?.listIds ? { listIds: localTrk.listIds } : {}),
           ...(localTrk?.note !== undefined ? { note: localTrk.note } : {}),
           ...(localTrk?.contractType ? { contractType: localTrk.contractType } : {}),
         }).catch(() => {})
@@ -205,8 +206,6 @@ export const mergeRemoteDocsIntoState = (params: {
   const trackedByFamilyAddr = new Map(
     trackedAddresses.map((t) => [getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address), t])
   )
-  // Only retain local-only wallets that actually hold a local encrypted or in-memory secret;
-  // any non-secret wallet missing from remoteDocs was deleted from MongoDB and must not come back.
   const nextWallets: Wallet[] = wallets.filter(
     (w) => Boolean(encryptedSecrets[w.id]) || hasInMemorySecret(w.id)
   )
@@ -238,6 +237,7 @@ export const mergeRemoteDocsIntoState = (params: {
         : existingW?.balances
       const chainTypes = mergeChainTypesMaps(existingW?.chainTypes, doc.chainTypes, doc.contractType, chainSlug)
       const resolvedTags = doc.tags !== undefined ? doc.tags : existingW?.tags
+      const resolvedListIds = mergeListIds(existingW?.listIds, doc.listIds)
       const resolvedRunId = doc.runId ?? existingW?.runId
       const mergedW: Wallet = {
         id: targetId, label: doc.label || existingW?.label || 'Wallet',
@@ -250,6 +250,7 @@ export const mergeRemoteDocsIntoState = (params: {
         ...(existingW?.verifiedRestore !== undefined ? { verifiedRestore: existingW.verifiedRestore } : {}),
         ...(existingW?.notes || doc.note ? { notes: mergeNotes(existingW?.notes, doc.note) } : {}),
         ...(resolvedTags && resolvedTags.length > 0 ? { tags: resolvedTags } : {}),
+        ...(resolvedListIds.length > 0 ? { listIds: resolvedListIds } : {}),
         ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
         ...(mergedBalance ? { balance: mergedBalance } : {}),
         ...(balances ? { balances } : {}),
@@ -262,6 +263,7 @@ export const mergeRemoteDocsIntoState = (params: {
       const tIdx = nextTracked.findIndex((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) === familyKey)
       const mergedSeenIn = mergeSeenInList(existingT?.seenIn, doc.seenIn)
       const mergedTags = doc.tags !== undefined ? doc.tags : (existingT?.tags ?? [])
+      const mergedListIds = mergeListIds(existingT?.listIds, doc.listIds)
       const mergedNote = mergeNotes(existingT?.note, doc.note)
       const defaultPath = mergedSeenIn.length > 0 ? 'watch:ActivityFeed' : 'watch:Watch'
       const mergedChains = mergeChainsList(existingT?.chains, doc.chains, chainSlug)
@@ -280,6 +282,7 @@ export const mergeRemoteDocsIntoState = (params: {
         isVaultRecovery: doc.isVaultRecovery ?? existingT?.isVaultRecovery ?? false,
         createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt,
         ...(mergedTags.length > 0 ? { tags: mergedTags } : {}),
+        ...(mergedListIds.length > 0 ? { listIds: mergedListIds } : {}),
         ...(mergedNote ? { note: mergedNote } : {}),
         ...(Object.keys(chainTypes).length > 0 ? { chainTypes, contractType: chainTypes[chainSlug] ?? existingT?.contractType ?? doc.contractType } : {}),
         ...(mergedSeenIn.length > 0 ? { seenIn: mergedSeenIn } : {}),

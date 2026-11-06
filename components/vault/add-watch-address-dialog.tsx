@@ -1,14 +1,20 @@
-// components/vault/add-watch-address-dialog.tsx — Modal dialog to add single or bulk/CSV watch-only EVM or Bitcoin (all 4 formats) addresses
+// components/vault/add-watch-address-dialog.tsx — Modal dialog to add single or bulk/CSV watch-only addresses with unlimited Watchlist, Add to list selector, and live batch-of-50 type check
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, FileSpreadsheet, Plus, ShieldCheck, X } from 'lucide-react'
+import { CheckCircle2, FileSpreadsheet, Loader2, Plus, ShieldCheck, X } from 'lucide-react'
+import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
-import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
+import { useNamedListsState } from '@/components/vault/named-lists-selector'
+import { checkSingleAddressTypeQueued, runTypeCheckWhileAdding, type TypeCheckWhileAddingProgress } from '@/lib/addresses/type-check-while-adding'
+import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { getAllRegistryChains } from '@/lib/chains/registry'
+import { WATCHLIST_LIST_ID } from '@/lib/named-lists'
 import { applySourcePrefixToLabel, parseTagsInput, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import { MAX_BULK_WATCH_LINES, parseBulkWatchAddresses, validateWatchEvmAddress } from '@/lib/watch-address-utils'
-import { selectCustomChains, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+import { getSharedWatchlistTrackedCount, WATCHLIST_BULK_CHUNK_SIZE } from '@/lib/watchlist-bulk'
+import { selectCustomChains, selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+import type { StoredContractType } from '@/types/wallet'
 
 interface AddWatchAddressDialogProps {
   open: boolean
@@ -20,20 +26,27 @@ interface AddWatchAddressDialogProps {
 export const AddWatchAddressDialog = ({
   open, initialTab = 'single', onClose, onSavedToast,
 }: AddWatchAddressDialogProps): React.ReactElement | null => {
-  const wallets = useWalletStore(selectWallets), trackedAddresses = useWalletStore(selectTrackedAddresses), customChains = useWalletStore(selectCustomChains)
+  const wallets = useWalletStore(selectWallets), trackedAddresses = useWalletStore(selectTrackedAddresses)
+  const customChains = useWalletStore(selectCustomChains), rpcUrls = useWalletStore(selectRpcUrls)
   const addWatchAddress = useWalletStore((s) => s.addWatchAddress)
   const addWatchAddressesBulk = useWalletStore((s) => s.addWatchAddressesBulk)
+  const namedLists = useNamedListsState()
 
   const [tab, setTab] = useState<'single' | 'bulk'>(initialTab), [chain, setChain] = useState<string>('ethereum'), [tag, setTag] = useState<string>('Watch')
   const [sourcePrefix, setSourcePrefix] = useState<string>(() => readSourcePrefix('add')), [tagsInput, setTagsInput] = useState<string>('')
-  const [trackOnSave, setTrackOnSave] = useState<boolean>(true), [singleAddress, setSingleAddress] = useState<string>(''), [singleLabel, setSingleLabel] = useState<string>('')
+  const [selectedListId, setSelectedListId] = useState<string>(WATCHLIST_LIST_ID)
+  const [trackOnSave, setTrackOnSave] = useState<boolean>(true)
+  const [checkTypeOnAdd, setCheckTypeOnAdd] = useState<boolean>(true)
+  const [singleAddress, setSingleAddress] = useState<string>(''), [singleLabel, setSingleLabel] = useState<string>('')
   const [bulkText, setBulkText] = useState<string>(''), [bulkLabelPrefix, setBulkLabelPrefix] = useState<string>('Watch-')
   const [isSaving, setIsSaving] = useState<boolean>(false), [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [typeProgress, setTypeProgress] = useState<TypeCheckWhileAddingProgress | null>(null)
+  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
 
-  useEffect(() => { if (open) { setTab(initialTab); setSourcePrefix(readSourcePrefix('add')) } }, [open, initialTab])
+  useEffect(() => { if (open) { setTab(initialTab); setSourcePrefix(readSourcePrefix('add')); setTypeProgress(null); setBulkProgress(null) } }, [open, initialTab])
 
   const allChains = useMemo(() => getAllRegistryChains(customChains), [customChains])
-  const currentTrackedCount = useMemo(() => trackedAddresses.filter((t) => t.tracked).length, [trackedAddresses])
+  const currentTrackedCount = useMemo(() => getSharedWatchlistTrackedCount(trackedAddresses), [trackedAddresses])
   const isBitcoin = chain === 'bitcoin'
 
   const existingKeysLower = useMemo(() => {
@@ -61,47 +74,89 @@ export const AddWatchAddressDialog = ({
     e.target.value = ''
   }
 
+  const resolveSelectedListIds = (): string[] => {
+    const ids = new Set<string>()
+    if (selectedListId) ids.add(selectedListId)
+    if (trackOnSave) ids.add(WATCHLIST_LIST_ID)
+    return Array.from(ids)
+  }
+
   const handleSaveSingle = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
     if (singleValidation.status !== 'valid' || !singleValidation.normalizedAddress || isSaving) return
-    setIsSaving(true); setStatusMsg(null)
+    setIsSaving(true); setStatusMsg(null); setTypeProgress(null)
     try {
-      const canTrack = trackOnSave && currentTrackedCount < MAX_WATCHLIST_WALLETS
-      const fallbackBase = `Watch ${singleValidation.normalizedAddress.slice(0, 6)}`
+      const normalizedAddress = singleValidation.normalizedAddress
+      const fallbackBase = `Watch ${normalizedAddress.slice(0, 6)}`
       const savedLabel = applySourcePrefixToLabel(singleLabel, sourcePrefix, fallbackBase)
       const parsedTags = parseTagsInput(tagsInput)
+      const listIds = resolveSelectedListIds()
+      const shouldTrack = trackOnSave || selectedListId === WATCHLIST_LIST_ID
+
+      let contractType: StoredContractType = 'Unchecked'
+      let chainTypes: Record<string, StoredContractType> = { [chain.toLowerCase()]: 'Unchecked' }
+      if (checkTypeOnAdd) {
+        setTypeProgress({ completed: 0, total: 1, currentBatch: 1, totalBatches: 1, waitingSec: 0, progressLine: 'checked 0 of 1, next batch in 0s' })
+        const typeRes = await checkSingleAddressTypeQueued(normalizedAddress, chain, rpcUrls)
+        contractType = typeRes.contractType
+        chainTypes = typeRes.chainTypes
+        setTypeProgress({ completed: 1, total: 1, currentBatch: 1, totalBatches: 1, waitingSec: 0, progressLine: 'checked 1 of 1, next batch in 0s' })
+      }
+
       await addWatchAddress({
-        address: singleValidation.normalizedAddress, label: savedLabel, chain, chainFamily: singleValidation.chainFamily,
+        address: normalizedAddress, label: savedLabel, chain, chainFamily: singleValidation.chainFamily,
         ...(singleValidation.addressType ? { addressType: singleValidation.addressType } : {}),
-        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), batchTag: tag, track: canTrack, isInternalBatch: false,
+        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
+        ...(listIds.length > 0 ? { listIds } : {}),
+        contractType, chainTypes,
+        batchTag: tag, track: shouldTrack, isInternalBatch: false,
       })
-      setSingleAddress(''); setSingleLabel(''); setStatusMsg('Watch-only address saved and synced to /api/addresses.')
+      setSingleAddress(''); setSingleLabel(''); setStatusMsg(`Saved watch address (${contractType}) and synced to /api/addresses.`)
       onSavedToast?.(`Saved watch address ${savedLabel} (${chain.toUpperCase()})`)
       setTimeout(() => { setStatusMsg(null); onClose() }, 600)
     } finally { setIsSaving(false) }
   }
 
   const handleSaveBulk = async (): Promise<void> => {
-    const validRows = bulkSummary.rows.filter((r) => r.status === 'valid' && r.normalizedAddress)
+    const validRows = bulkSummary.rows.filter((r) => r.status === 'valid' && Boolean(r.normalizedAddress))
     if (validRows.length === 0 || isSaving) return
-    setIsSaving(true); setStatusMsg(null)
+    setIsSaving(true); setStatusMsg(null); setTypeProgress(null); setBulkProgress(null)
     try {
       const parsedTags = parseTagsInput(tagsInput)
-      const bulkInputs = validRows.map((row) => ({
-        address: row.normalizedAddress!,
-        label: applySourcePrefixToLabel(row.label, sourcePrefix, row.label),
-        chain: row.chain,
-        chainFamily: row.chainFamily,
-        ...(row.addressType ? { addressType: row.addressType } : {}),
-        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
-        batchTag: row.tag,
-        track: trackOnSave,
-        isInternalBatch: false,
-      }))
-      const result = await addWatchAddressesBulk(bulkInputs, { enforceCap: trackOnSave, maxCap: MAX_WATCHLIST_WALLETS })
-      const msg = result.warningMessage
-        ? `Imported ${result.allowedCount} watch-only address(es) (${result.warningMessage}).`
-        : `Imported ${result.allowedCount} watch-only address${result.allowedCount === 1 ? '' : 'es'}.`
+      const listIds = resolveSelectedListIds()
+      const shouldTrack = trackOnSave || selectedListId === WATCHLIST_LIST_ID
+
+      const typeMap = checkTypeOnAdd
+        ? await runTypeCheckWhileAdding({
+            items: validRows.map((r) => ({ address: r.normalizedAddress ?? r.rawAddress, chain: r.chain })),
+            userRpcMap: rpcUrls,
+            onProgress: setTypeProgress,
+          })
+        : new Map()
+
+      const bulkInputs = validRows.map((row) => {
+        const addr = row.normalizedAddress ?? row.rawAddress
+        const key = `${row.chain.toLowerCase()}:${addr.toLowerCase()}`
+        const resolvedType = typeMap.get(key)
+        const contractType: StoredContractType = resolvedType?.contractType ?? 'Unchecked'
+        const chainTypes: Record<string, StoredContractType> = resolvedType?.chainTypes ?? { [row.chain.toLowerCase()]: 'Unchecked' }
+        return {
+          address: addr,
+          label: applySourcePrefixToLabel(row.label, sourcePrefix, row.label),
+          chain: row.chain,
+          chainFamily: row.chainFamily,
+          ...(row.addressType ? { addressType: row.addressType } : {}),
+          ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
+          ...(listIds.length > 0 ? { listIds } : {}),
+          contractType,
+          chainTypes,
+          batchTag: row.tag,
+          track: shouldTrack,
+          isInternalBatch: false,
+        }
+      })
+      const result = await addWatchAddressesBulk(bulkInputs, { chunkSize: WATCHLIST_BULK_CHUNK_SIZE, onProgress: setBulkProgress })
+      const msg = `Imported ${result.allowedCount} watch-only address${result.allowedCount === 1 ? '' : 'es'} in chunks of ${WATCHLIST_BULK_CHUNK_SIZE}.`
       setBulkText(''); setStatusMsg(msg)
       onSavedToast?.(msg)
       setTimeout(() => { setStatusMsg(null); onClose() }, 700)
@@ -114,25 +169,31 @@ export const AddWatchAddressDialog = ({
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950/60">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-sky-400" />
-            <h3 id="add-watch-dialog-title" className="text-sm sm:text-base font-semibold text-slate-100">Add Watch-Only External Address (EVM &amp; Bitcoin)</h3>
-            <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-sky-950/80 text-sky-300 border border-sky-700/50">Watch · No Seed/Key</span>
+            <h3 id="add-watch-dialog-title" className="text-sm sm:text-base font-semibold text-slate-100">Add Watch-Only External Address</h3>
+            <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-sky-950/80 text-sky-300 border border-sky-700/50">Watch · Unlimited</span>
           </div>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="wallets-btn-press p-1 text-slate-400 hover:text-slate-200 rounded cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
 
         <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="inline-flex p-1 bg-slate-950 border border-slate-800 rounded-md">
               <button type="button" onClick={() => setTab('single')} className={`wallets-btn-press px-3 py-1 text-xs font-medium rounded cursor-pointer ${tab === 'single' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Single Address</button>
               <button type="button" onClick={() => setTab('bulk')} className={`wallets-btn-press px-3 py-1 text-xs font-medium rounded cursor-pointer ${tab === 'bulk' ? 'bg-slate-800 text-slate-100' : 'text-slate-400 hover:text-slate-200'}`}>Bulk Paste / CSV (max {MAX_BULK_WATCH_LINES})</button>
             </div>
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-              <input type="checkbox" checked={trackOnSave} onChange={(e) => setTrackOnSave(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400" />
-              <span>Track in Watchlist ({currentTrackedCount}/{MAX_WATCHLIST_WALLETS})</span>
-            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={trackOnSave} onChange={(e) => setTrackOnSave(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400" />
+                <span>Track in Watchlist ({currentTrackedCount})</span>
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input type="checkbox" checked={checkTypeOnAdd} onChange={(e) => setCheckTypeOnAdd(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-emerald-400" />
+                <span>Check address type while adding</span>
+              </label>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1">Chain</label>
               <select value={chain} onChange={(e) => setChain(e.target.value)} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
@@ -140,7 +201,20 @@ export const AddWatchAddressDialog = ({
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1" title="Default A- for Add/Watch. Auto-prepended unless cleared.">Source Prefix (A-)</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Add to list</label>
+              <select
+                value={selectedListId}
+                onChange={(e) => {
+                  setSelectedListId(e.target.value)
+                  if (e.target.value === WATCHLIST_LIST_ID) setTrackOnSave(true)
+                }}
+                className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100"
+              >
+                {namedLists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Source Prefix (A-)</label>
               <input type="text" value={sourcePrefix} onChange={(e) => setSourcePrefix(writeSourcePrefix('add', e.target.value))} placeholder="A- (clear to omit)" className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
             <div>
@@ -148,10 +222,21 @@ export const AddWatchAddressDialog = ({
               <input type="text" value={tag} onChange={(e) => setTag(e.target.value)} placeholder="e.g. Watch, Treasury" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-300 mb-1">Tags (comma-separated)</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">Tags</label>
               <input type="text" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="e.g. cold, multisig" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
           </div>
+
+          {typeProgress && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded border border-sky-500/30 bg-sky-950/30 text-xs font-mono text-sky-200">
+              <span className="inline-flex items-center gap-1.5">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+                Type check (50/batch): {typeProgress.progressLine}
+              </span>
+              <span>Batch {typeProgress.currentBatch}/{typeProgress.totalBatches}</span>
+            </div>
+          )}
+          {bulkProgress && <BulkSaveProgressBar progress={bulkProgress} label={`Watchlist Bulk Save (${WATCHLIST_BULK_CHUNK_SIZE}/chunk)`} chunkSize={WATCHLIST_BULK_CHUNK_SIZE} />}
 
           {tab === 'single' ? (
             <form onSubmit={(e) => void handleSaveSingle(e)} className="space-y-3">
@@ -161,11 +246,7 @@ export const AddWatchAddressDialog = ({
                   {singleAddress.trim() && <span className={`text-[11px] font-mono ${singleValidation.status === 'valid' ? 'text-emerald-400' : singleValidation.status === 'duplicate' ? 'text-amber-400' : 'text-rose-400'}`}>{singleValidation.reason}</span>}
                 </div>
                 <input type="text" value={singleAddress} onChange={(e) => setSingleAddress(e.target.value)} placeholder={isBitcoin ? 'bc1q... / bc1p... / 3... / 1...' : '0x...'} spellCheck={false} className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-500" />
-                {singleAddress.trim().length >= 12 && (
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <LookalikeBadge address={singleAddress.trim()} />
-                  </div>
-                )}
+                {singleAddress.trim().length >= 12 && <div className="mt-1.5 flex items-center gap-2"><LookalikeBadge address={singleAddress.trim()} /></div>}
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">Wallet Label</label>
@@ -195,23 +276,9 @@ export const AddWatchAddressDialog = ({
                 <span>Valid: <strong className="text-emerald-400">{bulkSummary.validCount}</strong></span>
                 <span>Duplicates: <strong className="text-amber-400">{bulkSummary.duplicateCount}</strong></span>
                 <span>Invalid: <strong className="text-rose-400">{bulkSummary.invalidCount}</strong></span>
-                {bulkSummary.truncatedCount > 0 && <span className="text-amber-300">Capped at {MAX_BULK_WATCH_LINES} (+{bulkSummary.truncatedCount} ignored)</span>}
               </div>
-              {bulkSummary.rows.length > 0 && (
-                <div className="max-h-40 overflow-y-auto border border-slate-800 rounded bg-slate-950 divide-y divide-slate-900 text-xs font-mono">
-                  {bulkSummary.rows.map((r) => (
-                    <div key={r.lineNumber} className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
-                      <span className="truncate text-slate-300">#{r.lineNumber} · {r.label} · {r.normalizedAddress ?? r.rawAddress} ({r.chain}{r.addressType ? ` · ${r.addressType}` : ''})</span>
-                      <div className="flex items-center gap-1.5">
-                        <LookalikeBadge address={r.normalizedAddress ?? r.rawAddress} />
-                        <span className={`px-1.5 py-0.5 text-[10px] uppercase rounded shrink-0 ${r.status === 'valid' ? 'bg-emerald-950 text-emerald-300 border border-emerald-700/50' : r.status === 'duplicate' ? 'bg-amber-950 text-amber-300 border border-amber-700/50' : 'bg-rose-950 text-rose-300 border border-rose-700/50'}`}>{r.status}: {r.reason}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
               <div className="flex items-center justify-between pt-1">
-                {statusMsg ? <span className="text-xs text-emerald-400">{statusMsg}</span> : <span className="text-[11px] text-slate-500">Only valid non-duplicate rows will be saved.</span>}
+                {statusMsg ? <span className="text-xs text-emerald-400">{statusMsg}</span> : <span className="text-[11px] text-slate-500">Adds all valid rows in chunks of {WATCHLIST_BULK_CHUNK_SIZE}.</span>}
                 <button type="button" disabled={bulkSummary.validCount === 0 || isSaving} onClick={() => void handleSaveBulk()} className="wallets-btn-press inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer">
                   <CheckCircle2 className="w-3.5 h-3.5" /><span>{isSaving ? 'Importing...' : `Import ${bulkSummary.validCount} Valid Address${bulkSummary.validCount === 1 ? '' : 'es'}`}</span>
                 </button>

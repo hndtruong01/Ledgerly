@@ -17,6 +17,7 @@ import {
   type AnalyticsScopeMode, type TokenCohortStat, type TraitKind,
 } from '@/lib/wallet-analytics'
 import { buildWalletGroupSummaries, matchesWalletGroup, WALLET_GROUP_ALL, WALLET_GROUP_UNGROUPED } from '@/lib/wallet-groups'
+import { getSharedWatchlistTrackedCount } from '@/lib/watchlist-bulk'
 import { selectBatches, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 export interface WalletAnalyticsPanelProps {
@@ -76,7 +77,7 @@ export const WalletAnalyticsPanel = ({
   }, [allRows])
 
   const explicitlyTrackedCount = useMemo(
-    () => trackedAddresses.filter((t) => t.tracked && !t.isInternalBatch && !t.isVaultRecovery).length,
+    () => getSharedWatchlistTrackedCount(trackedAddresses),
     [trackedAddresses],
   )
 

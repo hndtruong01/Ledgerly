@@ -12,8 +12,8 @@ import { HomeDashboardBottomGrid, type RpcEndpointHealthItem, type WordlistBatch
 import { HomeMarketCard } from '@/components/vault/home-market-card'
 import { HomePortfolioTab } from '@/components/vault/home-portfolio-tab'
 import { buildUnifiedRows } from '@/components/vault/wallet-balance-types'
-import { MAX_WATCHLIST_WALLETS } from '@/components/vault/watchlist-refresh-bar'
 import { buildBackupJson, getLastBackupDateIso } from '@/lib/backup'
+import { getSharedWatchlistTrackedCount } from '@/lib/watchlist-bulk'
 import { getAllRegistryChains, getChainRegistryEntry } from '@/lib/chains/registry'
 import { getLatestMarketSnapshot, type MarketApiResponse, subscribeMarketSnapshot } from '@/lib/market-client'
 import { computePortfolioValuation } from '@/lib/portfolio'
@@ -140,7 +140,7 @@ export const HomeDashboard = (): React.ReactElement => {
     return { fundedCount, totalNative: totalNative.toFixed(4), estimatedUsdFormatted, latestCheckedAt, checkedRowCount }
   }, [unifiedRows, wallets, trackedAddresses, customChains, marketSnapshot])
 
-  const watchlistCount = useMemo(() => unifiedRows.filter((r) => r.isTracked).length, [unifiedRows])
+  const watchlistCount = useMemo(() => getSharedWatchlistTrackedCount(trackedAddresses), [trackedAddresses])
   const storageSummary = useMemo(() => computeStorageBreakdown({ rows: unifiedRows, wallets, trackedAddresses }), [unifiedRows, wallets, trackedAddresses])
 
   const backupStatus = useMemo(() => {
@@ -261,7 +261,7 @@ export const HomeDashboard = (): React.ReactElement => {
 
             <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-2">
               <div className="flex items-center justify-between text-xs text-slate-400"><span>Watchlist Size</span><BookmarkCheck className="w-4 h-4 text-emerald-400" /></div>
-              <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">{watchlistCount} <span className="text-sm font-normal text-slate-500">/ {MAX_WATCHLIST_WALLETS}</span></div>
+              <div className="text-2xl font-bold font-mono tabular-nums text-slate-100">{watchlistCount}</div>
               <div className="text-[11px] text-slate-400"><Link href="/wallets" className="text-sky-400 hover:text-sky-300 underline underline-offset-2">Manage Watchlist →</Link></div>
             </div>
 

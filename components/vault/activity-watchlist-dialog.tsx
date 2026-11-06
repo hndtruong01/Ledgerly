@@ -1,13 +1,16 @@
-// components/vault/activity-watchlist-dialog.tsx — Bulk Add-to-Watchlist modal dialog with upfront 500-item cap validation and single chunked progress indicator
+// components/vault/activity-watchlist-dialog.tsx — Bulk Add-to-Watchlist / Add-to-List modal dialog with chunked 500-item progress and batch-of-50 address type check
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertTriangle, X } from 'lucide-react'
+import { Loader2, X } from 'lucide-react'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
+import { useNamedListsState } from '@/components/vault/named-lists-selector'
+import { runTypeCheckWhileAdding, type TypeCheckWhileAddingProgress } from '@/lib/addresses/type-check-while-adding'
 import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
-import { MAX_WATCHLIST_WALLETS, validateWatchlistBulkCap, WATCHLIST_BULK_CHUNK_SIZE } from '@/lib/watchlist-bulk'
-import { selectTrackedAddresses, useWalletStore } from '@/store/wallets'
-import type { SeenInEntry, WatchlistBulkItemInput } from '@/types/wallet'
+import { WATCHLIST_LIST_ID } from '@/lib/named-lists'
+import { getSharedWatchlistTrackedCount, WATCHLIST_BULK_CHUNK_SIZE } from '@/lib/watchlist-bulk'
+import { selectRpcUrls, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
+import type { SeenInEntry, StoredContractType, WatchlistBulkItemInput } from '@/types/wallet'
 
 export interface GroupedActivityWatchAddress {
   address: string
@@ -27,31 +30,61 @@ export interface ActivityWatchlistDialogProps {
 export const ActivityWatchlistDialog = ({
   chain, fromSelectedCount, toSelectedCount, groupedAddresses, onClose, onCompleted,
 }: ActivityWatchlistDialogProps): React.ReactElement => {
-  const trackedAddresses = useWalletStore(selectTrackedAddresses), addWatchAddressesBulk = useWalletStore((s) => s.addWatchAddressesBulk)
-  const [labelPrefix, setLabelPrefix] = useState<string>('Activity'), [batchTag, setBatchTag] = useState<string>('Activity')
-  const [noteInput, setNoteInput] = useState<string>(''), [isSaving, setIsSaving] = useState<boolean>(false)
+  const trackedAddresses = useWalletStore(selectTrackedAddresses)
+  const rpcUrls = useWalletStore(selectRpcUrls)
+  const addWatchAddressesBulk = useWalletStore((s) => s.addWatchAddressesBulk)
+  const namedLists = useNamedListsState()
+
+  const [labelPrefix, setLabelPrefix] = useState<string>('Activity')
+  const [batchTag, setBatchTag] = useState<string>('Activity')
+  const [selectedListId, setSelectedListId] = useState<string>(WATCHLIST_LIST_ID)
+  const [checkTypeOnAdd, setCheckTypeOnAdd] = useState<boolean>(true)
+  const [noteInput, setNoteInput] = useState<string>('')
+  const [isSaving, setIsSaving] = useState<boolean>(false)
+  const [typeProgress, setTypeProgress] = useState<TypeCheckWhileAddingProgress | null>(null)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
 
-  const capValidation = useMemo(
-    () => validateWatchlistBulkCap(groupedAddresses.map((g) => ({ address: g.address, chain, track: true })), trackedAddresses, MAX_WATCHLIST_WALLETS),
-    [groupedAddresses, chain, trackedAddresses],
-  )
+  const currentTrackedCount = useMemo(() => getSharedWatchlistTrackedCount(trackedAddresses), [trackedAddresses])
 
   const handleConfirmAddWatchlist = async (): Promise<void> => {
     if (groupedAddresses.length === 0 || isSaving) return
-    if (capValidation.allowedItems.length === 0) {
-      onCompleted(capValidation.warningMessage ?? `Watchlist cap (${MAX_WATCHLIST_WALLETS}) reached`)
-      onClose(); return
-    }
-    setIsSaving(true); setBulkProgress(null)
+    setIsSaving(true); setTypeProgress(null); setBulkProgress(null)
     try {
       const cleanPrefix = labelPrefix.trim() || 'Activity', cleanBatch = batchTag.trim() || 'Activity'
-      const bulkInputs: WatchlistBulkItemInput[] = groupedAddresses.map((item, idx) => ({
-        label: `${cleanPrefix}-${idx + 1}-${item.address.slice(0, 6)}`, chain, address: item.address, batchTag: cleanBatch, track: true, isInternalBatch: false, seenIn: item.seenIn, note: noteInput.trim() || `Seen in ${item.seenIn.length} tx(s) on ${chain}`,
-      }))
-      const result = await addWatchAddressesBulk(bulkInputs, { chunkSize: WATCHLIST_BULK_CHUNK_SIZE, enforceCap: true, maxCap: MAX_WATCHLIST_WALLETS, onProgress: setBulkProgress })
-      const summary = result.warningMessage ? `Added ${result.allowedCount} address(es) to Watchlist (${result.warningMessage})` : `Added ${result.allowedCount} address(es) to Watchlist`
-      onCompleted(summary); onClose()
+      const shouldTrack = selectedListId === WATCHLIST_LIST_ID
+      const listIds = selectedListId ? [selectedListId] : [WATCHLIST_LIST_ID]
+
+      const typeMap = checkTypeOnAdd
+        ? await runTypeCheckWhileAdding({
+            items: groupedAddresses.map((g) => ({ address: g.address, chain })),
+            userRpcMap: rpcUrls,
+            onProgress: setTypeProgress,
+          })
+        : new Map()
+
+      const bulkInputs: WatchlistBulkItemInput[] = groupedAddresses.map((item, idx) => {
+        const key = `${chain.toLowerCase()}:${item.address.toLowerCase()}`
+        const resolved = typeMap.get(key)
+        const contractType: StoredContractType = resolved?.contractType ?? 'Unchecked'
+        const chainTypes: Record<string, StoredContractType> = resolved?.chainTypes ?? { [chain.toLowerCase()]: 'Unchecked' }
+        return {
+          label: `${cleanPrefix}-${idx + 1}-${item.address.slice(0, 6)}`,
+          chain,
+          address: item.address,
+          batchTag: cleanBatch,
+          track: shouldTrack,
+          listIds,
+          contractType,
+          chainTypes,
+          isInternalBatch: false,
+          seenIn: item.seenIn,
+          note: noteInput.trim() || `Seen in ${item.seenIn.length} tx(s) on ${chain}`,
+        }
+      })
+      const result = await addWatchAddressesBulk(bulkInputs, { chunkSize: WATCHLIST_BULK_CHUNK_SIZE, onProgress: setBulkProgress })
+      const destList = namedLists.find((l) => l.id === selectedListId)?.name ?? 'Watchlist'
+      onCompleted(`Added ${result.allowedCount} address(es) to ${destList}`)
+      onClose()
     } finally { setIsSaving(false) }
   }
 
@@ -59,26 +92,35 @@ export const ActivityWatchlistDialog = ({
     <div role="dialog" aria-modal="true" aria-label="Add selected addresses to Watchlist" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4">
       <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl space-y-3 text-xs">
         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-          <h3 className="text-sm font-semibold text-slate-100">Add {groupedAddresses.length} Address(es) to Watchlist</h3>
+          <h3 className="text-sm font-semibold text-slate-100">Add {groupedAddresses.length} Address(es) to List</h3>
           <button type="button" disabled={isSaving} onClick={onClose} className="p-1 text-slate-400 hover:text-white cursor-pointer disabled:opacity-50"><X className="w-4 h-4" /></button>
         </div>
         <p className="text-slate-400">
-          Saves {groupedAddresses.length} unique address(es) ({fromSelectedCount} From, {toSelectedCount} To) with transaction provenance in batches of {WATCHLIST_BULK_CHUNK_SIZE}.
+          Saves {groupedAddresses.length} unique address(es) ({fromSelectedCount} From, {toSelectedCount} To) in chunks of {WATCHLIST_BULK_CHUNK_SIZE}. Watchlist currently tracks {currentTrackedCount} address(es).
         </p>
-        {capValidation.warningMessage && (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-amber-200">
-            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-            <div className="space-y-0.5">
-              <p className="font-semibold text-amber-300">{capValidation.warningMessage}</p>
-              <p className="text-[11px] text-amber-200/80">Watchlist capacity is {MAX_WATCHLIST_WALLETS} addresses ({capValidation.currentTrackedCount}/{MAX_WATCHLIST_WALLETS} currently tracked, {capValidation.availableSlots} slot(s) available).</p>
-            </div>
+        {typeProgress && (
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded border border-sky-500/30 bg-sky-950/30 text-xs font-mono text-sky-200">
+            <span className="inline-flex items-center gap-1.5">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
+              Type check: {typeProgress.progressLine}
+            </span>
           </div>
         )}
-        {bulkProgress && <BulkSaveProgressBar progress={bulkProgress} label={`Watchlist Bulk Save (${WATCHLIST_BULK_CHUNK_SIZE}/req)`} chunkSize={WATCHLIST_BULK_CHUNK_SIZE} />}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        {bulkProgress && <BulkSaveProgressBar progress={bulkProgress} label={`Bulk Save (${WATCHLIST_BULK_CHUNK_SIZE}/req)`} chunkSize={WATCHLIST_BULK_CHUNK_SIZE} />}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <label className="space-y-1">
+            <span className="text-slate-300">Add to list</span>
+            <select value={selectedListId} onChange={(e) => setSelectedListId(e.target.value)} className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-100">
+              {namedLists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select>
+          </label>
           <label className="space-y-1"><span className="text-slate-300">Label Prefix</span><input type="text" value={labelPrefix} onChange={(e) => setLabelPrefix(e.target.value)} className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-100 font-mono" /></label>
           <label className="space-y-1"><span className="text-slate-300">Group / Batch Tag</span><input type="text" value={batchTag} onChange={(e) => setBatchTag(e.target.value)} className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-100 font-mono" /></label>
         </div>
+        <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <input type="checkbox" checked={checkTypeOnAdd} onChange={(e) => setCheckTypeOnAdd(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-emerald-400" />
+          <span>Check address type while adding</span>
+        </label>
         <label className="block space-y-1"><span className="text-slate-300">Optional Note</span><input type="text" value={noteInput} onChange={(e) => setNoteInput(e.target.value)} placeholder="e.g. Counterparties from block scan" className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-100" /></label>
         <div className="max-h-32 overflow-y-auto rounded border border-slate-800 bg-slate-950 p-2 space-y-1 font-mono text-[11px]">
           {groupedAddresses.slice(0, 100).map((g) => (
@@ -88,8 +130,8 @@ export const ActivityWatchlistDialog = ({
         </div>
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
           <button type="button" disabled={isSaving} onClick={onClose} className="px-3 py-1.5 rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer disabled:opacity-50">Cancel</button>
-          <button type="button" disabled={isSaving || capValidation.allowedItems.length === 0} onClick={() => void handleConfirmAddWatchlist()} className="px-3.5 py-1.5 rounded bg-amber-400 text-slate-950 font-semibold hover:bg-amber-300 disabled:opacity-50 cursor-pointer">
-            {isSaving ? 'Saving…' : `Add ${capValidation.allowedItems.length} to Watchlist`}
+          <button type="button" disabled={isSaving || groupedAddresses.length === 0} onClick={() => void handleConfirmAddWatchlist()} className="px-3.5 py-1.5 rounded bg-amber-400 text-slate-950 font-semibold hover:bg-amber-300 disabled:opacity-50 cursor-pointer">
+            {isSaving ? 'Saving…' : `Add ${groupedAddresses.length} to List`}
           </button>
         </div>
       </div>

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   hasForbiddenSecretField,
   MAX_SEEN_IN_ENTRIES,
+  mergeAddressListIds,
   mergeAddressTags,
   mergePersistedBalanceSnapshot,
   mergeSeenInEntries,
@@ -16,6 +17,7 @@ import type { PersistedBalanceStatus } from '@/types/wallet'
 export {
   hasForbiddenSecretField,
   MAX_SEEN_IN_ENTRIES,
+  mergeAddressListIds,
   mergeAddressTags,
   mergePersistedBalanceSnapshot,
   mergeSeenInEntries,
@@ -47,6 +49,8 @@ const statusSchema = z
     if (val === 'Offline' || val === 'error') return 'error'
     return 'zero'
   })
+
+const storedContractTypeSchema = z.enum(['EOA', 'Contract', 'Address', 'Unchecked'])
 
 export const balanceSnapshotSchema = z
   .object({
@@ -91,9 +95,10 @@ export const createAddressSchema = z
     tracked: z.boolean().default(false),
     trackedAt: z.string().max(64).nullable().optional(),
     tags: z.array(z.string().max(40)).max(20).optional(),
+    listIds: z.array(z.string().min(1).max(80)).optional(),
     note: z.string().max(500).optional(),
-    contractType: z.enum(['EOA', 'Contract']).optional(),
-    chainTypes: z.record(z.string(), z.enum(['EOA', 'Contract'])).optional(),
+    contractType: storedContractTypeSchema.optional(),
+    chainTypes: z.record(z.string(), storedContractTypeSchema).optional(),
     seenIn: z.array(seenInEntrySchema).max(MAX_SEEN_IN_ENTRIES).optional(),
     balance: balanceSnapshotSchema.nullable().optional(),
     balances: z.record(z.string(), balanceSnapshotSchema).optional(),
@@ -119,9 +124,11 @@ export const updateAddressSchema = z
     isVaultRecovery: z.boolean().optional(),
     tags: z.array(z.string().max(40)).max(20).optional(),
     replaceTags: z.boolean().optional(),
+    listIds: z.array(z.string().min(1).max(80)).optional(),
+    replaceListIds: z.boolean().optional(),
     note: z.string().max(500).optional(),
-    contractType: z.enum(['EOA', 'Contract']).optional(),
-    chainTypes: z.record(z.string(), z.enum(['EOA', 'Contract'])).optional(),
+    contractType: storedContractTypeSchema.optional(),
+    chainTypes: z.record(z.string(), storedContractTypeSchema).optional(),
     seenIn: z.array(seenInEntrySchema).max(MAX_SEEN_IN_ENTRIES).optional(),
     balance: balanceSnapshotSchema.optional(),
     balances: z.record(z.string(), balanceSnapshotSchema).optional(),

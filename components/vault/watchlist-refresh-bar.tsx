@@ -1,11 +1,16 @@
-// components/vault/watchlist-refresh-bar.tsx — Dedicated toolbar strip for Check selected (managed batches of 20), Refresh watchlist, Refresh all (paged), and batch slice tracking
+// components/vault/watchlist-refresh-bar.tsx — Toolbar strip for Lists selector, Check selected / Refresh watchlist in batches of 50 with pause/resume/cancel, configurable pause (0-600s), and custom RPC URL
 'use client'
 
-import { useState } from 'react'
-import { BookmarkCheck, BookmarkMinus, Clock, Layers, RefreshCw, XCircle } from 'lucide-react'
-import { MANAGED_CHECK_BATCH_SIZE, type ManagedCheckProgress } from '@/lib/addresses/paged-check-runner'
+import { AlertTriangle, BookmarkCheck, BookmarkMinus, Clock, Layers, Pause, Play, RefreshCw, Server, XCircle } from 'lucide-react'
+import { NamedListsSelector } from '@/components/vault/named-lists-selector'
+import {
+  DEFAULT_BATCH_PAUSE_SEC,
+  MANAGED_CHECK_BATCH_SIZE,
+  MAX_BATCH_PAUSE_SEC,
+  MIN_BATCH_PAUSE_SEC,
+  type ManagedCheckProgress,
+} from '@/lib/addresses/paged-check-runner'
 
-export const MAX_WATCHLIST_WALLETS = 500
 export const WATCHLIST_BATCH_SIZE = MANAGED_CHECK_BATCH_SIZE
 
 export type WatchlistRefreshSummary = ManagedCheckProgress
@@ -13,6 +18,10 @@ export type WatchlistRefreshSummary = ManagedCheckProgress
 export interface WatchlistRefreshBarProps {
   viewMode: 'all' | 'watchlist'
   onViewModeChange: (mode: 'all' | 'watchlist') => void
+  activeListId?: string
+  onSelectList?: (listId: string) => void
+  addressBookCount?: number
+  listCounts?: Record<string, number>
   totalWalletsCount: number
   trackedCount: number
   watchlistCursor?: number
@@ -22,6 +31,13 @@ export interface WatchlistRefreshBarProps {
   onCheckSelected?: () => void
   hourlyQuotaLeft?: number
   isRefreshingWatchlist: boolean
+  isPaused?: boolean
+  onPauseWatchlist?: () => void
+  onResumeWatchlist?: () => void
+  pauseBetweenBatchesSec?: number
+  onPauseBetweenBatchesChange?: (sec: number) => void
+  customRpcUrl?: string
+  onCustomRpcUrlChange?: (url: string) => void
   cooldownSec: number
   summary: WatchlistRefreshSummary | null
   onRefreshWatchlist: () => void
@@ -41,26 +57,14 @@ const formatCooldown = (seconds: number): string => {
 }
 
 export const WatchlistRefreshBar = ({
-  viewMode, onViewModeChange, totalWalletsCount, trackedCount, watchlistCursor = 0,
-  selectedCount = 0, maxRefreshBatch = WATCHLIST_BATCH_SIZE, isRefreshingBatch = false,
-  onCheckSelected, hourlyQuotaLeft, isRefreshingWatchlist, cooldownSec, summary,
-  onRefreshWatchlist, onRefreshWatchlistPagedAll, onCancelWatchlist,
+  viewMode, onViewModeChange, activeListId = 'all', onSelectList, addressBookCount = 0, listCounts = {},
+  totalWalletsCount, trackedCount, selectedCount = 0, maxRefreshBatch = WATCHLIST_BATCH_SIZE, isRefreshingBatch = false,
+  onCheckSelected, hourlyQuotaLeft, isRefreshingWatchlist, isPaused = false, onPauseWatchlist, onResumeWatchlist,
+  pauseBetweenBatchesSec = DEFAULT_BATCH_PAUSE_SEC, onPauseBetweenBatchesChange, customRpcUrl = '', onCustomRpcUrlChange,
+  cooldownSec, summary, onRefreshWatchlist, onRefreshWatchlistPagedAll, onCancelWatchlist,
   batchFilter, batchTotalCount, batchTrackedCount, onTrackBatchSlice, onUntrackBatch,
 }: WatchlistRefreshBarProps): React.ReactElement => {
-  const [selectedSliceIndex, setSelectedSliceIndex] = useState<number>(0)
-
-  const sliceOptions = Array.from(
-    { length: Math.max(1, Math.ceil(batchTotalCount / MAX_WATCHLIST_WALLETS)) },
-    (_, idx) => {
-      const start = idx * MAX_WATCHLIST_WALLETS
-      const end = Math.min(start + MAX_WATCHLIST_WALLETS, batchTotalCount)
-      return { index: idx, start, end, label: `${start + 1}–${end}${idx === 0 ? ' (First 500 · Default)' : ''}` }
-    }
-  )
-  const safeSlice = sliceOptions[selectedSliceIndex] ?? sliceOptions[0]
   const progressPct = summary && summary.total > 0 ? Math.min(100, Math.round((summary.completed / summary.total) * 100)) : 0
-  const safeCursor = trackedCount > 0 ? watchlistCursor % trackedCount : 0
-  const nextSliceEnd = Math.min(trackedCount, safeCursor + WATCHLIST_BATCH_SIZE)
   const activeCooldown = summary?.waitingCooldownSec && summary.waitingCooldownSec > 0 ? summary.waitingCooldownSec : cooldownSec
   const isAnyRunning = isRefreshingWatchlist || isRefreshingBatch
 
@@ -71,7 +75,7 @@ export const WatchlistRefreshBar = ({
           <div className="inline-flex items-center rounded-md border border-slate-800 bg-slate-900/90 p-0.5">
             <button
               type="button" onClick={() => onViewModeChange('all')}
-              className={`wallets-btn-press px-3 py-1.5 text-xs font-semibold rounded cursor-pointer ${viewMode === 'all' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'}`}
+              className={`wallets-btn-press px-3 py-1.5 text-xs font-semibold rounded cursor-pointer ${viewMode === 'all' && activeListId === 'all' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'}`}
             >
               All Wallets ({totalWalletsCount})
             </button>
@@ -80,9 +84,19 @@ export const WatchlistRefreshBar = ({
               className={`wallets-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded cursor-pointer ${viewMode === 'watchlist' ? 'bg-emerald-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'}`}
             >
               <BookmarkCheck className="w-3.5 h-3.5" />
-              <span>Watchlist ({trackedCount}/{MAX_WATCHLIST_WALLETS})</span>
+              <span>Watchlist ({trackedCount})</span>
             </button>
           </div>
+
+          {onSelectList && (
+            <NamedListsSelector
+              activeListId={activeListId}
+              onSelectList={onSelectList}
+              watchlistCount={trackedCount}
+              addressBookCount={addressBookCount}
+              listCounts={listCounts}
+            />
+          )}
 
           {hourlyQuotaLeft !== undefined && (
             <span className="text-[11px] font-mono text-slate-400 tabular-nums">
@@ -92,74 +106,117 @@ export const WatchlistRefreshBar = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/80 border border-slate-800 rounded px-2 py-1" title="Pause between batches of 50 (0-600 seconds)">
+            <Clock className="w-3 h-3 text-sky-400" />
+            <span>Pause (s):</span>
+            <input
+              type="number"
+              min={MIN_BATCH_PAUSE_SEC}
+              max={MAX_BATCH_PAUSE_SEC}
+              value={pauseBetweenBatchesSec}
+              onChange={(e) => {
+                const parsed = Number(e.target.value)
+                const safe = Number.isFinite(parsed) ? Math.min(MAX_BATCH_PAUSE_SEC, Math.max(MIN_BATCH_PAUSE_SEC, Math.round(parsed))) : DEFAULT_BATCH_PAUSE_SEC
+                onPauseBetweenBatchesChange?.(safe)
+              }}
+              className="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-xs font-mono text-slate-100"
+            />
+          </label>
+
+          {onCustomRpcUrlChange && (
+            <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/80 border border-slate-800 rounded px-2 py-1" title="Optional custom RPC URL override for balance checks">
+              <Server className="w-3 h-3 text-indigo-400 shrink-0" />
+              <input
+                type="url"
+                value={customRpcUrl}
+                onChange={(e) => onCustomRpcUrlChange(e.target.value)}
+                placeholder="Optional custom RPC URL..."
+                className="w-40 bg-transparent text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none"
+              />
+            </label>
+          )}
+
           {activeCooldown > 0 && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono text-amber-300 bg-amber-950/40 border border-amber-800/60 rounded tabular-nums">
               <Clock className="w-3 h-3 text-amber-400" />
-              <span>Cooldown: {formatCooldown(activeCooldown)}</span>
+              <span>Next batch in {activeCooldown}s</span>
             </span>
           )}
 
           {onCheckSelected && (
             <button
               type="button"
-              disabled={selectedCount === 0 || isAnyRunning || cooldownSec > 0}
+              disabled={selectedCount === 0 || isAnyRunning}
               onClick={onCheckSelected}
-              title={`Check selected wallets in managed sequential batches of ${maxRefreshBatch} through the hardened RPC queue (2 concurrent, 60s cache, hourly quota respected)`}
+              title={`Check selected wallets in batches of ${maxRefreshBatch} through the hardened RPC queue`}
               className="wallets-btn-press inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingBatch ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingBatch && !isPaused ? 'animate-spin' : ''}`} />
               <span>
                 {isRefreshingBatch
                   ? `Checked ${summary?.completed ?? 0}/${summary?.total ?? selectedCount}...`
-                  : cooldownSec > 0
-                    ? `Check selected (${formatCooldown(cooldownSec)})`
-                    : selectedCount > maxRefreshBatch
-                      ? `Check selected (${selectedCount} · ${maxRefreshBatch}/batch)`
-                      : `Check selected (${selectedCount})`}
+                  : selectedCount > maxRefreshBatch
+                    ? `Check selected (${selectedCount} · ${maxRefreshBatch}/batch)`
+                    : `Check selected (${selectedCount})`}
               </span>
             </button>
           )}
 
           <button
             type="button"
-            disabled={trackedCount === 0 || isAnyRunning || cooldownSec > 0}
+            disabled={trackedCount === 0 || isAnyRunning}
             onClick={onRefreshWatchlist}
-            title="Refresh next batch of up to 20 tracked wallets through the hardened queue"
+            title="Refresh tracked wallets in batches of 50 through the hardened queue"
             className="wallets-btn-press inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded-md cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingWatchlist ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingWatchlist && !isPaused ? 'animate-spin' : ''}`} />
             <span>
               {isRefreshingWatchlist
                 ? `Checked ${summary?.completed ?? 0}/${summary?.total ?? trackedCount}...`
-                : cooldownSec > 0
-                  ? `Refresh watchlist (${formatCooldown(cooldownSec)})`
-                  : trackedCount > WATCHLIST_BATCH_SIZE
-                    ? `Refresh watchlist (${safeCursor + 1}–${nextSliceEnd} of ${trackedCount})`
-                    : `Refresh watchlist (${trackedCount})`}
+                : `Refresh watchlist (${trackedCount})`}
             </span>
           </button>
 
           {onRefreshWatchlistPagedAll && trackedCount > WATCHLIST_BATCH_SIZE && !isAnyRunning && (
             <button
               type="button"
-              disabled={isAnyRunning || cooldownSec > 0}
+              disabled={isAnyRunning}
               onClick={onRefreshWatchlistPagedAll}
-              title="Run sequential batches of 20 across all tracked wallets with hardened queue and 60s cache reuse"
+              title="Run sequential batches of 50 across all tracked wallets with configurable pause between batches"
               className="wallets-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 disabled:opacity-40 rounded-md cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Refresh all (paged · {trackedCount})</span>
+              <span>Refresh all ({trackedCount} · 50/batch)</span>
             </button>
           )}
 
           {isAnyRunning && (
-            <button
-              type="button" onClick={onCancelWatchlist}
-              className="wallets-btn-press inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-300 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/70 rounded-md cursor-pointer"
-            >
-              <XCircle className="w-3.5 h-3.5" />
-              <span>Cancel</span>
-            </button>
+            <>
+              {!isPaused ? (
+                <button
+                  type="button" onClick={onPauseWatchlist}
+                  className="wallets-btn-press inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-amber-300 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-800/70 rounded-md cursor-pointer"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                  <span>Pause</span>
+                </button>
+              ) : (
+                <button
+                  type="button" onClick={onResumeWatchlist}
+                  className="wallets-btn-press inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-emerald-300 bg-emerald-950/60 hover:bg-emerald-900/70 border border-emerald-800/70 rounded-md cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Resume</span>
+                </button>
+              )}
+              <button
+                type="button" onClick={onCancelWatchlist}
+                className="wallets-btn-press inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-rose-300 bg-rose-950/60 hover:bg-rose-900/70 border border-rose-800/70 rounded-md cursor-pointer"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>Cancel</span>
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -169,20 +226,12 @@ export const WatchlistRefreshBar = ({
           <div className="flex flex-wrap items-center gap-2 text-slate-200">
             <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span>
-              Batch <span className="font-mono font-semibold text-sky-300">{batchFilter}</span> ({batchTotalCount} saved, {batchTrackedCount} tracked · max {MAX_WATCHLIST_WALLETS})
+              Batch <span className="font-mono font-semibold text-sky-300">{batchFilter}</span> ({batchTotalCount} saved, {batchTrackedCount} tracked)
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {batchTotalCount > MAX_WATCHLIST_WALLETS && (
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300">
-                <span>Which {MAX_WATCHLIST_WALLETS}:</span>
-                <select value={selectedSliceIndex} onChange={(e) => setSelectedSliceIndex(Number(e.target.value))} className="px-2 py-1 text-xs font-mono bg-slate-950 border border-slate-700 rounded text-slate-100">
-                  {sliceOptions.map((opt) => <option key={opt.index} value={opt.index}>Wallets {opt.label}</option>)}
-                </select>
-              </label>
-            )}
-            <button type="button" disabled={batchTotalCount === 0} onClick={() => onTrackBatchSlice(safeSlice.start, safeSlice.end)} className="wallets-btn-press inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-300 bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-800/70 rounded cursor-pointer disabled:opacity-40">
-              <BookmarkCheck className="w-3.5 h-3.5" /><span>Track batch{batchTotalCount > MAX_WATCHLIST_WALLETS ? ` (${safeSlice.start + 1}–${safeSlice.end})` : ''}</span>
+            <button type="button" disabled={batchTotalCount === 0} onClick={() => onTrackBatchSlice(0, batchTotalCount)} className="wallets-btn-press inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-emerald-300 bg-emerald-950/50 hover:bg-emerald-900/60 border border-emerald-800/70 rounded cursor-pointer disabled:opacity-40">
+              <BookmarkCheck className="w-3.5 h-3.5" /><span>Track batch ({batchTotalCount})</span>
             </button>
             <button type="button" disabled={batchTrackedCount === 0} onClick={onUntrackBatch} className="wallets-btn-press inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-300 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded cursor-pointer disabled:opacity-40">
               <BookmarkMinus className="w-3.5 h-3.5" /><span>Untrack batch</span>
@@ -194,17 +243,20 @@ export const WatchlistRefreshBar = ({
       {summary && summary.total > 0 && (
         <div className="space-y-1.5 pt-1">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-            <span className="text-slate-300 tabular-nums">
-              Checked {summary.completed}/{summary.total} ({progressPct}%) · Batch {summary.currentBatch}/{summary.totalBatches}
-              {' · '}Quota left: {summary.hourlyQuotaLeft}/{summary.hourlyQuotaCap}
-              {summary.waitingCooldownSec && summary.waitingCooldownSec > 0 ? ` · Next batch in ${formatCooldown(summary.waitingCooldownSec)}` : ''}
-              {summary.quotaStopped ? ' · Paused (Hourly quota reached)' : ''}
+            <span className="text-slate-200 tabular-nums">
+              {summary.progressLine} ({progressPct}%) · Batch {summary.currentBatch}/{summary.totalBatches}
+              {summary.isPaused ? ' · Paused' : ''}
               {summary.cancelled ? ' · Cancelled' : ''}
             </span>
             <div className="flex flex-wrap items-center gap-2 tabular-nums">
               <span className="px-2 py-0.5 rounded bg-emerald-950/50 border border-emerald-800/60 text-emerald-300">Funded: {summary.funded}</span>
               <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-200">Zero: {summary.zero}</span>
               <span className="px-2 py-0.5 rounded bg-rose-950/50 border border-rose-800/60 text-rose-300">Errors: {summary.errors}</span>
+              {summary.notSyncedCount > 0 && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-950/70 border border-amber-700/70 text-amber-300 font-semibold">
+                  <AlertTriangle className="w-3 h-3" /> Not synced ({summary.notSyncedCount})
+                </span>
+              )}
             </div>
           </div>
           <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden border border-slate-800">

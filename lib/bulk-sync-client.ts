@@ -1,7 +1,7 @@
 // lib/bulk-sync-client.ts — Chunked bulk client for /api/addresses/bulk and /api/secrets/bulk with progress reporting
 import type { BitcoinAddressType } from '@/lib/btc'
 import { ensureActiveSession } from '@/lib/secret-client'
-import type { ChainFamily, SeenInEntry, WalletSaveActionType } from '@/types/wallet'
+import type { ChainFamily, SeenInEntry, StoredContractType, WalletSaveActionType } from '@/types/wallet'
 
 export const BULK_CHUNK_SIZE = 200
 export const WATCHLIST_BULK_CHUNK_SIZE = 500
@@ -22,8 +22,10 @@ export interface BulkWalletSaveItem {
   addressType?: BitcoinAddressType
   derivationPath?: string
   tags?: string[]
+  listIds?: string[]
   note?: string
-  contractType?: 'EOA' | 'Contract'
+  contractType?: StoredContractType
+  chainTypes?: Record<string, StoredContractType>
   seenIn?: SeenInEntry[]
   isInternalBatch?: boolean
   isVaultRecovery?: boolean
@@ -43,6 +45,13 @@ export interface BulkSaveOptions {
   chunkSize?: number
   customFetch?: typeof fetch
   skipSessionBootstrap?: boolean
+}
+
+interface BulkResponsePayload {
+  succeededCount?: number
+  failedCount?: number
+  failures?: Array<{ address?: string; error: string }>
+  error?: string
 }
 
 export const saveWalletsChunkedBulk = async (
@@ -101,12 +110,7 @@ export const saveWalletsChunkedBulk = async (
           credentials: 'same-origin',
           body: JSON.stringify({ items: secretPayload }),
         })
-        const secData = (await secRes.json()) as {
-          succeededCount?: number
-          failedCount?: number
-          failures?: Array<{ address?: string; error: string }>
-          error?: string
-        }
+        const secData: BulkResponsePayload = await secRes.json()
         if (!secRes.ok) {
           state.failed += secretPayload.length
           state.failures.push({ error: secData.error ?? `Secret bulk HTTP ${secRes.status}` })
@@ -141,8 +145,10 @@ export const saveWalletsChunkedBulk = async (
         ...(it.trackedAt ? { trackedAt: it.trackedAt } : {}),
         type: it.type,
         ...(it.tags ? { tags: it.tags } : {}),
+        ...(it.listIds?.length ? { listIds: it.listIds } : {}),
         ...(it.note ? { note: it.note } : {}),
         ...(it.contractType ? { contractType: it.contractType } : {}),
+        ...(it.chainTypes && Object.keys(it.chainTypes).length > 0 ? { chainTypes: it.chainTypes } : {}),
         ...(it.seenIn?.length ? { seenIn: it.seenIn } : {}),
         ...(it.isInternalBatch !== undefined ? { isInternalBatch: it.isInternalBatch } : {}),
         ...(it.isVaultRecovery !== undefined ? { isVaultRecovery: it.isVaultRecovery } : {}),
@@ -159,12 +165,7 @@ export const saveWalletsChunkedBulk = async (
             autoSaveEnabled: effectiveAutoSaveEnabled,
           }),
         })
-        const addrData = (await addrRes.json()) as {
-          succeededCount?: number
-          failedCount?: number
-          failures?: Array<{ address?: string; error: string }>
-          error?: string
-        }
+        const addrData: BulkResponsePayload = await addrRes.json()
         if (!addrRes.ok) {
           state.failed += eligibleItems.length
           state.failures.push({ error: addrData.error ?? `Address bulk HTTP ${addrRes.status}` })

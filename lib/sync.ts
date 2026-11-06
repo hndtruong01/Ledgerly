@@ -11,13 +11,15 @@ import type {
   PersistedBalanceSnapshot,
   RemoteAddressDto,
   SeenInEntry,
+  StoredContractType,
   WalletSaveActionType,
 } from '@/types/wallet'
 
 export interface CreateRemoteAddressInput {
   id: string; label: string; runId?: string; chain: string; address: string
   type?: 'watch' | 'seed' | 'key'; tracked: boolean; trackedAt?: string | null
-  tags?: string[]; note?: string; contractType?: 'EOA' | 'Contract'; seenIn?: SeenInEntry[]
+  tags?: string[]; listIds?: string[]; note?: string; contractType?: StoredContractType
+  chainTypes?: Record<string, StoredContractType>; seenIn?: SeenInEntry[]
   balance?: PersistedBalanceSnapshot | null; actionType?: WalletSaveActionType; autoSaveEnabled?: boolean
   isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
@@ -25,7 +27,8 @@ export interface CreateRemoteAddressInput {
 export interface UpdateRemoteAddressInput {
   id: string; runId?: string; chain?: string; address?: string; label?: string
   type?: 'watch' | 'seed' | 'key'; tracked?: boolean; trackedAt?: string | null
-  tags?: string[]; replaceTags?: boolean; note?: string; contractType?: 'EOA' | 'Contract'
+  tags?: string[]; replaceTags?: boolean; listIds?: string[]; replaceListIds?: boolean
+  note?: string; contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot
   isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
@@ -50,6 +53,13 @@ const sanitizeBalanceSnapshot = (b: PersistedBalanceSnapshot): PersistedBalanceS
   ...(b.lastErrorAt ? { lastErrorAt: String(b.lastErrorAt) } : {}),
 })
 
+const extractErrorText = (raw: unknown, status: number): string => {
+  if (typeof raw === 'object' && raw !== null && 'error' in raw && typeof raw.error === 'string' && raw.error) {
+    return raw.error
+  }
+  return `HTTP ${status}`
+}
+
 export const buildSafeAddressPostBody = (input: CreateRemoteAddressInput): string => {
   const cleanAddress: string = input.address.trim()
   if (
@@ -71,8 +81,10 @@ export const buildSafeAddressPostBody = (input: CreateRemoteAddressInput): strin
     tracked: Boolean(input.tracked),
     ...(input.trackedAt !== undefined ? { trackedAt: input.trackedAt } : {}),
     ...(input.tags && input.tags.length > 0 ? { tags: input.tags.slice(0, 20) } : {}),
+    ...(input.listIds && input.listIds.length > 0 ? { listIds: input.listIds } : {}),
     ...(input.note !== undefined ? { note: input.note.trim() } : {}),
     ...(input.contractType ? { contractType: input.contractType } : {}),
+    ...(input.chainTypes && Object.keys(input.chainTypes).length > 0 ? { chainTypes: input.chainTypes } : {}),
     ...(input.seenIn && input.seenIn.length > 0 ? { seenIn: input.seenIn.slice(0, 20) } : {}),
     ...(input.balance ? { balance: sanitizeBalanceSnapshot(input.balance) } : {}),
     ...(input.actionType ? { actionType: input.actionType } : {}),
@@ -106,10 +118,10 @@ export const fetchRemoteAddresses = async (): Promise<RemoteAddressDto[]> => {
     method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' },
   })
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
-    throw new Error(errBody.error || `HTTP ${response.status}`)
+    const errBody: unknown = await response.json().catch(() => null)
+    throw new Error(extractErrorText(errBody, response.status))
   }
-  const data = (await response.json()) as { addresses?: RemoteAddressDto[] }
+  const data: { addresses?: RemoteAddressDto[] } = await response.json()
   return Array.isArray(data.addresses) ? data.addresses : []
 }
 
@@ -122,10 +134,10 @@ export const postRemoteAddress = async (
   })
   if (response.status === 409) return { dto: null, requestBodyJson }
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
-    throw new Error(errBody.error || `HTTP ${response.status}`)
+    const errBody: unknown = await response.json().catch(() => null)
+    throw new Error(extractErrorText(errBody, response.status))
   }
-  const data = (await response.json()) as { address: RemoteAddressDto }
+  const data: { address: RemoteAddressDto } = await response.json()
   return { dto: data.address, requestBodyJson }
 }
 
@@ -141,8 +153,11 @@ export const patchRemoteAddress = async (input: UpdateRemoteAddressInput): Promi
     ...(input.trackedAt !== undefined ? { trackedAt: input.trackedAt } : {}),
     ...(input.tags !== undefined ? { tags: input.tags.slice(0, 20) } : {}),
     ...(input.replaceTags !== undefined ? { replaceTags: Boolean(input.replaceTags) } : {}),
+    ...(input.listIds !== undefined ? { listIds: input.listIds } : {}),
+    ...(input.replaceListIds !== undefined ? { replaceListIds: Boolean(input.replaceListIds) } : {}),
     ...(input.note !== undefined ? { note: input.note.trim() } : {}),
     ...(input.contractType ? { contractType: input.contractType } : {}),
+    ...(input.chainTypes && Object.keys(input.chainTypes).length > 0 ? { chainTypes: input.chainTypes } : {}),
     ...(input.seenIn !== undefined ? { seenIn: input.seenIn.slice(0, 20) } : {}),
     ...(input.balance !== undefined ? { balance: sanitizeBalanceSnapshot(input.balance) } : {}),
     ...(input.isInternalBatch !== undefined ? { isInternalBatch: input.isInternalBatch } : {}),
@@ -152,10 +167,10 @@ export const patchRemoteAddress = async (input: UpdateRemoteAddressInput): Promi
     method: 'PATCH', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(safePayload),
   })
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
-    throw new Error(errBody.error || `HTTP ${response.status}`)
+    const errBody: unknown = await response.json().catch(() => null)
+    throw new Error(extractErrorText(errBody, response.status))
   }
-  const data = (await response.json()) as { address: RemoteAddressDto }
+  const data: { address: RemoteAddressDto } = await response.json()
   return data.address
 }
 
@@ -167,8 +182,8 @@ export const deleteRemoteAddress = async (id: string, address?: string): Promise
   })
   if (response.status === 404) return
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
-    throw new Error(errBody.error || `HTTP ${response.status}`)
+    const errBody: unknown = await response.json().catch(() => null)
+    throw new Error(extractErrorText(errBody, response.status))
   }
 }
 
@@ -177,10 +192,10 @@ export const fetchRemoteSettings = async (): Promise<RemoteAppSettingsPayload> =
     method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' },
   })
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
-    throw new Error(errBody.error || `HTTP ${response.status}`)
+    const errBody: unknown = await response.json().catch(() => null)
+    throw new Error(extractErrorText(errBody, response.status))
   }
-  const data = (await response.json()) as { settings: RemoteAppSettingsPayload }
+  const data: { settings: RemoteAppSettingsPayload } = await response.json()
   return data.settings
 }
 
@@ -194,10 +209,10 @@ export const putRemoteSettings = async (input: {
     method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: requestBodyJson,
   })
   if (!response.ok) {
-    const errBody = (await response.json().catch(() => ({}))) as { error?: string }
-    throw new Error(errBody.error || `HTTP ${response.status}`)
+    const errBody: unknown = await response.json().catch(() => null)
+    throw new Error(extractErrorText(errBody, response.status))
   }
-  const data = (await response.json()) as { settings: RemoteAppSettingsPayload }
+  const data: { settings: RemoteAppSettingsPayload } = await response.json()
   return { settings: data.settings, requestBodyJson }
 }
 

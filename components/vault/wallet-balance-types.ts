@@ -6,7 +6,7 @@ import { compareAddressesHex, compareDates, compareNumbers, compareStrings, pars
 import type { WalletsUrlState } from '@/lib/url-state/schemas'
 import { matchesWalletGroup } from '@/lib/wallet-groups'
 import { inferBitcoinAddressType, inferChainFamily, migrateWalletChainSlug, pickNewerBalanceSnapshot } from '@/lib/wallet-store-helpers'
-import { getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
+import { getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeListIds, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
 import type { ChainConfig, ChainFamily, PersistedBalanceSnapshot, RowBalanceState, SecretStorageState, ShortBalanceStatus, TrackedAddress, UnifiedWalletRow, Wallet, WalletBatchRecord } from '@/types/wallet'
 import { hasPositiveBalance } from '@/types/wallet'
 
@@ -93,8 +93,8 @@ export const classifyWalletBalance = (
   const tooltip = `${entry.name} · ${amountsLine}${actLine} | Endpoint: ${b.endpointUsed ?? 'N/A'}${errLine} | Last checked: ${checkedTimeShort ?? 'Never'}`
 
   if (isError) return { dotColorClass: 'bg-rose-500', filterCategory: 'errors', mainAmountText, statusLabel: b.status, checkedTimeShort, tooltip, nativeSymbol, activityState, activityDetail }
-  if (b.isStale) return { dotColorClass: 'bg-amber-400', filterCategory: funded ? 'funded' : 'zero', mainAmountText, statusLabel: funded ? mainAmountText! : zeroFmt, checkedTimeShort, tooltip, nativeSymbol, activityState, activityDetail }
-  if (funded) return { dotColorClass: 'bg-emerald-400', filterCategory: 'funded', mainAmountText, statusLabel: mainAmountText!, checkedTimeShort, tooltip, nativeSymbol, activityState, activityDetail }
+  if (b.isStale) return { dotColorClass: 'bg-amber-400', filterCategory: funded ? 'funded' : 'zero', mainAmountText, statusLabel: mainAmountText ?? zeroFmt, checkedTimeShort, tooltip, nativeSymbol, activityState, activityDetail }
+  if (funded) return { dotColorClass: 'bg-emerald-400', filterCategory: 'funded', mainAmountText, statusLabel: mainAmountText ?? zeroFmt, checkedTimeShort, tooltip, nativeSymbol, activityState, activityDetail }
   return { dotColorClass: 'bg-white', filterCategory: 'zero', mainAmountText: null, statusLabel: zeroFmt, checkedTimeShort, tooltip, nativeSymbol, activityState, activityDetail }
 }
 
@@ -125,11 +125,11 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     const walletType: 'seed' | 'key' | 'watch' = isExplicitWatch ? 'watch' : isKeyPath ? 'key' : 'seed', secretState: SecretStorageState = w.hasSecret ? 'stored' : isExplicitWatch ? 'watch-only' : 'missing'
     const parsed = w.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/), persistedBalances = mergeBalancesMaps(w.balances, match?.balances, w.balance, effectiveChain, match?.balance, match?.chain)
     const chainTypes = mergeChainTypesMaps(w.chainTypes, match?.chainTypes), chains = mergeChainsList(w.chains, match?.chains, effectiveChain, [...Object.keys(persistedBalances), ...Object.keys(chainTypes)])
-    const tags = mergeTags(w.tags, match?.tags), notes = mergeNotes(w.notes, match?.note)
+    const tags = mergeTags(w.tags, match?.tags), notes = mergeNotes(w.notes, match?.note), listIds = mergeListIds(w.listIds, match?.listIds)
     map.set(key, {
       rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label, batchId: w.batchId ?? parsed?.[2] ?? null, runId: w.runId ?? match?.runId ?? null,
       batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address, chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
-      ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}), ...(tags.length > 0 ? { tags } : {}), ...(notes ? { notes } : {}),
+      ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}), ...(tags.length > 0 ? { tags } : {}), ...(listIds.length > 0 ? { listIds } : {}), ...(notes ? { notes } : {}),
       derivationPath: path, walletType, secretState, hasSecret: w.hasSecret, isSeedWallet: walletType === 'seed' && w.hasSecret, isTracked: Boolean(match?.tracked), trackedAt: match?.trackedAt ?? null,
       isInternalBatch: Boolean(match?.isInternalBatch ?? w.isInternalBatch), isVaultRecovery: Boolean(match?.isVaultRecovery ?? w.isVaultRecovery),
       createdAt: w.createdAt, updatedAt: w.updatedAt ?? w.createdAt, exportedAt: w.exportedAt ?? null, verifiedRestore: Boolean(w.verifiedRestore),
@@ -145,7 +145,7 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label, batchId: t.batchId ?? parsed?.[2] ?? null, runId: t.runId ?? null,
         batchTag: extractBatchTag(t.label, true, path), address: t.address, chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
-        ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}), ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.note ? { notes: t.note } : {}),
+        ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}), ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.listIds?.length ? { listIds: t.listIds } : {}), ...(t.note ? { notes: t.note } : {}),
         derivationPath: path, walletType: 'watch', secretState: 'watch-only', hasSecret: false, isSeedWallet: false, isTracked: t.tracked, trackedAt: t.trackedAt ?? null,
         isInternalBatch: Boolean(t.isInternalBatch), isVaultRecovery: Boolean(t.isVaultRecovery),
         createdAt: t.createdAt, updatedAt: t.updatedAt ?? t.createdAt, exportedAt: null, verifiedRestore: false, persistedBalance: t.balance ?? null, persistedBalances: balances,
@@ -175,7 +175,7 @@ export const filterAndSortWalletRows = (params: {
       if (row.walletType !== typeFilter) return false
     } else if (typeFilter === 'eoa' || typeFilter === 'contract' || typeFilter === 'btc-address' || typeFilter === 'unknown') {
       const targetChain = normChainFilter !== 'all' ? normChainFilter : row.chain, cached = getCachedAddressClassification(row.address, targetChain), stored = row.chainTypes?.[targetChain]
-      if (typeFilter === 'unknown') { if (cached !== null || stored) return false }
+      if (typeFilter === 'unknown') { if (cached !== null || (stored && stored !== 'Unchecked')) return false }
       else if (typeFilter === 'eoa') { if (cached?.kind !== 'EOA' && stored !== 'EOA') return false }
       else if (typeFilter === 'contract') { if (cached?.kind !== 'Contract' && stored !== 'Contract') return false }
       else if (typeFilter === 'btc-address') { if (cached?.kind !== 'Address' && row.chainFamily !== 'bitcoin') return false }
