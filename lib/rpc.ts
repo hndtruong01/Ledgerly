@@ -155,7 +155,7 @@ export const fetchNativeBalance = async (params: {
     return { ...trx, activityState: BigInt(trx.rawWei || '0') > BigInt(0) ? 'Active' : 'Fresh' }
   }
   if (entry.family === 'ed25519') {
-    if (slug === 'aptos' || slug === 'sui' || slug === 'ton' || slug === 'near' || slug === 'cardano' || slug === 'polkadot' || slug === 'stellar') {
+    if (slug === 'aptos' || slug === 'sui' || slug === 'ton' || slug === 'near' || slug === 'stellar') {
       const res = await fetchEd25519Balance(slug, params.address)
       const ep = res.endpointUsed ?? entry.defaultRpcUrl, raw = res.rawUnits ?? '0'
       return { rawWei: raw, formatted: res.balance, symbol: entry.symbol, rpcUrl: ep, endpointUsed: ep, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: BigInt(raw || '0') > BigInt(0) ? 'Active' : 'Fresh' }

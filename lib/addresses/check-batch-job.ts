@@ -12,6 +12,7 @@ import {
   getCachedWalletBalance,
   getHourlyChecksRemaining,
   HOURLY_CHECK_CAP,
+  type HourlyQuotaConfig,
   resolveEffectiveHourlyCap,
 } from '@/lib/rpc-queue'
 import { mergeBalancesMaps } from '@/lib/wallet-family-migration'
@@ -162,7 +163,8 @@ export const startCheckBatchJob = async (input: StartCheckBatchInput): Promise<C
   } catch {}
 
   const explicitCustomRpc = input.customRpcUrl?.trim() || undefined
-  const baseQuotaOpts = { customRpcUrl: explicitCustomRpc, capOverride: input.hourlyQuotaCap ?? null, unlimited: input.hourlyQuotaUnlimited }
+  const customCap: HourlyQuotaConfig = input.hourlyQuotaUnlimited ? 'unlimited' : (input.hourlyQuotaCap ?? null)
+  const baseQuotaOpts = { customRpcUrl: explicitCustomRpc, customCap }
   const initialCap = resolveEffectiveHourlyCap(baseQuotaOpts)
 
   const jobId = `chk_${randomUUID().replace(/-/g, '').slice(0, 16)}`, nowIso = new Date().toISOString()
@@ -173,7 +175,7 @@ export const startCheckBatchJob = async (input: StartCheckBatchInput): Promise<C
       jobId, status: total === 0 ? 'completed' : 'running', createdAt: nowIso, updatedAt: nowIso, completedAt: total === 0 ? nowIso : null,
       total, completed: 0, chunkSize: MANAGED_CHECK_BATCH_SIZE, currentChunk: total === 0 ? 0 : 1, totalChunks: total === 0 ? 0 : totalChunks,
       progressText: `Checked 0/${total}`, funded: 0, zero: 0, errors: 0, cachedHits: 0,
-      hourlyQuotaRemaining: getHourlyChecksRemaining(baseQuotaOpts), hourlyQuotaCap: Number.isFinite(initialCap) ? initialCap : HOURLY_CHECK_CAP, results: [],
+      hourlyQuotaRemaining: getHourlyChecksRemaining(baseQuotaOpts), hourlyQuotaCap: typeof initialCap === 'number' ? initialCap : HOURLY_CHECK_CAP, results: [],
     },
   }
   jobStore.set(jobId, jobEntry)
@@ -188,10 +190,10 @@ export const startCheckBatchJob = async (input: StartCheckBatchInput): Promise<C
           if (jobEntry.cancelled) break
           const targetChain = normalizeChainSlug(input.chainOverride && input.chainOverride !== 'all' ? input.chainOverride : doc.chain, doc.chainFamily, doc.address)
           const chainCustomRpc = explicitCustomRpc ?? (rpcUrls[targetChain] && rpcUrls[targetChain] !== defaultRpcUrls[targetChain] ? rpcUrls[targetChain] : undefined)
-          const quotaOpts = { customRpcUrl: chainCustomRpc, capOverride: input.hourlyQuotaCap ?? null, unlimited: input.hourlyQuotaUnlimited }
+          const quotaOpts = { customRpcUrl: chainCustomRpc, customCap }
           const effectiveCap = resolveEffectiveHourlyCap(quotaOpts)
           const wasCachedFresh = Boolean(getCachedWalletBalance(targetChain, doc.address)?.isFresh)
-          if (!wasCachedFresh && Number.isFinite(effectiveCap) && getHourlyChecksRemaining(quotaOpts) <= 0) {
+          if (!wasCachedFresh && typeof effectiveCap === 'number' && getHourlyChecksRemaining(quotaOpts) <= 0) {
             jobEntry.snapshot.status = 'quota_exhausted'; jobEntry.snapshot.errorMessage = `Hourly limit of ${effectiveCap} address checks reached`; break
           }
           const res = await fetchAddressBalanceQueued({ address: doc.address, chain: targetChain, customChains, tokens, rpcUrls: explicitCustomRpc ? { ...rpcUrls, [targetChain]: explicitCustomRpc } : rpcUrls, customRpcUrl: chainCustomRpc, bypassCache: false, includeTokens: Boolean(input.includeTokens), consumeQuota: true })

@@ -44,13 +44,13 @@ export const WatchlistRefreshBar = ({
   const isAnyRunning = isRefreshingWatchlist || isRefreshingBatch
   const quotaConfig = getConfiguredHourlyCheckCap()
   const effectiveCap = resolveEffectiveHourlyCap({ customRpcUrl: customRpcUrl.trim() || undefined })
-  const isUnlimited = !Number.isFinite(effectiveCap)
-  const quotaSelectValue = quotaConfig.unlimited ? 'unlimited' : quotaConfig.cap === null ? 'auto' : String(quotaConfig.cap)
+  const isUnlimited = effectiveCap === 'unlimited'
+  const quotaSelectValue = quotaConfig === 'unlimited' ? 'unlimited' : quotaConfig === null ? 'auto' : String(quotaConfig)
 
   const handleQuotaSelect = (val: string): void => {
-    if (val === 'unlimited') setConfiguredHourlyCheckCap({ cap: null, unlimited: true })
-    else if (val === 'auto') setConfiguredHourlyCheckCap({ cap: null, unlimited: false })
-    else setConfiguredHourlyCheckCap({ cap: Number(val) || HOURLY_CHECK_CAP, unlimited: false })
+    if (val === 'unlimited') setConfiguredHourlyCheckCap('unlimited')
+    else if (val === 'auto') setConfiguredHourlyCheckCap(null)
+    else setConfiguredHourlyCheckCap(Number(val) || HOURLY_CHECK_CAP)
     onQuotaConfigChange?.()
   }
 
@@ -123,7 +123,7 @@ export const WatchlistRefreshBar = ({
           {activeCooldown > 0 && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono text-amber-300 bg-amber-950/40 border border-amber-800/60 rounded tabular-nums">
               <Clock className="w-3 h-3 text-amber-400" />
-              <span>{summary?.rateLimitAutoPaused ? `Rate-limit pause (${activeCooldown}s · retry #${summary.rateLimitRetryCount})` : `Next batch in ${activeCooldown}s`}</span>
+              <span>{summary?.autoPausedForRateLimit ? `Rate-limit pause (${activeCooldown}s · retrying batch)` : `Next batch in ${activeCooldown}s`}</span>
             </span>
           )}
 
@@ -215,17 +215,17 @@ export const WatchlistRefreshBar = ({
           <div className="h-1.5 w-full rounded-full bg-slate-900 overflow-hidden border border-slate-800">
             <div className="h-full bg-emerald-400 transition-all duration-200" style={{ width: `${progressPct}%` }} />
           </div>
-          {summary.failedItems.length > 0 && (
+          {(summary.failedItems?.length ?? 0) > 0 && summary.errorsByCause && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-2 pt-1 text-[11px] font-mono">
               {CAUSE_META.map(({ cause, label, badgeClass }) => {
-                const items: FailedAddressCheckItem[] = summary.errorsByCause[cause]
+                const items: FailedAddressCheckItem[] = summary.errorsByCause?.[cause] ?? []
                 if (items.length === 0) return null
                 return (
                   <div key={cause} className={`rounded border p-2 space-y-1 ${badgeClass}`}>
                     <div className="font-semibold flex items-center justify-between"><span>{label}</span><span>{items.length} failed</span></div>
                     <ul className="space-y-0.5 max-h-24 overflow-y-auto text-[10px]">
-                      {items.map((item) => (
-                        <li key={item.rowKey} className="truncate" title={`${item.address} (${item.chain}): ${item.statusCode ? `HTTP ${item.statusCode} · ` : ''}${item.message}`}>
+                      {items.map((item, idx) => (
+                        <li key={`${item.chain}:${item.address}:${idx}`} className="truncate" title={`${item.address} (${item.chain}): ${item.statusCode ? `HTTP ${item.statusCode} · ` : ''}${item.message}`}>
                           <span className="font-semibold">{item.address.slice(0, 8)}…{item.address.slice(-4)}</span>: {item.statusCode ? `HTTP ${item.statusCode} — ` : ''}{item.message}
                         </li>
                       ))}
