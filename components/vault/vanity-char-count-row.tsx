@@ -41,6 +41,8 @@ export const VanityCharCountRow = ({
   const validation = validateCharCountTargets(targets, comparator, caseSensitive)
   const meanSeconds = validation.valid ? validation.oddsOneIn / Math.max(1, effectiveSpeed) : 0
 
+  const isAutoLabel = pattern.labelAuto === true || (pattern.labelAuto === undefined && Boolean(pattern.label) && (pattern.id.startsWith('design-') || pattern.id.startsWith('quick-')))
+
   const applyTargets = (nextTargets: VanityCharCountTarget[], nextComparator: VanityCharCountComparator = comparator): void => {
     onChange({
       ...pattern,
@@ -48,6 +50,7 @@ export const VanityCharCountRow = ({
       prefix: serializeCharCountSpec(nextTargets),
       charCounts: nextTargets,
       charCountComparator: nextComparator,
+      ...(isAutoLabel ? { label: '', labelAuto: false } : {}),
     })
   }
 

@@ -188,7 +188,7 @@ export const WalletTableRowMenu = ({
         <span>Check</span>
       </button>
 
-      {row.hasSecret && row.walletId && (
+      {(row.hasSecret && row.walletId) ? (
         <button
           type="button"
           onClick={onToggleReveal}
@@ -202,7 +202,21 @@ export const WalletTableRowMenu = ({
           {isRevealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}
           <span>{isRevealed ? 'Hide' : 'Reveal'}</span>
         </button>
-      )}
+      ) : (row.walletId && onToggleDbReveal) ? (
+        <button
+          type="button"
+          onClick={onToggleDbReveal}
+          title={isDbRevealed ? 'Hide key from database' : 'Reveal key from database (15s)'}
+          className={`wallets-btn-press inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${
+            isDbRevealed
+              ? 'bg-sky-950/80 border-sky-500/60 text-sky-200 hover:bg-sky-900/70'
+              : 'bg-slate-950 border-slate-800 text-sky-300 hover:bg-slate-800'
+          }`}
+        >
+          {isDbRevealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Database className="w-3 h-3 shrink-0" />}
+          <span>{isDbRevealed ? 'Hide' : 'Reveal'}</span>
+        </button>
+      ) : null}
 
       <button
         type="button"

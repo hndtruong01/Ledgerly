@@ -26,7 +26,6 @@ import { addPatternToVanityList, compileVanityConfig, CONFIRM_EXPECTED_SECONDS, 
 import { createVanityWorkerPool, runVanityBenchmark } from '@/lib/vanity-pool'
 import { clearInProgressVanityRun, loadVanityHistory, loadVanityPresets, saveInProgressVanityRun, saveVanityHistory, saveVanityPresets, type SavedVanityPreset, type VanityRunHistoryEntry, type VanitySyncStatus } from '@/lib/vanity-presets'
 import { hydrateAndSyncVanityPersistence, writeThroughClearRuns, writeThroughClearVanityMatches, writeThroughCreatePreset, writeThroughDeletePreset, writeThroughDeleteRun, writeThroughRecordRun, writeThroughRenamePreset, writeThroughSaveVanityMatch } from '@/lib/vanity-sync'
-import { useWalletStore } from '@/store/wallets'
 
 type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
 export type VanitySectionTab = 'search' | 'quick-start' | 'presets-history' | 'diagnostics'
@@ -182,7 +181,7 @@ export const VanityPanel = (): React.ReactElement => {
         const cleanPrivKey = privateKey.trim()
         const canAutoSave = readLiveToggle() && cleanPrivKey.length > 0
         const initialSync: MatchSyncStatus = canAutoSave ? 'Pending' : 'Not saved'
-        const matchId = `match-${Date.now()}-${seenMatchesRef.current.size}`, matchBatchTag = (matchedLabel?.trim() || matchedPattern).slice(0, 30), matchWalletLabel = matchedLabel?.trim() ? `${matchedLabel.trim()}-${seenMatchesRef.current.size}` : `Vanity-${matchedPattern}`
+        const matchId = `match-${Date.now()}-${seenMatchesRef.current.size}`, matchWalletLabel = matchedLabel?.trim() ? `${matchedLabel.trim()}-${seenMatchesRef.current.size}` : `Vanity-${matchedPattern}`
         const matchEntry: VanityMatchEntry = { id: matchId, address: verified, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}), highlightRanges, attempts: total, elapsedMs: elapsed, syncStatus: initialSync, runId: baseRun.id }
         setResults((prev) => [matchEntry, ...prev.filter((r) => r.address.toLowerCase() !== keyLower)].slice(0, bufferCapRef.current))
         if (!canAutoSave) return
@@ -198,12 +197,11 @@ export const VanityPanel = (): React.ReactElement => {
         void (async () => {
           try {
             if (!readLiveToggle() || !cleanPrivKey) { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Not saved' } : r)); return }
-            await useWalletStore.getState().addWallet({ id: matchId, label: matchWalletLabel, labelPrefix: matchedLabel?.trim() || 'Vanity', batchId: baseRun.id, runId: baseRun.id, index: seenMatchesRef.current.size, batchTag: matchBatchTag, chain: 'ethereum', address: verified, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: cleanPrivKey, actionType: 'auto-save-on-match', isAutoSave: true, autoSaveEnabled: readLiveToggle(), getAutoSaveToggle: readLiveToggle, skipRemoteSync: true })
-            if (!readLiveToggle()) { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Not saved' } : r)); return }
             const prog = await saveWalletsChunkedBulk([{ id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, runId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: cleanPrivKey, derivationPath: 'vanity/secp256k1' }], setBulkProgress, { actionType: 'auto-save-on-match', autoSaveEnabled: readLiveToggle() })
-            const savedDb = prog.succeeded > 0 && readLiveToggle() ? await writeThroughSaveVanityMatch({ ...matchEntry, syncStatus: 'Saved' }) : false
-            setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: prog.succeeded > 0 || savedDb ? 'Saved' : 'Local only' } : r))
-          } catch { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: readLiveToggle() ? 'Local only' : 'Not saved' } : r)) }
+            const bothSucceeded = prog.succeeded === 1 && prog.failed === 0
+            if (bothSucceeded && readLiveToggle()) await writeThroughSaveVanityMatch({ ...matchEntry, syncStatus: 'Saved' })
+            setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: bothSucceeded ? 'Saved' : (readLiveToggle() ? 'Not saved, retry' : 'Not saved') } : r))
+          } catch { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: readLiveToggle() ? 'Not saved, retry' : 'Not saved' } : r)) }
         })()
       },
       onStopped: (total, elapsed, reason) => {
@@ -289,7 +287,7 @@ export const VanityPanel = (): React.ReactElement => {
               </div>
             </section>
             <VanityStatsCard probText={probReadout.text} probBarPct={probReadout.barPct} expectedAttempts={expectedAttempts} expectedMatches={expectedMatches} meanSeconds={meanSeconds} medianSeconds={medianSeconds} matchCount={results.length} attempts={attempts} attemptsPerSecond={attemptsPerSecond} effectiveSpeed={effectiveSpeed} stopReason={stopReason} elapsedMs={elapsedMs} autoSavePaused={autoSaveCapped} />
-            <VanityResultsList results={results} isGeneratorRunning={status === 'running'} activeRunId={activeRunRef.current?.id ?? null} sortParam={sortParam} onSortParamChange={setSortParam} onClearResults={() => { seenMatchesRef.current.clear(); setResults([]); void writeThroughClearVanityMatches() }} />
+            <VanityResultsList results={results} isGeneratorRunning={status === 'running'} activeRunId={activeRunRef.current?.id ?? null} sortParam={sortParam} onSortParamChange={setSortParam} onUpdateMatchStatuses={(updates) => setResults((prev) => prev.map((r) => updates[r.id] ? { ...r, syncStatus: updates[r.id] } : r))} onClearResults={() => { seenMatchesRef.current.clear(); setResults([]); void writeThroughClearVanityMatches() }} />
           </div>
         )
       )}
@@ -297,7 +295,7 @@ export const VanityPanel = (): React.ReactElement => {
       {activeTab === 'quick-start' && (
         <div className="space-y-5">
           <VanityDesignWizard validation={validation} effectiveSpeed={effectiveSpeed} meanSeconds={meanSeconds} medianSeconds={medianSeconds} confirmedOver24h={confirmedOver24h} onChangeConfirmedOver24h={setConfirmedOver24h} isRunning={status === 'running'} onApplyPatterns={(nextPats) => applyPatternsChange(nextPats)} onAddGoalPattern={(entry) => handleAddPatternAndSwitch(entry, `Added "${entry.label ?? entry.prefix}" to Search pattern list`)} onSwitchToSearch={() => { setChainMode('evm'); setActiveTab('search') }} onStart={() => { showFunnelToSearch('Started guided vanity search'); handleStart(false) }} onStop={handleStopAll} latestMatch={results[0] ?? null} matchCount={results.length} />
-          <VanityWordToHex effectiveSpeed={effectiveSpeed} patternCount={patterns.length} disabled={false} onAddHexCandidate={(hex, mode) => handleAddPatternAndSwitch({ id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: `Leet ${hex}` }, `Added Word-to-Hex 0x${hex.toUpperCase()} (${mode}) to Search`)} onStartWithCandidate={(hex, mode, wordLabel) => { const entry: VanityPatternInput = { id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: wordLabel.slice(0, 30) }; showFunnelToSearch(`Started Word-to-Hex 0x${hex.toUpperCase()} (${mode})`); handleStart(true, [entry]) }} />
+          <VanityWordToHex effectiveSpeed={effectiveSpeed} patternCount={patterns.length} disabled={false} onAddHexCandidate={(hex, mode) => handleAddPatternAndSwitch({ id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: `Leet ${hex}`, labelAuto: true }, `Added Word-to-Hex 0x${hex.toUpperCase()} (${mode}) to Search`)} onStartWithCandidate={(hex, mode, wordLabel) => { const entry: VanityPatternInput = { id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: wordLabel.slice(0, 30), labelAuto: true }; showFunnelToSearch(`Started Word-to-Hex 0x${hex.toUpperCase()} (${mode})`); handleStart(true, [entry]) }} />
         </div>
       )}
 

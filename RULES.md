@@ -30,7 +30,7 @@ types -> lib -> store -> components -> app. Imports flow one way only.
 - Seeds, keys and WIF never appear in: /api/addresses*, /api/vanity/*, logs, URLs, RPC calls, page props, state snapshots.
 - Remote secret paths allowed: POST /api/secrets, POST /api/secrets/bulk, GET /api/secrets/[id] (single reveal). All require login session, rate limit and address re-derivation check.
 - Owner decision: secrets are stored plain in wallet_secrets. MongoDB must stay private (IP allowlist, strong password).
-- Local persistence stores ciphertext only.
+- Vanity and new saves are database-only; keys stay in RAM until the database confirms; no local copy.
 - Revealed secrets live in component state only, max 15s, cleared on close, tab hide or idle lock. Never in store, localStorage or logs.
 
 ## 6. Save Paths (from the Watch-only audit)

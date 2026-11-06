@@ -16,11 +16,14 @@ import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
+import { writeThroughSaveVanityMatch } from '@/lib/vanity-sync'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
+
+export type VanityMatchSyncStatus = MatchSyncStatus | 'Not saved, retry'
 
 export interface VanityMatchEntry {
   id: string; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
-  highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: MatchSyncStatus
+  highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: VanityMatchSyncStatus
   runId?: string
 }
 
@@ -28,6 +31,7 @@ interface VanityResultsListProps {
   results: VanityMatchEntry[]; isGeneratorRunning?: boolean
   activeRunId?: string | null
   sortParam?: string; onSortParamChange?: (next: string) => void
+  onUpdateMatchStatuses?: (updates: Record<string, VanityMatchSyncStatus>) => void
   onClearResults: () => void
 }
 
@@ -35,8 +39,7 @@ const MAX_CHECK_PER_CLICK = 20, ROW_HEIGHT_PX = 56, OVERSCAN_ROWS = 6, VIEWPORT_
 type VanityMatchSortCol = 'address' | 'attempts' | 'time' | 'balance'
 const VANITY_MATCH_SORT_COLS: readonly VanityMatchSortCol[] = ['address', 'attempts', 'time', 'balance']
 
-export const VanityResultsList = ({ results, isGeneratorRunning = false, activeRunId, sortParam, onSortParamChange, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
-  const addWallet = useWalletStore((s) => s.addWallet), toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
+export const VanityResultsList = ({ results, isGeneratorRunning = false, activeRunId, sortParam, onSortParamChange, onUpdateMatchStatuses, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
   const customChains = useWalletStore(selectCustomChains)
   const tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
 
@@ -48,6 +51,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining()), [statusNote, setStatusNote] = useState<string | null>(null)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [scrollTop, setScrollTop] = useState<number>(0)
   const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
+  const failedMatches = useMemo(() => results.filter((r) => r.syncStatus === 'Not saved, retry' || r.syncStatus === 'Local only'), [results])
 
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
 
@@ -117,31 +121,48 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
     finally { setIsCheckingTypes(false) }
   }
 
-  const handleSaveSelected = async (addToWatchlist: boolean, listId?: string): Promise<void> => {
-    const picked = sortedResults.filter((r) => selectedIds.has(r.id)); if (picked.length === 0) return
+  const saveMatchesToDatabase = async (itemsToSave: VanityMatchEntry[], addToWatchlist: boolean, listId?: string): Promise<void> => {
+    if (itemsToSave.length === 0) return
     const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Vanity', batchId = createBatchId()
     const listIds = listId ? [listId] : addToWatchlist ? ['watchlist'] : []
-    let trackedAdded = 0
+    const shouldTrack = addToWatchlist || listId === 'watchlist'
+    const pendingMap: Record<string, VanityMatchSyncStatus> = {}
     const bulkItems: BulkWalletSaveItem[] = []
+    for (let i = 0; i < itemsToSave.length; i += 1) {
+      const item = itemsToSave[i]
+      if (!item.privateKey?.trim()) { pendingMap[item.id] = 'Not saved, retry'; continue }
+      pendingMap[item.id] = 'Pending'
+      const itemPrefix = item.matchedLabel?.trim() || cleanPrefix, canonicalLabel = formatCanonicalWalletLabel(itemPrefix, batchId, i + 1)
+      const resolvedRunId = item.runId ?? activeRunId ?? undefined
+      bulkItems.push({ id: item.id, label: canonicalLabel, chain, family: 'evm', address: item.address, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), ...(listIds.length > 0 ? { listIds } : {}), tracked: shouldTrack, isInternalBatch: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey.trim(), derivationPath: 'vanity/secp256k1' })
+    }
+    onUpdateMatchStatuses?.(pendingMap)
+    if (bulkItems.length === 0) { setStatusNote('Not saved, retry — Closing this tab loses unsaved keys.'); return }
     try {
-      for (let i = 0; i < picked.length; i += 1) {
-        const item = picked[i], snap = resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null
-        if (!item.privateKey?.trim()) throw new Error('Refusing to save vanity match: Private key is missing')
-        const patternBatchTag = (item.matchedLabel?.trim() || item.matchedPattern || cleanPrefix).slice(0, 30)
-        const itemPrefix = item.matchedLabel?.trim() || cleanPrefix, canonicalLabel = formatCanonicalWalletLabel(itemPrefix, batchId, i + 1)
-        const resolvedRunId = item.runId ?? activeRunId ?? undefined
-        const created = await addWallet({ label: canonicalLabel, labelPrefix: itemPrefix, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), index: i + 1, batchTag: patternBatchTag, chain, address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey, ...(listIds.length > 0 ? { listIds } : {}), balance: snap, skipRemoteSync: true })
-        const shouldTrack = addToWatchlist || listId === 'watchlist'
-        if (shouldTrack) {
-          trackedAdded += 1
-          toggleTrackedAddress({ address: item.address, chain, label: created.label, derivationPath: 'vanity/secp256k1', sourceWalletId: created.id, isInternalBatch: true })
-        }
-        bulkItems.push({ id: created.id, label: created.label, chain, family: 'evm', address: item.address, batchId, ...(resolvedRunId ? { runId: resolvedRunId } : {}), ...(listIds.length > 0 ? { listIds } : {}), tracked: shouldTrack, isInternalBatch: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey, derivationPath: 'vanity/secp256k1' })
+      const prog = await saveWalletsChunkedBulk(bulkItems, setBulkProgress, { actionType: 'manual-save' })
+      const failedAddrs = new Set(prog.failures.map((f) => f.address?.toLowerCase()).filter((a): a is string => typeof a === 'string' && a.length > 0))
+      const allSucceeded = prog.failed === 0 && prog.succeeded === bulkItems.length
+      const nextStatuses: Record<string, VanityMatchSyncStatus> = {}
+      let savedCount = 0
+      for (const item of itemsToSave) {
+        const itemSucceeded = allSucceeded || (prog.succeeded > 0 && failedAddrs.size > 0 && !failedAddrs.has(item.address.toLowerCase()))
+        nextStatuses[item.id] = itemSucceeded ? 'Saved' : 'Not saved, retry'
+        if (itemSucceeded) { savedCount += 1; void writeThroughSaveVanityMatch({ ...item, syncStatus: 'Saved' }) }
       }
-      await saveWalletsChunkedBulk(bulkItems, setBulkProgress)
-      setStatusNote(addToWatchlist ? `Saved ${picked.length} & tracked ${trackedAdded} in Watchlist` : listId ? `Saved ${picked.length} to list` : `Saved ${picked.length} vanity wallet(s)`)
-    } catch (err: unknown) { setStatusNote(err instanceof Error ? err.message : 'Failed to save vanity wallet') }
-    setTimeout(() => setStatusNote(null), 3500)
+      onUpdateMatchStatuses?.(nextStatuses)
+      setStatusNote(savedCount === itemsToSave.length ? (shouldTrack ? `Saved ${savedCount} & tracked in Watchlist` : listId ? `Saved ${savedCount} to list` : `Saved ${savedCount} vanity wallet(s)`) : 'Not saved, retry — Closing this tab loses unsaved keys.')
+    } catch {
+      const failedMap: Record<string, VanityMatchSyncStatus> = {}
+      for (const item of itemsToSave) failedMap[item.id] = 'Not saved, retry'
+      onUpdateMatchStatuses?.(failedMap)
+      setStatusNote('Not saved, retry — Closing this tab loses unsaved keys.')
+    }
+    setTimeout(() => setStatusNote(null), 4000)
+  }
+
+  const handleSaveSelected = async (addToWatchlist: boolean, listId?: string): Promise<void> => {
+    const picked = sortedResults.filter((r) => selectedIds.has(r.id)); if (picked.length === 0) return
+    await saveMatchesToDatabase(picked, addToWatchlist, listId)
   }
 
   if (results.length === 0) return null
@@ -151,6 +172,12 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   return (
     <section className="w-full min-w-0 border border-slate-800 bg-slate-950 rounded-lg">
       {bulkProgress && <div className="p-3 border-b border-slate-800"><BulkSaveProgressBar progress={bulkProgress} label="Vanity Bulk Save" /></div>}
+      {failedMatches.length > 0 && (
+        <div role="alert" className="px-3.5 py-2.5 border-b border-rose-700/60 bg-rose-950/40 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200">
+          <span><strong className="font-semibold text-rose-300">Not saved, retry ({failedMatches.length}):</strong> Key is kept in memory only — closing this tab loses unsaved keys.</span>
+          <button type="button" onClick={() => void saveMatchesToDatabase(failedMatches, false)} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-rose-500/60 bg-rose-900/60 text-rose-100 hover:bg-rose-800/80 font-mono font-semibold cursor-pointer">Retry ({failedMatches.length})</button>
+        </div>
+      )}
       {checkAllItem && <CheckAllChainsPopover address={checkAllItem.address} label={`Vanity ${checkAllItem.matchedPattern}`} onClose={() => setCheckAllItem(null)} onCompleted={() => setRemainingChecks(getHourlyChecksRemaining())} />}
       <VanityResultsToolbar
         sortedCount={sortedResults.length} totalCount={results.length} remainingChecks={remainingChecks} statusNote={statusNote}
@@ -197,6 +224,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
                 onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })}
                 onToggleReveal={(id) => setRevealedId((prev) => (prev === id ? null : id))} onHideReveal={() => setRevealedId(null)}
                 onCheckRow={(m, targetChain) => void handleCheckRow(m, targetChain)} onCheckAllChains={(m) => setCheckAllItem(m)}
+                onRetrySave={(m) => void saveMatchesToDatabase([m], false)}
               />
             ))}
             {bottomSpacerPx > 0 && <tr aria-hidden="true"><td colSpan={7} style={{ height: `${bottomSpacerPx}px` }} /></tr>}

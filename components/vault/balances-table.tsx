@@ -9,7 +9,7 @@ import { BalanceRow, type TargetEntry } from '@/components/vault/balance-row'
 import { buildBalanceCsvItemsFromRows, exportBalancesToCsv } from '@/lib/csv-export'
 import {
   consumeAddressCheckQuota, dedupeAddressCheck, enqueueBalanceRequest,
-  fetchMulticall3TokenBalances, fetchNativeBalance, getAllChains, getEffectiveChainTokens, resolveChainConfig,
+  fetchMulticall3TokenBalances, fetchNativeBalance, getAllChains, getEffectiveChainTokens, hasAddressCheckQuota, resolveChainConfig,
 } from '@/lib/rpc'
 import { compareAddressesHex, compareNumbers, compareStrings, type SortColumnComparatorMap } from '@/lib/sortable-table'
 import {
@@ -86,7 +86,7 @@ export const BalancesTable = (): React.ReactElement => {
     }))
     try {
       const rowResult = await dedupeAddressCheck(target.chain, target.address, includeTokens, async () => {
-        if (!consumeAddressCheckQuota(target.chain, target.address)) throw new Error('Hourly limit of 60 address checks reached')
+        if (!hasAddressCheckQuota(target.chain, target.address)) throw new Error('Hourly limit of 60 address checks reached')
         return enqueueBalanceRequest(async () => {
           const nativeResult = await fetchNativeBalance({ address: target.address, chain: target.chain, userRpcMap: rpcUrls, symbol: chainMeta.symbol })
           let tokenResults: TokenBalanceEntry[] = []
@@ -97,6 +97,7 @@ export const BalancesTable = (): React.ReactElement => {
               return { tokenId: tok.id, symbol: tok.symbol, contractAddress: tok.contractAddress, formatted: hit ? hit.formatted : '0.0000', error: null }
             })
           }
+          consumeAddressCheckQuota(target.chain, target.address)
           return { nativeResult, tokenResults }
         })
       })

@@ -1,6 +1,7 @@
 // lib/bulk-sync-client.ts — Chunked bulk client for /api/addresses/bulk and /api/secrets/bulk with progress reporting
 import type { BitcoinAddressType } from '@/lib/btc'
 import { ensureActiveSession } from '@/lib/secret-client'
+import { markSecretsPresentInCache } from '@/lib/secret-status-client'
 import type { ChainFamily, SeenInEntry, StoredContractType, WalletSaveActionType } from '@/types/wallet'
 
 export const BULK_CHUNK_SIZE = 200
@@ -115,13 +116,24 @@ export const saveWalletsChunkedBulk = async (
           state.failed += secretPayload.length
           state.failures.push({ error: secData.error ?? `Secret bulk HTTP ${secRes.status}` })
           for (const it of secretChunk) failedAddresses.add(it.address.toLowerCase())
-        } else if (secData.failedCount && secData.failedCount > 0) {
-          state.failed += secData.failedCount
-          if (secData.failures?.length) {
-            state.failures.push(...secData.failures)
-            for (const f of secData.failures) {
-              if (f.address) failedAddresses.add(f.address.toLowerCase())
+        } else {
+          if (secData.failedCount && secData.failedCount > 0) {
+            state.failed += secData.failedCount
+            if (secData.failures?.length) {
+              state.failures.push(...secData.failures)
+              for (const f of secData.failures) {
+                if (f.address) failedAddresses.add(f.address.toLowerCase())
+              }
             }
+          }
+          const savedKeys: string[] = []
+          for (const it of secretChunk) {
+            if (!failedAddresses.has(it.address.toLowerCase())) {
+              savedKeys.push(it.id, it.address)
+            }
+          }
+          if (savedKeys.length > 0) {
+            markSecretsPresentInCache(savedKeys)
           }
         }
       } catch (err: unknown) {

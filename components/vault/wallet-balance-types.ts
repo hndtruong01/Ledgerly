@@ -2,6 +2,7 @@
 import { getCachedAddressClassification, matchesAddressTypeFilter } from '@/lib/address-type'
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
 import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
+import { isWalletSecretInDatabase } from '@/lib/secret-status-client'
 import { compareAddressesHex, compareDates, compareNumbers, compareStrings, parseSortParam, type SortState } from '@/lib/sortable-table'
 import type { WalletsUrlState } from '@/lib/url-state/schemas'
 import { matchesWalletGroup } from '@/lib/wallet-groups'
@@ -122,7 +123,8 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     const key = getFamilyAddressKey(chainFamily, w.address), match = migratedTracked.find((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) === key)
     const path = w.derivationPath || match?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : "m/44'/60'/0'/0/0")
     const isExplicitWatch = path.startsWith('watch:') || path === 'watch-only', isKeyPath = w.type === 'key' || path === 'vanity/secp256k1' || path.startsWith('key/') || path.startsWith('wif/')
-    const walletType: 'seed' | 'key' | 'watch' = isExplicitWatch ? 'watch' : isKeyPath ? 'key' : 'seed', secretState: SecretStorageState = w.hasSecret ? 'stored' : isExplicitWatch ? 'watch-only' : 'missing'
+    const inDb = isWalletSecretInDatabase({ walletId: w.id, address: w.address })
+    const walletType: 'seed' | 'key' | 'watch' = isExplicitWatch ? 'watch' : isKeyPath ? 'key' : 'seed', secretState: SecretStorageState = (w.hasSecret || inDb) ? 'stored' : isExplicitWatch ? 'watch-only' : 'missing'
     const parsed = w.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/), persistedBalances = mergeBalancesMaps(w.balances, match?.balances, w.balance, effectiveChain, match?.balance, match?.chain)
     const chainTypes = mergeChainTypesMaps(w.chainTypes, match?.chainTypes), chains = mergeChainsList(w.chains, match?.chains, effectiveChain, [...Object.keys(persistedBalances), ...Object.keys(chainTypes)])
     const tags = mergeTags(w.tags, match?.tags), notes = mergeNotes(w.notes, match?.note), listIds = mergeListIds(w.listIds, match?.listIds)
@@ -142,11 +144,12 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       const addressType = inferBitcoinAddressType({ ...t, chain: effectiveChain, chainFamily }), path = t.derivationPath ?? 'watch:Watch', parsed = t.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
       const balances = mergeBalancesMaps(t.balances, undefined, t.balance, effectiveChain), chainTypes = mergeChainTypesMaps(t.chainTypes, undefined, t.contractType, effectiveChain)
       const chains = mergeChainsList(t.chains, undefined, effectiveChain, [...Object.keys(balances), ...Object.keys(chainTypes)])
+      const inDb = isWalletSecretInDatabase({ trackedId: t.id, address: t.address })
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label, batchId: t.batchId ?? parsed?.[2] ?? null, runId: t.runId ?? null,
         batchTag: extractBatchTag(t.label, true, path), address: t.address, chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
         ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}), ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.listIds?.length ? { listIds: t.listIds } : {}), ...(t.note ? { notes: t.note } : {}),
-        derivationPath: path, walletType: 'watch', secretState: 'watch-only', hasSecret: false, isSeedWallet: false, isTracked: t.tracked, trackedAt: t.trackedAt ?? null,
+        derivationPath: path, walletType: 'watch', secretState: inDb ? 'stored' : 'watch-only', hasSecret: false, isSeedWallet: false, isTracked: t.tracked, trackedAt: t.trackedAt ?? null,
         isInternalBatch: Boolean(t.isInternalBatch), isVaultRecovery: Boolean(t.isVaultRecovery),
         createdAt: t.createdAt, updatedAt: t.updatedAt ?? t.createdAt, exportedAt: null, verifiedRestore: false, persistedBalance: t.balance ?? null, persistedBalances: balances,
       })

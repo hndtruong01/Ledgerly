@@ -5,36 +5,40 @@ import { BITCOIN_ESPLORA_ENDPOINTS, fetchBitcoinEsploraBalance, formatSatsToBtc8
 import { getChainRegistryEntry, getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { fetchSolanaNativeBalance } from '@/lib/chains/solana'
 import { fetchTronNativeBalance } from '@/lib/chains/tron'
-import { fetchUtxoBalance, type UtxoChain } from '@/lib/chains/utxo'
-import { fetchEd25519Balance, type Ed25519Chain } from '@/lib/chains/ed25519-family'
+import { fetchUtxoBalance } from '@/lib/chains/utxo'
+import { fetchEd25519Balance } from '@/lib/chains/ed25519-family'
 import { fetchCosmosBalance, fetchXrpBalance } from '@/lib/chains/cosmos-xrp'
 import {
   CHAIN_REGISTRY, DEFAULT_CHAIN_RPC_URLS, DEFAULT_RPC_TIMEOUT_MS, getAllChains, getChainRpcUrls,
   getDefaultRpcUrls, isValidRpcUrl, mergeAllStoredRpcMapWithDefaults, mergeRpcUrlsWithDefaults, resolveChainConfig, SUPPORTED_CHAINS,
 } from '@/lib/rpc-constants'
 import {
-  BALANCE_CACHE_TTL_MS, type CachedWalletBalance, type ChainCooldownStatus, checkEndpointsCooldown, clearAllRpcCooldowns,
-  clearRpcNetworkLogs, consumeAddressCheckQuota, consumeHourlyChecks, dedupeAddressCheck, enqueueBalanceRequest,
-  getActiveCooldownCount, getAllCachedBalancesSnapshot, getCachedWalletBalance, getHourlyChecksRemaining,
-  getRpcNetworkLogs, getSessionCachedChainId, getWatchlistCooldownRemainingSec, HOURLY_CHECK_CAP, INITIAL_429_COOLDOWN_MS,
+  BALANCE_CACHE_TTL_MS, type CachedWalletBalance, type ChainCooldownStatus, checkEndpointsCooldown, classifyRpcError,
+  clearAllRpcCooldowns, clearRpcNetworkLogs, consumeAddressCheckQuota, consumeHourlyChecks, dedupeAddressCheck,
+  enqueueBalanceRequest, getActiveCooldownCount, getAllCachedBalancesSnapshot, getCachedWalletBalance,
+  getConfiguredHourlyCheckCap, getHourlyChecksRemaining, getRpcNetworkLogs, getSessionCachedChainId,
+  getWatchlistCooldownRemainingSec, hasAddressCheckQuota, HOURLY_CHECK_CAP, type HourlyQuotaConfig, INITIAL_429_COOLDOWN_MS,
   isAddressCheckInFlight, isEndpointCoolingDown, markWatchlistRefreshStarted, MAX_429_COOLDOWN_MS, MAX_CONCURRENT_REQUESTS,
-  recordEndpoint429, recordEndpointSuccess, recordRpcHttpRequest, REQUEST_SPACING_MS, type RpcNetworkLogEntry,
-  setCachedWalletBalance, setSessionCachedChainId, WATCHLIST_COOLDOWN_MS,
+  type QuotaCheckOptions, recordEndpoint429, recordEndpointSuccess, recordRpcHttpRequest, refundAddressCheckQuota,
+  REQUEST_SPACING_MS, resolveEffectiveHourlyCap, type RpcErrorCause, type RpcErrorDetails, type RpcNetworkLogEntry,
+  setCachedWalletBalance, setConfiguredHourlyCheckCap, setSessionCachedChainId, WATCHLIST_COOLDOWN_MS,
 } from '@/lib/rpc-queue'
 import { fetchErc20TokenMetadata, getEffectiveChainTokens, MULTICALL3_ADDRESS } from '@/lib/token-metadata'
 import type { AddressChainBalanceRow, ChainConfig, ChainConnectivityResult, ChainRpcMap, Erc20TokenConfig, FetchBalanceResult, TokenBalanceEntry } from '@/types/wallet'
 
 export {
   BALANCE_CACHE_TTL_MS, BITCOIN_ESPLORA_ENDPOINTS, type CachedWalletBalance, type ChainCooldownStatus, CHAIN_REGISTRY,
-  checkEndpointsCooldown, clearAllRpcCooldowns, clearRpcNetworkLogs, consumeAddressCheckQuota, consumeHourlyChecks,
-  dedupeAddressCheck, DEFAULT_CHAIN_RPC_URLS, DEFAULT_RPC_TIMEOUT_MS, enqueueBalanceRequest, fetchBitcoinEsploraBalance,
-  fetchErc20TokenMetadata, formatSatsToBtc8, getActiveCooldownCount, getAllCachedBalancesSnapshot, getAllChains, getCachedWalletBalance,
-  getChainRpcUrls, getDefaultRpcUrls, getEffectiveChainTokens, getHourlyChecksRemaining, getRpcNetworkLogs, getSessionCachedChainId,
-  getWatchlistCooldownRemainingSec, HOURLY_CHECK_CAP, INITIAL_429_COOLDOWN_MS, isAddressCheckInFlight, isBitcoinChain,
+  checkEndpointsCooldown, classifyRpcError, clearAllRpcCooldowns, clearRpcNetworkLogs, consumeAddressCheckQuota,
+  consumeHourlyChecks, dedupeAddressCheck, DEFAULT_CHAIN_RPC_URLS, DEFAULT_RPC_TIMEOUT_MS, enqueueBalanceRequest,
+  fetchBitcoinEsploraBalance, fetchErc20TokenMetadata, formatSatsToBtc8, getActiveCooldownCount, getAllCachedBalancesSnapshot,
+  getAllChains, getCachedWalletBalance, getChainRpcUrls, getConfiguredHourlyCheckCap, getDefaultRpcUrls, getEffectiveChainTokens,
+  getHourlyChecksRemaining, getRpcNetworkLogs, getSessionCachedChainId, getWatchlistCooldownRemainingSec, hasAddressCheckQuota,
+  HOURLY_CHECK_CAP, type HourlyQuotaConfig, INITIAL_429_COOLDOWN_MS, isAddressCheckInFlight, isBitcoinChain,
   isEndpointCoolingDown, isValidRpcUrl, markWatchlistRefreshStarted, MAX_429_COOLDOWN_MS, MAX_CONCURRENT_REQUESTS,
-  mergeAllStoredRpcMapWithDefaults, mergeRpcUrlsWithDefaults, recordEndpoint429, recordEndpointSuccess, recordRpcHttpRequest,
-  REQUEST_SPACING_MS, resolveChainConfig, type RpcNetworkLogEntry, setCachedWalletBalance, setSessionCachedChainId,
-  SUPPORTED_CHAINS, WATCHLIST_COOLDOWN_MS,
+  mergeAllStoredRpcMapWithDefaults, mergeRpcUrlsWithDefaults, type QuotaCheckOptions, recordEndpoint429, recordEndpointSuccess,
+  recordRpcHttpRequest, refundAddressCheckQuota, REQUEST_SPACING_MS, resolveChainConfig, resolveEffectiveHourlyCap,
+  type RpcErrorCause, type RpcErrorDetails, type RpcNetworkLogEntry, setCachedWalletBalance, setConfiguredHourlyCheckCap,
+  setSessionCachedChainId, SUPPORTED_CHAINS, WATCHLIST_COOLDOWN_MS,
 }
 
 export interface AllChainsCheckRow {
@@ -53,6 +57,8 @@ export const formatDecimalAmount = (raw: bigint, decimals = 18): string => {
   return `${i}.${f.slice(0, 4).padEnd(4, '0')}`
 }
 
+const isRecordObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
+
 const rpcBatchHttp = async (rpcUrl: string, batch: Array<{ id: number; method: string; params: unknown[] }>, timeoutMs = DEFAULT_RPC_TIMEOUT_MS): Promise<{ map: Map<number, string>; latencyMs: number }> => {
   const url = rpcUrl.trim(), controller = new AbortController(), timer = setTimeout(() => controller.abort(), timeoutMs), start = performance.now()
   let status = 0
@@ -60,13 +66,23 @@ const rpcBatchHttp = async (rpcUrl: string, batch: Array<{ id: number; method: s
     const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(batch.map((c) => ({ jsonrpc: '2.0', id: c.id, method: c.method, params: c.params }))), signal: controller.signal })
     status = res.status
     if (res.status === 429) throw new Error(`HTTP 429 Rate limited (${url})`)
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`)
-    const json = (await res.json()) as unknown, items = Array.isArray(json) ? json : [json], map = new Map<number, string>()
-    for (const item of items as Array<{ id?: number; result?: string; error?: { message?: string } }>) {
-      if (item.error) throw new Error(item.error.message || 'JSON-RPC error')
-      if (typeof item.id === 'number' && typeof item.result === 'string') map.set(item.id, item.result)
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText || 'RPC HTTP error'} (${url})`)
+    const json: unknown = await res.json(), items: unknown[] = Array.isArray(json) ? json : [json], map = new Map<number, string>()
+    for (const rawItem of items) {
+      if (!isRecordObj(rawItem)) continue
+      if (isRecordObj(rawItem.error)) {
+        const errMsg = typeof rawItem.error.message === 'string' ? rawItem.error.message : 'JSON-RPC error'
+        throw new Error(errMsg)
+      }
+      if (typeof rawItem.id === 'number' && typeof rawItem.result === 'string') map.set(rawItem.id, rawItem.result)
     }
     return { map, latencyMs: Math.round(performance.now() - start) }
+  } catch (err: unknown) {
+    if (controller.signal.aborted) {
+      status = 408
+      throw new Error(`HTTP 408 Request timeout after ${timeoutMs}ms (${url})`)
+    }
+    throw err
   } finally {
     clearTimeout(timer)
     recordRpcHttpRequest({ url, httpMethod: 'POST', rpcMethods: batch.map((b) => b.method), batchSize: batch.length, status, latencyMs: Math.round(performance.now() - start) })
@@ -125,7 +141,7 @@ export const fetchNativeBalance = async (params: {
   const entry = getChainRegistryEntry(slug, params.customChains)
   if (entry.family === 'bitcoin' || isBitcoinChain(slug)) {
     if (slug === 'litecoin' || slug === 'dogecoin' || slug === 'bitcoincash') {
-      const u = await fetchUtxoBalance(slug as UtxoChain, params.address)
+      const u = await fetchUtxoBalance(slug, params.address)
       return { rawWei: String(u.confirmedSats), formatted: u.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: u.confirmedSats > 0 ? 'Active' : 'Fresh' }
     }
     return fetchBitcoinEsploraBalance({ address: params.address, timeoutMs: params.timeoutMs })
@@ -139,9 +155,11 @@ export const fetchNativeBalance = async (params: {
     return { ...trx, activityState: BigInt(trx.rawWei || '0') > BigInt(0) ? 'Active' : 'Fresh' }
   }
   if (entry.family === 'ed25519') {
-    const res = await fetchEd25519Balance(slug as Ed25519Chain, params.address)
-    const ep = res.endpointUsed ?? entry.defaultRpcUrl, raw = res.rawUnits ?? '0'
-    return { rawWei: raw, formatted: res.balance, symbol: entry.symbol, rpcUrl: ep, endpointUsed: ep, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: BigInt(raw || '0') > BigInt(0) ? 'Active' : 'Fresh' }
+    if (slug === 'aptos' || slug === 'sui' || slug === 'ton' || slug === 'near' || slug === 'cardano' || slug === 'polkadot' || slug === 'stellar') {
+      const res = await fetchEd25519Balance(slug, params.address)
+      const ep = res.endpointUsed ?? entry.defaultRpcUrl, raw = res.rawUnits ?? '0'
+      return { rawWei: raw, formatted: res.balance, symbol: entry.symbol, rpcUrl: ep, endpointUsed: ep, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: BigInt(raw || '0') > BigInt(0) ? 'Active' : 'Fresh' }
+    }
   }
   if (entry.family === 'cosmos') {
     const res = await fetchCosmosBalance(params.address)
@@ -183,12 +201,12 @@ export const checkAddressContractTypeOnChain = async (params: {
 
 export const checkAllEvmChainsForAddress = async (params: { address: string; rpcMap?: ChainRpcMap; customChains?: ChainConfig[] }): Promise<AllChainsCheckRow[]> => {
   const evmChains = getEvmRegistryChains(params.customChains)
-  consumeHourlyChecks(evmChains.length)
   return Promise.all(
     evmChains.map((chain) =>
       enqueueBalanceRequest(async (): Promise<AllChainsCheckRow> => {
         try {
           const res = await fetchNativeBalance({ address: params.address, chain: chain.id, userRpcMap: params.rpcMap, customChains: params.customChains })
+          consumeHourlyChecks(1)
           return { chainId: chain.id, chainName: chain.name, symbol: chain.symbol, color: chain.color, formatted: res.formatted, rawWei: res.rawWei, status: res.rawWei === '0' ? 'zero' : 'ok', endpointUsed: res.endpointUsed ?? res.rpcUrl, blockNumber: res.blockNumber ?? 0, checkedAt: res.fetchedAt, error: null }
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : 'RPC failed'

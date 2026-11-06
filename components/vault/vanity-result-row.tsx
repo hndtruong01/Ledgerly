@@ -29,6 +29,7 @@ export interface VanityResultRowProps {
   onHideReveal: () => void
   onCheckRow: (item: VanityMatchEntry, targetChain?: string) => void
   onCheckAllChains: (item: VanityMatchEntry) => void
+  onRetrySave?: (item: VanityMatchEntry) => void
 }
 
 export const VanityResultTableRow = ({
@@ -46,6 +47,7 @@ export const VanityResultTableRow = ({
   onHideReveal,
   onCheckRow,
   onCheckAllChains,
+  onRetrySave,
 }: VanityResultRowProps): React.ReactElement => {
   const [copiedAddr, setCopiedAddr] = useState<boolean>(false)
   const [rowChain, setRowChain] = useState<string>(defaultChain)
@@ -131,26 +133,15 @@ export const VanityResultTableRow = ({
             >
               {copiedAddr ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             </button>
-            {item.syncStatus === 'Saved' && (
-              <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">
-                Saved in DB
+            {item.syncStatus === 'Saved' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 shrink-0">Saved</span>}
+            {item.syncStatus === 'Pending' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-950/80 text-sky-300 border border-sky-500/40 shrink-0">Saving…</span>}
+            {(item.syncStatus === 'Not saved, retry' || item.syncStatus === 'Local only') && (
+              <span className="inline-flex items-center gap-1 shrink-0">
+                <span title="Warning: Closing this tab loses this unsaved key" className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-rose-950/80 text-rose-300 border border-rose-500/40">Not saved, retry · Closing tab loses key</span>
+                {onRetrySave && <button type="button" onClick={() => onRetrySave(item)} className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-500/20 text-amber-200 border border-amber-500/50 hover:bg-amber-500/30 cursor-pointer">Retry</button>}
               </span>
             )}
-            {item.syncStatus === 'Pending' && (
-              <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-950/80 text-sky-300 border border-sky-500/40 shrink-0">
-                Saving…
-              </span>
-            )}
-            {item.syncStatus === 'Local only' && (
-              <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/40 shrink-0">
-                Local only
-              </span>
-            )}
-            {item.syncStatus === 'Not saved' && (
-              <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-slate-800/80 text-slate-400 border border-slate-700/60 shrink-0">
-                Not saved
-              </span>
-            )}
+            {item.syncStatus === 'Not saved' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-slate-800/80 text-slate-400 border border-slate-700/60 shrink-0">Not saved</span>}
           </div>
 
           {/* Line 2: Trait chip, score badge, and type badge */}

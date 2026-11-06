@@ -39,6 +39,7 @@ export const deriveNotableTraitPattern = (address: string): DerivedTraitPattern 
           prefix: '0'.repeat(t.matchedText.length),
           suffix: '',
           label: `${t.matchedText.length} leading zeros`,
+          labelAuto: true,
         },
       })
     } else if (t.kind === 'leet_word') {
@@ -52,6 +53,7 @@ export const deriveNotableTraitPattern = (address: string): DerivedTraitPattern 
           prefix: mode === 'suffix' ? '' : t.matchedText,
           suffix: mode === 'suffix' ? t.matchedText : '',
           label: t.label,
+          labelAuto: true,
         },
       })
     } else if (t.kind === 'palindrome') {
@@ -67,6 +69,7 @@ export const deriveNotableTraitPattern = (address: string): DerivedTraitPattern 
           length: len,
           freeChars: true,
           label: `Palindrome (${len} chars)`,
+          labelAuto: true,
         },
       })
     } else if (t.kind === 'mirror_ends') {
@@ -82,6 +85,7 @@ export const deriveNotableTraitPattern = (address: string): DerivedTraitPattern 
           length: half,
           freeChars: true,
           label: `Mirror (${half})`,
+          labelAuto: true,
         },
       })
     } else if (t.kind === 'same_ends') {
@@ -97,6 +101,7 @@ export const deriveNotableTraitPattern = (address: string): DerivedTraitPattern 
           length: half,
           freeChars: true,
           label: `Same ends (${half})`,
+          labelAuto: true,
         },
       })
     } else if (t.kind === 'repeat' && t.matchedText.length >= 3) {
@@ -111,6 +116,7 @@ export const deriveNotableTraitPattern = (address: string): DerivedTraitPattern 
           suffix: '',
           length: t.matchedText.length,
           label: `Repeat ${t.matchedText.length}× '${t.matchedText[0]}'`,
+          labelAuto: true,
         },
       })
     } else if (t.kind === 'sequence_asc' || t.kind === 'sequence_desc') {
@@ -124,6 +130,7 @@ export const deriveNotableTraitPattern = (address: string): DerivedTraitPattern 
           prefix: t.matchedText,
           suffix: '',
           label: t.label,
+          labelAuto: true,
         },
       })
     }
@@ -159,6 +166,7 @@ export const deriveCharCountPattern = (
     charCounts: cleanTargets,
     charCountComparator: comparator,
     label,
+    labelAuto: true,
   }
 }
 
@@ -172,7 +180,7 @@ export const buildVanityQuickUseUrl = (pattern: VanityPatternInput): string => {
     ...(pattern.length !== undefined ? { length: pattern.length } : {}),
     ...(pattern.freeChars ? { freeChars: true } : {}),
     ...(pattern.caseSensitive ? { caseSensitive: true } : {}),
-    ...(pattern.label ? { label: pattern.label } : {}),
+    ...(pattern.label ? { label: pattern.label, labelAuto: true } : {}),
     ...(pattern.palindromeLengthMode ? { palindromeLengthMode: pattern.palindromeLengthMode } : {}),
   }
   const query = serializeUrlStateForPage('vanity', { patterns: [normalizedPattern] })

@@ -10,14 +10,16 @@ import { classifyWalletBalance, hasPositiveBalance, persistedSnapshotToRowBalanc
 import { WalletChainChips } from '@/components/vault/wallet-chain-chips'
 import { WalletRowTags } from '@/components/vault/wallet-row-tags'
 import { WalletTableRowMenu } from '@/components/vault/wallet-table-row-menu'
-import { getChainRegistryEntry } from '@/lib/chains/registry'
 import { classify } from '@/lib/address-type'
+import { getChainRegistryEntry } from '@/lib/chains/registry'
+import { isWalletSecretInDatabase } from '@/lib/secret-status-client'
 import { useWalletStore } from '@/store/wallets'
 import type { ChainConfig } from '@/types/wallet'
 
 interface WalletTableRowProps {
   row: UnifiedWalletRow; balance?: RowBalanceState; chainBalancesMap?: Record<string, RowBalanceState>
   evmChains: ChainConfig[]; selected: boolean; isRevealed: boolean; revealedSecret: string | null
+  inDatabase?: boolean
   onToggleSelect: (rowKey: string) => void; onToggleReveal: (row: UnifiedWalletRow) => void; onHideReveal: () => void
   onDeriveNextAddress: (row: UnifiedWalletRow) => Promise<void>; onSaveLabel: (walletId: string, newLabel: string) => Promise<void>
   onSaveTags?: (walletId: string, tags: string[]) => Promise<void>; onToggleTrack: (row: UnifiedWalletRow) => void
@@ -26,7 +28,7 @@ interface WalletTableRowProps {
 }
 
 export const WalletTableRow = ({
-  row, balance, chainBalancesMap, evmChains, selected, isRevealed, revealedSecret,
+  row, balance, chainBalancesMap, evmChains, selected, isRevealed, revealedSecret, inDatabase,
   onToggleSelect, onToggleReveal, onHideReveal, onDeriveNextAddress, onSaveLabel, onSaveTags, onToggleTrack, onCheckRow, onCheckAllChains, onDeleteRow, onCopyAddressNotice, onOpenDetail,
 }: WalletTableRowProps): React.ReactElement => {
   const [copied, setCopied] = useState<boolean>(false), [copyNotice, setCopyNotice] = useState<boolean>(false)
@@ -182,20 +184,30 @@ export const WalletTableRow = ({
         </td>
 
         <td className="py-2.5 px-2 min-w-[130px] max-w-[175px] font-sans text-xs align-middle">
-          {row.secretState === 'stored' ? (
-            isRevealed || dbRevealOpen ? (
-              <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold select-none text-[11px] leading-tight"><span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" /><span>Revealed below</span></span>
+          <div className="flex flex-col gap-0.5 min-w-0 leading-tight">
+            {(inDatabase ?? isWalletSecretInDatabase({ walletId: row.walletId, trackedId: row.trackedId, address: row.address })) ? (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300 break-words">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                <span>In database</span>
+              </span>
             ) : (
-              <div className="flex flex-col gap-0.5 min-w-0 leading-tight">
-                <span className="text-[11px] font-semibold text-emerald-300 break-words" title="Secret on this device only — never synced to MongoDB">Stored on this device</span>
-                <span className="text-[10px] text-slate-400 break-words">Secret on this device only</span>
-              </div>
-            )
-          ) : row.secretState === 'missing' ? (
-            <span className="inline-block px-2 py-0.5 text-[11px] font-mono font-bold text-rose-300 bg-rose-950/70 border border-rose-500/60 rounded">Missing</span>
-          ) : (
-            <span className="text-slate-400 select-none text-[11px]">Watch-only</span>
-          )}
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400 break-words">
+                <span className="w-1.5 h-1.5 rounded-full bg-slate-600 shrink-0" />
+                <span>Not in database</span>
+              </span>
+            )}
+            {row.hasSecret && (
+              <span className="text-[10px] font-mono text-sky-300 break-words">
+                On this device
+              </span>
+            )}
+            {(isRevealed || dbRevealOpen) && (
+              <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold select-none text-[10px] leading-tight">
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                <span>Revealed below</span>
+              </span>
+            )}
+          </div>
         </td>
 
         <td className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap align-middle">

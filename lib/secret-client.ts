@@ -1,5 +1,6 @@
 // lib/secret-client.ts — Client-side API caller for /api/secrets with session auto-bootstrap, verification, and rate-limit handling
 import type { BitcoinAddressType } from '@/lib/btc'
+import { markSecretsPresentInCache } from '@/lib/secret-status-client'
 import type { ChainFamily } from '@/types/wallet'
 
 export interface RemoteSecretPayload {
@@ -92,6 +93,12 @@ export const postRemoteSecret = async (
 
     const data = parseBatchResult(await res.json().catch(() => null), 1)
     const first = data.results[0]
+    if (data.success && first?.verified) {
+      markSecretsPresentInCache([
+        payload.walletId,
+        ...(payload.expectedAddress ? [payload.expectedAddress] : []),
+      ])
+    }
     return {
       success: Boolean(data.success),
       verified: Boolean(first?.verified),
@@ -134,6 +141,10 @@ export const postBatchRemoteSecrets = async (
             : items.map((i) => ({ walletId: i.walletId, verified: false, error: `HTTP ${res.status}` })),
       }
     }
+    const verifiedIds = data.results.filter((r) => r.verified).map((r) => r.walletId)
+    if (verifiedIds.length > 0) {
+      markSecretsPresentInCache(verifiedIds)
+    }
     return data
   } catch (err: unknown) {
     return {
@@ -164,6 +175,7 @@ export const fetchRemoteSecret = async (walletId: string): Promise<RemoteSecretR
     if (!isRecord(raw) || typeof raw.walletId !== 'string' || typeof raw.secret !== 'string') return null
     const type = raw.type === 'key' || raw.type === 'wif' ? raw.type : 'seed'
     const createdAt = typeof raw.createdAt === 'string' ? raw.createdAt : ''
+    markSecretsPresentInCache([cleanId, raw.walletId])
     return { walletId: raw.walletId, type, secret: raw.secret, createdAt }
   } catch {
     return null
@@ -196,6 +208,10 @@ export const patchRemoteSecret = async (
       const errMsg = isRecord(errRaw) && typeof errRaw.error === 'string' ? errRaw.error : `HTTP ${res.status}`
       return { success: false, error: errMsg }
     }
+    markSecretsPresentInCache([
+      cleanId,
+      ...(payload.expectedAddress ? [payload.expectedAddress] : []),
+    ])
     return { success: true }
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : 'Network error updating secret' }

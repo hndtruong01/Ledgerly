@@ -7,7 +7,13 @@ import { normalizeChainSlug } from '@/lib/chains/registry'
 import { getAppSettingsCollection, getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
 import { getDefaultRpcUrls } from '@/lib/rpc'
-import { getCachedWalletBalance, getHourlyChecksRemaining, HOURLY_CHECK_CAP } from '@/lib/rpc-queue'
+import {
+  classifyRpcError,
+  getCachedWalletBalance,
+  getHourlyChecksRemaining,
+  HOURLY_CHECK_CAP,
+  resolveEffectiveHourlyCap,
+} from '@/lib/rpc-queue'
 import { mergeBalancesMaps } from '@/lib/wallet-family-migration'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { hasPositiveBalance, type ChainConfig, type ChainRpcMap, type Erc20TokenConfig, type ShortBalanceStatus } from '@/types/wallet'
@@ -28,6 +34,9 @@ export const startCheckBatchSchema = z.object({
   walletIds: z.array(z.string().trim().min(1).max(160)).max(10_000).optional(),
   filter: checkBatchFilterSchema.optional(),
   chainOverride: z.string().trim().max(60).optional(),
+  customRpcUrl: z.string().trim().max(500).optional(),
+  hourlyQuotaCap: z.number().int().min(1).max(100_000).optional(),
+  hourlyQuotaUnlimited: z.boolean().optional(),
   includeTokens: z.boolean().optional(),
   awaitCompletion: z.boolean().optional(),
 }).strict()
@@ -39,6 +48,8 @@ export interface CheckBatchItemResult {
   id: string; address: string; label: string; chain: string; status: ShortBalanceStatus
   eth: string | null; usdt: string | null; usdc: string | null
   activityState?: 'Fresh' | 'Active'; endpointUsed: string | null; updatedAt: string | null; error: string | null
+  errorCause?: 'rate_limited' | 'timeout' | 'bad_rpc'
+  errorStatusCode?: number | null
 }
 
 export interface CheckBatchJobSnapshot {
@@ -51,9 +62,12 @@ export interface CheckBatchJobSnapshot {
 
 interface InternalJobEntry { snapshot: CheckBatchJobSnapshot; cancelled: boolean; promise: Promise<CheckBatchJobSnapshot> | null }
 
-const globalForCheckJobs = globalThis as unknown as { __ledgerlyCheckBatchJobs?: Map<string, InternalJobEntry> }
-const jobStore: Map<string, InternalJobEntry> = globalForCheckJobs.__ledgerlyCheckBatchJobs ?? new Map<string, InternalJobEntry>()
-globalForCheckJobs.__ledgerlyCheckBatchJobs = jobStore
+declare global {
+  var __ledgerlyCheckBatchJobs: Map<string, InternalJobEntry> | undefined
+}
+
+const jobStore: Map<string, InternalJobEntry> = globalThis.__ledgerlyCheckBatchJobs ?? new Map<string, InternalJobEntry>()
+globalThis.__ledgerlyCheckBatchJobs = jobStore
 
 const extractDocBatchTag = (doc: WalletAddressDocument): string => {
   const m = doc.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
@@ -114,7 +128,6 @@ export const filterWalletDocuments = (docs: readonly WalletAddressDocument[], fi
 export const getCheckBatchJob = (jobId: string): CheckBatchJobSnapshot | null => {
   const entry = jobStore.get(jobId.trim())
   if (!entry) return null
-  entry.snapshot.hourlyQuotaRemaining = getHourlyChecksRemaining()
   return { ...entry.snapshot, results: [...entry.snapshot.results] }
 }
 
@@ -137,15 +150,20 @@ export const startCheckBatchJob = async (input: StartCheckBatchInput): Promise<C
     ? allDocs.filter((d) => idSet.has(d.id.toLowerCase()) || idSet.has(d.address.toLowerCase()) || idSet.has(`${d.chain.toLowerCase()}:${d.address.toLowerCase()}`))
     : filterWalletDocuments(allDocs, input.filter)
 
-  let customChains: ChainConfig[] = [], tokens: Erc20TokenConfig[] = [], rpcUrls: ChainRpcMap = getDefaultRpcUrls()
+  const defaultRpcUrls = getDefaultRpcUrls()
+  let customChains: ChainConfig[] = [], tokens: Erc20TokenConfig[] = [], rpcUrls: ChainRpcMap = { ...defaultRpcUrls }
   try {
     const settingsDoc = await (await getAppSettingsCollection()).findOne({ key: 'global' })
     if (settingsDoc) {
-      if (Array.isArray(settingsDoc.customChains)) customChains = settingsDoc.customChains as ChainConfig[]
-      if (Array.isArray(settingsDoc.tokens)) tokens = settingsDoc.tokens as Erc20TokenConfig[]
-      if (settingsDoc.rpcUrls && typeof settingsDoc.rpcUrls === 'object') rpcUrls = { ...rpcUrls, ...(settingsDoc.rpcUrls as ChainRpcMap) }
+      if (Array.isArray(settingsDoc.customChains)) customChains = [...settingsDoc.customChains]
+      if (Array.isArray(settingsDoc.tokens)) tokens = [...settingsDoc.tokens]
+      if (settingsDoc.rpcUrls && typeof settingsDoc.rpcUrls === 'object') rpcUrls = { ...rpcUrls, ...settingsDoc.rpcUrls }
     }
   } catch {}
+
+  const explicitCustomRpc = input.customRpcUrl?.trim() || undefined
+  const baseQuotaOpts = { customRpcUrl: explicitCustomRpc, capOverride: input.hourlyQuotaCap ?? null, unlimited: input.hourlyQuotaUnlimited }
+  const initialCap = resolveEffectiveHourlyCap(baseQuotaOpts)
 
   const jobId = `chk_${randomUUID().replace(/-/g, '').slice(0, 16)}`, nowIso = new Date().toISOString()
   const total = targetDocs.length, totalChunks = Math.max(1, Math.ceil(total / MANAGED_CHECK_BATCH_SIZE))
@@ -155,7 +173,7 @@ export const startCheckBatchJob = async (input: StartCheckBatchInput): Promise<C
       jobId, status: total === 0 ? 'completed' : 'running', createdAt: nowIso, updatedAt: nowIso, completedAt: total === 0 ? nowIso : null,
       total, completed: 0, chunkSize: MANAGED_CHECK_BATCH_SIZE, currentChunk: total === 0 ? 0 : 1, totalChunks: total === 0 ? 0 : totalChunks,
       progressText: `Checked 0/${total}`, funded: 0, zero: 0, errors: 0, cachedHits: 0,
-      hourlyQuotaRemaining: getHourlyChecksRemaining(), hourlyQuotaCap: HOURLY_CHECK_CAP, results: [],
+      hourlyQuotaRemaining: getHourlyChecksRemaining(baseQuotaOpts), hourlyQuotaCap: Number.isFinite(initialCap) ? initialCap : HOURLY_CHECK_CAP, results: [],
     },
   }
   jobStore.set(jobId, jobEntry)
@@ -169,33 +187,34 @@ export const startCheckBatchJob = async (input: StartCheckBatchInput): Promise<C
         for (const doc of targetDocs.slice(offset, offset + MANAGED_CHECK_BATCH_SIZE)) {
           if (jobEntry.cancelled) break
           const targetChain = normalizeChainSlug(input.chainOverride && input.chainOverride !== 'all' ? input.chainOverride : doc.chain, doc.chainFamily, doc.address)
+          const chainCustomRpc = explicitCustomRpc ?? (rpcUrls[targetChain] && rpcUrls[targetChain] !== defaultRpcUrls[targetChain] ? rpcUrls[targetChain] : undefined)
+          const quotaOpts = { customRpcUrl: chainCustomRpc, capOverride: input.hourlyQuotaCap ?? null, unlimited: input.hourlyQuotaUnlimited }
+          const effectiveCap = resolveEffectiveHourlyCap(quotaOpts)
           const wasCachedFresh = Boolean(getCachedWalletBalance(targetChain, doc.address)?.isFresh)
-          if (!wasCachedFresh && getHourlyChecksRemaining() <= 0) {
-            jobEntry.snapshot.status = 'quota_exhausted'; jobEntry.snapshot.errorMessage = `Hourly limit of ${HOURLY_CHECK_CAP} address checks reached`; break
+          if (!wasCachedFresh && Number.isFinite(effectiveCap) && getHourlyChecksRemaining(quotaOpts) <= 0) {
+            jobEntry.snapshot.status = 'quota_exhausted'; jobEntry.snapshot.errorMessage = `Hourly limit of ${effectiveCap} address checks reached`; break
           }
-          const res = await fetchAddressBalanceQueued({ address: doc.address, chain: targetChain, customChains, tokens, rpcUrls, bypassCache: false, includeTokens: Boolean(input.includeTokens), consumeQuota: true })
+          const res = await fetchAddressBalanceQueued({ address: doc.address, chain: targetChain, customChains, tokens, rpcUrls: explicitCustomRpc ? { ...rpcUrls, [targetChain]: explicitCustomRpc } : rpcUrls, customRpcUrl: chainCustomRpc, bypassCache: false, includeTokens: Boolean(input.includeTokens), consumeQuota: true })
           if (wasCachedFresh) jobEntry.snapshot.cachedHits += 1
           jobEntry.snapshot.completed += 1
           const isErr = res.status === 'Rate limited' || res.status === 'Offline', isFun = !isErr && hasPositiveBalance(res)
           if (isErr) jobEntry.snapshot.errors += 1; else if (isFun) jobEntry.snapshot.funded += 1; else jobEntry.snapshot.zero += 1
-          jobEntry.snapshot.results.push({ id: doc.id, address: doc.address, label: doc.label, chain: targetChain, status: res.status, eth: res.eth, usdt: res.usdt, usdc: res.usdc, ...(res.activityState ? { activityState: res.activityState } : {}), endpointUsed: res.endpointUsed, updatedAt: res.updatedAt, error: res.errorTooltip })
+          const classified = isErr ? classifyRpcError(res.errorTooltip || res.status) : null
+          jobEntry.snapshot.results.push({ id: doc.id, address: doc.address, label: doc.label, chain: targetChain, status: res.status, eth: res.eth, usdt: res.usdt, usdc: res.usdc, ...(res.activityState ? { activityState: res.activityState } : {}), endpointUsed: res.endpointUsed, updatedAt: res.updatedAt, error: res.errorTooltip, ...(classified ? { errorCause: classified.cause, errorStatusCode: classified.statusCode } : {}) })
           if (res.snapshot) {
             try {
               const mergedBalances = mergeBalancesMaps(doc.balances, undefined, doc.balance, doc.chain, res.snapshot, targetChain)
               await writeWalletAddressRecord(col, { actionType: 'metadata-update', execute: (c) => c.updateOne({ id: doc.id }, { $set: { balance: res.snapshot, balances: mergedBalances, updatedAt: new Date().toISOString() } }) })
             } catch {}
           }
-          jobEntry.snapshot.hourlyQuotaRemaining = getHourlyChecksRemaining()
+          jobEntry.snapshot.hourlyQuotaRemaining = getHourlyChecksRemaining(quotaOpts)
           jobEntry.snapshot.updatedAt = new Date().toISOString()
           jobEntry.snapshot.progressText = `Checked ${jobEntry.snapshot.completed}/${total}`
-          if (res.status === 'Rate limited' && getHourlyChecksRemaining() <= 0) {
-            jobEntry.snapshot.status = 'quota_exhausted'; jobEntry.snapshot.errorMessage = `Hourly limit of ${HOURLY_CHECK_CAP} address checks reached`; break
-          }
         }
         if (jobEntry.snapshot.status === 'quota_exhausted' || jobEntry.cancelled) break
       }
       const endIso = new Date().toISOString()
-      jobEntry.snapshot.updatedAt = endIso; jobEntry.snapshot.completedAt = endIso; jobEntry.snapshot.hourlyQuotaRemaining = getHourlyChecksRemaining()
+      jobEntry.snapshot.updatedAt = endIso; jobEntry.snapshot.completedAt = endIso; jobEntry.snapshot.hourlyQuotaRemaining = getHourlyChecksRemaining(baseQuotaOpts)
       if (jobEntry.cancelled) { jobEntry.snapshot.status = 'cancelled'; jobEntry.snapshot.progressText = `Checked ${jobEntry.snapshot.completed}/${total} (Cancelled)` }
       else if (jobEntry.snapshot.status === 'running') { jobEntry.snapshot.status = 'completed'; jobEntry.snapshot.progressText = `Checked ${jobEntry.snapshot.completed}/${total}` }
     } catch (err: unknown) {

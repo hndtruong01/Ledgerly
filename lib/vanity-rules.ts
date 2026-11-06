@@ -59,6 +59,7 @@ export interface VanityPatternInput {
   freeChars?: boolean
   caseSensitive?: boolean
   label?: string
+  labelAuto?: boolean
   targetMatches?: number
   charCounts?: VanityCharCountTarget[]
   charCountComparator?: VanityCharCountComparator

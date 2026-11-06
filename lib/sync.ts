@@ -4,6 +4,7 @@ import { isValidBitcoinAddress } from '@/lib/btc'
 import { isValidSolanaAddress } from '@/lib/chains/solana'
 import { isValidTronAddress } from '@/lib/chains/tron'
 import { isPublicEvmAddress } from '@/lib/rpc'
+import { refreshSecretsStatusCache } from '@/lib/secret-status-client'
 import type {
   ChainConfig,
   ChainRpcMap,
@@ -114,9 +115,12 @@ export const buildSafeSettingsPutBody = (input: {
 }
 
 export const fetchRemoteAddresses = async (): Promise<RemoteAddressDto[]> => {
-  const response: Response = await fetch('/api/addresses', {
-    method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' },
-  })
+  const [response] = await Promise.all([
+    fetch('/api/addresses', {
+      method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' },
+    }),
+    refreshSecretsStatusCache({ force: true }),
+  ])
   if (!response.ok) {
     const errBody: unknown = await response.json().catch(() => null)
     throw new Error(extractErrorText(errBody, response.status))

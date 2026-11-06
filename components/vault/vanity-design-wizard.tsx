@@ -54,20 +54,20 @@ export const VanityDesignWizard = ({
   ): VanityPatternInput | null => {
     const z = overrides?.zeros ?? zeroCount, w = overrides?.word ?? wordText, wm = overrides?.wMode ?? wordMode, nm = overrides?.nMode ?? numSubMode
     const dg = overrides?.digit ?? favDigit, dc = overrides?.dCount ?? digitTargetCount, fs = overrides?.fSpec ?? fixedSpec, sm = overrides?.sMode ?? symSubMode, ml = overrides?.mLen ?? mirrorLen, pl = overrides?.pLen ?? palLen
-    if (nextGoal === 'leading-zeros') return { id: `design-zeros-${z}`, mode: 'repeat-start', prefix: '0', suffix: '', length: z, label: `${z} Leading Zeros` }
+    if (nextGoal === 'leading-zeros') return { id: `design-zeros-${z}`, mode: 'repeat-start', prefix: '0', suffix: '', length: z, label: `${z} Leading Zeros`, labelAuto: true }
     if (nextGoal === 'word') {
       const analyzed = analyzeWordToHex(w, false), hex = analyzed.candidates[0]?.hex ?? (FEATURED_WORDS.includes(w.toLowerCase()) ? w.toLowerCase() : 'cafe')
-      return { id: `design-word-${hex}-${wm}`, mode: wm, prefix: wm === 'suffix' ? '' : hex, suffix: wm === 'suffix' ? hex : '', label: `Word ${hex.toUpperCase()}` }
+      return { id: `design-word-${hex}-${wm}`, mode: wm, prefix: wm === 'suffix' ? '' : hex, suffix: wm === 'suffix' ? hex : '', label: `Word ${hex.toUpperCase()}`, labelAuto: true }
     }
     if (nextGoal === 'number-pattern') {
       return nm === 'char-count'
-        ? { id: `design-num-${dg}-${dc}`, mode: 'char-count', prefix: `${dg}:${dc}`, suffix: '', charCounts: [{ char: dg, count: dc }], charCountComparator: 'at-least', label: `≥${dc}× '${dg}'` }
-        : { id: `design-fixed-${fs}`, mode: 'fixed-positions', prefix: fs, suffix: '', label: `Fixed ${fs}` }
+        ? { id: `design-num-${dg}-${dc}`, mode: 'char-count', prefix: `${dg}:${dc}`, suffix: '', charCounts: [{ char: dg, count: dc }], charCountComparator: 'at-least', label: `≥${dc}× '${dg}'`, labelAuto: true }
+        : { id: `design-fixed-${fs}`, mode: 'fixed-positions', prefix: fs, suffix: '', label: `Fixed ${fs}`, labelAuto: true }
     }
     if (nextGoal === 'symmetric') {
       return sm === 'mirror'
-        ? { id: `design-mirror-${ml}`, mode: 'mirror', prefix: '', suffix: '', length: ml, label: `Mirror ${ml}+${ml}` }
-        : { id: `design-pal-${pl}`, mode: 'palindrome-anywhere', prefix: String(pl), suffix: '', length: pl, palindromeLengthMode: 'min', label: `Palindrome ${pl}+` }
+        ? { id: `design-mirror-${ml}`, mode: 'mirror', prefix: '', suffix: '', length: ml, label: `Mirror ${ml}+${ml}`, labelAuto: true }
+        : { id: `design-pal-${pl}`, mode: 'palindrome-anywhere', prefix: String(pl), suffix: '', length: pl, palindromeLengthMode: 'min', label: `Palindrome ${pl}+`, labelAuto: true }
     }
     return null
   }

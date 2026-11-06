@@ -5,6 +5,7 @@ import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry
 import { isValidSolanaAddress } from '@/lib/chains/solana'
 import { isValidTronAddress } from '@/lib/chains/tron'
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
+import { isWalletSecretInDatabase } from '@/lib/secret-status-client'
 import { patchRemoteAddress } from '@/lib/sync'
 import { HARDCODED_CHAIN_TOKENS } from '@/lib/token-metadata'
 import { getFamilyAddressKey, mergeChainsList, mergeChainTypesMaps, mergeListIds, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
@@ -226,7 +227,8 @@ export const mergeRemoteDocsIntoState = (params: {
     const canonicalCreatedAt = doc.createdAt || existingW?.createdAt || existingT?.createdAt || new Date().toISOString()
     const canonicalUpdatedAt = doc.updatedAt ?? existingW?.updatedAt ?? existingT?.updatedAt ?? canonicalCreatedAt
 
-    const isWalletDoc = doc.type === 'key' || doc.type === 'seed'
+    const hasRemoteSecret = isWalletSecretInDatabase({ walletId: doc.id, address: doc.address })
+    const isWalletDoc = doc.type === 'key' || doc.type === 'seed' || hasRemoteSecret
     if (existingW || encryptedSecrets[doc.id] || isWalletDoc) {
       const targetId = existingW?.id ?? doc.id
       const idx = nextWallets.findIndex((w) => w.id === targetId)

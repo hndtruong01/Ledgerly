@@ -19,13 +19,27 @@ export interface RpcNetworkLogEntry {
 
 const endpointCooldownMap = new Map<string, CooldownEntry>()
 const sessionChainIdCache = new Map<string, number>()
-const inFlightAddressChecks = new Map<string, Promise<unknown>>()
-const recentCompletedChecks = new Map<string, { finishedAt: number; result: unknown }>()
+const inFlightAddressChecks = new Set<string>()
 const quotaConsumedAtByAddress = new Map<string, number>()
 let rpcNetworkLogs: RpcNetworkLogEntry[] = []
 let rpcNetworkSeq = 0
 let hourlyCheckTimestamps: number[] = []
 let lastWatchlistRefreshMs = 0
+let configuredHourlyCap: HourlyQuotaConfig = null
+
+export type HourlyQuotaConfig = number | 'unlimited' | null
+export type RpcErrorCause = 'rate_limited' | 'timeout' | 'bad_rpc'
+
+export interface RpcErrorDetails {
+  cause: RpcErrorCause
+  statusCode: number | null
+  message: string
+}
+
+export interface QuotaCheckOptions {
+  customRpcUrl?: string
+  customCap?: HourlyQuotaConfig
+}
 
 const normUrlKey = (url: string): string => url.trim().replace(/\/+$/, '').toLowerCase()
 const normAddressKey = (chain: string, address: string): string => `${chain.trim().toLowerCase()}:${address.trim().toLowerCase()}`
@@ -43,26 +57,68 @@ export const recordRpcHttpRequest = (entry: Omit<RpcNetworkLogEntry, 'seq' | 'ti
 export const getRpcNetworkLogs = (): RpcNetworkLogEntry[] => [...rpcNetworkLogs]
 export const clearRpcNetworkLogs = (): void => { rpcNetworkLogs = []; rpcNetworkSeq = 0 }
 
-export const getHourlyChecksRemaining = (): number => {
+export const setConfiguredHourlyCheckCap = (cap: HourlyQuotaConfig): void => { configuredHourlyCap = cap }
+export const getConfiguredHourlyCheckCap = (): HourlyQuotaConfig => configuredHourlyCap
+
+export const resolveEffectiveHourlyCap = (options?: QuotaCheckOptions): number | 'unlimited' => {
+  const capOverride = options?.customCap !== undefined ? options.customCap : configuredHourlyCap
+  if (capOverride === 'unlimited') return 'unlimited'
+  if (typeof capOverride === 'number' && Number.isFinite(capOverride)) {
+    return capOverride <= 0 ? 'unlimited' : Math.round(capOverride)
+  }
+  if (options?.customRpcUrl && options.customRpcUrl.trim().length > 0) return 'unlimited'
+  return HOURLY_CHECK_CAP
+}
+
+export const getHourlyChecksRemaining = (options?: QuotaCheckOptions): number => {
   const cutoff = Date.now() - HOURLY_WINDOW_MS
   hourlyCheckTimestamps = hourlyCheckTimestamps.filter((ts) => ts > cutoff)
-  return Math.max(0, HOURLY_CHECK_CAP - hourlyCheckTimestamps.length)
+  const effectiveCap = resolveEffectiveHourlyCap(options)
+  if (effectiveCap === 'unlimited') return Number.POSITIVE_INFINITY
+  return Math.max(0, effectiveCap - hourlyCheckTimestamps.length)
 }
 
-export const consumeHourlyChecks = (requestedCount: number): number => {
-  const remaining = getHourlyChecksRemaining(), allowed = Math.max(0, Math.min(requestedCount, remaining)), now = Date.now()
-  for (let i = 0; i < allowed; i += 1) hourlyCheckTimestamps.push(now)
-  return allowed
-}
-
-export const consumeAddressCheckQuota = (chain: string, address: string): boolean => {
+export const hasAddressCheckQuota = (chain: string, address: string, options?: QuotaCheckOptions): boolean => {
   const addrKey = normAddressKey(chain, address)
   if (inFlightAddressChecks.has(`${addrKey}:native`) || inFlightAddressChecks.has(`${addrKey}:tokens`)) return true
   const lastQuotaMs = quotaConsumedAtByAddress.get(addrKey) ?? 0
   if (Date.now() - lastQuotaMs < STRICT_MODE_DEDUPE_WINDOW_MS) return true
-  if (consumeHourlyChecks(1) <= 0) return false
+  return getHourlyChecksRemaining(options) > 0
+}
+
+export const consumeHourlyChecks = (requestedCount: number, options?: QuotaCheckOptions): number => {
+  const remaining = getHourlyChecksRemaining(options)
+  if (!Number.isFinite(remaining)) return requestedCount
+  const allowed = Math.max(0, Math.min(requestedCount, remaining)), now = Date.now()
+  for (let i = 0; i < allowed; i += 1) hourlyCheckTimestamps.push(now)
+  return allowed
+}
+
+export const consumeAddressCheckQuota = (chain: string, address: string, options?: QuotaCheckOptions): boolean => {
+  const addrKey = normAddressKey(chain, address)
+  const lastQuotaMs = quotaConsumedAtByAddress.get(addrKey) ?? 0
+  if (Date.now() - lastQuotaMs < STRICT_MODE_DEDUPE_WINDOW_MS) return true
+  if (consumeHourlyChecks(1, options) <= 0) return false
   quotaConsumedAtByAddress.set(addrKey, Date.now())
   return true
+}
+
+export const refundAddressCheckQuota = (chain: string, address: string): void => {
+  quotaConsumedAtByAddress.delete(normAddressKey(chain, address))
+  if (hourlyCheckTimestamps.length > 0) hourlyCheckTimestamps.pop()
+}
+
+export const classifyRpcError = (rawMessage: string): RpcErrorDetails => {
+  const msg = rawMessage.trim() || 'RPC request failed'
+  const statusMatch = msg.match(/\bHTTP\s+(\d{3})\b/i) ?? msg.match(/\b(429|408|500|502|503|504|400|401|403|404)\b/)
+  const statusCode = statusMatch ? Number(statusMatch[1]) : (/abort|timed?\s*out/i.test(msg) ? 408 : null)
+  if (statusCode === 429 || /429|rate limit|too many requests|cooldown/i.test(msg)) {
+    return { cause: 'rate_limited', statusCode: statusCode ?? 429, message: msg }
+  }
+  if (statusCode === 408 || statusCode === 504 || /timeout|timed?\s*out|abort/i.test(msg)) {
+    return { cause: 'timeout', statusCode: statusCode ?? 408, message: msg }
+  }
+  return { cause: 'bad_rpc', statusCode, message: msg }
 }
 
 export const isAddressCheckInFlight = (chain: string, address: string): boolean => {
@@ -72,13 +128,8 @@ export const isAddressCheckInFlight = (chain: string, address: string): boolean 
 
 export const dedupeAddressCheck = <T>(chain: string, address: string, includeTokens: boolean, run: () => Promise<T>): Promise<T> => {
   const key = `${normAddressKey(chain, address)}:${includeTokens ? 'tokens' : 'native'}`
-  const existing = inFlightAddressChecks.get(key)
-  if (existing) return existing as Promise<T>
-  const recent = recentCompletedChecks.get(key)
-  if (recent && Date.now() - recent.finishedAt < STRICT_MODE_DEDUPE_WINDOW_MS) return Promise.resolve(recent.result as T)
-  const promise = run().then((res) => { recentCompletedChecks.set(key, { finishedAt: Date.now(), result: res }); return res }).finally(() => { inFlightAddressChecks.delete(key) })
-  inFlightAddressChecks.set(key, promise)
-  return promise
+  inFlightAddressChecks.add(key)
+  return run().finally(() => { inFlightAddressChecks.delete(key) })
 }
 
 export const getWatchlistCooldownRemainingSec = (): number => {
@@ -152,8 +203,7 @@ export const getAllCachedBalancesSnapshot = (): Array<{ key: string; entry: Cach
   return Array.from(balanceCache.entries()).map(([key, entry]) => ({ key, entry, isFresh: now - entry.fetchedAtMs < BALANCE_CACHE_TTL_MS }))
 }
 
-interface QueuedTask<T> { run: () => Promise<T>; resolve: (value: T) => void; reject: (reason?: unknown) => void }
-const pendingQueue: Array<QueuedTask<unknown>> = []
+const pendingQueue: Array<() => Promise<void>> = []
 let activeCount = 0
 let lastStartTimestamp = 0
 let drainTimer: ReturnType<typeof setTimeout> | null = null
@@ -165,12 +215,12 @@ const drainQueue = (): void => {
   if (elapsed < REQUEST_SPACING_MS) { drainTimer = setTimeout(drainQueue, REQUEST_SPACING_MS - elapsed); return }
   const nextTask = pendingQueue.shift(); if (!nextTask) return
   activeCount += 1; lastStartTimestamp = Date.now()
-  void nextTask.run().then((res) => nextTask.resolve(res)).catch((err) => nextTask.reject(err)).finally(() => { activeCount -= 1; drainQueue() })
+  void nextTask().finally(() => { activeCount -= 1; drainQueue() })
   if (activeCount < MAX_CONCURRENT_REQUESTS && pendingQueue.length > 0) drainTimer = setTimeout(drainQueue, REQUEST_SPACING_MS)
 }
 
 export const enqueueBalanceRequest = <T>(run: () => Promise<T>): Promise<T> =>
   new Promise<T>((resolve, reject) => {
-    pendingQueue.push({ run: run as () => Promise<unknown>, resolve: resolve as (val: unknown) => void, reject })
+    pendingQueue.push(() => run().then(resolve, reject))
     drainQueue()
   })

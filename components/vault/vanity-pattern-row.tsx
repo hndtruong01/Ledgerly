@@ -67,10 +67,7 @@ export const VanityPatternRow = ({
       prevHitsRef.current = pStat.hits
       const startTimer = window.setTimeout(() => setHitsFlashing(true), 0)
       const endTimer = window.setTimeout(() => setHitsFlashing(false), 320)
-      return () => {
-        window.clearTimeout(startTimer)
-        window.clearTimeout(endTimer)
-      }
+      return () => { window.clearTimeout(startTimer); window.clearTimeout(endTimer) }
     }
     prevHitsRef.current = pStat.hits
     return undefined
@@ -85,32 +82,34 @@ export const VanityPatternRow = ({
   const rowInvalidErr = pCheck.error ?? sCheck.error
 
   const normalizeHex = (v: string): string => v.trim().replace(/^0x/i, '').slice(0, MAX_VANITY_HEX_LENGTH)
+  const isAutoLabel = pattern.labelAuto === true || (pattern.labelAuto === undefined && Boolean(pattern.label) && (pattern.id.startsWith('design-') || pattern.id.startsWith('quick-')))
+  const clearAuto = (next: VanityPatternInput): VanityPatternInput => (isAutoLabel ? { ...next, label: '', labelAuto: false } : next)
 
   const handleModeChange = (rawVal: string): void => {
     if (!isVanityPatternMode(rawVal)) return
     const nextMode = rawVal
     if (nextMode === 'fixed-positions') {
-      onChangePattern(index, { ...pattern, mode: 'fixed-positions', fixedPositions: pattern.fixedPositions ?? { 0: 'a', 39: 'f' }, prefix: '0:a,39:f' })
+      onChangePattern(index, clearAuto({ ...pattern, mode: 'fixed-positions', fixedPositions: pattern.fixedPositions ?? { 0: 'a', 39: 'f' }, prefix: '0:a,39:f' }))
       return
     }
     if (nextMode === 'multi-substring-and') {
-      onChangePattern(index, { ...pattern, mode: 'multi-substring-and', substrings: pattern.substrings ?? ['cafe', 'babe'], prefix: 'cafe+babe' })
+      onChangePattern(index, clearAuto({ ...pattern, mode: 'multi-substring-and', substrings: pattern.substrings ?? ['cafe', 'babe'], prefix: 'cafe+babe' }))
       return
     }
     if (nextMode === 'palindrome-anywhere') {
-      onChangePattern(index, { ...pattern, mode: 'palindrome-anywhere', length: 7, prefix: '7', palindromeLengthMode: 'min' })
+      onChangePattern(index, clearAuto({ ...pattern, mode: 'palindrome-anywhere', length: 7, prefix: '7', palindromeLengthMode: 'min' }))
       return
     }
     if (nextMode === 'char-count') {
-      onChangePattern(index, { ...pattern, mode: 'char-count', prefix: 'a:5', charCounts: [{ char: 'a', count: 5 }], charCountComparator: 'at-least' })
+      onChangePattern(index, clearAuto({ ...pattern, mode: 'char-count', prefix: 'a:5', charCounts: [{ char: 'a', count: 5 }], charCountComparator: 'at-least' }))
       return
     }
     if (nextMode === 'repeat-start' || nextMode === 'repeat-anywhere') {
       const charVal = (pattern.prefix || '0').replace(/^0x/i, '').slice(0, 1) || '0'
-      onChangePattern(index, { ...pattern, mode: nextMode, prefix: pattern.freeChars ? '' : charVal, length: pattern.length ?? 4 })
+      onChangePattern(index, clearAuto({ ...pattern, mode: nextMode, prefix: pattern.freeChars ? '' : charVal, length: pattern.length ?? 4 }))
       return
     }
-    onChangePattern(index, { ...pattern, mode: nextMode, prefix: isSpecialMode ? 'dead' : pattern.prefix })
+    onChangePattern(index, clearAuto({ ...pattern, mode: nextMode, prefix: isSpecialMode ? 'dead' : pattern.prefix }))
   }
 
   const targetCount = pattern.targetMatches ?? 0
@@ -138,7 +137,7 @@ export const VanityPatternRow = ({
               caseSensitive={Boolean(pattern.caseSensitive)}
               effectiveSpeed={effectiveSpeed}
               disabled={disabled}
-              onChange={(nextPos) => onChangePattern(index, { ...pattern, fixedPositions: nextPos })}
+              onChange={(nextPos) => onChangePattern(index, clearAuto({ ...pattern, fixedPositions: nextPos }))}
             />
           )}
           {mode === 'multi-substring-and' && (
@@ -146,18 +145,18 @@ export const VanityPatternRow = ({
               pattern={pattern}
               effectiveSpeed={effectiveSpeed}
               disabled={disabled}
-              onChange={(next) => onChangePattern(index, next)}
+              onChange={(next) => onChangePattern(index, clearAuto(next))}
             />
           )}
-          {mode === 'char-count' && <VanityCharCountRow pattern={pattern} effectiveSpeed={effectiveSpeed} disabled={disabled} onChange={(next) => onChangePattern(index, next)} />}
+          {mode === 'char-count' && <VanityCharCountRow pattern={pattern} effectiveSpeed={effectiveSpeed} disabled={disabled} onChange={(next) => onChangePattern(index, clearAuto(next))} />}
           {mode === 'palindrome-anywhere' && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
               <span>Odd length L:</span>
-              <NumberStepperInput ariaLabel="Palindrome odd length" min={3} max={39} step={2} disabled={disabled} value={pattern.length ?? 7} onChange={(val) => onChangePattern(index, { ...pattern, length: val, prefix: String(val) })} compact className="w-24" />
+              <NumberStepperInput ariaLabel="Palindrome odd length" min={3} max={39} step={2} disabled={disabled} value={pattern.length ?? 7} onChange={(val) => onChangePattern(index, clearAuto({ ...pattern, length: val, prefix: String(val) }))} compact className="w-24" />
               <select
                 disabled={disabled}
                 value={pattern.palindromeLengthMode ?? 'min'}
-                onChange={(e) => onChangePattern(index, { ...pattern, palindromeLengthMode: e.target.value === 'exact' ? 'exact' : 'min' })}
+                onChange={(e) => onChangePattern(index, clearAuto({ ...pattern, palindromeLengthMode: e.target.value === 'exact' ? 'exact' : 'min' }))}
                 className="px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
               >
                 <option value="min">At least ≥ L</option><option value="exact">Exact length L</option>
@@ -165,16 +164,16 @@ export const VanityPatternRow = ({
             </div>
           )}
           {(mode === 'prefix' || mode === 'both' || mode === 'contains') && (
-            <input type="text" disabled={disabled} value={pattern.prefix} onChange={(e) => onChangePattern(index, { ...pattern, prefix: normalizeHex(e.target.value) })} onKeyDown={(e) => { if (e.key === 'Enter') onStartCurrent() }} aria-invalid={!pCheck.valid} placeholder={mode === 'contains' ? 'Substring (0-9, a-f)' : 'Prefix (0-9, a-f)'} className={`flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${!pCheck.valid ? 'border-rose-500' : 'border-slate-800'}`} />
+            <input type="text" disabled={disabled} value={pattern.prefix} onChange={(e) => onChangePattern(index, clearAuto({ ...pattern, prefix: normalizeHex(e.target.value) }))} onKeyDown={(e) => { if (e.key === 'Enter') onStartCurrent() }} aria-invalid={!pCheck.valid} placeholder={mode === 'contains' ? 'Substring (0-9, a-f)' : 'Prefix (0-9, a-f)'} className={`flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${!pCheck.valid ? 'border-rose-500' : 'border-slate-800'}`} />
           )}
           {(mode === 'suffix' || mode === 'both') && (
-            <input type="text" disabled={disabled} value={pattern.suffix} onChange={(e) => onChangePattern(index, { ...pattern, suffix: normalizeHex(e.target.value) })} onKeyDown={(e) => { if (e.key === 'Enter') onStartCurrent() }} aria-invalid={!sCheck.valid} placeholder="Suffix (0-9, a-f)" className={`flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${!sCheck.valid ? 'border-rose-500' : 'border-slate-800'}`} />
+            <input type="text" disabled={disabled} value={pattern.suffix} onChange={(e) => onChangePattern(index, clearAuto({ ...pattern, suffix: normalizeHex(e.target.value) }))} onKeyDown={(e) => { if (e.key === 'Enter') onStartCurrent() }} aria-invalid={!sCheck.valid} placeholder="Suffix (0-9, a-f)" className={`flex-1 min-w-[90px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${!sCheck.valid ? 'border-rose-500' : 'border-slate-800'}`} />
           )}
           {isRepeat && (
             <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-300">
               <label className="inline-flex items-center gap-1.5">
                 <span>Run N:</span>
-                <NumberStepperInput ariaLabel="Repeat run length" min={3} max={8} step={1} disabled={disabled} value={pattern.length ?? 4} onChange={(val) => onChangePattern(index, { ...pattern, length: val })} compact className="w-24" />
+                <NumberStepperInput ariaLabel="Repeat run length" min={3} max={8} step={1} disabled={disabled} value={pattern.length ?? 4} onChange={(val) => onChangePattern(index, clearAuto({ ...pattern, length: val }))} compact className="w-24" />
               </label>
               <label className="inline-flex items-center gap-1.5">
                 <span>Character:</span>
@@ -186,7 +185,7 @@ export const VanityPatternRow = ({
                   value={repeatCharValue}
                   onChange={(e) => {
                     const nextCh = normalizeHex(e.target.value).slice(0, 1)
-                    onChangePattern(index, { ...pattern, prefix: nextCh, freeChars: nextCh.length === 0 })
+                    onChangePattern(index, clearAuto({ ...pattern, prefix: nextCh, freeChars: nextCh.length === 0 }))
                   }}
                   placeholder="Any"
                   className={`w-12 px-2 py-1 text-xs font-mono text-center bg-slate-900 border rounded text-slate-100 ${!pCheck.valid ? 'border-rose-500' : 'border-slate-800'}`}
@@ -195,18 +194,18 @@ export const VanityPatternRow = ({
             </div>
           )}
           {isMirrorOrSame && !pattern.freeChars && (
-            <input type="text" disabled={disabled} value={pattern.prefix} onChange={(e) => onChangePattern(index, { ...pattern, prefix: normalizeHex(e.target.value).slice(0, 8) })} aria-invalid={!pCheck.valid} placeholder="Fixed prefix (0-9, a-f)" className={`flex-1 min-w-[96px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${!pCheck.valid ? 'border-rose-500' : 'border-slate-800'}`} />
+            <input type="text" disabled={disabled} value={pattern.prefix} onChange={(e) => onChangePattern(index, clearAuto({ ...pattern, prefix: normalizeHex(e.target.value).slice(0, 8) }))} aria-invalid={!pCheck.valid} placeholder="Fixed prefix (0-9, a-f)" className={`flex-1 min-w-[96px] px-2.5 py-1.5 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${!pCheck.valid ? 'border-rose-500' : 'border-slate-800'}`} />
           )}
 
           <div className="relative flex-1 min-w-[130px]">
             <Tag className="w-3 h-3 text-slate-500 absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input type="text" maxLength={MAX_VANITY_PATTERN_LABEL_LENGTH} disabled={disabled} value={pattern.label ?? ''} onChange={(e) => onChangePattern(index, { ...pattern, label: e.target.value.slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) })} placeholder="Label (optional)" className="w-full pl-6 pr-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-500" />
+            <input type="text" maxLength={MAX_VANITY_PATTERN_LABEL_LENGTH} disabled={disabled} value={pattern.label ?? ''} onChange={(e) => onChangePattern(index, { ...pattern, label: e.target.value.slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH), labelAuto: false })} placeholder="Label (optional)" className="w-full pl-6 pr-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-500" />
           </div>
         </div>
 
         <div className="md:col-span-4 flex flex-wrap items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1 text-[11px] text-slate-300">
-            <span>Target:</span>
+          <div className="flex items-center gap-1 text-[11px] text-slate-300" title="Goals override the global match count, the run stops when every goal is met, patterns without a goal don't count.">
+            <span>Pattern goal</span>
             <input
               type="number"
               min={0}
@@ -217,9 +216,9 @@ export const VanityPatternRow = ({
                 const val = e.target.value === '' ? undefined : Math.max(0, Number.parseInt(e.target.value, 10))
                 onChangePattern(index, { ...pattern, targetMatches: val })
               }}
-              placeholder="All"
-              className="w-14 px-1.5 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 text-center"
-              title="Target matches for this specific pattern (stops run when all pattern targets met)"
+              placeholder="No goal"
+              className="w-16 px-1.5 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 text-center"
+              title="Goals override the global match count, the run stops when every goal is met, patterns without a goal don't count."
             />
           </div>
 

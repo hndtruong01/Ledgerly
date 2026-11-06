@@ -3,6 +3,7 @@ import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry
 import {
   BITCOIN_ESPLORA_ENDPOINTS,
   checkEndpointsCooldown,
+  classifyRpcError,
   consumeAddressCheckQuota,
   dedupeAddressCheck,
   enqueueBalanceRequest,
@@ -11,8 +12,11 @@ import {
   fetchNativeBalance,
   getCachedWalletBalance,
   getChainRpcUrls,
+  hasAddressCheckQuota,
+  type HourlyQuotaConfig,
   isBitcoinChain,
   isRateLimitError,
+  resolveEffectiveHourlyCap,
   setCachedWalletBalance,
 } from '@/lib/rpc'
 import type {
@@ -59,6 +63,8 @@ export const fetchAddressBalanceQueued = (params: {
   customChains: ChainConfig[]
   tokens: Erc20TokenConfig[]
   rpcUrls: ChainRpcMap
+  customRpcUrl?: string
+  customQuotaCap?: HourlyQuotaConfig
   prevBalance?: RowBalanceState
   bypassCache?: boolean
   includeTokens?: boolean
@@ -70,6 +76,9 @@ export const fetchAddressBalanceQueued = (params: {
   const isBtc = entry.family === 'bitcoin' || isBitcoinChain(chain)
   const isEvm = entry.family === 'evm'
   const effectiveIncludeTokens = isEvm && includeTokens
+  const storedChainRpc = rpcUrls[chain]?.trim()
+  const effectiveCustomRpc = params.customRpcUrl?.trim() || (storedChainRpc && storedChainRpc !== entry.defaultRpcUrl ? storedChainRpc : undefined)
+  const quotaOpts = { customRpcUrl: effectiveCustomRpc, customCap: params.customQuotaCap }
 
   return dedupeAddressCheck(chain, address, effectiveIncludeTokens, async (): Promise<RowBalanceState> => {
     const cached = getCachedWalletBalance(chain, address)
@@ -89,9 +98,10 @@ export const fetchAddressBalanceQueued = (params: {
       return { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, symbol: entry.symbol, status: 'OK', isRefreshing: false, errorTooltip: cached.entry.endpointUsed ? `Cached (60s TTL) · ${cached.entry.endpointUsed}` : 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: false, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber, nonce: cached.entry.nonce ?? null, hasCode: cached.entry.hasCode ?? false, txCount: cached.entry.txCount ?? null, activityState: actState, snapshot: snap }
     }
 
-    if (consumeQuota && !consumeAddressCheckQuota(chain, address)) {
+    if (consumeQuota && !hasAddressCheckQuota(chain, address, quotaOpts)) {
       const fb = buildFallbackState(prevBalance, cached ?? undefined)
-      return { ...fb, symbol: entry.symbol, status: 'Rate limited', isRefreshing: false, errorTooltip: 'Hourly limit of 60 address checks reached' }
+      const cap = resolveEffectiveHourlyCap(quotaOpts)
+      return { ...fb, symbol: entry.symbol, status: 'Rate limited', isRefreshing: false, errorTooltip: `HTTP 429: Hourly limit of ${cap === 'unlimited' ? 60 : cap} address checks reached` }
     }
 
     const candidateUrls = isBtc ? [...BITCOIN_ESPLORA_ENDPOINTS] : isEvm ? getChainRpcUrls(chain, rpcUrls, customChains) : entry.rpcUrls
@@ -99,13 +109,14 @@ export const fetchAddressBalanceQueued = (params: {
     if (cdStatus.allCoolingDown) {
       const fb = buildFallbackState(prevBalance, cached ?? undefined)
       const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '0', formatted: fb.eth ?? (isBtc ? '0.00000000' : '0.0000') }, usdt: { raw: fb.usdt ?? '0', formatted: fb.usdt ?? '0.0000' }, usdc: { raw: fb.usdc ?? '0', formatted: fb.usdc ?? '0.0000' }, symbol: entry.symbol, status: 'rate_limited', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? new Date().toISOString(), lastErrorAt: new Date().toISOString() }
-      return { ...fb, symbol: entry.symbol, status: 'Rate limited', isRefreshing: false, retryTime: cdStatus.retryTimeFormatted, errorTooltip: `Rate limited: All ${entry.name} endpoints in cooldown. Retry at ${cdStatus.retryTimeFormatted}.`, snapshot: snap }
+      return { ...fb, symbol: entry.symbol, status: 'Rate limited', isRefreshing: false, retryTime: cdStatus.retryTimeFormatted, errorTooltip: `HTTP 429 Rate limited: All ${entry.name} endpoints in cooldown. Retry at ${cdStatus.retryTimeFormatted}.`, snapshot: snap }
     }
 
     return enqueueBalanceRequest(async (): Promise<RowBalanceState> => {
       try {
         if (isBtc) {
           const btcRes = await fetchBitcoinEsploraBalance({ address })
+          if (consumeQuota) consumeAddressCheckQuota(chain, address, quotaOpts)
           const nowIso = btcRes.fetchedAt, ep = btcRes.endpointUsed ?? btcRes.rpcUrl
           const actState: 'Fresh' | 'Active' = btcRes.totalSats === 0 && btcRes.txCount === 0 ? 'Fresh' : 'Active'
           const snap: PersistedBalanceSnapshot = {
@@ -119,7 +130,7 @@ export const fetchAddressBalanceQueued = (params: {
           return { eth: btcRes.formatted, usdt: null, usdc: null, symbol: 'BTC', status: 'OK', isRefreshing: false, errorTooltip: null, updatedAt: nowIso, isStale: false, endpointUsed: ep, blockNumber: null, nonce: btcRes.txCount, hasCode: false, txCount: btcRes.txCount, activityState: actState, snapshot: snap }
         }
 
-        const nativeRes = await fetchNativeBalance({ address, chain, userRpcMap: rpcUrls, customChains, symbol: entry.symbol })
+        const nativeRes = await fetchNativeBalance({ address, chain, rpcUrl: effectiveCustomRpc, userRpcMap: rpcUrls, customChains, symbol: entry.symbol })
         let usdtRaw = cached?.entry.usdtRaw ?? '0', usdtFmt: string | null = prevBalance?.usdt ?? cached?.entry.usdt ?? null
         let usdcRaw = cached?.entry.usdcRaw ?? '0', usdcFmt: string | null = prevBalance?.usdc ?? cached?.entry.usdc ?? null
 
@@ -129,6 +140,7 @@ export const fetchAddressBalanceQueued = (params: {
           usdcRaw = tokenMap.USDC?.raw ?? '0'; usdcFmt = tokenMap.USDC?.formatted ?? '0.0000'
         }
 
+        if (consumeQuota) consumeAddressCheckQuota(chain, address, quotaOpts)
         const nowIso = nativeRes.fetchedAt, ep = nativeRes.endpointUsed ?? nativeRes.rpcUrl
         const isFun = (parseFloat(nativeRes.formatted) || 0) > 0 || (parseFloat(usdtFmt || '0') || 0) > 0 || (parseFloat(usdcFmt || '0') || 0) > 0
         const nonceVal = nativeRes.nonce ?? 0, hasCodeVal = Boolean(nativeRes.hasCode), txCountVal = nativeRes.txCount ?? nonceVal
@@ -146,9 +158,14 @@ export const fetchAddressBalanceQueued = (params: {
         setCachedWalletBalance(chain, address, { eth: nativeRes.formatted, ethRaw: nativeRes.rawWei, usdt: usdtFmt, usdtRaw, usdc: usdcFmt, usdcRaw, updatedAt: nowIso, fetchedAtMs: Date.now(), endpointUsed: ep, blockNumber: nativeRes.blockNumber ?? null, latencyMs: nativeRes.latencyMs ?? null, tokensIncluded: effectiveIncludeTokens, nonce: nativeRes.nonce ?? null, hasCode: hasCodeVal, txCount: nativeRes.txCount ?? null, activityState: actState })
         return { eth: nativeRes.formatted, usdt: usdtFmt, usdc: usdcFmt, symbol: entry.symbol, status: 'OK', isRefreshing: false, errorTooltip: null, updatedAt: nowIso, isStale: false, endpointUsed: ep, blockNumber: nativeRes.blockNumber ?? null, nonce: nativeRes.nonce ?? null, hasCode: hasCodeVal, txCount: nativeRes.txCount ?? null, activityState: actState, snapshot: snap }
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'RPC connection failed', is429 = isRateLimitError(msg), afterCheck = checkEndpointsCooldown(candidateUrls), fb = buildFallbackState(prevBalance, cached ?? undefined)
+        const rawMsg = err instanceof Error ? err.message : 'RPC connection failed'
+        const errInfo = classifyRpcError(rawMsg)
+        const is429 = errInfo.cause === 'rate_limited' || isRateLimitError(rawMsg)
+        const afterCheck = checkEndpointsCooldown(candidateUrls)
+        const fb = buildFallbackState(prevBalance, cached ?? undefined)
+        const formattedMsg = errInfo.statusCode && !rawMsg.includes(String(errInfo.statusCode)) ? `HTTP ${errInfo.statusCode}: ${rawMsg}` : rawMsg
         const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '0', formatted: fb.eth ?? (isBtc ? '0.00000000' : '0.0000') }, usdt: { raw: fb.usdt ?? '0', formatted: fb.usdt ?? '0.0000' }, usdc: { raw: fb.usdc ?? '0', formatted: fb.usdc ?? '0.0000' }, symbol: entry.symbol, status: is429 ? 'rate_limited' : 'error', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? new Date().toISOString(), lastErrorAt: new Date().toISOString() }
-        return { ...fb, symbol: entry.symbol, status: is429 ? 'Rate limited' : 'Offline', isRefreshing: false, retryTime: is429 ? afterCheck.retryTimeFormatted : null, errorTooltip: msg.slice(0, 90), snapshot: snap }
+        return { ...fb, symbol: entry.symbol, status: is429 ? 'Rate limited' : 'Offline', isRefreshing: false, retryTime: is429 ? afterCheck.retryTimeFormatted : null, errorTooltip: formattedMsg, snapshot: snap }
       }
     })
   })
