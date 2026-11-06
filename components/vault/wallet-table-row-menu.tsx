@@ -2,7 +2,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Activity, Bookmark, BookmarkCheck, BookOpen, Check, Copy, ExternalLink, Eye, EyeOff, GitBranchPlus, History, KeyRound, Layers, RefreshCw, Share2, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
+import { Activity, Bookmark, BookmarkCheck, BookOpen, Check, Copy, Database, ExternalLink, Eye, EyeOff, GitBranchPlus, History, KeyRound, Layers, RefreshCw, Share2, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
 import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog'
 import { buildUseInAddressUrls } from '@/lib/url-state'
@@ -18,12 +18,14 @@ interface WalletTableRowMenuProps {
   secretKeyLabel: string
   copied: boolean
   isRevealed: boolean
+  isDbRevealed?: boolean
   isWatchlistFull: boolean
   onCheckRow: () => void
   onCopyAddress: () => void
   onCheckAllChains: () => void
   onDeriveNextAddress: () => void
   onToggleReveal: () => void
+  onToggleDbReveal?: () => void
   onToggleTrack: () => void
   onDeleteRow: () => void
   onPrefundingCheck?: () => void
@@ -31,8 +33,8 @@ interface WalletTableRowMenuProps {
 }
 
 export const WalletTableRowMenu = ({
-  row, isEvm, isChecking, activeChainKey, entry, explorerUrl, secretKeyLabel, copied, isRevealed, isWatchlistFull,
-  onCheckRow, onCopyAddress, onCheckAllChains, onDeriveNextAddress, onToggleReveal, onToggleTrack, onDeleteRow,
+  row, isEvm, isChecking, activeChainKey, entry, explorerUrl, secretKeyLabel, copied, isRevealed, isDbRevealed = false, isWatchlistFull,
+  onCheckRow, onCopyAddress, onCheckAllChains, onDeriveNextAddress, onToggleReveal, onToggleDbReveal, onToggleTrack, onDeleteRow,
   onPrefundingCheck, onExposureLedger,
 }: WalletTableRowMenuProps): React.ReactElement => {
   const [quickUseOpen, setQuickUseOpen] = useState<boolean>(false)
@@ -79,24 +81,29 @@ export const WalletTableRowMenu = ({
         },
       ],
     },
-    ...(isEvm
-      ? [{
-          id: 'check-all',
-          label: 'Check all chains',
-          icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
-          tone: 'emerald' as const,
-          onSelect: onCheckAllChains,
-        }]
-      : []),
-    ...(onPrefundingCheck
-      ? [{
-          id: 'prefunding-check',
-          label: 'Pre-funding check',
-          icon: <ShieldCheck className="w-3.5 h-3.5 text-cyan-400 shrink-0" />,
-          tone: 'sky' as const,
-          onSelect: onPrefundingCheck,
-        }]
-      : []),
+  ]
+
+  if (isEvm) {
+    items.push({
+      id: 'check-all',
+      label: 'Check all chains',
+      icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />,
+      tone: 'emerald',
+      onSelect: onCheckAllChains,
+    })
+  }
+
+  if (onPrefundingCheck) {
+    items.push({
+      id: 'prefunding-check',
+      label: 'Pre-funding check',
+      icon: <ShieldCheck className="w-3.5 h-3.5 text-cyan-400 shrink-0" />,
+      tone: 'sky',
+      onSelect: onPrefundingCheck,
+    })
+  }
+
+  items.push(
     {
       id: 'copy-addr',
       label: copied ? 'Copied address' : 'Copy address',
@@ -109,28 +116,50 @@ export const WalletTableRowMenu = ({
       icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
       tone: 'sky',
       href: explorerUrl,
-    },
-    ...(row.walletType === 'seed' && row.isSeedWallet
-      ? [{
-          id: 'derive-next',
-          label: 'Derive next address',
-          icon: <GitBranchPlus className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
-          tone: 'sky' as const,
-          onSelect: onDeriveNextAddress,
-        }]
-      : []),
-    ...(row.hasSecret && row.walletId
-      ? [{
-          id: 'reveal-secret',
-          label: isRevealed ? `Hide ${secretKeyLabel}` : `Reveal ${secretKeyLabel}`,
-          icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />,
-          tone: 'amber' as const,
-          onSelect: onToggleReveal,
-        }]
-      : []),
-    ...(onExposureLedger && row.walletId
-      ? [{ id: 'exposure-ledger', label: 'Exposure audit ledger', icon: <History className="w-3.5 h-3.5 text-amber-400 shrink-0" />, tone: 'amber' as const, onSelect: onExposureLedger }]
-      : []),
+    }
+  )
+
+  if (row.walletType === 'seed' && row.isSeedWallet) {
+    items.push({
+      id: 'derive-next',
+      label: 'Derive next address',
+      icon: <GitBranchPlus className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
+      tone: 'sky',
+      onSelect: onDeriveNextAddress,
+    })
+  }
+
+  if (row.hasSecret && row.walletId) {
+    items.push({
+      id: 'reveal-secret',
+      label: isRevealed ? `Hide ${secretKeyLabel}` : `Reveal ${secretKeyLabel}`,
+      icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />,
+      tone: 'amber',
+      onSelect: onToggleReveal,
+    })
+  }
+
+  if (onToggleDbReveal) {
+    items.push({
+      id: 'reveal-db-secret',
+      label: isDbRevealed ? 'Hide key from database' : 'Reveal key from database',
+      icon: <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
+      tone: 'sky',
+      onSelect: onToggleDbReveal,
+    })
+  }
+
+  if (onExposureLedger && row.walletId) {
+    items.push({
+      id: 'exposure-ledger',
+      label: 'Exposure audit ledger',
+      icon: <History className="w-3.5 h-3.5 text-amber-400 shrink-0" />,
+      tone: 'amber',
+      onSelect: onExposureLedger,
+    })
+  }
+
+  items.push(
     {
       id: 'toggle-track',
       label: row.isTracked ? 'Untrack wallet' : 'Track wallet',
@@ -138,8 +167,15 @@ export const WalletTableRowMenu = ({
       disabled: !row.isTracked && isWatchlistFull,
       onSelect: onToggleTrack,
     },
-    { id: 'delete', label: 'Delete row', icon: <Trash2 className="w-3.5 h-3.5 shrink-0" />, tone: 'rose', dividerBefore: true, onSelect: onDeleteRow },
-  ]
+    {
+      id: 'delete',
+      label: 'Delete row',
+      icon: <Trash2 className="w-3.5 h-3.5 shrink-0" />,
+      tone: 'rose',
+      dividerBefore: true,
+      onSelect: onDeleteRow,
+    }
+  )
 
   return (
     <div className="inline-flex items-center justify-end gap-1 max-w-full shrink-0">

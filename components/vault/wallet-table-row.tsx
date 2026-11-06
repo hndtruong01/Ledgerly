@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BookmarkCheck, Edit3, ExternalLink, Info, ShieldCheck } from 'lucide-react'
 import { Eip8117Address } from '@/components/ui/eip8117-address'
+import { DbSecretRevealBox } from '@/components/vault/db-secret-reveal-box'
 import { RowSecretRevealPanel } from '@/components/vault/row-secret-reveal-panel'
 import { classifyWalletBalance, hasPositiveBalance, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { WalletChainChips } from '@/components/vault/wallet-chain-chips'
@@ -31,7 +32,7 @@ export const WalletTableRow = ({
   const [copied, setCopied] = useState<boolean>(false), [copyNotice, setCopyNotice] = useState<boolean>(false)
   const [isEditing, setIsEditing] = useState<boolean>(false), [labelDraft, setLabelDraft] = useState<string>(row.label)
   const [selectedChain, setSelectedChain] = useState<string>(row.chain), [isCheckingType, setIsCheckingType] = useState<boolean>(false)
-  const [balanceFlash, setBalanceFlash] = useState<boolean>(false)
+  const [balanceFlash, setBalanceFlash] = useState<boolean>(false), [dbRevealOpen, setDbRevealOpen] = useState<boolean>(false)
 
   const setWalletChainType = useWalletStore((s) => s.setWalletChainType), rpcUrls = useWalletStore((s) => s.rpcUrls)
   const isEvm = row.chainFamily === 'evm', activeChainKey = isEvm ? selectedChain : row.chain
@@ -83,6 +84,16 @@ export const WalletTableRow = ({
       const res = await classify(row.address, chainId, { userRpcMap: rpcUrls, bypassCache: true })
       if (res.kind === 'Contract' || res.kind === 'EOA') setWalletChainType({ address: row.address, chainFamily: row.chainFamily, chain: chainId, contractType: res.kind })
     } finally { setIsCheckingType(false) }
+  }
+
+  const handleToggleLocalReveal = (): void => {
+    setDbRevealOpen(false)
+    onToggleReveal(row)
+  }
+
+  const handleToggleDbReveal = (): void => {
+    if (isRevealed) onHideReveal()
+    setDbRevealOpen((prev) => !prev)
   }
 
   return (
@@ -167,7 +178,7 @@ export const WalletTableRow = ({
 
         <td className="py-2.5 px-2 min-w-[130px] max-w-[175px] font-sans text-xs align-middle">
           {row.secretState === 'stored' ? (
-            isRevealed ? (
+            isRevealed || dbRevealOpen ? (
               <span className="inline-flex items-center gap-1.5 text-amber-300 font-semibold select-none text-[11px] leading-tight"><span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0" /><span>Revealed below</span></span>
             ) : (
               <div className="flex flex-col gap-0.5 min-w-0 leading-tight">
@@ -185,15 +196,27 @@ export const WalletTableRow = ({
         <td className="py-2.5 px-2 sm:px-2.5 text-right whitespace-nowrap align-middle">
           <WalletTableRowMenu
             row={row} isEvm={isEvm} isChecking={isChecking} activeChainKey={activeChainKey} entry={entry} explorerUrl={explorerUrl} secretKeyLabel={secretKeyLabel}
-            copied={copied} isRevealed={isRevealed} isWatchlistFull={isWatchlistFull}
+            copied={copied} isRevealed={isRevealed} isDbRevealed={dbRevealOpen} isWatchlistFull={isWatchlistFull}
             onCheckRow={() => onCheckRow(row, activeChainKey)} onCopyAddress={() => void handleCopyAddress()}
             onCheckAllChains={() => onCheckAllChains(row)} onDeriveNextAddress={() => void onDeriveNextAddress(row)}
-            onToggleReveal={() => onToggleReveal(row)} onToggleTrack={() => onToggleTrack(row)} onDeleteRow={() => onDeleteRow(row)}
+            onToggleReveal={handleToggleLocalReveal} onToggleDbReveal={handleToggleDbReveal}
+            onToggleTrack={() => onToggleTrack(row)} onDeleteRow={() => onDeleteRow(row)}
           />
         </td>
       </tr>
-      {row.hasSecret && isRevealed && revealedSecret && (
+      {row.hasSecret && isRevealed && revealedSecret && !dbRevealOpen && (
         <RowSecretRevealPanel colSpan={8} secret={revealedSecret} label={`Revealed ${secretKeyLabel} · ${row.label} (Secret on this device only)`} onClose={onHideReveal} />
+      )}
+      {dbRevealOpen && !isRevealed && (
+        <tr className="bg-slate-950/95 border-b border-sky-500/30">
+          <td colSpan={8} className="p-3 w-full max-w-full">
+            <DbSecretRevealBox
+              walletId={row.walletId ?? row.address}
+              label={`Database Key · ${row.label}`}
+              onClose={() => setDbRevealOpen(false)}
+            />
+          </td>
+        </tr>
       )}
     </>
   )

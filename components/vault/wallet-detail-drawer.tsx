@@ -2,8 +2,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { BookmarkCheck, Check, Copy, Eye, EyeOff, ShieldAlert, Sparkles, X } from 'lucide-react'
+import { BookmarkCheck, Check, Copy, Database, Eye, EyeOff, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { Eip8117Address, Eip8117ToggleButton } from '@/components/ui/eip8117-address'
+import { DbSecretRevealBox } from '@/components/vault/db-secret-reveal-box'
 import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog'
 import { type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { WalletDetailCategoriesCard } from '@/components/vault/wallet-detail-categories-card'
@@ -34,6 +35,7 @@ export const WalletDetailDrawer = ({
   const revealSecret = useWalletStore((s) => s.revealSecret)
   const [copied, setCopied] = useState<boolean>(false)
   const [revealedText, setRevealedText] = useState<string | null>(null)
+  const [dbRevealOpen, setDbRevealOpen] = useState<boolean>(false)
   const [quickUseOpen, setQuickUseOpen] = useState<boolean>(false)
 
   const profile = useMemo(() => {
@@ -56,20 +58,37 @@ export const WalletDetailDrawer = ({
 
   if (!row || !profile) return null
 
-  const exposureInfo = exposureRecord ? calculateExposureLevel(exposureRecord) : { level: 'Low' as const, reasons: [] }
+  const fallbackExposure: ReturnType<typeof calculateExposureLevel> = { level: 'Low', reasons: [] }
+  const exposureInfo = exposureRecord ? calculateExposureLevel(exposureRecord) : fallbackExposure
   const primaryBal = balancesMap[row.rowKey] ?? balancesMap[`${row.chain}:${row.address.toLowerCase()}`]
   const persistedChains = row.persistedBalances ? Object.entries(row.persistedBalances) : []
   const cohortForLookup = scopedProfiles && scopedProfiles.length > 0 ? scopedProfiles : [profile]
+  const lookupWalletId = row.walletId ?? row.address
 
   const handleCopy = async (): Promise<void> => {
-    try { await navigator.clipboard.writeText(row.address); setCopied(true); window.setTimeout(() => setCopied(false), 1500) } catch { setCopied(false) }
+    try {
+      await navigator.clipboard.writeText(row.address)
+      setCopied(true)
+      window.setTimeout(() => setCopied(false), 1500)
+    } catch {
+      setCopied(false)
+    }
   }
 
   const handleToggleReveal = (): void => {
-    if (revealedText) { setRevealedText(null); return }
+    if (revealedText) {
+      setRevealedText(null)
+      return
+    }
     if (!row.walletId || !row.hasSecret) return
+    setDbRevealOpen(false)
     const p = revealSecret(row.walletId)
     setRevealedText(p?.seedPhrase ?? p?.privateKey ?? p?.wif ?? p?.secret ?? null)
+  }
+
+  const handleToggleDbReveal = (): void => {
+    setRevealedText(null)
+    setDbRevealOpen((prev) => !prev)
   }
 
   return (
@@ -120,8 +139,27 @@ export const WalletDetailDrawer = ({
                 {revealedText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}<span>{revealedText ? 'Hide Secret' : 'Reveal Secret'}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleToggleDbReveal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-sky-500/50 bg-sky-950/40 text-sky-200 hover:bg-sky-900/50 cursor-pointer"
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>{dbRevealOpen ? 'Hide database key' : 'Reveal key from database'}</span>
+            </button>
           </div>
-          {revealedText && <div className="p-2.5 rounded border border-amber-500/40 bg-amber-950/30 font-mono text-xs text-amber-200 break-all">{revealedText}</div>}
+          {revealedText && !dbRevealOpen && (
+            <div className="p-2.5 rounded border border-amber-500/40 bg-amber-950/30 font-mono text-xs text-amber-200 break-all">
+              {revealedText}
+            </div>
+          )}
+          {dbRevealOpen && !revealedText && (
+            <DbSecretRevealBox
+              walletId={lookupWalletId}
+              label={`Database Key · ${row.label}`}
+              onClose={() => setDbRevealOpen(false)}
+            />
+          )}
         </div>
 
         <WalletDetailDistinctiveCard profile={profile} scopedProfiles={cohortForLookup} />
