@@ -100,17 +100,41 @@ export const findLookalikeMatch = (
   return null
 }
 
+const isAddressBookSource = (v: unknown): v is AddressBookSource =>
+  v === 'wallets' || v === 'activity' || v === 'manual'
+
+const parseAddressBookEntry = (item: unknown): AddressBookEntry | null => {
+  if (typeof item !== 'object' || item === null) return null
+  const id = 'id' in item && typeof item.id === 'string' ? item.id : ''
+  const address = 'address' in item && typeof item.address === 'string' ? item.address : ''
+  const label = 'label' in item && typeof item.label === 'string' ? item.label : ''
+  const group = 'group' in item && typeof item.group === 'string' ? item.group : 'General'
+  const note = 'note' in item && typeof item.note === 'string' ? item.note : ''
+  const source = 'source' in item && isAddressBookSource(item.source) ? item.source : 'manual'
+  const updatedAt = 'updatedAt' in item && typeof item.updatedAt === 'string' ? item.updatedAt : ''
+  if (!id || !address) return null
+  return { id, address, label, group, note, source, updatedAt }
+}
+
 export const loadLocalAddressBook = (): AddressBookEntry[] => {
   if (typeof window === 'undefined') return []
   try {
     const raw = window.localStorage.getItem(ADDRESS_BOOK_STORAGE_KEY)
     if (!raw) return []
-    const parsed = JSON.parse(raw) as unknown
-    return Array.isArray(parsed) ? (parsed as AddressBookEntry[]) : []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const entries: AddressBookEntry[] = []
+    for (const item of parsed) {
+      const valid = parseAddressBookEntry(item)
+      if (valid) entries.push(valid)
+    }
+    return entries
   } catch {
     return []
   }
 }
+
+export const readAddressBookEntries = (): AddressBookEntry[] => loadLocalAddressBook()
 
 export const getCachedAddressBook = (): AddressBookEntry[] => loadLocalAddressBook()
 
@@ -183,9 +207,14 @@ export const syncAddressBookWithMongo = async (seedEntries: AddressBookEntry[]):
     }
     const res = await fetch('/api/address-book', { credentials: 'same-origin' })
     if (!res.ok) return loadLocalAddressBook()
-    const data = (await res.json()) as { items?: AddressBookEntry[] }
-    if (Array.isArray(data.items)) {
-      return saveLocalAddressBook(data.items)
+    const data: unknown = await res.json()
+    if (typeof data === 'object' && data !== null && 'items' in data && Array.isArray(data.items)) {
+      const validItems: AddressBookEntry[] = []
+      for (const item of data.items) {
+        const valid = parseAddressBookEntry(item)
+        if (valid) validItems.push(valid)
+      }
+      return saveLocalAddressBook(validItems)
     }
   } catch {}
   return loadLocalAddressBook()

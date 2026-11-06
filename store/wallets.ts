@@ -704,9 +704,11 @@ export const useWalletStore = create<WalletStoreState>()(
         const persistedCustomChains: ChainConfig[] = isObj && 'customChains' in persisted && Array.isArray(persisted.customChains) ? persisted.customChains : []
         const persistedTokens: Erc20TokenConfig[] = isObj && 'tokens' in persisted && Array.isArray(persisted.tokens) ? persisted.tokens : []
         const persistedEnc: Record<string, EncryptedSecretRecord> = isObj && 'encryptedSecrets' in persisted && typeof persisted.encryptedSecrets === 'object' && persisted.encryptedSecrets !== null ? { ...persisted.encryptedSecrets } : {}
-        const persistedVerifier: EncryptedSecretRecord | null = isObj && 'vaultVerifier' in persisted && persisted.vaultVerifier ? persisted.vaultVerifier : null
+        const rawVerifier = isObj && 'vaultVerifier' in persisted ? persisted.vaultVerifier : null
+        const persistedVerifier: EncryptedSecretRecord | null = typeof rawVerifier === 'object' && rawVerifier !== null && 'version' in rawVerifier && rawVerifier.version === 1 && 'algorithm' in rawVerifier && rawVerifier.algorithm === 'AES-GCM' && 'kdf' in rawVerifier && rawVerifier.kdf === 'PBKDF2-SHA256' && 'iterations' in rawVerifier && typeof rawVerifier.iterations === 'number' && 'salt' in rawVerifier && typeof rawVerifier.salt === 'string' && 'iv' in rawVerifier && typeof rawVerifier.iv === 'string' && 'ciphertext' in rawVerifier && typeof rawVerifier.ciphertext === 'string' ? { version: 1, algorithm: 'AES-GCM', kdf: 'PBKDF2-SHA256', iterations: rawVerifier.iterations, salt: rawVerifier.salt, iv: rawVerifier.iv, ciphertext: rawVerifier.ciphertext } : null
         const persistedUploaded = isObj && 'hasUploadedInitialLocal' in persisted && Boolean(persisted.hasUploadedInitialLocal)
-        const persistedRpcUrls: ChainRpcMap | undefined = isObj && 'rpcUrls' in persisted && typeof persisted.rpcUrls === 'object' && persisted.rpcUrls !== null ? persisted.rpcUrls : undefined
+        const rawRpc = isObj && 'rpcUrls' in persisted && typeof persisted.rpcUrls === 'object' && persisted.rpcUrls !== null ? persisted.rpcUrls : null
+        const persistedRpcUrls: ChainRpcMap | undefined = rawRpc ? Object.fromEntries(Object.entries(rawRpc).filter((entry): entry is [string, string] => typeof entry[1] === 'string')) : undefined
 
         const enc: Record<string, EncryptedSecretRecord> = { ...persistedEnc }
         for (const w of persistedWallets) {

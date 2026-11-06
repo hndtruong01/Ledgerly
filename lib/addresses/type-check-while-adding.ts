@@ -38,7 +38,7 @@ export const checkSingleAddressTypeQueued = async (
 ): Promise<TypeCheckItemResult> => {
   const normChain = normalizeChainSlug(chain, undefined, address)
   try {
-    const res = await enqueueBalanceRequest(normChain, () =>
+    const res = await enqueueBalanceRequest(() =>
       classify(address, normChain, { userRpcMap }),
     )
     const contractType: StoredContractType = res.kind

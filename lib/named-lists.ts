@@ -156,28 +156,30 @@ export const assignAddressesToNamedList = async (params: {
   let updatedCount = 0
   await Promise.all(
     items.map(async (item) => {
-      const nextListIds = mergeListIds(item.existingListIds, [listId])
+      const nextListIds = mergeListIds(item.existingListIds ? [...item.existingListIds] : undefined, [listId])
       if (isAddressBook) {
         await upsertAddressBookEntryClient({
           address: item.address,
           label: item.label,
           group: 'Address Book',
+          note: '',
           source: 'wallets',
         }).catch(() => null)
       }
-      const patched = await patchRemoteAddress({
-        id: item.id,
-        address: item.address,
-        chain: item.chain,
-        listIds: nextListIds,
-        ...(isWatchlist ? { tracked: true, trackedAt: nowIso } : {}),
-      }).catch(() => null)
+      const patched = item.id
+        ? await patchRemoteAddress({
+            id: item.id,
+            address: item.address,
+            chain: item.chain,
+            listIds: nextListIds,
+            ...(isWatchlist ? { tracked: true, trackedAt: nowIso } : {}),
+          }).catch(() => null)
+        : null
       if (!patched) {
         await postRemoteAddress({
           id: item.id ?? `trk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           label: item.label,
           chain: item.chain,
-          chainFamily: item.chainFamily,
           address: item.address,
           type: 'watch',
           tracked: isWatchlist,
