@@ -12,6 +12,7 @@ import { BatchTargetMatcher, playMatchAlertTone } from '@/components/vault/batch
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { CustomPoolPanel } from '@/components/vault/custom-pool-panel'
 import { LowSpecialnessAutoSavePauseModal, StorageLimitBanner } from '@/components/vault/storage-limit-banner'
+import { StorageModeSwitch } from '@/components/vault/storage-mode-switch'
 import { WordlistRunHistoryBar } from '@/components/vault/wordlist-run-history-bar'
 import {
   acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, DEFAULT_ROLLING_BUFFER_CAP,
@@ -24,6 +25,7 @@ import type { BitcoinAddressType } from '@/lib/btc'
 import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { analyzeCustomWordPool, computeCustomPoolEntropyBits, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { RAW_PRIVATE_KEY_ENTROPY_BITS } from '@/lib/secp256k1-key'
+import { sheetUpsertRuns } from '@/lib/sheets/client'
 import { computeAddressSpecialnessScore, readStorageManagementConfig } from '@/lib/storage-management'
 import { parseUrlStateForPage, useUrlState, type WordlistUrlState } from '@/lib/url-state'
 import { readStoredBooleanPref, WORDLIST_SHOW_SEEDS_STORAGE_KEY, writeStoredBooleanPref } from '@/lib/wordlist-ticker'
@@ -126,9 +128,11 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
   const effectiveEntropyBits = useMemo(() => secretType === 'private-key' ? RAW_PRIVATE_KEY_ENTROPY_BITS : sourceMode === 'full-bip39' ? (wordCount === 24 ? 256 : 128) : computeCustomPoolEntropyBits(poolAnalysis.distinctValidWords.length, wordCount, allowRepeats), [secretType, sourceMode, wordCount, poolAnalysis.distinctValidWords.length, allowRepeats])
   const canStart = secretType === 'private-key' || sourceMode === 'full-bip39' || (poolAnalysis.distinctValidWords.length >= (allowRepeats ? 12 : Math.max(12, wordCount)) && poolAnalysis.unknownWords.length === 0)
 
-  const recordWordlistRunSummary = useCallback((genCount: number, validCount: number, elapsed: number): void => {
+  const recordWordlistRunSummary = useCallback((genCount: number, validCount: number, elapsed: number, stopReason: string = 'stopped'): void => {
+    const nowIso = new Date().toISOString()
+    void sheetUpsertRuns([{ id: runIdRef.current, source: 'wordlist', timestamp: nowIso, mode: runMode, attempts: genCount, valid: validCount, durationMs: elapsed, stopReason, chainFamily: chainFamilyRef.current, labelPrefix: prefixRef.current }]).catch(() => {})
     if (!recordHistory) return
-    const entry: WordlistBatchRunSummary = { id: runIdRef.current, timestamp: new Date().toISOString(), runMode, secretType, chainFamily: chainFamilyRef.current, addressType: addressTypeRef.current, generated: genCount, valid: validCount, elapsedMs: elapsed, labelPrefix: prefixRef.current }
+    const entry: WordlistBatchRunSummary = { id: runIdRef.current, timestamp: nowIso, runMode, secretType, chainFamily: chainFamilyRef.current, addressType: addressTypeRef.current, generated: genCount, valid: validCount, elapsedMs: elapsed, labelPrefix: prefixRef.current }
     setWordlistRuns((prev) => {
       const next = [entry, ...prev.filter((r) => r.id !== entry.id)].slice(0, 30)
       try { window.localStorage.setItem(WORDLIST_RUNS_STORAGE_KEY, JSON.stringify(next)) } catch {}
@@ -162,39 +166,38 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
         const cap = bufferCapRef.current, guardMb = computeMemoryGuardThresholdMb(cap), heapMb = readCurrentHeapUsageMb()
         if (heapMb !== null && heapMb >= guardMb) {
           setMemoryGuardAlert(`Memory guard triggered (${heapMb} MB >= ${guardMb} MB threshold for ${cap.toLocaleString()} cap). Stopping generator to prevent crash.`)
-          terminateWorkerNow(); setStatus('Stopped'); return
+          recordWordlistRunSummary(ev.totalAttempts, ev.count, ev.elapsedMs, 'memory_guard'); terminateWorkerNow(); setStatus('Stopped'); return
         }
         if (ev.items.length > 0) {
-          const tagged = ev.items.map((item) => (item.matchedTarget || targetSetRef.current.has(item.address.toLowerCase()) ? { ...item, matchedTarget: true } : item))
+          const isAutoNow = getAutoSaveToggle()
+          const tagged = ev.items.map((item): GeneratedWalletResult => ({ ...item, ...(item.matchedTarget || targetSetRef.current.has(item.address.toLowerCase()) ? { matchedTarget: true } : {}), syncStatus: isAutoNow ? 'Pending' : 'Not saved' }))
           const newlyMatched = tagged.filter((i) => i.matchedTarget)
-          if (newlyMatched.length > 0) { setMatchedItems((p) => [...p, ...newlyMatched]); if (soundAlert) playMatchAlertTone(); if (stopOnMatchRef.current) { terminateWorkerNow(); setStatus('Stopped') } }
+          if (newlyMatched.length > 0) { setMatchedItems((p) => [...p, ...newlyMatched]); if (soundAlert) playMatchAlertTone(); if (stopOnMatchRef.current) { recordWordlistRunSummary(ev.totalAttempts, ev.count, ev.elapsedMs, 'target_match'); terminateWorkerNow(); setStatus('Stopped') } }
           setResults((prev) => { const { retained, evictedCount } = retainRollingBufferWithPinned([...prev, ...tagged], pinnedIndicesRef.current, cap); if (evictedCount > 0) setDroppedCount((d) => d + evictedCount); return retained })
-          if (getAutoSaveToggle()) {
+          if (isAutoNow) {
             const cfg = readStorageManagementConfig()
             for (const it of tagged) { if (computeAddressSpecialnessScore(it.address, chainFamilyRef.current).score < cfg.cleanupSpecialnessThreshold) lowSpecCountRef.current += 1 }
             if (lowSpecCountRef.current > cfg.autoSaveLowSpecialnessLimit && !lowSpecConfirmedRef.current) {
               workerRef.current?.postMessage({ type: 'stop' } satisfies BatchGeneratorCommand)
               terminateWorkerNow(); setStatus('Stopped'); setAutoSaveCapped(true); setLowSpecialnessCount(lowSpecCountRef.current); setLowSpecialnessModalOpen(true)
-              recordWordlistRunSummary(ev.totalAttempts, ev.count, ev.elapsedMs); return
+              recordWordlistRunSummary(ev.totalAttempts, ev.count, ev.elapsedMs, 'low_specialness_cap'); return
             }
             void saveWordlistWallets({
               items: tagged, trigger: 'auto', getAutoSaveToggle, autoSaveQueue: autoSaveQueueRef.current,
               chainFamily: chainFamilyRef.current, addressType: addressTypeRef.current, labelPrefix: prefixRef.current, batchId: batchIdRef.current, runId: runIdRef.current, onBulkProgress: setBulkProgress,
             }).then((res) => {
               if (res.capped) setAutoSaveCapped(true)
-              if (res.savedNow > 0) {
-                const idxSet = new Set(res.savedIndices)
-                setSavedCount((c) => c + res.savedNow)
-                setResults((prev) => prev.map((r) => idxSet.has(r.index) ? { ...r, syncStatus: res.syncStatus } : r))
-              }
+              const savedSet = new Set(res.savedIndices), failedSet = new Set(res.failedIndices)
+              if (res.savedNow > 0) setSavedCount((c) => c + res.savedNow)
+              setResults((prev) => prev.map((r) => savedSet.has(r.index) ? { ...r, syncStatus: 'Saved' } : failedSet.has(r.index) ? { ...r, syncStatus: 'Not saved, retry' } : r))
             })
           }
         }
       } else if (ev.type === 'completed' || ev.type === 'error') {
         if (ev.type === 'completed') {
           setLiveCount(ev.count); setTotalAttempts(ev.totalAttempts); setAttemptsPerValid(ev.attemptsPerValid); setElapsedMs(ev.elapsedMs); setSpeedPerSec(ev.elapsedMs > 0 ? Math.round(((ev.count > 0 ? ev.count : ev.totalAttempts) / ev.elapsedMs) * 1000) : 0)
-          recordWordlistRunSummary(ev.totalAttempts, ev.count, ev.elapsedMs)
-        }
+          recordWordlistRunSummary(ev.totalAttempts, ev.count, ev.elapsedMs, ev.reason)
+        } else recordWordlistRunSummary(totalAttempts, liveCount, elapsedMs, 'error')
         setStatus(ev.type === 'error' || ev.reason === 'stopped' ? 'Stopped' : 'Done'); terminateWorkerNow()
       }
     }
@@ -207,11 +210,8 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
       <LowSpecialnessAutoSavePauseModal open={lowSpecialnessModalOpen} lowSpecialnessCount={lowSpecialnessCount} thresholdCount={readStorageManagementConfig().autoSaveLowSpecialnessLimit} specialnessCutoff={readStorageManagementConfig().cleanupSpecialnessThreshold} onContinueAutoSave={() => { lowSpecConfirmedRef.current = true; setLowSpecialnessModalOpen(false); setAutoSaveCapped(false) }} onDisableAutoSave={() => { handleSetAutoSave(false); setLowSpecialnessModalOpen(false) }} />
       <LoadedFromLinkBanner visible={loadedFromLink} appliedParts={appliedParts} ignoredParts={ignoredParts} onDismiss={dismissBanner} />
       <div className="flex flex-wrap items-center justify-between gap-3 px-3 sm:px-4 py-2.5 rounded-lg border border-slate-800 bg-slate-950/70 text-xs">
-        <CopyLinkButton shareUrl={shareUrl} label="Copy link" showAutostartCopy />
-        <div className="flex items-center gap-4">
-          <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer"><input type="checkbox" checked={recordHistory} onChange={(e) => setRecordHistory(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400" /><span>History</span></label>
-          <span className="hidden sm:inline font-mono text-[11px] text-slate-400 tabular-nums">v=1 · 400ms debounced replaceState</span>
-        </div>
+        <div className="flex flex-wrap items-center gap-3"><CopyLinkButton shareUrl={shareUrl} label="Copy link" showAutostartCopy /><StorageModeSwitch source="wordlist" disabled={status === 'Running'} /></div>
+        <div className="flex items-center gap-4"><label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer"><input type="checkbox" checked={recordHistory} onChange={(e) => setRecordHistory(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400" /><span>History</span></label><span className="hidden sm:inline font-mono text-[11px] text-slate-400 tabular-nums">v=1 · 400ms debounced replaceState</span></div>
       </div>
       <AutostartCountdownBanner isAutostartRequested={autostart.requested} delaySeconds={autostart.delaySeconds} isAllowed={autostart.allowed} isRunning={status === 'Running'} onStartNow={handleStart} onCancel={autostart.cancel} />
       <BatchHeaderBar status={status} chainFamily={chainFamily} addressType={addressType} secretType={secretType} speedPerSec={speedPerSec} effectiveEntropyBits={effectiveEntropyBits} liveCount={liveCount} attemptsPerValid={attemptsPerValid} totalAttempts={totalAttempts} savedCount={savedCount} elapsedMs={elapsedMs} isContinuousOrDropped={runMode === 'until-stopped' || droppedCount > 0} bufferLength={results.length} droppedCount={droppedCount} memoryGuardAlert={memoryGuardAlert} autoSaveCapped={autoSaveCapped} />
@@ -219,7 +219,7 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
       <WordlistRunHistoryBar runs={wordlistRuns} onClearRuns={() => { setWordlistRuns([]); try { window.localStorage.removeItem(WORDLIST_RUNS_STORAGE_KEY) } catch {} }} />
       <BatchTargetMatcher selectedAddresses={selectedTargets} onChangeSelectedAddresses={setSelectedTargets} stopOnMatch={stopOnMatch} onChangeStopOnMatch={setStopOnMatch} soundAlert={soundAlert} onChangeSoundAlert={setSoundAlert} matchedItems={matchedItems} onDismissMatches={() => setMatchedItems([])} disabled={status === 'Running'} />
       {secretType === 'seed' && <CustomPoolPanel sourceMode={sourceMode} onChangeSourceMode={setSourceMode} poolText={poolText} onChangePoolText={setPoolText} allowRepeats={allowRepeats} onChangeAllowRepeats={setAllowRepeats} wordCount={wordCount} analysis={poolAnalysis} effectiveEntropyBits={effectiveEntropyBits} attemptsPerValid={attemptsPerValid} disabled={status === 'Running'} />}
-      <BatchGeneratorControls chainFamily={chainFamily} setChainFamily={(cf) => { setChainFamilyState(cf); setResults([]); setDroppedCount(0) }} addressType={addressType} setAddressType={(at) => { setAddressTypeState(at); setResults([]); setDroppedCount(0) }} secretType={secretType} setSecretType={setSecretType} effectiveEntropyBits={effectiveEntropyBits} wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} autoSave={autoSave} setAutoSave={handleSetAutoSave} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={handleStart} onStop={() => { recordWordlistRunSummary(totalAttempts, liveCount, elapsedMs); terminateWorkerNow(); setStatus('Stopped') }} />
+      <BatchGeneratorControls chainFamily={chainFamily} setChainFamily={(cf) => { setChainFamilyState(cf); setResults([]); setDroppedCount(0) }} addressType={addressType} setAddressType={(at) => { setAddressTypeState(at); setResults([]); setDroppedCount(0) }} secretType={secretType} setSecretType={setSecretType} effectiveEntropyBits={effectiveEntropyBits} wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} autoSave={autoSave} setAutoSave={handleSetAutoSave} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={handleStart} onStop={() => { recordWordlistRunSummary(totalAttempts, liveCount, elapsedMs, 'user_stop'); terminateWorkerNow(); setStatus('Stopped') }} />
       <BatchActivityLog status={status} lines={logLines} generatedCount={totalAttempts} validCount={liveCount} speedPerSec={speedPerSec} elapsedMs={elapsedMs} isLogPaused={isLogPaused} showSeeds={showSeeds} onToggleShowSeeds={() => { const n = !showSeeds; setShowSeeds(n); writeStoredBooleanPref(WORDLIST_SHOW_SEEDS_STORAGE_KEY, n) }} onHideNow={() => { setShowSeeds(false); writeStoredBooleanPref(WORDLIST_SHOW_SEEDS_STORAGE_KEY, false) }} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; setLogLines([]) }} />
       <BatchGeneratorResults items={results} chainFamily={chainFamily} addressType={addressType} totalGeneratedCount={liveCount} isGeneratorRunning={status === 'Running'} labelPrefix={labelPrefix} batchId={activeBatchId} runId={activeRunId} sortParam={sortParam} onSortParamChange={setSortParam} onPinnedIndicesChange={(p) => { pinnedIndicesRef.current = p }} onDeleteItem={(idx) => setResults((prev) => prev.filter((r) => r.index !== idx))} onClear={() => { pinnedIndicesRef.current = new Set(); setResults([]); setDroppedCount(0); setMatchedItems([]); setLiveCount(0); setTotalAttempts(0); setSavedCount(0); setElapsedMs(0); setBulkProgress(null); setStatus('Idle') }} />
     </section>

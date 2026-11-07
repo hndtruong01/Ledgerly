@@ -1,28 +1,129 @@
-// lib/storage-backend/index.ts — StorageBackend registry and canonical helpers routing Vanity, Wordlist, Import, and Recover operations
+// lib/storage-backend/index.ts — StorageBackend registry, persisted per-source mode (MongoDB / Sheet / Both), and canonical helpers
 import type { BulkSaveProgress, BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import type { RemoteSecretResponse } from '@/lib/secret-client'
+import { sheetUpsertRuns, type SheetRunItem } from '@/lib/sheets/client'
 import type { UpdateRemoteAddressInput } from '@/lib/sync'
 import type { RemoteAddressDto } from '@/types/wallet'
 import { createMongoStorageBackend, mongoStorageBackend } from './mongo-backend'
+import {
+  bothStorageBackend,
+  createBothStorageBackend,
+  createSheetStorageBackend,
+  sheetStorageBackend,
+} from './sheet-backend'
 import type {
+  ConfigurableStorageSource,
   StorageBackend,
   StorageBackendId,
   StorageSaveOptions,
   StorageSaveSource,
 } from './types'
 
-export { createMongoStorageBackend, mongoStorageBackend }
+export {
+  bothStorageBackend,
+  createBothStorageBackend,
+  createMongoStorageBackend,
+  createSheetStorageBackend,
+  mongoStorageBackend,
+  sheetStorageBackend,
+}
 export type {
   BulkSaveProgress,
   BulkWalletSaveItem,
+  ConfigurableStorageSource,
   StorageBackend,
   StorageBackendId,
   StorageSaveOptions,
   StorageSaveSource,
 }
 
-export const getStorageBackend = (_source?: StorageSaveSource): StorageBackend => {
+export const STORAGE_MODE_KEY_PREFIX = 'ledgerly.storage_mode.'
+export const STORAGE_MODE_CHANGE_EVENT = 'ledgerly-storage-mode-change'
+
+export const isStorageBackendId = (v: unknown): v is StorageBackendId =>
+  v === 'mongodb' || v === 'sheet' || v === 'both'
+
+export const readStorageBackendMode = (
+  source?: StorageSaveSource,
+): StorageBackendId => {
+  if (!source || (source !== 'vanity' && source !== 'wordlist')) {
+    return 'mongodb'
+  }
+  if (typeof window === 'undefined') return 'mongodb'
+  try {
+    const raw = window.localStorage.getItem(`${STORAGE_MODE_KEY_PREFIX}${source}`)
+    return isStorageBackendId(raw) ? raw : 'mongodb'
+  } catch {
+    return 'mongodb'
+  }
+}
+
+export const writeStorageBackendMode = (
+  source: ConfigurableStorageSource,
+  mode: StorageBackendId,
+): StorageBackendId => {
+  const validMode: StorageBackendId = isStorageBackendId(mode) ? mode : 'mongodb'
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(`${STORAGE_MODE_KEY_PREFIX}${source}`, validMode)
+      window.dispatchEvent(new Event(STORAGE_MODE_CHANGE_EVENT))
+    } catch {}
+  }
+  return validMode
+}
+
+export const subscribeStorageBackendMode = (onChange: () => void): (() => void) => {
+  if (typeof window === 'undefined') return () => {}
+  window.addEventListener(STORAGE_MODE_CHANGE_EVENT, onChange)
+  window.addEventListener('storage', onChange)
+  return () => {
+    window.removeEventListener(STORAGE_MODE_CHANGE_EVENT, onChange)
+    window.removeEventListener('storage', onChange)
+  }
+}
+
+export const getStorageBackendById = (id: StorageBackendId): StorageBackend => {
+  if (id === 'sheet') return sheetStorageBackend
+  if (id === 'both') return bothStorageBackend
   return mongoStorageBackend
+}
+
+const defaultCompositeBackend: StorageBackend = {
+  id: 'mongodb',
+  save: mongoStorageBackend.save,
+  updateBalance: async (input: UpdateRemoteAddressInput): Promise<RemoteAddressDto> => {
+    const vMode = readStorageBackendMode('vanity')
+    const wMode = readStorageBackendMode('wordlist')
+    if (vMode === 'sheet' && wMode === 'sheet') {
+      return sheetStorageBackend.updateBalance(input)
+    }
+    if (vMode !== 'mongodb' || wMode !== 'mongodb') {
+      return bothStorageBackend.updateBalance(input)
+    }
+    return mongoStorageBackend.updateBalance(input)
+  },
+  list: async (): Promise<RemoteAddressDto[]> => {
+    const vMode = readStorageBackendMode('vanity')
+    const wMode = readStorageBackendMode('wordlist')
+    if (vMode !== 'mongodb' || wMode !== 'mongodb') {
+      return bothStorageBackend.list()
+    }
+    return mongoStorageBackend.list()
+  },
+  revealSecret: async (walletId: string): Promise<RemoteSecretResponse | null> => {
+    return bothStorageBackend.revealSecret(walletId)
+  },
+}
+
+export const getStorageBackend = (source?: StorageSaveSource): StorageBackend => {
+  if (!source) return defaultCompositeBackend
+  const mode = readStorageBackendMode(source)
+  return getStorageBackendById(mode)
+}
+
+export const recordStoppedRunToSheet = async (run: SheetRunItem): Promise<boolean> => {
+  const res = await sheetUpsertRuns([run])
+  return res.ok
 }
 
 export const saveWalletsToStorage = async (

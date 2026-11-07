@@ -1,5 +1,7 @@
 // lib/vanity-sync.ts — Client write-through, one-time local import, and offline cache sync for /api/vanity/presets, /api/vanity/runs, and /api/vanity/matches
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
+import { sheetUpsertRuns } from '@/lib/sheets/client'
+import { readStorageBackendMode } from '@/lib/storage-backend'
 import {
   loadVanityHistory,
   loadVanityPresets,
@@ -79,9 +81,9 @@ export const hydrateAndSyncVanityPersistence = async (): Promise<{
     ])
     if (!presetsRes.ok || !runsRes.ok) throw new Error('Vanity MongoDB fetch failed')
 
-    const presetsData = (await presetsRes.json()) as { presets?: SavedVanityPreset[] }
-    const runsData = (await runsRes.json()) as { runs?: VanityRunHistoryEntry[] }
-    const matchesData = matchesRes.ok ? ((await matchesRes.json()) as { matches?: VanityMatchEntry[] }) : { matches: [] }
+    const presetsData: { presets?: SavedVanityPreset[] } = await presetsRes.json()
+    const runsData: { runs?: VanityRunHistoryEntry[] } = await runsRes.json()
+    const matchesData: { matches?: VanityMatchEntry[] } = matchesRes.ok ? await matchesRes.json() : { matches: [] }
     const remotePresets = Array.isArray(presetsData.presets) ? presetsData.presets : []
     const remoteRuns = Array.isArray(runsData.runs) ? runsData.runs : []
     const remoteMatches = Array.isArray(matchesData.matches) ? matchesData.matches : []
@@ -152,31 +154,26 @@ export const writeThroughDeletePreset = async (id: string): Promise<boolean> => 
 }
 
 export const writeThroughRecordRun = async (run: VanityRunHistoryEntry, keepalive = false): Promise<boolean> => {
+  const mode = readStorageBackendMode('vanity')
+  const sheetPromise = sheetUpsertRuns([{
+    id: run.id, source: 'vanity', timestamp: run.timestamp, mode: run.mode, attempts: run.attempts,
+    matchCount: run.matchCount, durationMs: run.durationMs, speed: run.speed, stopReason: run.stopReason, patternSummary: run.patternSummary,
+  }]).then((r) => r.ok).catch(() => false)
+  if (mode === 'sheet') return sheetPromise
   try {
     const clean = { ...run, patterns: sanitizePatternListForStorage(run.patterns) }
-    const res = await fetch('/api/vanity/runs', {
-      method: 'POST', credentials: 'same-origin', keepalive,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(clean),
-    })
-    return res.ok
+    const [res, sheetOk] = await Promise.all([
+      fetch('/api/vanity/runs', { method: 'POST', credentials: 'same-origin', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(clean) }),
+      sheetPromise,
+    ])
+    return mode === 'both' ? res.ok && sheetOk : res.ok
   } catch { return false }
 }
 
 export const writeThroughDeleteRun = async (id: string): Promise<boolean> => {
-  try {
-    const res = await fetch(`/api/vanity/runs?id=${encodeURIComponent(id)}`, {
-      method: 'DELETE', credentials: 'same-origin',
-    })
-    return res.ok
-  } catch { return false }
+  try { return (await fetch(`/api/vanity/runs?id=${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' })).ok } catch { return false }
 }
 
 export const writeThroughClearRuns = async (): Promise<boolean> => {
-  try {
-    const res = await fetch('/api/vanity/runs?all=1', {
-      method: 'DELETE', credentials: 'same-origin',
-    })
-    return res.ok
-  } catch { return false }
+  try { return (await fetch('/api/vanity/runs?all=1', { method: 'DELETE', credentials: 'same-origin' })).ok } catch { return false }
 }

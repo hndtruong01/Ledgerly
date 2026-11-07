@@ -17,7 +17,7 @@ export const ROLLING_BUFFER_WARN_THRESHOLD = 3_000
 export const BASE_MEMORY_GUARD_MB = 300
 export const MAX_AUTO_SAVES_PER_RUN = 50
 
-export type MatchSyncStatus = 'Saved' | 'Pending' | 'Local only' | 'Not saved'
+export type MatchSyncStatus = 'Saved' | 'Pending' | 'Local only' | 'Not saved' | 'Not saved, retry'
 
 export interface WordlistPersistedConfig {
   secretType: BatchSecretType; words: MnemonicWordCount; runMode: BatchRunMode
@@ -66,11 +66,15 @@ export const computeMemoryGuardThresholdMb = (cap: number): number => {
   return Math.round(BASE_MEMORY_GUARD_MB * (1 - ratio * 0.4))
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
+
 export const readCurrentHeapUsageMb = (): number | null => {
   if (typeof performance === 'undefined') return null
-  const mem = (performance as unknown as { memory?: { usedJSHeapSize?: number } }).memory
-  if (!mem || typeof mem.usedJSHeapSize !== 'number') return null
-  return Math.round((mem.usedJSHeapSize / (1024 * 1024)) * 10) / 10
+  const perfObj: unknown = performance
+  if (!isRecord(perfObj) || !isRecord(perfObj.memory)) return null
+  const used = perfObj.memory.usedJSHeapSize
+  if (typeof used !== 'number') return null
+  return Math.round((used / (1024 * 1024)) * 10) / 10
 }
 
 export const readAllowLinkAutostart = (): boolean => {
@@ -99,7 +103,8 @@ export const readWordlistRunConfig = (): WordlistPersistedConfig => {
     const raw = window.localStorage.getItem(WORDLIST_CONFIG_STORAGE_KEY)
     const defaultPrefix = readSourcePrefix('wordlist')
     if (!raw) return { ...DEFAULT_WORDLIST_PERSISTED_CONFIG, labelPrefix: defaultPrefix, autoSave: false }
-    const parsed = JSON.parse(raw) as Partial<WordlistPersistedConfig>
+    const parsedRaw: unknown = JSON.parse(raw)
+    const parsed: Record<string, unknown> = isRecord(parsedRaw) ? parsedRaw : {}
     const secretType: BatchSecretType = parsed.secretType === 'private-key' ? 'private-key' : 'seed'
     const words: MnemonicWordCount = parsed.words === 24 ? 24 : 12
     const runMode: BatchRunMode = parsed.runMode === 'duration' || parsed.runMode === 'until-stopped' ? parsed.runMode : 'quantity'
@@ -168,8 +173,8 @@ export const clearAutostartFromUrl = (): void => {
 export const acquireWakeLock = async (): Promise<(() => void) | null> => {
   if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return null
   try {
-    const lock = await (navigator as unknown as { wakeLock: { request: (t: string) => Promise<{ release: () => Promise<void> }> } }).wakeLock.request('screen')
-    return () => { void lock.release().catch(() => {}) }
+    const sent = await navigator.wakeLock.request('screen')
+    return () => { void sent.release().catch(() => {}) }
   } catch { return null }
 }
 

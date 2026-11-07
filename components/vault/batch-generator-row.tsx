@@ -18,7 +18,7 @@ export interface BatchResultRowProps {
   item: GeneratedWalletResult; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
   defaultChain: string; evmChains: ChainConfig[]; chainSymbol: string; balance?: RowBalanceState
   chainBalancesMap?: Record<string, RowBalanceState>; showBalance: boolean; isSelected: boolean
-  isSaved: boolean; isRevealed: boolean; isGeneratorRunning?: boolean; hourlyRemaining: number
+  isSaved: boolean; isSaveFailed?: boolean; isRevealed: boolean; isGeneratorRunning?: boolean; hourlyRemaining: number
   onToggleSelect: (index: number) => void; onToggleReveal: (index: number) => void; onHideReveal: () => void
   onCheckRow: (item: GeneratedWalletResult, targetChain?: string) => void
   onCheckAllChains: (item: GeneratedWalletResult) => void
@@ -42,7 +42,7 @@ const formatBalanceCell = (balance: RowBalanceState | undefined, symbol: string,
 }
 
 export const BatchResultRow = React.memo(function BatchResultRow({
-  item, chainFamily = 'evm', addressType = 'p2wpkh', defaultChain, evmChains, balance, chainBalancesMap, showBalance, isSelected, isSaved, isRevealed, isGeneratorRunning = false, hourlyRemaining,
+  item, chainFamily = 'evm', addressType = 'p2wpkh', defaultChain, evmChains, balance, chainBalancesMap, showBalance, isSelected, isSaved, isSaveFailed = false, isRevealed, isGeneratorRunning = false, hourlyRemaining,
   onToggleSelect, onToggleReveal, onHideReveal, onCheckRow, onCheckAllChains, onCopyAddress, onCopySeed, onSaveRow, onDeleteRow,
 }: BatchResultRowProps): React.ReactElement {
   const [rowChain, setRowChain] = useState<string>(defaultChain)
@@ -58,16 +58,18 @@ export const BatchResultRow = React.memo(function BatchResultRow({
   const balDisplay = formatBalanceCell(activeBalance, activeSymbol, isBitcoin)
   const secretBadgeLabel = isRawKey ? (isBitcoin ? 'WIF' : effectiveFamily === 'solana' ? 'Base58' : 'Key') : 'Seed'
   const chainBadgeLabel = isBitcoin ? `BTC · ${resolvedAddrType}` : `${entry.name} · ${activeSymbol}`
+  const checkAllMenuItem: PortalAddressMenuItem = { id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', onSelect: () => onCheckAllChains(item) }
+  const saveMenuItem: PortalAddressMenuItem = isSaved
+    ? { id: 'saved-link', label: 'Saved (View Wallets)', icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', href: '/wallets' }
+    : { id: 'save-row', label: 'Save to Wallets', icon: <PlusCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky', onSelect: () => onSaveRow(item) }
 
   const menuItems: PortalAddressMenuItem[] = [
-    ...(isEvm ? [{ id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald' as const, onSelect: () => onCheckAllChains(item) }] : []),
+    ...(isEvm ? [checkAllMenuItem] : []),
     { id: 'copy-addr', label: 'Copy address', onSelect: () => onCopyAddress(item.address, item.index) },
     { id: 'explorer', label: `Open in ${entry.name} Explorer`, icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky', href: getExplorerAddressUrl(activeChainKey, item.address) },
     { id: 'reveal', label: isRevealed ? 'Hide' : `Reveal ${secretBadgeLabel}`, icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.index) },
     { id: 'copy-secret', label: `Copy ${secretBadgeLabel.toLowerCase()}`, onSelect: () => onCopySeed(item) },
-    ...(isSaved
-      ? [{ id: 'saved-link', label: 'Saved (View Wallets)', icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald' as const, href: '/wallets' }]
-      : [{ id: 'save-row', label: 'Save to Wallets', icon: <PlusCircle className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky' as const, onSelect: () => onSaveRow(item) }]),
+    saveMenuItem,
     { id: 'delete', label: 'Delete row', icon: <Trash2 className="w-3.5 h-3.5 shrink-0" />, tone: 'rose', dividerBefore: true, onSelect: () => onDeleteRow(item.index) },
   ]
 
@@ -96,9 +98,10 @@ export const BatchResultRow = React.memo(function BatchResultRow({
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-sky-500/40 bg-sky-950/60 text-[10px] font-sans font-semibold text-sky-300 shrink-0">
               <RefreshCw className="w-2.5 h-2.5 text-sky-400 animate-spin shrink-0" /><span>Pending</span>
             </span>
-          ) : item.syncStatus === 'Local only' ? (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-950/60 text-[10px] font-sans font-semibold text-amber-300 shrink-0">
-              <span>Local only</span>
+          ) : isSaveFailed || item.syncStatus === 'Not saved, retry' || item.syncStatus === 'Local only' ? (
+            <span className="inline-flex items-center gap-1 shrink-0">
+              <span title="Warning: Closing this tab loses this unsaved key" className="px-1.5 py-0.5 rounded border border-rose-500/40 bg-rose-950/60 text-[10px] font-sans font-semibold text-rose-300">Not saved, retry</span>
+              <button type="button" onClick={() => onSaveRow(item)} className="px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/20 text-[10px] font-sans font-semibold text-amber-200 hover:bg-amber-500/30 cursor-pointer">Retry</button>
             </span>
           ) : null}
         </div>

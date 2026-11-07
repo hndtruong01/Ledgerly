@@ -1,0 +1,197 @@
+// lib/sheets/client.ts — Typed client for POST /api/sheet-store with 200-item chunking, 30s timeout, and 2x 'busy' retry
+import type { BitcoinAddressType } from '@/lib/btc'
+import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
+import { ensureActiveSession, type RemoteSecretResponse } from '@/lib/secret-client'
+import { markSecretsPresentInCache } from '@/lib/secret-status-client'
+import type { UpdateRemoteAddressInput } from '@/lib/sync'
+import type { ChainFamily, PersistedBalanceSnapshot, RemoteAddressDto } from '@/types/wallet'
+
+export const SHEET_CHUNK_SIZE = 200
+export const SHEET_TIMEOUT_MS = 30_000
+export const SHEET_MAX_BUSY_RETRIES = 2
+
+export type SheetStoreAction =
+  | 'ping' | 'upsertWallets' | 'upsertRuns' | 'listIndex' | 'list'
+  | 'revealSecret' | 'listForCheck' | 'updateBalances' | 'setPrices'
+
+export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = [
+  'ping', 'upsertWallets', 'upsertRuns', 'listIndex', 'list',
+  'revealSecret', 'listForCheck', 'updateBalances', 'setPrices',
+]
+
+export interface SheetWalletItem {
+  id: string; walletId: string; label: string; chain: string; family: ChainFamily
+  address: string; type: 'watch' | 'seed' | 'key'; secretType?: 'seed' | 'key' | 'wif'
+  secret?: string; addressType?: BitcoinAddressType; derivationPath?: string
+  batchId?: string; runId?: string; tracked?: boolean; tags?: string[]; listIds?: string[]
+  note?: string; balance?: PersistedBalanceSnapshot | null; source?: string
+}
+
+export interface SheetRunItem {
+  id: string; source: 'vanity' | 'wordlist'; timestamp: string; mode: string
+  attempts: number; valid?: number; matchCount?: number; durationMs: number
+  speed?: number; stopReason?: string; patternSummary?: string; chainFamily?: string; labelPrefix?: string
+}
+
+export interface SheetPriceItem {
+  symbol: string; priceUsd: number; updatedAt?: string
+}
+
+export interface SheetActionResult {
+  ok: boolean; status: number; succeededCount: number; failedCount: number
+  failures: Array<{ address?: string; walletId?: string; error: string }>
+  raw: Record<string, unknown> | null; error?: string; busy?: boolean
+}
+
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
+  Boolean(v && typeof v === 'object' && !Array.isArray(v))
+
+export const isSheetStoreAction = (v: unknown): v is SheetStoreAction =>
+  typeof v === 'string' && SHEET_STORE_ACTIONS.some((a) => a === v)
+
+export const isSheetBusyResponse = (raw: unknown, status: number): boolean => {
+  if (status === 429 || status === 503) return true
+  if (!isRecord(raw)) return false
+  if (raw.busy === true || raw.status === 'busy') return true
+  return typeof raw.error === 'string' && raw.error.toLowerCase().includes('busy')
+}
+
+const delayMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+const parseFailures = (raw: unknown): Array<{ address?: string; walletId?: string; error: string }> => {
+  if (!Array.isArray(raw)) return []
+  return raw.filter(isRecord).map((f) => ({
+    ...(typeof f.address === 'string' ? { address: f.address } : {}),
+    ...(typeof f.walletId === 'string' ? { walletId: f.walletId } : {}),
+    error: typeof f.error === 'string' ? f.error : 'Sheet item error',
+  }))
+}
+
+const sendSingleSheetPost = async (bodyObj: Record<string, unknown>): Promise<SheetActionResult> => {
+  await ensureActiveSession()
+  for (let attempt = 0; attempt <= SHEET_MAX_BUSY_RETRIES; attempt += 1) {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), SHEET_TIMEOUT_MS)
+    try {
+      const res = await fetch('/api/sheet-store', {
+        method: 'POST', credentials: 'same-origin', redirect: 'follow',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyObj), signal: ctrl.signal,
+      })
+      const raw: unknown = await res.json().catch(() => null)
+      const rec = isRecord(raw) ? raw : null
+      const busy = isSheetBusyResponse(rec, res.status)
+      if (busy && attempt < SHEET_MAX_BUSY_RETRIES) { await delayMs(250 * (attempt + 1)); continue }
+      const ok = res.ok && (!rec || rec.ok !== false) && !busy
+      const failures = rec ? parseFailures(rec.failures) : []
+      const failedCount = rec && typeof rec.failedCount === 'number' ? rec.failedCount : failures.length
+      const succeededCount = rec && typeof rec.succeededCount === 'number' ? rec.succeededCount : 0
+      const error = !ok ? (rec && typeof rec.error === 'string' ? rec.error : busy ? 'busy' : `HTTP ${res.status}`) : undefined
+      return { ok, status: res.status, succeededCount, failedCount, failures, raw: rec, ...(error ? { error } : {}), ...(busy ? { busy: true } : {}) }
+    } catch (err: unknown) {
+      const msg = err instanceof Error && err.name === 'AbortError' ? 'Sheet request timed out after 30s' : 'Sheet network request failed'
+      return { ok: false, status: 504, succeededCount: 0, failedCount: 0, failures: [{ error: msg }], raw: null, error: msg }
+    } finally { clearTimeout(timer) }
+  }
+  return { ok: false, status: 503, succeededCount: 0, failedCount: 0, failures: [{ error: 'busy' }], raw: null, error: 'busy', busy: true }
+}
+
+export const postSheetStoreAction = async (
+  action: SheetStoreAction,
+  payload: Record<string, unknown> = {},
+): Promise<SheetActionResult> => {
+  const items = Array.isArray(payload.items) ? payload.items : null
+  if (!items || items.length <= SHEET_CHUNK_SIZE) return sendSingleSheetPost({ ...payload, action })
+  let succeededCount = 0, failedCount = 0, lastRaw: Record<string, unknown> | null = null
+  const failures: Array<{ address?: string; walletId?: string; error: string }> = []
+  for (let offset = 0; offset < items.length; offset += SHEET_CHUNK_SIZE) {
+    const chunk = items.slice(offset, offset + SHEET_CHUNK_SIZE)
+    const res = await sendSingleSheetPost({ ...payload, items: chunk, action })
+    lastRaw = res.raw
+    if (!res.ok) {
+      failedCount += res.failedCount > 0 ? res.failedCount : chunk.length
+      failures.push(...(res.failures.length > 0 ? res.failures : [{ error: res.error ?? 'Sheet chunk failed' }]))
+    } else {
+      succeededCount += res.succeededCount > 0 ? res.succeededCount : chunk.length - res.failedCount
+      failedCount += res.failedCount; failures.push(...res.failures)
+    }
+  }
+  const ok = failedCount === 0
+  return { ok, status: ok ? 200 : 207, succeededCount, failedCount, failures, raw: lastRaw, ...(ok ? {} : { error: failures[0]?.error ?? 'Sheet batch failed' }) }
+}
+
+const toRemoteAddressDto = (r: Record<string, unknown>): RemoteAddressDto | null => {
+  const address = typeof r.address === 'string' ? r.address.trim() : ''
+  const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : typeof r.walletId === 'string' ? r.walletId.trim() : address
+  if (!address || !id) return null
+  const chain = typeof r.chain === 'string' && r.chain.trim() ? r.chain.trim().toLowerCase() : 'ethereum'
+  const type = r.type === 'key' || r.type === 'seed' ? r.type : 'watch'
+  if (type === 'key' || type === 'seed' || r.hasSecret === true) markSecretsPresentInCache([id, address])
+  const nowIso = new Date().toISOString()
+  return {
+    id, label: typeof r.label === 'string' && r.label.trim() ? r.label.trim() : id,
+    chain, address, type, tracked: Boolean(r.tracked),
+    createdAt: typeof r.createdAt === 'string' ? r.createdAt : nowIso,
+    updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : nowIso,
+  }
+}
+
+export const sheetPing = async (): Promise<SheetActionResult> => postSheetStoreAction('ping')
+
+export const sheetUpsertWallets = async (
+  items: readonly SheetWalletItem[],
+  onProgress?: (progress: BulkSaveProgress) => void,
+): Promise<BulkSaveProgress> => {
+  const total = items.length, state: BulkSaveProgress = { processed: 0, total, succeeded: 0, failed: 0, failures: [] }
+  if (total === 0) { onProgress?.(state); return state }
+  for (let offset = 0; offset < total; offset += SHEET_CHUNK_SIZE) {
+    const chunk = items.slice(offset, offset + SHEET_CHUNK_SIZE)
+    const res = await sendSingleSheetPost({ action: 'upsertWallets', items: chunk })
+    if (!res.ok) {
+      state.failed += chunk.length
+      const msg = res.error ?? 'Sheet upsertWallets failed'
+      state.failures.push(...(res.failures.length > 0 ? res.failures : chunk.map((c) => ({ address: c.address, error: msg }))))
+    } else {
+      const chunkFailed = res.failedCount, chunkSucceeded = res.succeededCount > 0 ? res.succeededCount : Math.max(0, chunk.length - chunkFailed)
+      state.succeeded += chunkSucceeded; state.failed += chunkFailed
+      if (res.failures.length > 0) state.failures.push(...res.failures)
+      const failedSet = new Set(res.failures.map((f) => f.address?.toLowerCase()).filter((a): a is string => Boolean(a)))
+      const savedKeys = chunk.filter((it) => it.type !== 'watch' && !failedSet.has(it.address.toLowerCase())).flatMap((it) => [it.id, it.walletId, it.address])
+      if (savedKeys.length > 0) markSecretsPresentInCache(savedKeys)
+    }
+    state.processed = Math.min(total, offset + chunk.length)
+    onProgress?.({ ...state, failures: [...state.failures] })
+  }
+  return state
+}
+
+export const sheetUpsertRuns = async (items: readonly SheetRunItem[]): Promise<SheetActionResult> => postSheetStoreAction('upsertRuns', { items })
+export const sheetListIndex = async (): Promise<SheetActionResult> => postSheetStoreAction('listIndex')
+
+export const sheetList = async (): Promise<RemoteAddressDto[]> => {
+  const res = await postSheetStoreAction('list')
+  if (!res.ok || !res.raw) return []
+  const arr = Array.isArray(res.raw.addresses) ? res.raw.addresses : Array.isArray(res.raw.items) ? res.raw.items : Array.isArray(res.raw.wallets) ? res.raw.wallets : []
+  return arr.filter(isRecord).map(toRemoteAddressDto).filter((d): d is RemoteAddressDto => d !== null)
+}
+
+export const sheetRevealSecret = async (walletId: string): Promise<RemoteSecretResponse | null> => {
+  const cleanId = walletId.trim(); if (!cleanId) return null
+  const res = await postSheetStoreAction('revealSecret', { walletId: cleanId })
+  if (!res.ok || !res.raw) return null
+  const src = isRecord(res.raw.item) ? res.raw.item : isRecord(res.raw.secret) ? res.raw.secret : res.raw
+  const secretStr = typeof src.secret === 'string' ? src.secret.trim() : ''; if (!secretStr) return null
+  const rId = typeof src.walletId === 'string' && src.walletId.trim() ? src.walletId.trim() : cleanId
+  const type = src.type === 'key' || src.type === 'wif' ? src.type : 'seed'
+  markSecretsPresentInCache([cleanId, rId])
+  return { walletId: rId, type, secret: secretStr, createdAt: typeof src.createdAt === 'string' ? src.createdAt : new Date().toISOString() }
+}
+
+export const sheetListForCheck = async (params: { limit?: number; chain?: string } = {}): Promise<RemoteAddressDto[]> => {
+  const res = await postSheetStoreAction('listForCheck', params)
+  if (!res.ok || !res.raw) return []
+  const arr = Array.isArray(res.raw.items) ? res.raw.items : Array.isArray(res.raw.addresses) ? res.raw.addresses : []
+  return arr.filter(isRecord).map(toRemoteAddressDto).filter((d): d is RemoteAddressDto => d !== null)
+}
+
+export const sheetUpdateBalances = async (items: readonly UpdateRemoteAddressInput[]): Promise<SheetActionResult> => postSheetStoreAction('updateBalances', { items })
+export const sheetSetPrices = async (items: readonly SheetPriceItem[]): Promise<SheetActionResult> => postSheetStoreAction('setPrices', { items })

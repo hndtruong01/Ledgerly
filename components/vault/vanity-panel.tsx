@@ -7,6 +7,7 @@ import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { AutostartCountdownBanner } from '@/components/vault/autostart-countdown-banner'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { LowSpecialnessAutoSavePauseModal, StorageLimitBanner } from '@/components/vault/storage-limit-banner'
+import { StorageModeSwitch } from '@/components/vault/storage-mode-switch'
 import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vault/vanity-activity-log'
 import { VanityBase58Panel } from '@/components/vault/vanity-base58-panel'
 import { VanityBenchmarkPanel } from '@/components/vault/vanity-benchmark-panel'
@@ -241,15 +242,13 @@ export const VanityPanel = (): React.ReactElement => {
               ))}
             </div>
           </div>
+          <StorageModeSwitch source="vanity" disabled={status === 'running'} />
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
           <Eip8117ToggleButton compact />
           <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border ${vanitySyncState === 'synced' ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300' : 'border-slate-800 bg-slate-900 text-slate-400'}`}>{vanitySyncState === 'offline' ? <CloudOff className="w-3.5 h-3.5" /> : <Cloud className="w-3.5 h-3.5" />}<span>{vanitySyncState === 'synced' ? 'MongoDB Synced' : 'Syncing…'}</span></span>
           <button type="button" onClick={() => void runMongoSync()} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-800 bg-slate-900 text-slate-300 hover:text-slate-100 cursor-pointer"><RefreshCw className="w-3 h-3" /><span>Sync</span></button>
-          <span className="inline-flex items-center gap-1.5 text-slate-300">
-            {status === 'running' && <span aria-hidden="true" className="w-2 h-2 rounded-full bg-sky-400 motion-safe:animate-pulse motion-reduce:animate-none" />}
-            <span>Status: <strong className={status === 'running' ? 'text-sky-400' : 'text-slate-400'}>{status.toUpperCase()}</strong></span>
-          </span>
+          <span className="inline-flex items-center gap-1.5 text-slate-300">{status === 'running' && <span aria-hidden="true" className="w-2 h-2 rounded-full bg-sky-400 motion-safe:animate-pulse motion-reduce:animate-none" />}<span>Status: <strong className={status === 'running' ? 'text-sky-400' : 'text-slate-400'}>{status.toUpperCase()}</strong></span></span>
         </div>
       </div>
 

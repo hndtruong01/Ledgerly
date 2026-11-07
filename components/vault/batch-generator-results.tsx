@@ -43,7 +43,7 @@ export const BatchGeneratorResults = ({
   const [selectedChain, setSelectedChain] = useState<string>('ethereum'), [showBalance, setShowBalance] = useState<boolean>(false), [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [searchQuery, setSearchQuery] = useState<string>(''), [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all'), [typeTick, setTypeTick] = useState<number>(0)
   const [pendingExportAction, setPendingExportAction] = useState<BatchExportAction | null>(null)
-  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set()), [deletedIndices, setDeletedIndices] = useState<Set<number>>(new Set()), [savedIndices, setSavedIndices] = useState<Set<number>>(new Set())
+  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set()), [deletedIndices, setDeletedIndices] = useState<Set<number>>(new Set()), [savedIndices, setSavedIndices] = useState<Set<number>>(new Set()), [failedIndices, setFailedIndices] = useState<Set<number>>(new Set())
   const [revealedIndex, setRevealedIndex] = useState<number | null>(null), [copiedId, setCopiedId] = useState<number | 'all' | null>(null)
   const [checkAllItem, setCheckAllItem] = useState<GeneratedWalletResult | null>(null), [toastState, setToastState] = useState<{ text: string; isError?: boolean } | null>(null)
   const [currentPage, setCurrentPage] = useState<number>(1), [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
@@ -66,7 +66,9 @@ export const BatchGeneratorResults = ({
     return new Set(storedWallets.filter((w) => w.chain.toLowerCase() === chainNorm || (w.chainFamily && w.chainFamily === chainFamily)).map((w) => w.address.toLowerCase()))
   }, [storedWallets, effectiveChain, chainFamily])
 
-  const isRowSaved = useCallback((item: GeneratedWalletResult): boolean => item.syncStatus === 'Saved' || item.syncStatus === 'Local only' || savedIndices.has(item.index) || storedAddressSet.has(item.address.toLowerCase()), [savedIndices, storedAddressSet])
+  const isRowSaved = useCallback((item: GeneratedWalletResult): boolean => item.syncStatus === 'Saved' || savedIndices.has(item.index) || storedAddressSet.has(item.address.toLowerCase()), [savedIndices, storedAddressSet])
+  const isRowFailed = useCallback((item: GeneratedWalletResult): boolean => !isRowSaved(item) && (item.syncStatus === 'Not saved, retry' || item.syncStatus === 'Local only' || failedIndices.has(item.index)), [isRowSaved, failedIndices])
+  const failedRows = useMemo(() => visibleItems.filter(isRowFailed), [visibleItems, isRowFailed])
 
   useEffect(() => { onPinnedIndicesChange?.(selectedIndices) }, [selectedIndices, onPinnedIndicesChange])
   useEffect(() => { if (selectedIndices.size > 0) setPendingExportAction(null) }, [selectedIndices.size])
@@ -123,16 +125,11 @@ export const BatchGeneratorResults = ({
 
   const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, WORDLIST_SORT_COLS, { column: 'index', direction: 'asc' }) : undefined, [sortParam])
   const { sortedRows: tableSortedItems, sort: activeSort, toggleSort } = useSortableTable({
-    rows: priorityPinnedItems,
-    columns: wordlistColumns,
-    defaultSort: { column: 'index', direction: 'asc' },
-    externalSort,
-    onSortChange: (next) => { onSortParamChange?.(serializeSortParam(next)); setCurrentPage(1) },
-    tieBreaker: (a, b) => a.index - b.index,
+    rows: priorityPinnedItems, columns: wordlistColumns, defaultSort: { column: 'index', direction: 'asc' }, externalSort,
+    onSortChange: (next) => { onSortParamChange?.(serializeSortParam(next)); setCurrentPage(1) }, tieBreaker: (a, b) => a.index - b.index,
   })
   const sortedItems = activeSort.column === 'index' && activeSort.direction === 'asc' ? priorityPinnedItems : tableSortedItems
 
-  // Virtualized DOM windowing: only the 50 visible rows on safePage are mounted in the DOM regardless of 10,000-20,000 buffer size
   const totalPages = Math.max(1, Math.ceil(sortedItems.length / PAGE_SIZE)), safePage = Math.min(currentPage, totalPages)
   const pageItems = useMemo(() => sortedItems.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [sortedItems, safePage])
   const allPageSelected = pageItems.length > 0 && pageItems.every((i) => selectedIndices.has(i.index))
@@ -156,8 +153,7 @@ export const BatchGeneratorResults = ({
     const checkChain = normalizeChainSlug(targetChain ?? effectiveChain, item.chainFamily ?? chainFamily, item.address)
     if (isGeneratorRunning || isAddressCheckInFlight(checkChain, item.address)) return
     if (getHourlyChecksRemaining() <= 0) { showToast('Hourly limit of 60 balance checks reached', true); return }
-    setShowBalance(true)
-    await checkSingleAddress(item, true, checkChain)
+    setShowBalance(true); await checkSingleAddress(item, true, checkChain)
   }, [isGeneratorRunning, effectiveChain, chainFamily, checkSingleAddress, showToast])
 
   const handleCheckSelectedBalances = async (): Promise<void> => {
@@ -173,21 +169,22 @@ export const BatchGeneratorResults = ({
     setIsCheckingTypes(true); try { await classifyBatch(pageItems.map((i) => i.address), effectiveChain, { max: 50, userRpcMap: rpcUrls }) } finally { setIsCheckingTypes(false) }
   }
 
-  const persistRowsBulkToVault = useCallback(async (rows: GeneratedWalletResult[]): Promise<{ savedNow: number; skipped: number }> => {
+  const persistRowsBulkToVault = useCallback(async (rows: GeneratedWalletResult[]): Promise<{ savedNow: number; skipped: number; failedCount: number }> => {
     const res = await saveWordlistWallets({ items: rows, trigger: 'manual', getAutoSaveToggle: () => true, chainFamily, selectedEvmChain: selectedChain, addressType, labelPrefix, batchId: resolvedBatchId, ...(runId ? { runId } : {}), isAlreadySaved: isRowSaved, getBalanceSnapshot: (item) => resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null, onBulkProgress: setBulkProgress })
-    if (res.savedIndices.length > 0) setSavedIndices((prev) => { const n = new Set(prev); for (const idx of res.savedIndices) n.add(idx); return n })
-    return { savedNow: res.savedNow, skipped: res.skipped }
+    if (res.savedIndices.length > 0) { setSavedIndices((prev) => { const n = new Set(prev); for (const idx of res.savedIndices) n.add(idx); return n }); setFailedIndices((prev) => { const n = new Set(prev); for (const idx of res.savedIndices) n.delete(idx); return n }) }
+    if (res.failedIndices.length > 0) setFailedIndices((prev) => { const n = new Set(prev); for (const idx of res.failedIndices) n.add(idx); return n })
+    return { savedNow: res.savedNow, skipped: res.skipped, failedCount: res.failedIndices.length }
   }, [isRowSaved, labelPrefix, resolvedBatchId, runId, chainFamily, addressType, selectedChain, resolvedBalances, rowKeyFor])
 
   const handleSaveSingleWallet = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
-    try { const { savedNow } = await persistRowsBulkToVault([item]); showToast(savedNow > 0 ? `Saved ${formatCanonicalWalletLabel(labelPrefix, resolvedBatchId, item.index)} to Wallets` : `Wallet #${item.index} is already saved`) }
-    catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving wallet', true) }
+    try { const { savedNow, failedCount } = await persistRowsBulkToVault([item]); showToast(failedCount > 0 ? 'Not saved, retry — Key stays in memory only' : savedNow > 0 ? `Saved ${formatCanonicalWalletLabel(labelPrefix, resolvedBatchId, item.index)} to Wallets` : `Wallet #${item.index} is already saved`, failedCount > 0) }
+    catch (err: unknown) { setFailedIndices((p) => new Set(p).add(item.index)); showToast(err instanceof Error ? err.message : 'Not saved, retry', true) }
   }, [persistRowsBulkToVault, showToast, labelPrefix, resolvedBatchId])
 
   const handleSaveSelected = async (): Promise<void> => {
     const selected = visibleItems.filter((i) => selectedIndices.has(i.index)); if (selected.length === 0) return
-    try { const { savedNow, skipped } = await persistRowsBulkToVault(selected); showToast(savedNow > 0 ? `Saved ${savedNow} wallet(s) in chunks to batch ${resolvedBatchId}${skipped > 0 ? ` (${skipped} already saved skipped)` : ''}` : 'Selected wallet(s) already saved — skipped') }
-    catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Error saving to vault', true) }
+    try { const { savedNow, skipped, failedCount } = await persistRowsBulkToVault(selected); showToast(failedCount > 0 ? `Not saved, retry (${failedCount} failed) — Keys stay in memory only` : savedNow > 0 ? `Saved ${savedNow} wallet(s) in chunks to batch ${resolvedBatchId}${skipped > 0 ? ` (${skipped} already saved skipped)` : ''}` : 'Selected wallet(s) already saved — skipped', failedCount > 0) }
+    catch (err: unknown) { showToast(err instanceof Error ? err.message : 'Not saved, retry', true) }
   }
 
   const executeExport = useCallback((action: BatchExportAction, rowsToExport: GeneratedWalletResult[]): void => {
@@ -199,13 +196,11 @@ export const BatchGeneratorResults = ({
   }, [showToast])
 
   const handleRequestExport = useCallback((action: BatchExportAction): void => {
-    const ticked = visibleItems.filter((i) => selectedIndices.has(i.index))
-    if (ticked.length > 0) executeExport(action, ticked); else setPendingExportAction(action)
+    const ticked = visibleItems.filter((i) => selectedIndices.has(i.index)); if (ticked.length > 0) executeExport(action, ticked); else setPendingExportAction(action)
   }, [visibleItems, selectedIndices, executeExport])
 
   const handleDeleteRow = useCallback((index: number): void => {
-    setRevealedIndex((prev) => (prev === index ? null : prev)); setSelectedIndices((prev) => { const n = new Set(prev); n.delete(index); return n })
-    setDeletedIndices((prev) => new Set(prev).add(index)); onDeleteItem?.(index); showToast(`Deleted row #${index}`)
+    setRevealedIndex((prev) => (prev === index ? null : prev)); setSelectedIndices((prev) => { const n = new Set(prev); n.delete(index); return n }); setDeletedIndices((prev) => new Set(prev).add(index)); onDeleteItem?.(index); showToast(`Deleted row #${index}`)
   }, [onDeleteItem, showToast])
 
   if (visibleItems.length === 0) {
@@ -217,11 +212,17 @@ export const BatchGeneratorResults = ({
     )
   }
 
-  const stickyHeaderStyle = { top: 'calc(3.5rem + var(--wordlist-toolbar-h, 88px))' }
+  const stickyHeaderStyle = { top: `calc(3.5rem + ${toolbarHeight}px)` }
 
   return (
-    <div style={{ ['--wordlist-toolbar-h' as string]: `${toolbarHeight}px` }} className="space-y-3 pt-4 border-t border-slate-800 relative w-full max-w-full">
+    <div className="space-y-3 pt-4 border-t border-slate-800 relative w-full max-w-full">
       <BulkSaveProgressBar progress={bulkProgress} label="Wordlist Bulk Save" />
+      {failedRows.length > 0 && (
+        <div role="alert" className="px-3.5 py-2.5 rounded-lg border border-rose-700/60 bg-rose-950/40 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200">
+          <span><strong className="font-semibold text-rose-300">Not saved, retry ({failedRows.length}):</strong> Key is kept in memory only — closing this tab loses unsaved keys.</span>
+          <button type="button" onClick={() => void persistRowsBulkToVault(failedRows)} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-rose-500/60 bg-rose-900/60 text-rose-100 hover:bg-rose-800/80 font-mono font-semibold cursor-pointer">Retry ({failedRows.length})</button>
+        </div>
+      )}
       {checkAllItem && <CheckAllChainsPopover address={checkAllItem.address} label={`Batch #${checkAllItem.index}`} onClose={() => setCheckAllItem(null)} onCompleted={() => setHourlyRemaining(getHourlyChecksRemaining())} />}
       {toastState && (
         <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 rounded-md border bg-slate-950 px-3.5 py-2 text-xs font-medium shadow-lg ${toastState.isError ? 'border-rose-500/60 text-rose-300' : 'border-emerald-500/40 text-emerald-300'}`}>
@@ -241,7 +242,7 @@ export const BatchGeneratorResults = ({
           onCheckSelectedBalances={() => void handleCheckSelectedBalances()} onHideActiveReveal={() => setRevealedIndex(null)}
           onRequestExport={handleRequestExport} onConfirmExportAll={() => { if (pendingExportAction) executeExport(pendingExportAction, sortedItems) }} onCancelExportAll={() => setPendingExportAction(null)}
           onSaveSelected={() => void handleSaveSelected()}
-          onClear={() => { setBalances({}); setSelectedIndices(new Set()); setDeletedIndices(new Set()); setSavedIndices(new Set()); setPendingExportAction(null); setRevealedIndex(null); onClear() }}
+          onClear={() => { setBalances({}); setSelectedIndices(new Set()); setDeletedIndices(new Set()); setSavedIndices(new Set()); setFailedIndices(new Set()); setPendingExportAction(null); setRevealedIndex(null); onClear() }}
         />
         <div className="w-full max-w-full overflow-x-auto">
           <table className="w-full min-w-[540px] md:min-w-0 table-auto text-left text-xs font-mono border-collapse">
@@ -260,7 +261,7 @@ export const BatchGeneratorResults = ({
                 <BatchResultRow
                   key={item.index} item={item} chainFamily={item.chainFamily ?? chainFamily} addressType={item.addressType ?? addressType}
                   defaultChain={effectiveChain} evmChains={chains} chainSymbol={effectiveSymbol} balance={resolvedBalances[rowKeyFor(item.address)]} chainBalancesMap={resolvedBalances} showBalance={showBalance}
-                  isSelected={selectedIndices.has(item.index)} isSaved={isRowSaved(item)} isRevealed={revealedIndex === item.index} isGeneratorRunning={isGeneratorRunning} hourlyRemaining={hourlyRemaining}
+                  isSelected={selectedIndices.has(item.index)} isSaved={isRowSaved(item)} isSaveFailed={isRowFailed(item)} isRevealed={revealedIndex === item.index} isGeneratorRunning={isGeneratorRunning} hourlyRemaining={hourlyRemaining}
                   onToggleSelect={toggleRowSelect} onToggleReveal={(idx) => setRevealedIndex((prev) => (prev === idx ? null : idx))} onHideReveal={() => setRevealedIndex(null)}
                   onCheckRow={(rowItem, targetChain) => void handleCheckRow(rowItem, targetChain)} onCheckAllChains={(rowItem) => setCheckAllItem(rowItem)}
                   onCopyAddress={(addr, idx) => { void navigator.clipboard.writeText(addr); showToast(`Copied address #${idx}`) }}
