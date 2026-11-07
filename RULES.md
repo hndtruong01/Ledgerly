@@ -5,7 +5,6 @@
 - Transaction signing or sending.
 - Live buy/sell signals. Markets = backtesting, descriptive, "not financial advice".
 - Mining integration.
-- Secrets leaving the browser except to MongoDB behind login (section 5).
 
 ## 2. Structure
 app/            pages + api routes (addresses, secrets, vanity, auth, settings, alerts, portfolio, address-book)
@@ -26,11 +25,14 @@ types -> lib -> store -> components -> app. Imports flow one way only.
 - lib never imports store, components or app.
 - Known violation: lib/canonical-wallet-save.ts imports the store. Move it to store/.
 
-## 5. Secrets
+## 5. Secrets & Storage
 - Seeds, keys and WIF never appear in: /api/addresses*, /api/vanity/*, logs, URLs, RPC calls, page props, state snapshots.
 - Remote secret paths allowed: POST /api/secrets, POST /api/secrets/bulk, GET /api/secrets/[id] (single reveal). All require login session, rate limit and address re-derivation check.
-- Owner decision: secrets are stored plain in wallet_secrets. MongoDB must stay private (IP allowlist, strong password).
-- Vanity and new saves are database-only; keys stay in RAM until the database confirms; no local copy.
+- Google Sheets via an Apps Script web app is an allowed store for addresses, labels, balances, run metadata and keys/seeds/WIF.
+- Storage mode per source (Vanity, Wordlist): MongoDB, Sheet, or Both.
+- Keys stay in RAM until the chosen store confirms; no local copy.
+- SHEETS_WEBAPP_URL and SHEETS_TOKEN live only in server env vars.
+- Owner decision: secrets are stored plain in wallet_secrets / the configured Sheet. Stores must stay private (IP allowlist, strong password, token-protected Apps Script).
 - Revealed secrets live in component state only, max 15s, cleared on close, tab hide or idle lock. Never in store, localStorage or logs.
 
 ## 6. Save Paths (from the Watch-only audit)

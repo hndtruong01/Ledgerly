@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Check, CheckCircle2, Copy, Eye, EyeOff, PlusCircle, ShieldCheck } from 'lucide-react'
 import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { formatCanonicalWalletLabel } from '@/lib/batch-registry'
+import { getStorageBackend } from '@/lib/storage-backend'
 import { applySourcePrefixToLabel, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import { useWalletStore } from '@/store/wallets'
 
@@ -16,13 +17,13 @@ interface RecoveryResultCardProps {
 
 const REVEAL_DURATION_SEC = 15
 
-const NO_MATCH_CAUSES = [
+const NO_MATCH_CAUSES: ReadonlyArray<{ title: string; detail: string }> = [
   { title: 'Wrong order', detail: 'Words may be transposed in positions beyond adjacent pairs.' },
   { title: 'Wrong word', detail: 'Another known word slot may contain a typo or substitution.' },
   { title: 'Different path', detail: "Try switching between MetaMask (m/44'/60'/0'/0/{i}), Ledger Live (m/44'/60'/{i}'/0/0), and Legacy (m/44'/60'/0'/{i}) or widening index range (0–20)." },
   { title: 'Passphrase', detail: 'A BIP-39 passphrase (25th word) may have been used during wallet creation.' },
   { title: 'Other chain', detail: 'The address may originate from a non-EVM curve or smart account.' },
-] as const
+]
 
 export const RecoveryNoMatchCard = ({ tested, elapsedMs }: { tested: number; elapsedMs: number }): React.ReactElement => (
   <div className="border border-amber-800/70 bg-amber-950/20 rounded-lg p-5 space-y-4">
@@ -89,7 +90,11 @@ export const RecoveryResultCard = ({
       const batchId = address.slice(2, 8).toLowerCase() || 'rec01'
       const prefixed = applySourcePrefixToLabel(walletLabel, activePrefix, 'Recovered').replace(/[-_\s]+$/, '') || 'Recovered'
       const canonicalLabel = formatCanonicalWalletLabel(prefixed, batchId, matchedIndex + 1)
-      await addWallet({ label: canonicalLabel, labelPrefix: prefixed, batchId, index: matchedIndex + 1, batchTag: prefixed, chain: 'ethereum', address, derivationPath: matchedPath, type: 'seed', seedPhrase: phrase, isVaultRecovery: true })
+      const created = await addWallet({ label: canonicalLabel, labelPrefix: prefixed, batchId, index: matchedIndex + 1, batchTag: prefixed, chain: 'ethereum', address, derivationPath: matchedPath, type: 'seed', seedPhrase: phrase, isVaultRecovery: true, skipRemoteSync: true })
+      const prog = await getStorageBackend('recover').save([
+        { id: created.id, label: created.label, chain: 'ethereum', family: 'evm', address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: phrase, derivationPath: matchedPath, isVaultRecovery: true },
+      ], undefined, { source: 'recover', actionType: 'manual-save' })
+      if (prog.failed > 0) throw new Error(prog.failures[0]?.error ?? 'Failed to save recovered wallet to storage backend')
       setSavedSuccess(true)
     } catch (err: unknown) { setSaveError(err instanceof Error ? err.message : 'Failed to save recovered wallet') }
     finally { setIsSaving(false) }
@@ -162,37 +167,13 @@ export const RecoveryResultCard = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="text"
-            value={activePrefix}
-            onChange={(e) => { const c = writeSourcePrefix('recover', e.target.value); setLocalPrefix(c); onChangeSourcePrefix?.(c) }}
-            placeholder="R- (clear to omit)"
-            title="Source prefix (default R-)"
-            className="w-20 px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100"
-          />
-          <input
-            type="text"
-            value={walletLabel}
-            onChange={(e) => setWalletLabel(e.target.value)}
-            placeholder="Recovered"
-            title="Wallet label base"
-            className="w-28 px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100"
-          />
-          <button
-            type="button"
-            onClick={() => void handleCopyPhrase()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
-          >
+          <input type="text" value={activePrefix} onChange={(e) => { const c = writeSourcePrefix('recover', e.target.value); setLocalPrefix(c); onChangeSourcePrefix?.(c) }} placeholder="R- (clear to omit)" title="Source prefix (default R-)" className="w-20 px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100" />
+          <input type="text" value={walletLabel} onChange={(e) => setWalletLabel(e.target.value)} placeholder="Recovered" title="Wallet label base" className="w-28 px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100" />
+          <button type="button" onClick={() => void handleCopyPhrase()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 transition-colors cursor-pointer">
             {copiedType === 'phrase' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
             <span>Copy Full Phrase</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => void handleSaveToWallets()}
-            disabled={savedSuccess || isSaving}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
-          >
+          <button type="button" onClick={() => void handleSaveToWallets()} disabled={savedSuccess || isSaving} className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-50 rounded-md transition-colors cursor-pointer">
             {savedSuccess ? <Check className="w-3.5 h-3.5" /> : <PlusCircle className="w-3.5 h-3.5" />}
             <span>{savedSuccess ? 'Saved to Wallets' : isSaving ? 'Saving...' : 'Save to Wallets'}</span>
           </button>

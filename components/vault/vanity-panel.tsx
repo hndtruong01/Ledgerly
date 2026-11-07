@@ -20,7 +20,7 @@ import { VanitySafeguardsBar } from '@/components/vault/vanity-safeguards-bar'
 import { VanityStatsCard } from '@/components/vault/vanity-stats-card'
 import { VanityWordToHex } from '@/components/vault/vanity-word-to-hex'
 import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, DEFAULT_ROLLING_BUFFER_CAP, parseAutostartQueryParams, readAllowLinkAutostart, readCurrentHeapUsageMb, readRollingBufferCap, readStoredPref, VANITY_AUTO_SAVE_KEY, writeStoredPref, type MatchSyncStatus } from '@/lib/autostart-manager'
-import { saveWalletsChunkedBulk, type BulkSaveProgress } from '@/lib/bulk-sync-client'
+import { getStorageBackend, type BulkSaveProgress } from '@/lib/storage-backend'
 import { computeAddressSpecialnessScore, readStorageManagementConfig } from '@/lib/storage-management'
 import { addPatternToVanityList, compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, MAX_VANITY_WORKERS, MIN_VANITY_WORKERS, verifyAndFormatMatch, type VanityPatternInput, type VanityPerPatternCounters, type VanityStopMode, type VanityStopReason } from '@/lib/vanity'
 import { createVanityWorkerPool, runVanityBenchmark } from '@/lib/vanity-pool'
@@ -197,7 +197,7 @@ export const VanityPanel = (): React.ReactElement => {
         void (async () => {
           try {
             if (!readLiveToggle() || !cleanPrivKey) { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Not saved' } : r)); return }
-            const prog = await saveWalletsChunkedBulk([{ id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, runId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: cleanPrivKey, derivationPath: 'vanity/secp256k1' }], setBulkProgress, { actionType: 'auto-save-on-match', autoSaveEnabled: readLiveToggle() })
+            const prog = await getStorageBackend('vanity').save([{ id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, runId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: cleanPrivKey, derivationPath: 'vanity/secp256k1' }], setBulkProgress, { source: 'vanity', actionType: 'auto-save-on-match', autoSaveEnabled: readLiveToggle() })
             const bothSucceeded = prog.succeeded === 1 && prog.failed === 0
             if (bothSucceeded && readLiveToggle()) await writeThroughSaveVanityMatch({ ...matchEntry, syncStatus: 'Saved' })
             setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: bothSucceeded ? 'Saved' : (readLiveToggle() ? 'Not saved, retry' : 'Not saved') } : r))

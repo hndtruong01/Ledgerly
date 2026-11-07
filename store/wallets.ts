@@ -12,14 +12,14 @@ import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
 import { getDefaultRpcUrls, mergeAllStoredRpcMapWithDefaults } from '@/lib/rpc'
 import { isValidSecp256k1Scalar } from '@/lib/secp256k1-key'
 import { LEDGERLY_STORAGE_KEY, ledgerlyLocalStorage } from '@/lib/storage'
-import { buildSafeAddressPostBody, deleteRemoteAddress, fetchRemoteAddresses, fetchRemoteSettings, patchRemoteAddress, postRemoteAddress, putRemoteSettings } from '@/lib/sync'
+import { buildSafeAddressPostBody, deleteRemoteAddress, fetchRemoteSettings, patchRemoteAddress, postRemoteAddress, putRemoteSettings } from '@/lib/sync'
 import { postRemoteSecret } from '@/lib/secret-client'
 import { createVaultVerifier, decryptSecret, encryptSecret, verifyMasterPassword } from '@/lib/vault'
 import { sanitizeWalletTags } from '@/lib/wallet-naming'
 import { applyLocalBalanceSnapshot, createWalletEntityId, DEFAULT_PRELOADED_TOKENS, inferBitcoinAddressType, inferChainFamily, mergePerChainBalancesMap, mergeRemoteDocsIntoState, migrateWalletChainSlug, syncOfflineBalanceSnapshotsToRemote } from '@/lib/wallet-store-helpers'
 import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags, migrateTrackedAddressesList, migrateWalletsList } from '@/lib/wallet-family-migration'
 import { executeWatchlistBulkChunked } from '@/lib/watchlist-bulk'
-import { saveWalletsChunkedBulk, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
+import { getStorageBackend, type BulkWalletSaveItem } from '@/lib/storage-backend'
 import type { ChainConfig, ChainFamily, ChainRpcMap, CreateWalletInput, EncryptedSecretRecord, Erc20TokenConfig, PersistedWalletRecord, RemoteAddressDto, SoftDeletedWalletBatch, TrackedAddress, VaultBackupPayload, Wallet, WalletBatchRecord, WalletSecretPayload, WalletStoreState, WalletType, WatchlistBulkItemInput, WatchlistBulkSaveResult } from '@/types/wallet'
 
 export { DEFAULT_PRELOADED_TOKENS }
@@ -172,7 +172,7 @@ export const useWalletStore = create<WalletStoreState>()(
         const verifier = get().vaultVerifier; if (!verifier || !(await verifyMasterPassword(verifier, password))) return false
         activeMasterPassword = password
         const walletMap = new Map(get().wallets.map((w) => [w.id, w]))
-        const decrypted = await Promise.all(Object.entries(get().encryptedSecrets).map(async ([id, rec]) => { try { return [id, await decryptSecret(rec, password)] as const } catch { return [id, null] as const } }))
+        const decrypted = await Promise.all(Object.entries(get().encryptedSecrets).map(async ([id, rec]): Promise<[string, string | null]> => { try { return [id, await decryptSecret(rec, password)] } catch { return [id, null] } }))
         inMemorySecretMap.clear(); for (const [id, plain] of decrypted) { const w = walletMap.get(id); if (plain) inMemorySecretMap.set(id, buildSecretPayload(id, plain, w?.type, w?.chainFamily)) }
         set((state) => ({ isUnlocked: true, wallets: state.wallets.map((w) => toPublicWallet(w, Boolean(state.encryptedSecrets[w.id]))) })); await get().syncWithMongo({ force: true }); return true
       },
@@ -210,7 +210,7 @@ export const useWalletStore = create<WalletStoreState>()(
           })
         }
         if (bulkItems.length > 0) {
-          await saveWalletsChunkedBulk(bulkItems, undefined, { actionType: 'manual-save' }).catch(() => {})
+          await getStorageBackend('manual').save(bulkItems, undefined, { source: 'manual', actionType: 'manual-save' }).catch(() => {})
         }
         set({ hasUploadedInitialLocal: true })
       },
@@ -221,7 +221,7 @@ export const useWalletStore = create<WalletStoreState>()(
         inFlightSyncPromise = (async () => {
           set({ syncStatus: 'syncing', syncError: null })
           try {
-            const [remoteDocs, remoteSettings] = await Promise.all([fetchRemoteAddresses(), fetchRemoteSettings()])
+            const [remoteDocs, remoteSettings] = await Promise.all([getStorageBackend().list(), fetchRemoteSettings()])
             if (!hasCompletedInitialUpload(get().hasUploadedInitialLocal)) {
               if (remoteDocs.length === 0 && (get().wallets.length > 0 || get().trackedAddresses.length > 0)) {
                 await get().uploadLocalAddressesOnce()
@@ -507,7 +507,7 @@ export const useWalletStore = create<WalletStoreState>()(
           }),
         }))
         try {
-          const dto = await patchRemoteAddress({ id: targetId || createWalletEntityId('wlt'), chain: cleanChain, address: address.trim(), ...(targetLabel ? { label: targetLabel } : {}), balance })
+          const dto = await getStorageBackend().updateBalance({ id: targetId || createWalletEntityId('wlt'), chain: cleanChain, address: address.trim(), ...(targetLabel ? { label: targetLabel } : {}), balance })
           recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }); return dto
         } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline balance cached' }); return null }
       },

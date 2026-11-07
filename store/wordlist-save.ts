@@ -4,12 +4,11 @@ import { AutoSaveQueueManager } from '@/lib/autostart-manager'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { BITCOIN_DEFAULT_PATHS, isValidWif, type BitcoinAddressType } from '@/lib/btc'
-import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
+import { getStorageBackend, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/storage-backend'
 import { SOLANA_DEFAULT_PATH } from '@/lib/chains/solana'
 import { TRON_DEFAULT_PATH } from '@/lib/chains/tron'
 import { saveCanonicalWalletRecord } from '@/lib/canonical-wallet-save'
 import { applySourcePrefixToLabel } from '@/lib/wallet-naming'
-import { useWalletStore } from '@/store/wallets'
 import type { ChainFamily, PersistedBalanceSnapshot } from '@/types/wallet'
 
 export interface SaveWordlistWalletsInput {
@@ -174,7 +173,8 @@ export const saveWordlistWallets = async (
     return { savedNow: bulkItems.length, skipped, savedIndices, capped, syncStatus: 'Saved' }
   }
 
-  const prog = await saveWalletsChunkedBulk(bulkItems, input.onBulkProgress, {
+  const prog = await getStorageBackend('wordlist').save(bulkItems, input.onBulkProgress, {
+    source: 'wordlist',
     actionType: isAuto ? 'auto-save-on-match' : 'manual-save',
     autoSaveEnabled: isAuto ? input.getAutoSaveToggle() : true,
   })

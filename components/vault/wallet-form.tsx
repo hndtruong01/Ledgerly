@@ -10,7 +10,7 @@ import { ImportPrivateKeyDialog, type ImportKeyDialogMode } from '@/components/v
 import { EphemeralSecretReveal } from '@/components/vault/secret-reveal-modal'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { generate, getWordCount, normalizeMnemonic, validate } from '@/lib/bip39'
-import { saveWalletsChunkedBulk, type BulkSaveProgress } from '@/lib/bulk-sync-client'
+import { getStorageBackend, type BulkSaveProgress } from '@/lib/storage-backend'
 import { CHAIN_COMPATIBILITY_SPECS, deriveFirstAddressForCompat, getChainCompatibility } from '@/lib/chains/compatibility'
 import { checkTonNativeSeedVersion, generateTonMnemonic, type TonMnemonicSchemeOption } from '@/lib/chains/ton'
 import { DEFAULT_DERIVATION_PATH, previewDerivation } from '@/lib/derive'
@@ -103,9 +103,9 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
         privateKey: compatDetails?.privateKeyExport, secret: normalizedPhrase,
         ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
       })
-      await saveWalletsChunkedBulk([
+      await getStorageBackend('import').save([
         { id: created.id, label: created.label, chain, family, address: derivation.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: normalizedPhrase, derivationPath: derivation.derivationPath, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
-      ], setBulkProgress)
+      ], setBulkProgress, { source: 'import', actionType: 'manual-save' })
       setLabel(''); setTagsInput(''); setVerifiedNonEvm(false); setMnemonic(mode === 'generate' ? rollPhrase(wordCount) : '')
       const msg = `Saved ${canonicalLabel} (${chain.toUpperCase()}) · Encrypted locally.`
       setFormMessage({ text: msg }); onSavedToast?.(msg)
@@ -196,7 +196,7 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
                   <select
                     id="ton-scheme" value={tonScheme}
                     onChange={(e) => {
-                      const next = e.target.value as TonMnemonicSchemeOption
+                      const next: TonMnemonicSchemeOption = e.target.value === 'ton-native' ? 'ton-native' : e.target.value === 'ton-bip39' ? 'ton-bip39' : 'auto'
                       setTonScheme(next); setVerifiedNonEvm(false); setDerivationPath(next === 'ton-native' ? 'ton-native/pbkdf2-sha512/v4r2' : "m/44'/607'/0'")
                       if (mode === 'generate' && next !== 'auto') handleGenerateNew(wordCount, next)
                     }}

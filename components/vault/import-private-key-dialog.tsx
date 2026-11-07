@@ -6,7 +6,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, KeyRound, Plus, ShieldCheck, X 
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { addressFromPrivateKeyBytes, BITCOIN_ADDRESS_TYPE_LABELS, type BitcoinAddressType, decodeWif } from '@/lib/btc'
-import { saveWalletsChunkedBulk, type BulkSaveProgress } from '@/lib/bulk-sync-client'
+import { getStorageBackend, type BulkSaveProgress } from '@/lib/storage-backend'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
 import { deriveAddressFromPrivateKey, isValidSecp256k1Scalar } from '@/lib/secp256k1-key'
 import { applySourcePrefixToLabel, parseTagsInput, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
@@ -54,9 +54,9 @@ export const ImportPrivateKeyDialog = ({
 
   const allChains = useMemo(() => [...SUPPORTED_CHAINS, ...customChains], [customChains])
 
-  const validation = useMemo(() => {
+  const validation = useMemo((): { valid: boolean; canonicalSecret: string; derivedAddress: string; isDuplicate: boolean; error: string | null } => {
     const trimmed = privateKeyInput.trim()
-    if (!trimmed) return { valid: false, canonicalSecret: '', derivedAddress: '', isDuplicate: false, error: null as string | null }
+    if (!trimmed) return { valid: false, canonicalSecret: '', derivedAddress: '', isDuplicate: false, error: null }
 
     if (mode === 'wif') {
       try {
@@ -120,9 +120,9 @@ export const ImportPrivateKeyDialog = ({
           type: 'key', wif: validation.canonicalSecret,
           ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
         })
-        await saveWalletsChunkedBulk([
+        await getStorageBackend('import').save([
           { id: created.id, label: created.label, chain: 'bitcoin', family: 'bitcoin', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'wif', secret: validation.canonicalSecret, addressType: btcAddressType, derivationPath: `wif/${btcAddressType}`, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
-        ], setBulkProgress)
+        ], setBulkProgress, { source: 'import', actionType: 'manual-save' })
       } else {
         const created = await addWallet({
           label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain,
@@ -130,9 +130,9 @@ export const ImportPrivateKeyDialog = ({
           privateKey: validation.canonicalSecret,
           ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
         })
-        await saveWalletsChunkedBulk([
+        await getStorageBackend('import').save([
           { id: created.id, label: created.label, chain, family: 'evm', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'key', secret: validation.canonicalSecret, derivationPath: 'key/secp256k1', ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
-        ], setBulkProgress)
+        ], setBulkProgress, { source: 'import', actionType: 'manual-save' })
       }
       setPrivateKeyInput(''); setShowKey(false); setLabel(''); setTagsInput('')
       setFeedback({ type: 'ok', text: `Saved ${canonicalLabel} (${validation.derivedAddress.slice(0, 10)}…) via bulk sync.` })
@@ -213,7 +213,7 @@ export const ImportPrivateKeyDialog = ({
               {mode === 'wif' ? (
                 <>
                   <label htmlFor="pk-btc-type" className="block text-xs font-medium text-slate-300 mb-1">BTC Address Type</label>
-                  <select id="pk-btc-type" value={btcAddressType} onChange={(e) => setBtcAddressType(e.target.value as BitcoinAddressType)} className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100">
+                  <select id="pk-btc-type" value={btcAddressType} onChange={(e) => { const found = BTC_ADDRESS_TYPES.find((t) => t === e.target.value); if (found) setBtcAddressType(found) }} className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100">
                     {BTC_ADDRESS_TYPES.map((t) => <option key={t} value={t}>{BITCOIN_ADDRESS_TYPE_LABELS[t]}</option>)}
                   </select>
                 </>

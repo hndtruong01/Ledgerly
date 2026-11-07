@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Check, CheckCircle2, Copy, Database, Eye, EyeOff, Loader2, ShieldAlert, XCircle } from 'lucide-react'
-import { fetchRemoteSecret } from '@/lib/secret-client'
+import { getStorageBackend } from '@/lib/storage-backend'
 import { useWalletStore } from '@/store/wallets'
 
 const REVEAL_DURATION_MS = 15_000
@@ -58,7 +58,7 @@ export const DbSecretRevealBox = ({
     setCopied(false)
     setRemainingMs(REVEAL_DURATION_MS)
 
-    void fetchRemoteSecret(walletId).then((res) => {
+    void getStorageBackend().revealSecret(walletId).then((res) => {
       if (!active) return
       const cleanSecret = res?.secret?.trim() ?? ''
       if (!res || !cleanSecret) {

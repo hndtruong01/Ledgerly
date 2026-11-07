@@ -11,7 +11,7 @@ import { VanityResultsToolbar } from '@/components/vault/vanity-results-toolbar'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
-import { saveWalletsChunkedBulk, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
+import { getStorageBackend, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/storage-backend'
 import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
@@ -139,7 +139,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
     onUpdateMatchStatuses?.(pendingMap)
     if (bulkItems.length === 0) { setStatusNote('Not saved, retry — Closing this tab loses unsaved keys.'); return }
     try {
-      const prog = await saveWalletsChunkedBulk(bulkItems, setBulkProgress, { actionType: 'manual-save' })
+      const prog = await getStorageBackend('vanity').save(bulkItems, setBulkProgress, { source: 'vanity', actionType: 'manual-save' })
       const failedAddrs = new Set(prog.failures.map((f) => f.address?.toLowerCase()).filter((a): a is string => typeof a === 'string' && a.length > 0))
       const allSucceeded = prog.failed === 0 && prog.succeeded === bulkItems.length
       const nextStatuses: Record<string, VanityMatchSyncStatus> = {}
