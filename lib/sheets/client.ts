@@ -156,8 +156,13 @@ export const sheetUpsertWallets = async (
 export const sheetUpsertRuns = async (items: readonly SheetRunItem[]): Promise<SheetActionResult> => postSheetStoreAction('upsertRuns', { items })
 export const sheetListIndex = async (): Promise<SheetActionResult> => postSheetStoreAction('listIndex')
 
-export const sheetList = async (): Promise<RemoteAddressDto[]> => {
-  const res = await postSheetStoreAction('list')
+export interface SheetListParams { date?: string; offset?: number; limit?: number }
+export const sheetList = async (params: SheetListParams = {}): Promise<RemoteAddressDto[]> => {
+  const payload: Record<string, unknown> = {}
+  if (params.date) payload.date = params.date
+  if (typeof params.offset === 'number') payload.offset = params.offset
+  if (typeof params.limit === 'number') payload.limit = params.limit
+  const res = await postSheetStoreAction('list', payload)
   if (!res.ok || !res.raw) return []
   const arr = Array.isArray(res.raw.addresses) ? res.raw.addresses : Array.isArray(res.raw.items) ? res.raw.items : Array.isArray(res.raw.wallets) ? res.raw.wallets : []
   return arr.filter(isRecord).map(toRemoteAddressDto).filter((d): d is RemoteAddressDto => d !== null)

@@ -10,12 +10,17 @@ import { BulkDeleteDialog, BulkDeleteUndoToast } from '@/components/vault/bulk-d
 import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popover'
 import { CopyAddressBackupModal } from '@/components/vault/copy-address-backup-modal'
 import { ImportPrivateKeyDialog, type ImportKeyDialogMode } from '@/components/vault/import-private-key-dialog'
+import { SheetMigrationDialog } from '@/components/vault/sheet-migration-dialog'
+import { SheetWalletsBar } from '@/components/vault/sheet-wallets-bar'
 import { UploadSecretsDialog } from '@/components/vault/upload-secrets-dialog'
 import { type ChainFilterOption, VaultListPagination, VaultListToolbar } from '@/components/vault/vault-list-toolbar'
 import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, fetchAddressBalanceQueued, filterAndSortWalletRows, hasPositiveBalance, persistedSnapshotToRowBalance, resolveWalletSortState, type RowBalanceState, type SecretStateFilter, type UnifiedWalletRow, walletSortStateToParam, type WalletSortColumn, type WalletTypeFilter } from '@/components/vault/wallet-balance-types'
 import { WalletDetailDrawer } from '@/components/vault/wallet-detail-drawer'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
 import { WATCHLIST_BATCH_SIZE, WatchlistRefreshBar, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
+import { getInMemorySheetWallets, loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
+import { readStorageBackendMode, subscribeStorageBackendMode, type StorageBackendId } from '@/lib/storage-backend'
+import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { DEFAULT_BATCH_PAUSE_SEC, executeManagedPagedCheck } from '@/lib/addresses/paged-check-runner'
 import { readAddressBookEntries } from '@/lib/address-book'
 import { classifyBatch, subscribeAddressTypes } from '@/lib/address-type'
@@ -34,13 +39,12 @@ import { getCachedSecretsStatusMap, isWalletSecretInDatabase, refreshSecretsStat
 import { parseUrlStateForPage, type ParsedUrlStateResult, useUrlState, type WalletsTabId, type WalletsUrlState } from '@/lib/url-state'
 import { getSharedWatchlistTrackedCount } from '@/lib/watchlist-bulk'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
-import type { SoftDeletedWalletBatch } from '@/types/wallet'
+import type { RemoteAddressDto, SoftDeletedWalletBatch, Wallet } from '@/types/wallet'
 
 const PAGE_SIZE = 50, MAX_REFRESH_BATCH = WATCHLIST_BATCH_SIZE, UNDO_SECONDS = 10
 
 export interface VaultListProps {
-  activeTab?: WalletsTabId
-  externalBatchFilter?: string | null
+  activeTab?: WalletsTabId; externalBatchFilter?: string | null
   onNavigateToCreateImport?: (mode: 'generate' | 'import') => void
   onToast?: (kind: 'saved' | 'deleted' | 'checked', message: string) => void
 }
@@ -66,25 +70,22 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   const [copyNoticeRowKey, setCopyNoticeRowKey] = useState<string | null>(null), [checkAllChainsRow, setCheckAllChainsRow] = useState<UnifiedWalletRow | null>(null), [detailRow, setDetailRow] = useState<UnifiedWalletRow | null>(null)
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [hourlyQuotaLeft, setHourlyQuotaLeft] = useState<number>(() => getHourlyChecksRemaining())
   const [isRefreshingBatch, setIsRefreshingBatch] = useState<boolean>(false), [isRefreshingWatchlist, setIsRefreshingWatchlist] = useState<boolean>(false), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
-  const [isCheckPaused, setIsCheckPaused] = useState<boolean>(false)
-  const [pauseBetweenBatchesSec, setPauseBetweenBatchesSec] = useState<number>(DEFAULT_BATCH_PAUSE_SEC)
-  const [customRpcUrl, setCustomRpcUrl] = useState<string>('')
-  const [watchlistSummary, setWatchlistSummary] = useState<WatchlistRefreshSummary | null>(null), [cooldownSec, setCooldownSec] = useState<number>(() => getWatchlistCooldownRemainingSec())
-  const [watchlistCursor, setWatchlistCursor] = useState<number>(0)
-  const [addDialogOpen, setAddDialogOpen] = useState<boolean>(false), [addDialogTab, setAddDialogTab] = useState<'single' | 'bulk'>('single')
-  const [importKeyOpen, setImportKeyOpen] = useState<boolean>(false), [uploadSecretsOpen, setUploadSecretsOpen] = useState<boolean>(false)
+  const [isCheckPaused, setIsCheckPaused] = useState<boolean>(false), [pauseBetweenBatchesSec, setPauseBetweenBatchesSec] = useState<number>(DEFAULT_BATCH_PAUSE_SEC), [customRpcUrl, setCustomRpcUrl] = useState<string>('')
+  const [watchlistSummary, setWatchlistSummary] = useState<WatchlistRefreshSummary | null>(null), [cooldownSec, setCooldownSec] = useState<number>(() => getWatchlistCooldownRemainingSec()), [watchlistCursor, setWatchlistCursor] = useState<number>(0)
+  const [addDialogOpen, setAddDialogOpen] = useState<boolean>(false), [addDialogTab, setAddDialogTab] = useState<'single' | 'bulk'>('single'), [importKeyOpen, setImportKeyOpen] = useState<boolean>(false), [uploadSecretsOpen, setUploadSecretsOpen] = useState<boolean>(false)
   const [importKeyMode, setImportKeyMode] = useState<ImportKeyDialogMode>('evm'), [deleteDialogOpen, setDeleteDialogOpen] = useState<boolean>(false)
   const [deleteProgress, setDeleteProgress] = useState<BulkDeleteProgress | null>(null), [isDeletingChunks, setIsDeletingChunks] = useState<boolean>(false)
   const [undoState, setUndoState] = useState<{ snapshot: SoftDeletedWalletBatch; count: number; secondsLeft: number } | null>(null)
-  const cancelWatchlistRef = useRef<boolean>(false)
-  const pausedCheckRef = useRef<boolean>(false)
+  const [storageMode, setStorageMode] = useState<StorageBackendId>(() => readStorageBackendMode('wallets'))
+  const [sheetWallets, setSheetWallets] = useState<RemoteAddressDto[]>(() => getInMemorySheetWallets())
+  const [migrateModalOpen, setMigrateModalOpen] = useState<boolean>(false)
+  const cancelWatchlistRef = useRef<boolean>(false), pausedCheckRef = useRef<boolean>(false)
 
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
   useEffect(() => subscribeNamedLists(() => setListsTick((t) => t + 1)), [])
-  useEffect(() => {
-    void refreshSecretsStatusCache()
-    return subscribeSecretsStatus(() => setSecretStatusTick((t) => t + 1))
-  }, [])
+  useEffect(() => subscribeStorageBackendMode(() => setStorageMode(readStorageBackendMode('wallets'))), [])
+  useEffect(() => { if (storageMode === 'sheet' && sheetWallets.length === 0) void loadWalletsFromSheet().then((res) => setSheetWallets(res.items)).catch(() => {}) }, [storageMode, sheetWallets.length])
+  useEffect(() => { void refreshSecretsStatusCache(); return subscribeSecretsStatus(() => setSecretStatusTick((t) => t + 1)) }, [])
   useEffect(() => { if (externalBatchFilter) { setBatchFilter(externalBatchFilter); setPage(1) } }, [externalBatchFilter])
 
   const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'wallets'>) => {
@@ -120,7 +121,16 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
   const chainOptions: ChainFilterOption[] = useMemo(() => getAllRegistryChains(customChains).map((c) => ({ id: c.id, label: `${c.name} (${c.symbol})` })), [customChains])
   const secretsStatusMap = useMemo(() => { void secretStatusTick; return getCachedSecretsStatusMap() }, [secretStatusTick])
-  const allRows = useMemo(() => { void secretStatusTick; return buildUnifiedRows(wallets, trackedAddresses) }, [wallets, trackedAddresses, secretStatusTick])
+  const effectiveWallets = useMemo<Wallet[]>(() => {
+    if (storageMode !== 'sheet') return wallets
+    return sheetWallets.map((sw) => ({
+      id: sw.id, label: sw.label, address: sw.address, chain: sw.chain, derivationPath: 'sheet',
+      chainFamily: inferChainFamily({ chain: sw.chain }),
+      type: sw.type === 'key' ? 'key' : 'seed', hasSecret: sw.type === 'seed' || sw.type === 'key',
+      createdAt: sw.createdAt, updatedAt: sw.updatedAt,
+    }))
+  }, [storageMode, wallets, sheetWallets])
+  const allRows = useMemo(() => { void secretStatusTick; return buildUnifiedRows(effectiveWallets, trackedAddresses) }, [effectiveWallets, trackedAddresses, secretStatusTick])
   const rowMap = useMemo(() => new Map(allRows.map((r) => [r.rowKey, r])), [allRows])
   const trackedRows = useMemo(() => allRows.filter((r) => r.isTracked), [allRows])
   const sharedTrackedCount = useMemo(() => getSharedWatchlistTrackedCount(trackedAddresses), [trackedAddresses])
@@ -158,12 +168,9 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
 
   const activeWalletSort = useMemo(() => resolveWalletSortState(sortBy), [sortBy])
   const walletColumns = useMemo<ReadonlyArray<SortableColumnDef<UnifiedWalletRow, WalletSortColumn>>>(() => [
-    { key: 'createdAt', kind: 'date', defaultDirection: 'desc', getValue: (r) => r.createdAt },
-    { key: 'label', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.label },
-    { key: 'chain', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.chain },
-    { key: 'batch', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.batchTag },
-    { key: 'address', kind: 'address', defaultDirection: 'asc', getValue: (r) => r.address },
-    { key: 'balance', kind: 'number', defaultDirection: 'desc', getValue: (r) => resolvedBalances[r.rowKey]?.eth ?? '0' },
+    { key: 'createdAt', kind: 'date', defaultDirection: 'desc', getValue: (r) => r.createdAt }, { key: 'label', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.label },
+    { key: 'chain', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.chain }, { key: 'batch', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.batchTag },
+    { key: 'address', kind: 'address', defaultDirection: 'asc', getValue: (r) => r.address }, { key: 'balance', kind: 'number', defaultDirection: 'desc', getValue: (r) => resolvedBalances[r.rowKey]?.eth ?? '0' },
     { key: 'secret', kind: 'string', defaultDirection: 'asc', getValue: (r) => r.secretState },
   ], [resolvedBalances])
   const handleToggleColumnSort = useCallback((col: WalletSortColumn): void => {
@@ -300,13 +307,10 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   }
 
   const handlePauseManagedCheck = useCallback((): void => {
-    pausedCheckRef.current = true; setIsCheckPaused(true)
-    setWatchlistSummary((prev) => (prev ? { ...prev, isPaused: true } : null))
+    pausedCheckRef.current = true; setIsCheckPaused(true); setWatchlistSummary((prev) => (prev ? { ...prev, isPaused: true } : null))
   }, [])
-
   const handleResumeManagedCheck = useCallback((): void => {
-    pausedCheckRef.current = false; setIsCheckPaused(false)
-    setWatchlistSummary((prev) => (prev ? { ...prev, isPaused: false } : null))
+    pausedCheckRef.current = false; setIsCheckPaused(false); setWatchlistSummary((prev) => (prev ? { ...prev, isPaused: false } : null))
   }, [])
 
   const handleCancelManagedCheck = useCallback((): void => {
@@ -339,6 +343,8 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
           <button type="button" onClick={() => setRunIdFilter('')} className="inline-flex items-center gap-1 text-slate-300 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /><span>Clear Run Filter</span></button>
         </div>
       )}
+      <SheetWalletsBar storageMode={storageMode} onStorageModeChange={setStorageMode} onWalletsLoaded={() => setSheetWallets(getInMemorySheetWallets())} onOpenMigrate={() => setMigrateModalOpen(true)} />
+      <SheetMigrationDialog open={migrateModalOpen} wallets={wallets} onClose={() => setMigrateModalOpen(false)} onSuccess={() => setSheetWallets(getInMemorySheetWallets())} />
       <AddWatchAddressDialog open={addDialogOpen} initialTab={addDialogTab} onClose={() => setAddDialogOpen(false)} onSavedToast={(msg) => onToast?.('saved', msg)} />
       <ImportPrivateKeyDialog open={importKeyOpen} initialMode={importKeyMode} onClose={() => setImportKeyOpen(false)} />
       <UploadSecretsDialog open={uploadSecretsOpen} onClose={() => setUploadSecretsOpen(false)} />
@@ -348,19 +354,14 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
       <BulkDeleteDialog open={deleteDialogOpen} totalCount={deleteSummary.totalCount} seedCount={deleteSummary.seedCount} keyCount={deleteSummary.keyCount} fundedCount={deleteSummary.fundedCount} progress={deleteProgress} isDeleting={isDeletingChunks} onCancel={() => { if (!isDeletingChunks) { setDeleteDialogOpen(false); setDeleteProgress(null) } }} onConfirm={() => void runChunkedDelete(selectedKeys, false)} onResume={() => { if (deleteProgress?.remainingRowKeys.length) void runChunkedDelete(deleteProgress.remainingRowKeys, true) }} />
       {undoState && <BulkDeleteUndoToast deletedCount={undoState.count} secondsLeft={undoState.secondsLeft} onUndo={() => { const snap = undoState.snapshot; setUndoState(null); void restoreSoftDeletedBulk(snap); onToast?.('saved', `Restored ${undoState.count} wallet(s)`) }} onDismiss={() => setUndoState(null)} />}
       <WatchlistRefreshBar
-        viewMode={viewMode}
-        onViewModeChange={(m) => { setViewMode(m); setActiveListId(m === 'watchlist' ? WATCHLIST_LIST_ID : 'all'); if (m === 'watchlist' && statusFilter === 'all') setStatusFilter('tracked'); else if (m === 'all' && statusFilter === 'tracked') setStatusFilter('all'); setActiveReveal(null); setPage(1) }}
-        activeListId={activeListId}
-        onSelectList={(id) => { setActiveListId(id); setViewMode(id === WATCHLIST_LIST_ID ? 'watchlist' : 'all'); if (id === WATCHLIST_LIST_ID) setStatusFilter('tracked'); else if (statusFilter === 'tracked') setStatusFilter('all'); setActiveReveal(null); setPage(1) }}
-        addressBookCount={listCounts[ADDRESS_BOOK_LIST_ID] ?? 0} listCounts={listCounts}
-        totalWalletsCount={allRows.length} trackedCount={sharedTrackedCount} watchlistCursor={watchlistCursor}
+        viewMode={viewMode} onViewModeChange={(m) => { setViewMode(m); setActiveListId(m === 'watchlist' ? WATCHLIST_LIST_ID : 'all'); if (m === 'watchlist' && statusFilter === 'all') setStatusFilter('tracked'); else if (m === 'all' && statusFilter === 'tracked') setStatusFilter('all'); setActiveReveal(null); setPage(1) }}
+        activeListId={activeListId} onSelectList={(id) => { setActiveListId(id); setViewMode(id === WATCHLIST_LIST_ID ? 'watchlist' : 'all'); if (id === WATCHLIST_LIST_ID) setStatusFilter('tracked'); else if (statusFilter === 'tracked') setStatusFilter('all'); setActiveReveal(null); setPage(1) }}
+        addressBookCount={listCounts[ADDRESS_BOOK_LIST_ID] ?? 0} listCounts={listCounts} totalWalletsCount={allRows.length} trackedCount={sharedTrackedCount} watchlistCursor={watchlistCursor}
         selectedCount={selectedKeys.size} maxRefreshBatch={MAX_REFRESH_BATCH} isRefreshingBatch={isRefreshingBatch} onCheckSelected={() => void handleCheckSelected()} hourlyQuotaLeft={hourlyQuotaLeft}
         onQuotaConfigChange={() => setHourlyQuotaLeft(getHourlyChecksRemaining({ customRpcUrl: customRpcUrl.trim() || undefined }))}
         isRefreshingWatchlist={isRefreshingWatchlist} isPaused={isCheckPaused} onPauseWatchlist={handlePauseManagedCheck} onResumeWatchlist={handleResumeManagedCheck}
-        pauseBetweenBatchesSec={pauseBetweenBatchesSec} onPauseBetweenBatchesChange={setPauseBetweenBatchesSec} customRpcUrl={customRpcUrl}
-        onCustomRpcUrlChange={(u) => { setCustomRpcUrl(u); setHourlyQuotaLeft(getHourlyChecksRemaining({ customRpcUrl: u.trim() || undefined })) }}
-        cooldownSec={cooldownSec} summary={watchlistSummary} onRefreshWatchlist={() => void handleRefreshWatchlist(true)} onRefreshWatchlistPagedAll={() => void handleRefreshWatchlist(true)}
-        onCancelWatchlist={handleCancelManagedCheck}
+        pauseBetweenBatchesSec={pauseBetweenBatchesSec} onPauseBetweenBatchesChange={setPauseBetweenBatchesSec} customRpcUrl={customRpcUrl} onCustomRpcUrlChange={(u) => { setCustomRpcUrl(u); setHourlyQuotaLeft(getHourlyChecksRemaining({ customRpcUrl: u.trim() || undefined })) }}
+        cooldownSec={cooldownSec} summary={watchlistSummary} onRefreshWatchlist={() => void handleRefreshWatchlist(true)} onRefreshWatchlistPagedAll={() => void handleRefreshWatchlist(true)} onCancelWatchlist={handleCancelManagedCheck}
         batchFilter={batchFilter} batchTotalCount={activeBatchRows.length} batchTrackedCount={activeBatchTrackedCount}
         onTrackBatchSlice={(s, e) => { for (const row of activeBatchRows.slice(s, e)) if (!row.isTracked) toggleTrackedAddress({ address: row.address, chain: row.chain, label: row.label, derivationPath: row.derivationPath, isInternalBatch: true }) }}
         onUntrackBatch={() => { for (const row of activeBatchRows) if (row.isTracked) toggleTrackedAddress({ address: row.address, chain: row.chain, label: row.label, derivationPath: row.derivationPath }) }}
@@ -374,11 +375,9 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
         isCheckingPageTypes={isCheckingTypes} onCheckPageTypes={() => void handleCheckPageTypes()}
         onSelectAllMatching={() => setSelectedKeys(new Set(filteredAndSortedRows.map((r) => r.rowKey)))}
         onSelectBatch={() => { const t = batchFilter !== 'all' ? batchFilter : batchTags[0]; if (!t) return; if (batchFilter === 'all') setBatchFilter(t); setSelectedKeys(new Set(baseRows.filter((r) => r.batchTag === t || r.batchId === t).map((r) => r.rowKey))) }}
-        onClearSelection={() => setSelectedKeys(new Set())}
-        onCheckSelected={() => void handleCheckSelected()} onCancelCheckSelected={handleCancelManagedCheck}
+        onClearSelection={() => setSelectedKeys(new Set())} onCheckSelected={() => void handleCheckSelected()} onCancelCheckSelected={handleCancelManagedCheck}
         isCheckingSelected={isRefreshingBatch} checkSelectedProgress={watchlistSummary} hourlyQuotaLeft={hourlyQuotaLeft}
-        onAddSelectedToList={(listId) => void handleAddSelectedToList(listId)}
-        onOpenDeleteSelected={() => { setDeleteProgress(null); setDeleteDialogOpen(true) }}
+        onAddSelectedToList={(listId) => void handleAddSelectedToList(listId)} onOpenDeleteSelected={() => { setDeleteProgress(null); setDeleteDialogOpen(true) }}
         onOpenAddAddress={() => { setAddDialogTab('single'); setAddDialogOpen(true) }} onOpenBulkImport={() => { setAddDialogTab('bulk'); setAddDialogOpen(true) }}
         onOpenImportKey={() => { setImportKeyMode('evm'); setImportKeyOpen(true) }} onOpenImportWif={() => { setImportKeyMode('wif'); setImportKeyOpen(true) }} onOpenUploadSecrets={() => setUploadSecretsOpen(true)}
         onOpenGenerateNew={() => onNavigateToCreateImport?.('generate')} onOpenImportSeed={() => onNavigateToCreateImport?.('import')}

@@ -46,7 +46,7 @@ export const isStorageBackendId = (v: unknown): v is StorageBackendId =>
 export const readStorageBackendMode = (
   source?: StorageSaveSource,
 ): StorageBackendId => {
-  if (!source || (source !== 'vanity' && source !== 'wordlist')) {
+  if (!source || (source !== 'vanity' && source !== 'wordlist' && source !== 'wallets')) {
     return 'mongodb'
   }
   if (typeof window === 'undefined') return 'mongodb'

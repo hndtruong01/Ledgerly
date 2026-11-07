@@ -47,7 +47,7 @@ export const StorageModeSwitch = ({
   return (
     <div
       role="group"
-      aria-label={`${source === 'vanity' ? 'Vanity' : 'Wordlist'} storage mode`}
+      aria-label={`${source === 'vanity' ? 'Vanity' : source === 'wordlist' ? 'Wordlist' : 'Wallets'} storage mode`}
       className="inline-flex items-center gap-1.5 text-xs font-mono"
     >
       <span className="inline-flex items-center gap-1 text-slate-300">

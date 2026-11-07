@@ -10,7 +10,7 @@ import type { RemoteAddressDto } from '@/types/wallet'
 
 export type StorageBackendId = 'mongodb' | 'sheet' | 'both'
 
-export type ConfigurableStorageSource = 'vanity' | 'wordlist'
+export type ConfigurableStorageSource = 'vanity' | 'wordlist' | 'wallets'
 
 export type StorageSaveSource =
   | ConfigurableStorageSource
