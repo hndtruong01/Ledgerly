@@ -10,14 +10,8 @@ export const SHEET_CHUNK_SIZE = 200
 export const SHEET_TIMEOUT_MS = 30_000
 export const SHEET_MAX_BUSY_RETRIES = 2
 
-export type SheetStoreAction =
-  | 'ping' | 'upsertWallets' | 'upsertRuns' | 'listIndex' | 'list'
-  | 'revealSecret' | 'listForCheck' | 'updateBalances' | 'setPrices'
-
-export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = [
-  'ping', 'upsertWallets', 'upsertRuns', 'listIndex', 'list',
-  'revealSecret', 'listForCheck', 'updateBalances', 'setPrices',
-]
+export type SheetStoreAction = 'ping' | 'upsertWallets' | 'upsertRuns' | 'listIndex' | 'list' | 'revealSecret' | 'listForCheck' | 'updateBalances' | 'setPrices'
+export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = ['ping', 'upsertWallets', 'upsertRuns', 'listIndex', 'list', 'revealSecret', 'listForCheck', 'updateBalances', 'setPrices']
 
 export interface SheetWalletItem {
   id: string; walletId: string; label: string; chain: string; family: ChainFamily
@@ -26,17 +20,12 @@ export interface SheetWalletItem {
   batchId?: string; runId?: string; tracked?: boolean; tags?: string[]; listIds?: string[]
   note?: string; balance?: PersistedBalanceSnapshot | null; source?: string
 }
-
 export interface SheetRunItem {
   id: string; source: 'vanity' | 'wordlist'; timestamp: string; mode: string
   attempts: number; valid?: number; matchCount?: number; durationMs: number
   speed?: number; stopReason?: string; patternSummary?: string; chainFamily?: string; labelPrefix?: string
 }
-
-export interface SheetPriceItem {
-  symbol: string; priceUsd: number; updatedAt?: string
-}
-
+export interface SheetPriceItem { symbol: string; priceUsd: number; updatedAt?: string }
 export interface SheetActionResult {
   ok: boolean; status: number; succeededCount: number; failedCount: number
   failures: Array<{ address?: string; walletId?: string; error: string }>
@@ -193,5 +182,9 @@ export const sheetListForCheck = async (params: { limit?: number; chain?: string
   return arr.filter(isRecord).map(toRemoteAddressDto).filter((d): d is RemoteAddressDto => d !== null)
 }
 
-export const sheetUpdateBalances = async (items: readonly UpdateRemoteAddressInput[]): Promise<SheetActionResult> => postSheetStoreAction('updateBalances', { items })
+export type SheetCheckStatus = 'ok' | 'rate_limited' | 'timeout' | 'bad_rpc'
+export interface SheetBalanceUpdateItem {
+  walletId: string; address?: string; chain?: string; balance?: string; symbol?: string; lastCheckedAt?: string; checkStatus?: SheetCheckStatus; error?: string
+}
+export const sheetUpdateBalances = async (items: readonly (UpdateRemoteAddressInput | SheetBalanceUpdateItem)[]): Promise<SheetActionResult> => postSheetStoreAction('updateBalances', { items })
 export const sheetSetPrices = async (items: readonly SheetPriceItem[]): Promise<SheetActionResult> => postSheetStoreAction('setPrices', { items })
