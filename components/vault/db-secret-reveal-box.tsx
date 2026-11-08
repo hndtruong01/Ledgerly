@@ -3,7 +3,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Check, CheckCircle2, Copy, Database, Eye, EyeOff, Loader2, ShieldAlert, XCircle } from 'lucide-react'
-import { getStorageBackend } from '@/lib/storage-backend'
+import { sheetRevealSecret } from '@/lib/sheets/client'
+import { getStorageBackend, readStorageBackendMode } from '@/lib/storage-backend'
 import { useWalletStore } from '@/store/wallets'
 
 const REVEAL_DURATION_MS = 15_000
@@ -52,29 +53,17 @@ export const DbSecretRevealBox = ({
 
   useEffect(() => {
     let active = true
-    setStatus('loading')
-    setRemoteKey(null)
-    setIsMasked(true)
-    setCopied(false)
-    setRemainingMs(REVEAL_DURATION_MS)
-
-    void getStorageBackend().revealSecret(walletId).then((res) => {
+    setStatus('loading'); setRemoteKey(null); setIsMasked(true); setCopied(false); setRemainingMs(REVEAL_DURATION_MS)
+    const revealPromise = readStorageBackendMode('wallets') === 'sheet' ? sheetRevealSecret(walletId) : getStorageBackend('wallets').revealSecret(walletId)
+    void revealPromise.then((res) => {
       if (!active) return
       const cleanSecret = res?.secret?.trim() ?? ''
-      if (!res || !cleanSecret) {
-        setRemoteKey(null)
-        setStatus('not-found')
-        return
-      }
+      if (!res || !cleanSecret) { setRemoteKey(null); setStatus('not-found'); return }
       setMatchState(compareWithLocalInMemory(walletId, cleanSecret))
       setRemoteKey(cleanSecret)
       setStatus('loaded')
     })
-
-    return () => {
-      active = false
-      setRemoteKey(null)
-    }
+    return () => { active = false; setRemoteKey(null) }
   }, [walletId])
 
   useEffect(() => {

@@ -1,9 +1,11 @@
-// components/vault/sheet-wallets-bar.tsx — Wallets table toolbar extension for Sheet mode: storage switcher, Sync from Sheet, Migrate to Sheet, sheet status and Overview link
+// components/vault/sheet-wallets-bar.tsx — Wallets table toolbar extension for Sheet mode: storage switcher, Sync from Sheet, Migrate to Sheet, Check balances (Sheet), status and Overview link
 'use client'
 
 import { useEffect, useState } from 'react'
 import { ExternalLink, FileSpreadsheet, Loader2, RefreshCw, UploadCloud } from 'lucide-react'
+import { SheetBalanceFlowControls } from '@/components/vault/sheet-balance-flow-controls'
 import { StorageModeSwitch } from '@/components/vault/storage-mode-switch'
+import type { SheetBalanceFlowProgress, SheetCheckItem } from '@/lib/sheets/balance-flow'
 import {
   checkSheetPingStatus,
   getInMemorySheetSyncState,
@@ -11,19 +13,27 @@ import {
   type SheetSyncState,
 } from '@/lib/sheets/wallets-sync'
 import type { StorageBackendId } from '@/lib/storage-backend'
+import type { RowBalanceState } from '@/types/wallet'
 
 export interface SheetWalletsBarProps {
   storageMode: StorageBackendId
   onStorageModeChange: (mode: StorageBackendId) => void
   onWalletsLoaded: () => void
   onOpenMigrate: () => void
+  targetChain?: string
+  customRpcUrl?: string
+  onSheetBalanceChecked?: (item: SheetCheckItem, chain: string, state: RowBalanceState) => void
+  onSheetBalanceLoopCompleted?: (progress: SheetBalanceFlowProgress) => void
 }
 
 export const SheetWalletsBar = ({
-  storageMode,
   onStorageModeChange,
   onWalletsLoaded,
   onOpenMigrate,
+  targetChain,
+  customRpcUrl,
+  onSheetBalanceChecked,
+  onSheetBalanceLoopCompleted,
 }: SheetWalletsBarProps): React.ReactElement => {
   const [syncState, setSyncState] = useState<SheetSyncState>(() => getInMemorySheetSyncState())
   const [isSyncing, setIsSyncing] = useState<boolean>(false)
@@ -77,6 +87,12 @@ export const SheetWalletsBar = ({
           <UploadCloud className="w-3.5 h-3.5" />
           <span>Migrate to Sheet</span>
         </button>
+        <SheetBalanceFlowControls
+          targetChain={targetChain}
+          customRpcUrl={customRpcUrl}
+          onBalanceChecked={onSheetBalanceChecked}
+          onLoopCompleted={onSheetBalanceLoopCompleted}
+        />
       </div>
 
       <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-400">
@@ -101,3 +117,4 @@ export const SheetWalletsBar = ({
     </div>
   )
 }
+

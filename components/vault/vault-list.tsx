@@ -19,20 +19,14 @@ import { WalletDetailDrawer } from '@/components/vault/wallet-detail-drawer'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
 import { WATCHLIST_BATCH_SIZE, WatchlistRefreshBar, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
 import { getInMemorySheetWallets, loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
-import { getStorageBackend, readStorageBackendMode, subscribeStorageBackendMode, type StorageBackendId } from '@/lib/storage-backend'
-import { inferChainFamily } from '@/lib/wallet-store-helpers'
+import { deriveAndSaveNextWalletRow, mapSheetDtosToWallets, revealWalletRowSecret } from '@/lib/sheets/vault-sheet-helpers'
+import { readStorageBackendMode, subscribeStorageBackendMode, type StorageBackendId } from '@/lib/storage-backend'
 import { DEFAULT_BATCH_PAUSE_SEC, executeManagedPagedCheck } from '@/lib/addresses/paged-check-runner'
 import { readAddressBookEntries } from '@/lib/address-book'
 import { classifyBatch, subscribeAddressTypes } from '@/lib/address-type'
 import { downloadVaultBackupFile } from '@/lib/backup'
-import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
-import { BITCOIN_DEFAULT_PATHS, deriveBitcoinFromMnemonic } from '@/lib/btc'
 import { type BulkDeleteProgress, executeChunkedBulkDelete } from '@/lib/bulk-delete-client'
-import { deriveEd25519Account } from '@/lib/chains/ed25519-family'
 import { getAllRegistryChains, getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
-import { deriveSolanaFromMnemonic } from '@/lib/chains/solana'
-import { deriveTronFromMnemonic } from '@/lib/chains/tron'
-import { deriveNextIndexedWallet } from '@/lib/derive'
 import { ADDRESS_BOOK_LIST_ID, assignAddressesToNamedList, getNamedLists, rowBelongsToNamedList, subscribeNamedLists, WATCHLIST_LIST_ID } from '@/lib/named-lists'
 import { getCachedWalletBalance, getHourlyChecksRemaining, getWatchlistCooldownRemainingSec, isAddressCheckInFlight, markWatchlistRefreshStarted } from '@/lib/rpc'
 import { getCachedSecretsStatusMap, isWalletSecretInDatabase, refreshSecretsStatusCache, subscribeSecretsStatus } from '@/lib/secret-status-client'
@@ -121,15 +115,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
   const chainOptions: ChainFilterOption[] = useMemo(() => getAllRegistryChains(customChains).map((c) => ({ id: c.id, label: `${c.name} (${c.symbol})` })), [customChains])
   const secretsStatusMap = useMemo(() => { void secretStatusTick; return getCachedSecretsStatusMap() }, [secretStatusTick])
-  const effectiveWallets = useMemo<Wallet[]>(() => {
-    if (storageMode !== 'sheet') return wallets
-    return sheetWallets.map((sw) => ({
-      id: sw.id, label: sw.label, address: sw.address, chain: sw.chain, derivationPath: 'sheet',
-      chainFamily: inferChainFamily({ chain: sw.chain }),
-      type: sw.type === 'key' ? 'key' : 'seed', hasSecret: sw.type === 'seed' || sw.type === 'key',
-      createdAt: sw.createdAt, updatedAt: sw.updatedAt,
-    }))
-  }, [storageMode, wallets, sheetWallets])
+  const effectiveWallets = useMemo<Wallet[]>(() => (storageMode === 'sheet' ? mapSheetDtosToWallets(sheetWallets) : wallets), [storageMode, wallets, sheetWallets])
   const allRows = useMemo(() => { void secretStatusTick; return buildUnifiedRows(effectiveWallets, trackedAddresses) }, [effectiveWallets, trackedAddresses, secretStatusTick])
   const rowMap = useMemo(() => new Map(allRows.map((r) => [r.rowKey, r])), [allRows])
   const trackedRows = useMemo(() => allRows.filter((r) => r.isTracked), [allRows])
@@ -215,35 +201,14 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   }, [isDeletingChunks, softDeleteBulk, deleteProgress, undoState, onToast])
 
   const handleToggleReveal = useCallback((row: UnifiedWalletRow): void => {
-    setActiveReveal((prev) => {
-      if (prev?.rowKey === row.rowKey || !row.walletId || !row.hasSecret) return null
-      const p = revealSecret(row.walletId), rawPhrase = (p?.seedPhrase ?? p?.secret ?? '').trim()
-      if (row.chain.toLowerCase() === 'aptos' && rawPhrase) { try { const apt = deriveEd25519Account('aptos', rawPhrase, ''); return { rowKey: row.rowKey, secret: `${rawPhrase} | Aptos Key (AIP-80): ${apt.privateKeyExport}` } } catch {} }
-      if (row.chain.toLowerCase() === 'ton' && rawPhrase) { try { const ton = deriveEd25519Account('ton', rawPhrase, '', { tonScheme: row.derivationPath.startsWith('ton-native') ? 'ton-native' : 'auto' }); return { rowKey: row.rowKey, secret: `${rawPhrase} | ${ton.schemeLabel ?? 'TON'} · Key: ${ton.privateKeyExport}` } } catch {} }
-      const text = (row.chainFamily === 'bitcoin' && row.walletType === 'key' ? p?.wif : null) ?? p?.privateKey ?? p?.seedPhrase ?? p?.secret ?? null
-      return text ? { rowKey: row.rowKey, secret: text } : null
-    })
-  }, [revealSecret])
+    if (activeReveal?.rowKey === row.rowKey || !row.walletId || !row.hasSecret) { setActiveReveal(null); return }
+    void revealWalletRowSecret(row, storageMode, revealSecret).then((res) => setActiveReveal(res))
+  }, [activeReveal?.rowKey, storageMode, revealSecret])
 
   const handleDeriveNextAddress = useCallback(async (row: UnifiedWalletRow): Promise<void> => {
-    if (!row.walletId || !row.isSeedWallet) return
-    const p = revealSecret(row.walletId), mnemonic = (p?.seedPhrase ?? p?.secret ?? '').trim(); if (!mnemonic) return
-    const basePrefix = row.batchTag || row.label.replace(/[-_#\s]+\d+$/, '').trim() || 'Derived', batchId = row.batchId || createBatchId()
-    const siblingPaths = wallets.filter((w) => w.chain === row.chain && (w.batchId === batchId || w.batchTag === row.batchTag)).map((w) => w.derivationPath)
-    const nextIdx = siblingPaths.length, walletId = crypto.randomUUID()
-    const derivedSpec: { chain: string; family: 'bitcoin' | 'solana' | 'tron' | 'evm'; addressType?: 'p2wpkh' | 'p2tr' | 'p2sh-p2wpkh' | 'p2pkh'; address: string; path: string; idx: number } = row.chainFamily === 'bitcoin'
-      ? (() => { const addrType = row.addressType ?? 'p2wpkh', d = deriveBitcoinFromMnemonic(mnemonic, { addressType: addrType, pathTemplate: BITCOIN_DEFAULT_PATHS[addrType], index: nextIdx }); return { chain: 'bitcoin', family: 'bitcoin', addressType: addrType, address: d.address, path: d.derivationPath, idx: nextIdx + 1 } })()
-      : row.chainFamily === 'solana'
-        ? (() => { const d = deriveSolanaFromMnemonic(mnemonic, { index: nextIdx }); return { chain: 'solana', family: 'solana', address: d.address, path: d.derivationPath, idx: nextIdx + 1 } })()
-        : row.chainFamily === 'tron'
-          ? (() => { const d = deriveTronFromMnemonic(mnemonic, { index: nextIdx }); return { chain: 'tron', family: 'tron', address: d.address, path: d.derivationPath, idx: nextIdx + 1 } })()
-          : (() => { const d = deriveNextIndexedWallet({ mnemonic, currentPath: row.derivationPath, existingPaths: siblingPaths }); return { chain: row.chain, family: 'evm', address: d.address, path: d.path, idx: d.index + 1 } })()
-    const canonicalLabel = formatCanonicalWalletLabel(basePrefix, batchId, derivedSpec.idx)
-    const prog = await getStorageBackend('wallets').save([{ id: walletId, label: canonicalLabel, chain: derivedSpec.chain, family: derivedSpec.family, ...(derivedSpec.addressType ? { addressType: derivedSpec.addressType } : {}), address: derivedSpec.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: mnemonic, derivationPath: derivedSpec.path }], undefined, { source: 'wallets', actionType: 'manual-save' })
-    if (prog.failed > 0 || prog.succeeded === 0) { onToast?.('deleted', prog.failures[0]?.error ?? 'Not saved, retry'); return }
-    await addWallet({ id: walletId, label: canonicalLabel, labelPrefix: basePrefix, batchId, index: derivedSpec.idx, batchTag: basePrefix, chain: derivedSpec.chain, chainFamily: derivedSpec.family, ...(derivedSpec.addressType ? { addressType: derivedSpec.addressType } : {}), address: derivedSpec.address, derivationPath: derivedSpec.path, type: 'seed', seedPhrase: mnemonic, skipRemoteSync: true })
-    onToast?.('saved', `Derived and saved ${canonicalLabel}`)
-  }, [revealSecret, wallets, addWallet, onToast])
+    const res = await deriveAndSaveNextWalletRow({ row, storageMode, wallets: effectiveWallets, localRevealFn: revealSecret, addWallet })
+    onToast?.(res.ok ? 'saved' : 'deleted', res.message)
+  }, [storageMode, effectiveWallets, revealSecret, addWallet, onToast])
 
   const checkSingleRow = useCallback(async (row: UnifiedWalletRow, bypassCache: boolean = false, targetChain?: string): Promise<RowBalanceState> => {
     const checkChain = normalizeChainSlug(targetChain ?? row.chain, row.chainFamily, row.address), stateKey = `${checkChain}:${row.address.toLowerCase()}`, rowIncludeTokens = row.chainFamily === 'evm' && includeTokens
@@ -343,7 +308,22 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
           <button type="button" onClick={() => setRunIdFilter('')} className="inline-flex items-center gap-1 text-slate-300 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /><span>Clear Run Filter</span></button>
         </div>
       )}
-      <SheetWalletsBar storageMode={storageMode} onStorageModeChange={setStorageMode} onWalletsLoaded={() => setSheetWallets(getInMemorySheetWallets())} onOpenMigrate={() => setMigrateModalOpen(true)} />
+      <SheetWalletsBar
+        storageMode={storageMode}
+        onStorageModeChange={setStorageMode}
+        onWalletsLoaded={() => setSheetWallets(getInMemorySheetWallets())}
+        onOpenMigrate={() => setMigrateModalOpen(true)}
+        targetChain={chainFilter}
+        customRpcUrl={customRpcUrl}
+        onSheetBalanceChecked={(item, chain, st) => {
+          const ck = `${chain}:${item.address.toLowerCase()}`
+          const rk = `wallet:${item.walletId}`
+          setBalances((p) => ({ ...p, [ck]: st, [rk]: st }))
+        }}
+        onSheetBalanceLoopCompleted={(prog) =>
+          onToast?.('checked', `Sheet check: ${prog.totalChecked} checked (${prog.funded} funded)`)
+        }
+      />
       <SheetMigrationDialog open={migrateModalOpen} wallets={wallets} onClose={() => setMigrateModalOpen(false)} onSuccess={() => setSheetWallets(getInMemorySheetWallets())} />
       <AddWatchAddressDialog open={addDialogOpen} initialTab={addDialogTab} onClose={() => setAddDialogOpen(false)} onSavedToast={(msg) => onToast?.('saved', msg)} />
       <ImportPrivateKeyDialog open={importKeyOpen} initialMode={importKeyMode} onClose={() => setImportKeyOpen(false)} />
