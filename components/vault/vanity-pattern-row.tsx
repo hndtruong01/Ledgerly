@@ -7,15 +7,11 @@ import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { VanityCharCountRow } from '@/components/vault/vanity-char-count-row'
 import { VanityFixedPositionsPicker } from '@/components/vault/vanity-fixed-positions-picker'
 import { VanityMultiAndRow } from '@/components/vault/vanity-multi-and-row'
+import { parseFixedPositionsSpec, serializeFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
 import { validateStrictHexInput } from '@/lib/vanity-hex-words'
 import {
-  formatDurationEta,
-  MAX_VANITY_HEX_LENGTH,
-  MAX_VANITY_PATTERN_LABEL_LENGTH,
-  type CompiledVanityPattern,
-  type VanityPatternCounter,
-  type VanityPatternInput,
-  type VanityPatternMode,
+  formatDurationEta, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH,
+  type CompiledVanityPattern, type VanityPatternCounter, type VanityPatternInput, type VanityPatternMode,
 } from '@/lib/vanity-rules'
 
 export const MODE_OPTIONS: ReadonlyArray<{ value: VanityPatternMode; label: string }> = [
@@ -37,13 +33,8 @@ const isVanityPatternMode = (v: string): v is VanityPatternMode =>
   MODE_OPTIONS.some((m) => m.value === v)
 
 interface VanityPatternRowProps {
-  index: number
-  pattern: VanityPatternInput
-  compiled?: CompiledVanityPattern
-  pStat: VanityPatternCounter
-  canRemove: boolean
-  disabled: boolean
-  effectiveSpeed: number
+  index: number; pattern: VanityPatternInput; compiled?: CompiledVanityPattern; pStat: VanityPatternCounter
+  canRemove: boolean; disabled: boolean; effectiveSpeed: number
   onChangePattern: (index: number, next: VanityPatternInput) => void
   onRemovePattern: (index: number) => void
   onStartWithPattern: (pat: VanityPatternInput) => void
@@ -115,6 +106,7 @@ export const VanityPatternRow = ({
   const targetCount = pattern.targetMatches ?? 0
   const isTargetMet = targetCount > 0 && pStat.hits >= targetCount
   const repeatCharValue = pattern.freeChars ? '' : pattern.prefix.slice(0, 1)
+  const parsedFixedPos = pattern.fixedPositions ?? parseFixedPositionsSpec(pattern.prefix)
 
   return (
     <div className="p-2.5 rounded-md border border-slate-800 bg-slate-950/80 space-y-1.5">
@@ -133,11 +125,11 @@ export const VanityPatternRow = ({
         <div className="md:col-span-6 flex flex-wrap items-center gap-2">
           {mode === 'fixed-positions' && (
             <VanityFixedPositionsPicker
-              positions={pattern.fixedPositions ?? { 0: 'a', 39: 'f' }}
+              positions={Object.keys(parsedFixedPos).length > 0 ? parsedFixedPos : { 0: 'a', 39: 'f' }}
               caseSensitive={Boolean(pattern.caseSensitive)}
               effectiveSpeed={effectiveSpeed}
               disabled={disabled}
-              onChange={(nextPos) => onChangePattern(index, clearAuto({ ...pattern, fixedPositions: nextPos }))}
+              onChange={(nextPos) => onChangePattern(index, clearAuto({ ...pattern, fixedPositions: nextPos, prefix: serializeFixedPositionsSpec(nextPos) }))}
             />
           )}
           {mode === 'multi-substring-and' && (

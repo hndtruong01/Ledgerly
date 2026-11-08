@@ -14,6 +14,13 @@ import type {
 } from '@/lib/vanity-rules'
 
 export { computeAddressCharCounts, type CharCountEntry }
+export {
+  deriveAllVanityQuickUseCandidates,
+  deriveNotableTraitList,
+  QUICK_USE_VANITY_MODES,
+  type QuickUseModeMeta,
+  type QuickUseVanityCandidate,
+} from '@/lib/vanity-quick-use-modes'
 
 export interface DerivedTraitPattern {
   trait: WalletSpecialTrait

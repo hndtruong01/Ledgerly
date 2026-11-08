@@ -32,10 +32,8 @@ const isWalletsSortValue = (v: string): v is WalletsUrlState['sort'] => WALLETS_
 export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => {
   const chunks = raw.split(/[|,]/).map((s) => s.trim()).filter(Boolean).slice(0, 30), out: VanityUrlState['patterns'] = []
   for (let i = 0; i < chunks.length; i += 1) {
-    const parts = chunks[i].split(':')
-    if (parts.length < 2) continue
-    const rawMode = parts[0].trim().toLowerCase()
-    if (!isVanityPatternMode(rawMode)) continue
+    const parts = chunks[i].split(':'); if (parts.length < 2) continue
+    const rawMode = parts[0].trim().toLowerCase(); if (!isVanityPatternMode(rawMode)) continue
     const mode = rawMode
     let body = parts[1].trim(), cs = false, freeChars = false, length: number | undefined, label: string | undefined, palindromeLengthMode: 'exact' | 'min' | undefined
     if (body.endsWith('!')) { cs = true; body = body.slice(0, -1).trim() }
@@ -43,8 +41,7 @@ export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => 
       const flag = parts[j].trim()
       if (flag === 'cs' || flag === 'cs!') cs = true
       else if (flag === 'free') freeChars = true
-      else if (flag === 'min') palindromeLengthMode = 'min'
-      else if (flag === 'exact') palindromeLengthMode = 'exact'
+      else if (flag === 'min' || flag === 'exact') palindromeLengthMode = flag
       else if (flag.startsWith('len=')) { const n = Number(flag.slice(4)); if (Number.isFinite(n)) length = Math.max(1, Math.min(39, Math.floor(n))) }
       else if (flag.startsWith('lbl=')) { const rawLbl = flag.slice(4); try { label = decodeURIComponent(rawLbl).trim().slice(0, 30) } catch { label = rawLbl.trim().slice(0, 30) } }
     }
@@ -52,7 +49,9 @@ export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => 
     if (mode === 'palindrome-anywhere') {
       const parsedLen = length ?? (Number(body) || 7), oddLen = parsedLen % 2 === 0 ? Math.min(39, parsedLen + 1) : Math.max(3, Math.min(39, parsedLen))
       out.push({ id: `pat-${out.length}`, mode: 'palindrome-anywhere', prefix: String(oddLen), suffix: '', length: oddLen, freeChars: true, ...(palindromeLengthMode ? { palindromeLengthMode } : {}), ...extra })
-    } else if (mode === 'char-count') out.push({ id: `pat-${out.length}`, mode: 'char-count', prefix: body.slice(0, 64), suffix: '', ...extra })
+    } else if (mode === 'char-count') out.push({ id: `pat-${out.length}`, mode: 'char-count', prefix: body.replace(/~/g, ':').slice(0, 64), suffix: '', ...extra })
+    else if (mode === 'multi-substring-and') { const subs = body.split('+').map(cleanHex).filter((s) => /^[0-9a-fA-F]{1,12}$/.test(s)); if (subs.length >= 2) out.push({ id: `pat-${out.length}`, mode: 'multi-substring-and', prefix: subs.join('+').slice(0, 64), suffix: '', ...extra }) }
+    else if (mode === 'fixed-positions') { const fpSpec = body.replace(/~/g, ':').replace(/\+/g, ',').slice(0, 64); if (fpSpec) out.push({ id: `pat-${out.length}`, mode: 'fixed-positions', prefix: fpSpec, suffix: '', ...extra }) }
     else if (mode === 'both') {
       const bParts = body.includes('..') ? body.split('..') : body.split('~')
       if (bParts.length === 2 && /^[0-9a-fA-F]{1,12}$/.test(cleanHex(bParts[0])) && /^[0-9a-fA-F]{1,12}$/.test(cleanHex(bParts[1]))) out.push({ id: `pat-${out.length}`, mode: 'both', prefix: cleanHex(bParts[0]), suffix: cleanHex(bParts[1]), ...extra })
@@ -68,10 +67,12 @@ export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => 
 
 export const serializeVanityPatterns = (patterns: VanityUrlState['patterns']): string =>
   patterns.slice(0, 30).map((p) => {
-    const mode = p.mode || 'prefix', cs = p.caseSensitive ? ':cs' : '', pre = mode === 'char-count' ? (p.prefix || '').slice(0, 64) : (p.prefix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12), suf = (p.suffix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12)
+    const mode = p.mode || 'prefix', cs = p.caseSensitive ? ':cs' : '', pre = (p.prefix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12), suf = (p.suffix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12)
     const lbl = p.label?.trim() ? `:lbl=${encodeURIComponent(p.label.trim().slice(0, 30)).replace(/!/g, '%21').replace(/~/g, '%7E')}` : ''
     if (mode === 'palindrome-anywhere') return `palindrome-anywhere:${p.length ?? 7}${p.palindromeLengthMode === 'min' ? ':min' : ''}${cs}${lbl}`
-    if (mode === 'char-count') return pre ? `char-count:${pre}${cs}${lbl}` : ''
+    if (mode === 'char-count') return p.prefix ? `char-count:${p.prefix.replace(/:/g, '~').slice(0, 64)}${cs}${lbl}` : ''
+    if (mode === 'multi-substring-and') return p.prefix ? `multi-substring-and:${p.prefix.replace(/[^0-9a-fA-F+]/g, '').slice(0, 64)}${cs}${lbl}` : ''
+    if (mode === 'fixed-positions') return p.prefix ? `fixed-positions:${p.prefix.replace(/:/g, '~').replace(/,/g, '+').slice(0, 64)}${cs}${lbl}` : ''
     if (mode === 'both') return pre && suf ? `both:${pre}..${suf}${cs}${lbl}` : ''
     if (mode === 'suffix') return (suf || pre) ? `suffix:${suf || pre}${cs}${lbl}` : ''
     if (mode === 'repeat-start' || mode === 'repeat-anywhere' || mode === 'mirror' || mode === 'same-ends') return `${mode}:${p.freeChars || !pre ? '*' : pre}${p.length !== undefined ? `:len=${Math.max(1, Math.min(8, Math.floor(p.length)))}` : ''}${p.freeChars || !pre ? ':free' : ''}${cs}${lbl}`
