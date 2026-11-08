@@ -7,6 +7,7 @@ import {
   sheetUpsertWallets,
   type SheetWalletItem,
 } from '@/lib/sheets/client'
+import { recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import { loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
 import type { UpdateRemoteAddressInput } from '@/lib/sync'
 import type { RemoteAddressDto, WalletSaveActionType } from '@/types/wallet'
@@ -45,6 +46,7 @@ const buildFallbackDto = (input: UpdateRemoteAddressInput): RemoteAddressDto => 
     chain: input.chain ?? 'ethereum',
     address: input.address ?? '',
     type: input.type ?? 'watch',
+    storageOrigin: 'sheet',
     tracked: Boolean(input.tracked),
     ...(input.balance ? { balance: input.balance } : {}),
     createdAt: nowIso,
@@ -75,7 +77,14 @@ export const createSheetStorageBackend = (): StorageBackend => ({
       throw new Error(`Refusing to save ${invalidItems.length} wallet(s) to Sheet: non-watch wallet missing secret.`)
     }
     const sheetItems = items.map((it) => toSheetWalletItem(it, options?.source))
-    return sheetUpsertWallets(sheetItems, onProgress)
+    const res = await sheetUpsertWallets(sheetItems, onProgress)
+    if (res.succeeded > 0) {
+      recordWalletOrigins(
+        items.flatMap((it) => [it.id, it.address]),
+        'sheet',
+      )
+    }
+    return res
   },
   updateBalance: async (input: UpdateRemoteAddressInput): Promise<RemoteAddressDto> => {
     const snap = input.balance
@@ -94,10 +103,16 @@ export const createSheetStorageBackend = (): StorageBackend => ({
   },
   list: async (): Promise<RemoteAddressDto[]> => {
     const synced = await loadWalletsFromSheet()
-    return synced.items
+    recordWalletOrigins(
+      synced.items.flatMap((d) => [d.id, d.address]),
+      'sheet',
+    )
+    return synced.items.map((d) => ({ ...d, storageOrigin: 'sheet' }))
   },
   revealSecret: async (walletId: string): Promise<RemoteSecretResponse | null> => {
-    return sheetRevealSecret(walletId)
+    const res = await sheetRevealSecret(walletId)
+    if (res) recordWalletOrigins([walletId, res.walletId], 'sheet')
+    return res
   },
 })
 

@@ -27,13 +27,13 @@ types -> lib -> store -> components -> app. Imports flow one way only.
 
 ## 5. Secrets & Storage
 - Seeds, keys and WIF never appear in: /api/addresses*, /api/vanity/*, logs, URLs, RPC calls, page props, state snapshots.
-- Remote secret paths allowed: POST /api/secrets, POST /api/secrets/bulk, GET /api/secrets/[id] (single reveal). All require login session, rate limit and address re-derivation check.
+- Remote secret paths allowed: POST /api/secrets, POST /api/secrets/bulk, POST /api/secrets/batch (max 200 ids), GET /api/secrets/[id] (single reveal). All require login session, rate limit and address re-derivation check (on writes).
 - Google Sheets via an Apps Script web app is an allowed store for addresses, labels, balances, run metadata and keys/seeds/WIF.
 - Storage mode per source (Vanity, Wordlist): MongoDB, Sheet, or Both.
 - Keys stay in RAM until the chosen store confirms; no local copy.
 - SHEETS_WEBAPP_URL and SHEETS_TOKEN live only in server env vars.
 - Owner decision: secrets are stored plain in wallet_secrets / the configured Sheet. Stores must stay private (IP allowlist, strong password, token-protected Apps Script).
-- Revealed secrets live in component state only, max 15s, cleared on close, tab hide or idle lock. Never in store, localStorage or logs.
+- The Wallets table may display keys/seeds/WIF in full, loaded in memory via a login-protected batch read. Keys stay in memory only, never in localStorage, logs or URLs.
 
 ## 6. Save Paths (from the Watch-only audit)
 - One canonical save function. No UI calls addWallet or postRemote* directly.

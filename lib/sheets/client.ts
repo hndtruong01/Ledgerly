@@ -6,8 +6,8 @@ import { markSecretsPresentInCache } from '@/lib/secret-status-client'
 import type { ChainFamily, PersistedBalanceSnapshot, RemoteAddressDto } from '@/types/wallet'
 
 export const SHEET_CHUNK_SIZE = 200, SHEET_TIMEOUT_MS = 30_000, SHEET_MAX_BUSY_RETRIES = 2
-export type SheetStoreAction = 'ping' | 'upsertWallets' | 'upsertRuns' | 'listIndex' | 'list' | 'revealSecret' | 'listForCheck' | 'updateBalances' | 'setPrices'
-export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = ['ping', 'upsertWallets', 'upsertRuns', 'listIndex', 'list', 'revealSecret', 'listForCheck', 'updateBalances', 'setPrices']
+export type SheetStoreAction = 'ping' | 'upsertWallets' | 'upsertRuns' | 'listIndex' | 'list' | 'revealSecret' | 'revealSecretsBatch' | 'listForCheck' | 'updateBalances' | 'setPrices'
+export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = ['ping', 'upsertWallets', 'upsertRuns', 'listIndex', 'list', 'revealSecret', 'revealSecretsBatch', 'listForCheck', 'updateBalances', 'setPrices']
 export interface SheetWalletItem {
   id: string; walletId: string; label: string; chain: string; family: ChainFamily; address: string; type: 'watch' | 'seed' | 'key'
   secretType?: 'seed' | 'key' | 'wif'; secret?: string; addressType?: BitcoinAddressType; derivationPath?: string; batchId?: string; runId?: string
@@ -33,19 +33,14 @@ export const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v 
 export const isSheetStoreAction = (v: unknown): v is SheetStoreAction => typeof v === 'string' && SHEET_STORE_ACTIONS.some((a) => a === v)
 const isChainFamily = (v: unknown): v is ChainFamily => v === 'evm' || v === 'bitcoin' || v === 'solana' || v === 'tron' || v === 'ed25519' || v === 'cosmos' || v === 'xrp'
 const inferFamilyFromChain = (c: string): ChainFamily => c === 'bitcoin' || c === 'litecoin' || c === 'dogecoin' || c === 'bitcoincash' ? 'bitcoin' : c === 'solana' ? 'solana' : c === 'tron' ? 'tron' : 'evm'
-export const isSheetBusyResponse = (raw: unknown, status: number): boolean => {
-  if (status === 429 || status === 503) return true
-  if (!isRecord(raw)) return false
-  return raw.busy === true || raw.status === 'busy' || (typeof raw.error === 'string' && raw.error.toLowerCase().includes('busy'))
-}
+export const isSheetBusyResponse = (raw: unknown, status: number): boolean =>
+  status === 429 || status === 503 || (isRecord(raw) && (raw.busy === true || raw.status === 'busy' || (typeof raw.error === 'string' && raw.error.toLowerCase().includes('busy'))))
 const delayMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
-const parseFailures = (raw: unknown): Array<{ address?: string; walletId?: string; error: string }> => {
-  if (!Array.isArray(raw)) return []
-  return raw.filter(isRecord).map((f) => ({
+const parseFailures = (raw: unknown): Array<{ address?: string; walletId?: string; error: string }> =>
+  !Array.isArray(raw) ? [] : raw.filter(isRecord).map((f) => ({
     ...(typeof f.address === 'string' ? { address: f.address } : {}), ...(typeof f.walletId === 'string' ? { walletId: f.walletId } : {}),
     error: typeof f.error === 'string' ? f.error : 'Sheet item error',
   }))
-}
 
 const sendSingleSheetPost = async (bodyObj: Record<string, unknown>): Promise<SheetActionResult> => {
   await ensureActiveSession()
@@ -107,6 +102,7 @@ export const toRemoteAddressDto = (r: Record<string, unknown>): RemoteAddressDto
   const chainFamily = isChainFamily(r.family) ? r.family : isChainFamily(r.chainFamily) ? r.chainFamily : inferFamilyFromChain(chain)
   const rawType = typeof r.type === 'string' ? r.type : typeof r.secretType === 'string' ? (r.secretType === 'wif' ? 'key' : r.secretType) : 'watch'
   const type: 'watch' | 'seed' | 'key' = rawType === 'key' || rawType === 'seed' ? rawType : 'watch'
+  const derivationPath = typeof r.derivationPath === 'string' && r.derivationPath.trim() ? r.derivationPath.trim() : undefined
   if (type === 'key' || type === 'seed' || r.hasSecret === true || typeof r.secretType === 'string') markSecretsPresentInCache([walletId, address])
   const nowIso = new Date().toISOString(), balStr = typeof r.balance === 'number' ? String(r.balance) : typeof r.balance === 'string' ? r.balance.trim() : ''
   const checkedAt = typeof r.lastCheckedAt === 'string' && r.lastCheckedAt.trim() ? r.lastCheckedAt.trim() : nowIso
@@ -115,7 +111,8 @@ export const toRemoteAddressDto = (r: Record<string, unknown>): RemoteAddressDto
     : undefined
   return {
     id: walletId, label: typeof r.label === 'string' && r.label.trim() ? r.label.trim() : walletId,
-    chain, chainFamily, address, type, tracked: Boolean(r.tracked), ...(typeof r.runId === 'string' && r.runId ? { runId: r.runId } : {}),
+    chain, chainFamily, address, type, ...(derivationPath ? { derivationPath } : {}), storageOrigin: 'sheet',
+    tracked: Boolean(r.tracked), ...(typeof r.runId === 'string' && r.runId ? { runId: r.runId } : {}),
     ...(balance ? { balance } : {}), createdAt: typeof r.createdAt === 'string' ? r.createdAt : nowIso, updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : checkedAt,
   }
 }

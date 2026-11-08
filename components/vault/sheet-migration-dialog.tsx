@@ -5,10 +5,9 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ExternalLink, FileSpreadsheet, FlaskConical, Loader2, X, XCircle } from 'lucide-react'
 import {
   checkSheetPingStatus,
-  migrateMongoWalletsToSheet,
-  selectTestBatchWallets,
   type SheetMigrationProgress,
 } from '@/lib/sheets/wallets-sync'
+import { runMigrationWithSecretLookup } from '@/lib/sheets/migration-secrets'
 import { useWalletStore } from '@/store/wallets'
 import type { Wallet } from '@/types/wallet'
 
@@ -37,10 +36,12 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
     if (isMigrating) return
     setIsMigrating(true)
     try {
-      const targetWallets = typeof testBatchLimit === 'number'
-        ? selectTestBatchWallets(wallets, (id) => revealSecret(id), testBatchLimit)
-        : wallets
-      const res = await migrateMongoWalletsToSheet(targetWallets, (id) => revealSecret(id), (prog) => setProgress({ ...prog }))
+      const res = await runMigrationWithSecretLookup({
+        wallets,
+        localRevealFn: (id) => revealSecret(id),
+        testBatchLimit,
+        onProgress: (prog) => setProgress({ ...prog }),
+      })
       setIsMigrating(false)
       if (res.verifiedSheetTotal !== null) onSuccess?.(res.verifiedSheetTotal)
     } catch { setIsMigrating(false) }
@@ -61,7 +62,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
           </button>
         </div>
         <div className="text-xs text-slate-300 space-y-2">
-          <p>Reads each wallet secret via <code className="text-sky-300">revealSecret</code> from the local store, refuses wallets with no secret, sends original <code className="text-sky-300">createdAt</code> in batches of 200, and verifies counts per <code className="text-sky-300">Asia/Ho_Chi_Minh</code> date.</p>
+          <p>Reads each wallet key from the local store first, else from the in-memory batch client (<code className="text-sky-300">/api/secrets/batch</code>), refuses only if both are empty, sends original <code className="text-sky-300">createdAt</code> in batches of 200, and verifies counts per <code className="text-sky-300">Asia/Ho_Chi_Minh</code> date.</p>
           <div className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <span>Last Sheet Status: <strong className={sheetStatus.includes('Online') ? 'text-emerald-300' : 'text-slate-300'}>{sheetStatus}</strong></span>
             {overviewUrl && (

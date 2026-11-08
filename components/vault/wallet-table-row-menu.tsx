@@ -2,7 +2,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Activity, Bookmark, BookmarkCheck, BookOpen, Check, Copy, Database, ExternalLink, Eye, EyeOff, GitBranchPlus, History, KeyRound, Layers, RefreshCw, Share2, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
+import { Activity, Bookmark, BookmarkCheck, BookOpen, Check, Copy, ExternalLink, GitBranchPlus, History, KeyRound, Layers, RefreshCw, Share2, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { PortalAddressMenu, type PortalAddressMenuItem } from '@/components/ui/portal-address-menu'
 import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog'
 import { buildUseInAddressUrls } from '@/lib/url-state'
@@ -15,16 +15,11 @@ interface WalletTableRowMenuProps {
   activeChainKey: string
   entry: ChainConfig
   explorerUrl: string
-  secretKeyLabel: string
   copied: boolean
-  isRevealed: boolean
-  isDbRevealed?: boolean
   onCheckRow: () => void
   onCopyAddress: () => void
   onCheckAllChains: () => void
   onDeriveNextAddress: () => void
-  onToggleReveal: () => void
-  onToggleDbReveal?: () => void
   onToggleTrack: () => void
   onDeleteRow: () => void
   onPrefundingCheck?: () => void
@@ -32,8 +27,8 @@ interface WalletTableRowMenuProps {
 }
 
 export const WalletTableRowMenu = ({
-  row, isEvm, isChecking, activeChainKey, entry, explorerUrl, secretKeyLabel, copied, isRevealed, isDbRevealed = false,
-  onCheckRow, onCopyAddress, onCheckAllChains, onDeriveNextAddress, onToggleReveal, onToggleDbReveal, onToggleTrack, onDeleteRow,
+  row, isEvm, isChecking, activeChainKey, entry, explorerUrl, copied,
+  onCheckRow, onCopyAddress, onCheckAllChains, onDeriveNextAddress, onToggleTrack, onDeleteRow,
   onPrefundingCheck, onExposureLedger,
 }: WalletTableRowMenuProps): React.ReactElement => {
   const [quickUseOpen, setQuickUseOpen] = useState<boolean>(false)
@@ -128,26 +123,6 @@ export const WalletTableRowMenu = ({
     })
   }
 
-  if (row.hasSecret && row.walletId) {
-    items.push({
-      id: 'reveal-secret',
-      label: isRevealed ? `Hide ${secretKeyLabel}` : `Reveal ${secretKeyLabel}`,
-      icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />,
-      tone: 'amber',
-      onSelect: onToggleReveal,
-    })
-  }
-
-  if (onToggleDbReveal) {
-    items.push({
-      id: 'reveal-db-secret',
-      label: isDbRevealed ? 'Hide key from database' : 'Reveal key from database',
-      icon: <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />,
-      tone: 'sky',
-      onSelect: onToggleDbReveal,
-    })
-  }
-
   if (onExposureLedger && row.walletId) {
     items.push({
       id: 'exposure-ledger',
@@ -187,36 +162,6 @@ export const WalletTableRowMenu = ({
         <RefreshCw className={`w-3 h-3 text-sky-400 shrink-0 ${isChecking ? 'animate-spin' : ''}`} />
         <span>Check</span>
       </button>
-
-      {(row.hasSecret && row.walletId) ? (
-        <button
-          type="button"
-          onClick={onToggleReveal}
-          title={isRevealed ? `Hide ${secretKeyLabel}` : `Reveal ${secretKeyLabel} (15s)`}
-          className={`wallets-btn-press inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${
-            isRevealed
-              ? 'bg-amber-950/80 border-amber-500/60 text-amber-200 hover:bg-amber-900/70'
-              : 'bg-slate-950 border-slate-800 text-amber-300 hover:bg-slate-800'
-          }`}
-        >
-          {isRevealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Eye className="w-3 h-3 shrink-0" />}
-          <span>{isRevealed ? 'Hide' : 'Reveal'}</span>
-        </button>
-      ) : (row.walletId && onToggleDbReveal) ? (
-        <button
-          type="button"
-          onClick={onToggleDbReveal}
-          title={isDbRevealed ? 'Hide key from database' : 'Reveal key from database (15s)'}
-          className={`wallets-btn-press inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${
-            isDbRevealed
-              ? 'bg-sky-950/80 border-sky-500/60 text-sky-200 hover:bg-sky-900/70'
-              : 'bg-slate-950 border-slate-800 text-sky-300 hover:bg-slate-800'
-          }`}
-        >
-          {isDbRevealed ? <EyeOff className="w-3 h-3 shrink-0" /> : <Database className="w-3 h-3 shrink-0" />}
-          <span>{isDbRevealed ? 'Hide' : 'Reveal'}</span>
-        </button>
-      ) : null}
 
       <button
         type="button"

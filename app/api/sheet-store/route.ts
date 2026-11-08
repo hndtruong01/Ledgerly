@@ -59,6 +59,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const { action, token: _ignoredToken, ...restPayload } = rawBody
   void _ignoredToken
+  if (action === 'revealSecretsBatch') {
+    const ids = Array.isArray(restPayload.walletIds) ? restPayload.walletIds : null
+    if (!ids || ids.length > SHEET_CHUNK_SIZE) {
+      return NextResponse.json({ ok: false, error: `walletIds array (max ${SHEET_CHUNK_SIZE}) is required` }, { status: 400, headers: NO_STORE })
+    }
+  }
   const rawItems = Array.isArray(restPayload.items) ? restPayload.items : null
   if (!rawItems || rawItems.length <= SHEET_CHUNK_SIZE) {
     const single = await forwardWithRetry(webappUrl, { ...restPayload, action, token: sheetsToken })

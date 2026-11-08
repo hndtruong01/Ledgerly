@@ -11,6 +11,7 @@ export type ChainRpcMap = Record<string, string>
 export type SyncStatus = 'online' | 'offline' | 'syncing'
 export type PersistedBalanceStatus = 'ok' | 'zero' | 'error' | 'rate_limited'
 export type WalletType = 'seed' | 'key'
+export type WalletStorageOrigin = 'mongodb' | 'sheet'
 export type SecretStorageState = 'stored' | 'missing' | 'watch-only'
 export type WalletActivityState = 'Fresh' | 'Active'
 export type StoredContractType = 'EOA' | 'Contract' | 'Address' | 'Unchecked'
@@ -49,7 +50,7 @@ export interface WalletBatchRecord {
 export interface Wallet {
   id: string; label: string; batchId?: string; batchTag?: string; runId?: string
   chain: string; chains?: string[]; chainFamily: ChainFamily; addressType?: BitcoinAddressType
-  address: string; derivationPath: string; type: WalletType
+  address: string; derivationPath: string; type: WalletType; storageOrigin?: WalletStorageOrigin
   createdAt: string; updatedAt?: string; hasSecret: boolean
   exportedAt?: string | null; verifiedRestore?: boolean; notes?: string; tags?: string[]; listIds?: string[]
   chainTypes?: Record<string, StoredContractType>
@@ -57,9 +58,7 @@ export interface Wallet {
   isInternalBatch?: boolean; isVaultRecovery?: boolean
 }
 
-export interface PersistedWalletRecord extends Wallet {
-  encryptedSecret: EncryptedSecretRecord | null
-}
+export interface PersistedWalletRecord extends Wallet { encryptedSecret: EncryptedSecretRecord | null }
 
 export interface SeenInEntry {
   hash: string; block: number; time: string; value: string; symbol: string
@@ -68,7 +67,7 @@ export interface SeenInEntry {
 
 export interface TrackedAddress {
   id: string; label: string; batchId?: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
-  addressType?: BitcoinAddressType; address: string; type?: 'watch'; runId?: string
+  addressType?: BitcoinAddressType; address: string; type?: 'watch'; runId?: string; storageOrigin?: WalletStorageOrigin
   derivationPath?: string; derivationIndex?: number; sourceWalletId?: string
   tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; listIds?: string[]; note?: string
   contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
@@ -78,7 +77,8 @@ export interface TrackedAddress {
 
 export interface RemoteAddressDto {
   id: string; label: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
-  address: string; type?: 'watch' | 'seed' | 'key'; runId?: string; tracked: boolean; trackedAt?: string | null
+  address: string; type?: 'watch' | 'seed' | 'key'; derivationPath?: string; storageOrigin?: WalletStorageOrigin
+  runId?: string; tracked: boolean; trackedAt?: string | null
   createdAt: string; updatedAt?: string; tags?: string[]; listIds?: string[]; note?: string
   contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
@@ -102,7 +102,7 @@ export type WalletSaveActionType = 'manual-save' | 'auto-save-on-match'
 export interface CreateWalletInput {
   id?: string; label: string; labelPrefix?: string; batchId?: string; runId?: string; index?: number; batchTag?: string
   chain: string; chains?: string[]; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
-  address: string; derivationPath?: string; type?: WalletType; secret?: string
+  address: string; derivationPath?: string; type?: WalletType; storageOrigin?: WalletStorageOrigin; secret?: string
   seedPhrase?: string; privateKey?: string; wif?: string
   actionType?: WalletSaveActionType; isAutoSave?: boolean; autoSaveEnabled?: boolean; getAutoSaveToggle?: () => boolean; skipRemoteSync?: boolean
   notes?: string; tags?: string[]; listIds?: string[]; chainTypes?: Record<string, StoredContractType>
@@ -131,7 +131,7 @@ export interface UnifiedWalletRow {
   batchId: string | null; batchTag: string; runId?: string | null; address: string; chain: string; chains?: string[]
   chainFamily: ChainFamily; addressType?: BitcoinAddressType; chainTypes?: Record<string, StoredContractType>
   notes?: string; tags?: string[]; listIds?: string[]; derivationPath: string; walletType: 'seed' | 'key' | 'watch'
-  secretState: SecretStorageState; hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean; trackedAt?: string | null
+  storageOrigin?: WalletStorageOrigin; secretState: SecretStorageState; hasSecret: boolean; isSeedWallet: boolean; isTracked: boolean; trackedAt?: string | null
   createdAt: string; updatedAt: string; exportedAt: string | null; verifiedRestore: boolean
   persistedBalance?: PersistedBalanceSnapshot | null; persistedBalances?: Record<string, PersistedBalanceSnapshot>
   isInternalBatch?: boolean; isVaultRecovery?: boolean

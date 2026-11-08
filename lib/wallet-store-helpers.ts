@@ -227,12 +227,12 @@ export const mergeRemoteDocsIntoState = (params: {
     const canonicalCreatedAt = doc.createdAt || existingW?.createdAt || existingT?.createdAt || new Date().toISOString()
     const canonicalUpdatedAt = doc.updatedAt ?? existingW?.updatedAt ?? existingT?.updatedAt ?? canonicalCreatedAt
 
-    const hasRemoteSecret = isWalletSecretInDatabase({ walletId: doc.id, address: doc.address })
+    const hasRemoteSecret = isWalletSecretInDatabase({ walletId: doc.id, address: doc.address }) || doc.storageOrigin === 'sheet'
     const isWalletDoc = doc.type === 'key' || doc.type === 'seed' || hasRemoteSecret
     if (existingW || encryptedSecrets[doc.id] || isWalletDoc) {
       const targetId = existingW?.id ?? doc.id
       const idx = nextWallets.findIndex((w) => w.id === targetId)
-      const hasSec = Boolean(encryptedSecrets[targetId]) || hasInMemorySecret(targetId)
+      const hasSec = Boolean(encryptedSecrets[targetId]) || hasInMemorySecret(targetId) || hasRemoteSecret
       const mergedChains = mergeChainsList(existingW?.chains, doc.chains, chainSlug)
       const balances = mergedBalance
         ? mergePerChainBalancesMap(existingW?.balances, chainSlug, mergedBalance, existingW?.balance, existingW?.chain)
@@ -241,12 +241,13 @@ export const mergeRemoteDocsIntoState = (params: {
       const resolvedTags = doc.tags !== undefined ? doc.tags : existingW?.tags
       const resolvedListIds = mergeListIds(existingW?.listIds, doc.listIds)
       const resolvedRunId = doc.runId ?? existingW?.runId
+      const resolvedOrigin = doc.storageOrigin ?? existingW?.storageOrigin
       const mergedW: Wallet = {
         id: targetId, label: doc.label || existingW?.label || 'Wallet',
         ...(existingW?.batchId ? { batchId: existingW.batchId } : {}), ...(existingW?.batchTag ? { batchTag: existingW.batchTag } : {}),
-        ...(resolvedRunId ? { runId: resolvedRunId } : {}),
+        ...(resolvedRunId ? { runId: resolvedRunId } : {}), ...(resolvedOrigin ? { storageOrigin: resolvedOrigin } : {}),
         chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}), address: doc.address,
-        derivationPath: existingW?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH),
+        derivationPath: doc.derivationPath || existingW?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH),
         type: existingW?.type ?? (doc.type === 'key' ? 'key' : 'seed'), createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt, hasSecret: hasSec,
         ...(existingW?.exportedAt !== undefined ? { exportedAt: existingW.exportedAt } : {}),
         ...(existingW?.verifiedRestore !== undefined ? { verifiedRestore: existingW.verifiedRestore } : {}),

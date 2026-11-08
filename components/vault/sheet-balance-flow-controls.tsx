@@ -5,7 +5,12 @@ import { useCallback, useRef, useState } from 'react'
 import { Clock, Pause, Play, RefreshCw, XCircle } from 'lucide-react'
 import { DEFAULT_BATCH_PAUSE_SEC, MAX_BATCH_PAUSE_SEC, MIN_BATCH_PAUSE_SEC } from '@/lib/addresses/paged-check-runner'
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
-import { runSheetBalanceFlowLoop, type SheetBalanceFlowProgress, type SheetCheckItem } from '@/lib/sheets/balance-flow'
+import {
+  defaultFetchSheetPrices,
+  runSheetBalanceFlowLoop,
+  type SheetBalanceFlowProgress,
+  type SheetCheckItem,
+} from '@/lib/sheets/balance-flow'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 import type { RowBalanceState } from '@/types/wallet'
 
@@ -29,8 +34,11 @@ export const SheetBalanceFlowControls = ({
   const [pauseSeconds, setPauseSeconds] = useState<number>(DEFAULT_BATCH_PAUSE_SEC)
   const [isRunning, setIsRunning] = useState<boolean>(false)
   const [isPaused, setIsPaused] = useState<boolean>(false)
+  const [isCancelling, setIsCancelling] = useState<boolean>(false)
   const [progress, setProgress] = useState<SheetBalanceFlowProgress | null>(null)
-  const cancelRef = useRef<boolean>(false), pausedRef = useRef<boolean>(false)
+  const cancelRef = useRef<boolean>(false)
+  const pausedRef = useRef<boolean>(false)
+  const runIdRef = useRef<number>(0)
 
   const checkSingleAddress = useCallback(
     async (item: SheetCheckItem, chain: string): Promise<RowBalanceState> => {
@@ -47,37 +55,47 @@ export const SheetBalanceFlowControls = ({
 
   const handleStart = async (): Promise<void> => {
     if (isRunning) return
-    cancelRef.current = false; pausedRef.current = false; setIsPaused(false); setIsRunning(true)
+    const runId = ++runIdRef.current
+    cancelRef.current = false; pausedRef.current = false
+    setIsPaused(false); setIsCancelling(false); setIsRunning(true)
     try {
       const finalProgress = await runSheetBalanceFlowLoop({
         batchSize: 50,
         pauseBetweenBatchesSec: pauseSeconds,
         ...(targetChain && targetChain !== 'all' ? { targetChain } : {}),
-        shouldCancel: () => cancelRef.current,
-        isPaused: () => pausedRef.current,
+        shouldCancel: () => cancelRef.current || runIdRef.current !== runId,
+        isPaused: () => pausedRef.current && !cancelRef.current && runIdRef.current === runId,
         checkSingleAddress,
-        onProgress: (snap) => setProgress({ ...snap }),
+        fetchCurrentPrices: defaultFetchSheetPrices,
+        onProgress: (snap) => { if (runIdRef.current === runId) setProgress({ ...snap }) },
       })
-      setProgress({ ...finalProgress })
-      onLoopCompleted?.(finalProgress)
+      if (runIdRef.current === runId) {
+        setProgress({ ...finalProgress })
+        onLoopCompleted?.(finalProgress)
+      }
     } finally {
-      setIsRunning(false); setIsPaused(false)
+      if (runIdRef.current === runId) {
+        pausedRef.current = false; setIsRunning(false); setIsPaused(false); setIsCancelling(false)
+      }
     }
   }
 
   const handlePause = (): void => {
+    if (!isRunning || isCancelling || cancelRef.current) return
     pausedRef.current = true; setIsPaused(true)
     setProgress((prev) => (prev ? { ...prev, isPaused: true, statusText: 'Paused' } : null))
   }
 
   const handleResume = (): void => {
+    if (!isRunning || isCancelling || cancelRef.current) return
     pausedRef.current = false; setIsPaused(false)
     setProgress((prev) => (prev ? { ...prev, isPaused: false, statusText: 'Resuming...' } : null))
   }
 
   const handleCancel = (): void => {
-    cancelRef.current = true; pausedRef.current = false; setIsPaused(false); setIsRunning(false)
-    setProgress((prev) => (prev ? { ...prev, cancelled: true, isPaused: false, statusText: 'Cancelled' } : null))
+    if (!isRunning || isCancelling) return
+    cancelRef.current = true; pausedRef.current = false; setIsPaused(false); setIsCancelling(true)
+    setProgress((prev) => (prev ? { ...prev, cancelled: true, isPaused: false, statusText: 'Cancelling...' } : null))
   }
 
   return (
@@ -102,11 +120,11 @@ export const SheetBalanceFlowControls = ({
       {isRunning && (
         <>
           {!isPaused ? (
-            <button type="button" onClick={handlePause} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-700/70 bg-amber-950/60 text-amber-300 hover:bg-amber-900/70 cursor-pointer"><Pause className="w-3 h-3" /><span>Pause</span></button>
+            <button type="button" disabled={isCancelling} onClick={handlePause} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-700/70 bg-amber-950/60 text-amber-300 hover:bg-amber-900/70 cursor-pointer disabled:opacity-50"><Pause className="w-3 h-3" /><span>Pause</span></button>
           ) : (
-            <button type="button" onClick={handleResume} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-700/70 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/70 cursor-pointer"><Play className="w-3 h-3" /><span>Resume</span></button>
+            <button type="button" disabled={isCancelling} onClick={handleResume} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-700/70 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/70 cursor-pointer disabled:opacity-50"><Play className="w-3 h-3" /><span>Resume</span></button>
           )}
-          <button type="button" onClick={handleCancel} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-700/70 bg-rose-950/60 text-rose-300 hover:bg-rose-900/70 cursor-pointer"><XCircle className="w-3 h-3" /><span>Cancel</span></button>
+          <button type="button" disabled={isCancelling} onClick={handleCancel} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-700/70 bg-rose-950/60 text-rose-300 hover:bg-rose-900/70 cursor-pointer disabled:opacity-50"><XCircle className="w-3 h-3" /><span>{isCancelling ? 'Cancelling...' : 'Cancel'}</span></button>
         </>
       )}
       {progress && (

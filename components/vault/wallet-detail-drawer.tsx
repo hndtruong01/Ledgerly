@@ -2,7 +2,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { BookmarkCheck, Check, Copy, Database, Eye, EyeOff, ShieldAlert, Sparkles, X } from 'lucide-react'
+import { BookmarkCheck, Check, Copy, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { Eip8117Address, Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { DbSecretRevealBox } from '@/components/vault/db-secret-reveal-box'
 import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog'
@@ -13,7 +13,6 @@ import { WalletDetailDistinctiveCard } from '@/components/vault/wallet-detail-di
 import { WalletUniquenessLookup } from '@/components/vault/wallet-uniqueness-lookup'
 import { calculateExposureLevel, getWalletExposure } from '@/lib/exposure-ledger'
 import { analyzeWalletCohort, type WalletAddressProfile } from '@/lib/wallet-analytics'
-import { useWalletStore } from '@/store/wallets'
 
 export interface WalletDetailDrawerProps {
   row: UnifiedWalletRow | null
@@ -32,10 +31,7 @@ export const WalletDetailDrawer = ({
   onClose,
   onToggleTrack,
 }: WalletDetailDrawerProps): React.ReactElement | null => {
-  const revealSecret = useWalletStore((s) => s.revealSecret)
   const [copied, setCopied] = useState<boolean>(false)
-  const [revealedText, setRevealedText] = useState<string | null>(null)
-  const [dbRevealOpen, setDbRevealOpen] = useState<boolean>(false)
   const [quickUseOpen, setQuickUseOpen] = useState<boolean>(false)
 
   const profile = useMemo(() => {
@@ -73,22 +69,6 @@ export const WalletDetailDrawer = ({
     } catch {
       setCopied(false)
     }
-  }
-
-  const handleToggleReveal = (): void => {
-    if (revealedText) {
-      setRevealedText(null)
-      return
-    }
-    if (!row.walletId || !row.hasSecret) return
-    setDbRevealOpen(false)
-    const p = revealSecret(row.walletId)
-    setRevealedText(p?.seedPhrase ?? p?.privateKey ?? p?.wif ?? p?.secret ?? null)
-  }
-
-  const handleToggleDbReveal = (): void => {
-    setRevealedText(null)
-    setDbRevealOpen((prev) => !prev)
   }
 
   return (
@@ -134,30 +114,13 @@ export const WalletDetailDrawer = ({
                 <BookmarkCheck className="w-3.5 h-3.5" /><span>{row.isTracked ? 'Tracked in Watchlist' : 'Track in Watchlist'}</span>
               </button>
             )}
-            {row.hasSecret && row.walletId && (
-              <button type="button" onClick={handleToggleReveal} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-amber-500/50 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50 cursor-pointer">
-                {revealedText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}<span>{revealedText ? 'Hide Secret' : 'Reveal Secret'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleToggleDbReveal}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border border-sky-500/50 bg-sky-950/40 text-sky-200 hover:bg-sky-900/50 cursor-pointer"
-            >
-              <Database className="w-3.5 h-3.5" />
-              <span>{dbRevealOpen ? 'Hide database key' : 'Reveal key from database'}</span>
-            </button>
           </div>
-          {revealedText && !dbRevealOpen && (
-            <div className="p-2.5 rounded border border-amber-500/40 bg-amber-950/30 font-mono text-xs text-amber-200 break-all">
-              {revealedText}
-            </div>
-          )}
-          {dbRevealOpen && !revealedText && (
+          {row.walletType !== 'watch' && (
             <DbSecretRevealBox
               walletId={lookupWalletId}
-              label={`Database Key · ${row.label}`}
-              onClose={() => setDbRevealOpen(false)}
+              address={row.address}
+              storageOrigin={row.storageOrigin}
+              label={`Secret · ${row.label}`}
             />
           )}
         </div>

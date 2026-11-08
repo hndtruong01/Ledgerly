@@ -3,6 +3,7 @@ import { getCachedAddressClassification, matchesAddressTypeFilter } from '@/lib/
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
 import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
 import { isWalletSecretInDatabase } from '@/lib/secret-status-client'
+import { resolveWalletStorageOrigin } from '@/lib/sheets/wallet-origin'
 import { compareAddressesHex, compareDates, compareNumbers, compareStrings, parseSortParam, type SortState } from '@/lib/sortable-table'
 import type { WalletsUrlState } from '@/lib/url-state/schemas'
 import { matchesWalletGroup } from '@/lib/wallet-groups'
@@ -13,15 +14,12 @@ import { hasPositiveBalance } from '@/types/wallet'
 
 export { fetchAddressBalanceQueued, hasPositiveBalance }
 export type { RowBalanceState, ShortBalanceStatus, UnifiedWalletRow }
-
 export type BalanceFilterStatus = 'all' | 'funded' | 'zero' | 'empty' | 'fresh' | 'active' | 'not-checked' | 'unchecked' | 'errors' | 'tracked'
 export type WalletSortColumn = 'createdAt' | 'label' | 'chain' | 'batch' | 'address' | 'balance' | 'secret'
 export type BalanceSortField = WalletsUrlState['sort']
 export type WalletTypeFilter = 'all' | 'seed' | 'key' | 'watch' | 'eoa' | 'contract' | 'btc-address' | 'unknown'
 export type SecretStateFilter = 'all' | SecretStorageState
-
 export const WALLET_SORT_COLUMNS: readonly WalletSortColumn[] = ['createdAt', 'label', 'chain', 'batch', 'address', 'balance', 'secret']
-
 const WALLET_LEGACY_SORT_ALIASES: Readonly<Record<string, SortState<WalletSortColumn>>> = {
   newest: { column: 'createdAt', direction: 'desc' }, default: { column: 'createdAt', direction: 'desc' },
   oldest: { column: 'createdAt', direction: 'asc' }, label: { column: 'label', direction: 'asc' },
@@ -29,7 +27,6 @@ const WALLET_LEGACY_SORT_ALIASES: Readonly<Record<string, SortState<WalletSortCo
   eth_asc: { column: 'balance', direction: 'asc' }, usdt_desc: { column: 'balance', direction: 'desc' },
   usdc_desc: { column: 'balance', direction: 'desc' },
 }
-
 export const resolveWalletSortState = (sortBy: BalanceSortField): SortState<WalletSortColumn> =>
   parseSortParam(sortBy, WALLET_SORT_COLUMNS, { column: 'createdAt', direction: 'desc' }, WALLET_LEGACY_SORT_ALIASES)
 
@@ -123,7 +120,8 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
     const key = getFamilyAddressKey(chainFamily, w.address), match = migratedTracked.find((t) => getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address) === key)
     const path = w.derivationPath || match?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : "m/44'/60'/0'/0/0")
     const isExplicitWatch = path.startsWith('watch:') || path === 'watch-only', isKeyPath = w.type === 'key' || path === 'vanity/secp256k1' || path.startsWith('key/') || path.startsWith('wif/')
-    const inDb = isWalletSecretInDatabase({ walletId: w.id, address: w.address })
+    const storageOrigin = resolveWalletStorageOrigin({ walletId: w.id, address: w.address, storageOrigin: w.storageOrigin })
+    const inDb = isWalletSecretInDatabase({ walletId: w.id, address: w.address }) || storageOrigin === 'sheet'
     const walletType: 'seed' | 'key' | 'watch' = isExplicitWatch ? 'watch' : isKeyPath ? 'key' : 'seed', secretState: SecretStorageState = (w.hasSecret || inDb) ? 'stored' : isExplicitWatch ? 'watch-only' : 'missing'
     const parsed = w.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/), persistedBalances = mergeBalancesMaps(w.balances, match?.balances, w.balance, effectiveChain, match?.balance, match?.chain)
     const chainTypes = mergeChainTypesMaps(w.chainTypes, match?.chainTypes), chains = mergeChainsList(w.chains, match?.chains, effectiveChain, [...Object.keys(persistedBalances), ...Object.keys(chainTypes)])
@@ -132,7 +130,7 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label, batchId: w.batchId ?? parsed?.[2] ?? null, runId: w.runId ?? match?.runId ?? null,
       batchTag: w.batchTag?.trim() || extractBatchTag(w.label, false, path), address: w.address, chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
       ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}), ...(tags.length > 0 ? { tags } : {}), ...(listIds.length > 0 ? { listIds } : {}), ...(notes ? { notes } : {}),
-      derivationPath: path, walletType, secretState, hasSecret: w.hasSecret, isSeedWallet: walletType === 'seed' && w.hasSecret, isTracked: Boolean(match?.tracked), trackedAt: match?.trackedAt ?? null,
+      ...(storageOrigin ? { storageOrigin } : {}), derivationPath: path, walletType, secretState, hasSecret: w.hasSecret || inDb, isSeedWallet: walletType === 'seed' && (w.hasSecret || inDb), isTracked: Boolean(match?.tracked), trackedAt: match?.trackedAt ?? null,
       isInternalBatch: Boolean(match?.isInternalBatch ?? w.isInternalBatch), isVaultRecovery: Boolean(match?.isVaultRecovery ?? w.isVaultRecovery),
       createdAt: w.createdAt, updatedAt: w.updatedAt ?? w.createdAt, exportedAt: w.exportedAt ?? null, verifiedRestore: Boolean(w.verifiedRestore),
       persistedBalance: pickNewerBalanceSnapshot(w.balance, match?.balance), persistedBalances,
@@ -144,12 +142,13 @@ export const buildUnifiedRows = (wallets: Wallet[], trackedAddresses: TrackedAdd
       const addressType = inferBitcoinAddressType({ ...t, chain: effectiveChain, chainFamily }), path = t.derivationPath ?? 'watch:Watch', parsed = t.label.trim().match(/^(.+)-([A-Za-z0-9_]+)-(\d+)$/)
       const balances = mergeBalancesMaps(t.balances, undefined, t.balance, effectiveChain), chainTypes = mergeChainTypesMaps(t.chainTypes, undefined, t.contractType, effectiveChain)
       const chains = mergeChainsList(t.chains, undefined, effectiveChain, [...Object.keys(balances), ...Object.keys(chainTypes)])
-      const inDb = isWalletSecretInDatabase({ trackedId: t.id, address: t.address })
+      const storageOrigin = resolveWalletStorageOrigin({ walletId: t.id, address: t.address, storageOrigin: t.storageOrigin })
+      const inDb = isWalletSecretInDatabase({ trackedId: t.id, address: t.address }) || storageOrigin === 'sheet'
       map.set(key, {
         rowKey: key, walletId: null, trackedId: t.id, label: t.label, batchId: t.batchId ?? parsed?.[2] ?? null, runId: t.runId ?? null,
         batchTag: extractBatchTag(t.label, true, path), address: t.address, chain: effectiveChain, chains: chains.length > 0 ? chains : [effectiveChain], chainFamily,
         ...(addressType ? { addressType } : {}), ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}), ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.listIds?.length ? { listIds: t.listIds } : {}), ...(t.note ? { notes: t.note } : {}),
-        derivationPath: path, walletType: 'watch', secretState: inDb ? 'stored' : 'watch-only', hasSecret: false, isSeedWallet: false, isTracked: t.tracked, trackedAt: t.trackedAt ?? null,
+        ...(storageOrigin ? { storageOrigin } : {}), derivationPath: path, walletType: 'watch', secretState: inDb ? 'stored' : 'watch-only', hasSecret: false, isSeedWallet: false, isTracked: t.tracked, trackedAt: t.trackedAt ?? null,
         isInternalBatch: Boolean(t.isInternalBatch), isVaultRecovery: Boolean(t.isVaultRecovery),
         createdAt: t.createdAt, updatedAt: t.updatedAt ?? t.createdAt, exportedAt: null, verifiedRestore: false, persistedBalance: t.balance ?? null, persistedBalances: balances,
       })
