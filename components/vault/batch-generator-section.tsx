@@ -50,21 +50,21 @@ const toThrottleUrl = (t: BatchThrottle): WordlistUrlState['throttle'] => (t ===
 const toRunModeUrl = (m: BatchRunMode): WordlistUrlState['mode'] => (m === 'duration' ? 'secs' : m === 'until-stopped' ? 'until' : 'qty')
 
 export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: BatchGeneratorSectionProps): React.ReactElement => {
-  const initUrl = useMemo(() => parseUrlStateForPage('wordlist', typeof window !== 'undefined' ? window.location.search : '', { allowLinkAutostart: typeof window !== 'undefined' ? readAllowLinkAutostart() : false }), [])
-  const initCfg = useMemo(() => resolveWordlistInitialConfig(typeof window !== 'undefined' ? window.location.search : ''), [])
+  const initUrl = useMemo(() => parseUrlStateForPage('wordlist', '', { allowLinkAutostart: false }), [])
+  const initCfg = useMemo(() => resolveWordlistInitialConfig(''), [])
   const [chainFamily, setChainFamilyState] = useState<ChainFamily>('evm'), [addressType, setAddressTypeState] = useState<BitcoinAddressType>('p2wpkh')
   const [secretType, setSecretTypeState] = useState<BatchSecretType>(() => initCfg.secretType), [wordCount, setWordCountState] = useState<MnemonicWordCount>(() => initCfg.words)
   const [runMode, setRunModeState] = useState<BatchRunMode>(() => initCfg.runMode), [targetQuantity, setTargetQuantityState] = useState<number>(() => initCfg.quantity)
   const [targetDuration, setTargetDurationState] = useState<number>(() => initCfg.seconds), [throttle, setThrottleState] = useState<BatchThrottle>(() => initCfg.throttle)
   const [autoSave, setAutoSave] = useState<boolean>(() => initCfg.autoSave), [labelPrefix, setLabelPrefixState] = useState<string>(() => initCfg.labelPrefix)
-  const [activeBatchId, setActiveBatchId] = useState<string>(() => createBatchId()), [activeRunId, setActiveRunId] = useState<string>(() => `wl-run-${Date.now()}`), [sourceMode, setSourceMode] = useState<WordPoolSourceMode>(() => (initUrl.state.source === 'pool' ? 'custom-pool' : 'full-bip39')), [allowRepeats, setAllowRepeats] = useState<boolean>(true)
+  const [activeBatchId, setActiveBatchId] = useState<string>('batch-init'), [activeRunId, setActiveRunId] = useState<string>('wl-run-init'), [sourceMode, setSourceMode] = useState<WordPoolSourceMode>(() => (initUrl.state.source === 'pool' ? 'custom-pool' : 'full-bip39')), [allowRepeats, setAllowRepeats] = useState<boolean>(true)
   const [poolText, setPoolText] = useState<string>('abandon ability able about above absent absorb abstract absurd abuse access accident account accuse achieve acid')
   const [selectedTargets, setSelectedTargets] = useState<string[]>([]), [stopOnMatch, setStopOnMatch] = useState<boolean>(true), [soundAlert, setSoundAlert] = useState<boolean>(() => initUrl.state.effects), [recordHistory, setRecordHistory] = useState<boolean>(() => initUrl.state.history)
   const [matchedItems, setMatchedItems] = useState<GeneratedWalletResult[]>([]), [status, setStatus] = useState<BatchGeneratorStatus>('Idle')
   const [liveCount, setLiveCount] = useState<number>(0), [totalAttempts, setTotalAttempts] = useState<number>(0), [attemptsPerValid, setAttemptsPerValid] = useState<number>(0)
   const [savedCount, setSavedCount] = useState<number>(0), [elapsedMs, setElapsedMs] = useState<number>(0), [speedPerSec, setSpeedPerSec] = useState<number>(0)
   const [results, setResults] = useState<GeneratedWalletResult[]>([]), [droppedCount, setDroppedCount] = useState<number>(0), [memoryGuardAlert, setMemoryGuardAlert] = useState<string | null>(null)
-  const [logLines, setLogLines] = useState<BatchActivityLogLine[]>([]), [isLogPaused, setIsLogPaused] = useState<boolean>(false), [showSeeds, setShowSeeds] = useState<boolean>(() => readStoredBooleanPref(WORDLIST_SHOW_SEEDS_STORAGE_KEY, true))
+  const [logLines, setLogLines] = useState<BatchActivityLogLine[]>([]), [isLogPaused, setIsLogPaused] = useState<boolean>(false), [showSeeds, setShowSeeds] = useState<boolean>(true)
   const [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false), [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
   const [lowSpecialnessModalOpen, setLowSpecialnessModalOpen] = useState<boolean>(false), [lowSpecialnessCount, setLowSpecialnessCount] = useState<number>(0)
   const [wordlistRuns, setWordlistRuns] = useState<WordlistBatchRunSummary[]>([])
@@ -73,6 +73,8 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
 
   useEffect(() => {
     const resolved = resolveWordlistInitialConfig(window.location.search)
+    setActiveBatchId(createBatchId()); const nextRun = `wl-run-${Date.now()}`; setActiveRunId(nextRun); runIdRef.current = nextRun
+    setShowSeeds(readStoredBooleanPref(WORDLIST_SHOW_SEEDS_STORAGE_KEY, true))
     setSecretTypeState(resolved.secretType); setWordCountState(resolved.words); setRunModeState(resolved.runMode)
     setTargetQuantityState(resolved.quantity); setTargetDurationState(resolved.seconds); setThrottleState(resolved.throttle)
     setLabelPrefixState(resolved.labelPrefix); setAutoSave(resolved.autoSave); autoSaveRef.current = resolved.autoSave

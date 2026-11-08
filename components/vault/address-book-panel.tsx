@@ -48,7 +48,7 @@ export const AddressBookPanel = ({
   initialAddress, initialLabel, initialChain, sortParam, onSortParamChange,
 }: AddressBookPanelProps = {}): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), tracked = useWalletStore(selectTrackedAddresses), rpcUrls = useWalletStore(selectRpcUrls)
-  const [initUrl] = useState(() => parseUrlStateForPage('home', typeof window !== 'undefined' ? window.location.search : '').state)
+  const [initUrl] = useState(() => parseUrlStateForPage('home', '').state)
   const [entries, setEntries] = useState<AddressBookEntry[]>(() => getCachedAddressBook())
   const [address, setAddress] = useState<string>(() => initialAddress || initUrl.addr || '')
   const [label, setLabel] = useState<string>(() => initialLabel || initUrl.label || '')

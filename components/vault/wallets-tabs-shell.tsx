@@ -1,17 +1,16 @@
 // components/vault/wallets-tabs-shell.tsx — Wallets page 5-tab container (My Wallets, Create / Import, Batches, Compatibility, Analytics) with URL sync, lazy loading, 150ms crossfade, and action toasts
 'use client'
 
-import React, { lazy, Suspense, useCallback, useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useState } from 'react'
 import { BarChart3, CheckCircle2, Layers, PlusCircle, RefreshCw, SlidersHorizontal, Trash2, WalletCards, X } from 'lucide-react'
 import { StorageLimitBanner } from '@/components/vault/storage-limit-banner'
-import { parseUrlStateForPage, type ParsedUrlStateResult, useUrlState, type WalletsTabId, type WalletsUrlState } from '@/lib/url-state'
+import { VaultList } from '@/components/vault/vault-list'
+import { WalletAnalyticsPanel } from '@/components/vault/wallet-analytics-panel'
+import { WalletForm } from '@/components/vault/wallet-form'
+import { WalletsBatchesTab } from '@/components/vault/wallets-batches-tab'
+import { WalletsCompatibilityTab } from '@/components/vault/wallets-compatibility-tab'
+import { type ParsedUrlStateResult, useUrlState, type WalletsTabId, type WalletsUrlState } from '@/lib/url-state'
 import { selectBatches, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
-
-const LazyVaultList = lazy(() => import('@/components/vault/vault-list').then((m) => ({ default: m.VaultList })))
-const LazyWalletForm = lazy(() => import('@/components/vault/wallet-form').then((m) => ({ default: m.WalletForm })))
-const LazyBatchesTab = lazy(() => import('@/components/vault/wallets-batches-tab').then((m) => ({ default: m.WalletsBatchesTab })))
-const LazyCompatibilityTab = lazy(() => import('@/components/vault/wallets-compatibility-tab').then((m) => ({ default: m.WalletsCompatibilityTab })))
-const LazyAnalyticsTab = lazy(() => import('@/components/vault/wallet-analytics-panel').then((m) => ({ default: m.WalletAnalyticsPanel })))
 
 export interface WalletActionToast {
   id: string
@@ -36,13 +35,10 @@ export const WalletsTabsShell = (): React.ReactElement => {
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
   const batches = useWalletStore(selectBatches)
 
-  const [initUrl] = useState(() =>
-    parseUrlStateForPage('wallets', typeof window !== 'undefined' ? window.location.search : '').state
-  )
-  const [activeTab, setActiveTab] = useState<WalletsTabId>(() => initUrl.tab || 'my-wallets')
+  const [activeTab, setActiveTab] = useState<WalletsTabId>('my-wallets')
   const [createMode, setCreateMode] = useState<'generate' | 'import'>('generate')
-  const [selectedBatchFilter, setSelectedBatchFilter] = useState<string>(() => initUrl.batch || 'all')
-  const [batchSortParam, setBatchSortParam] = useState<string>(() => initUrl.batchSort || 'createdAt:desc')
+  const [selectedBatchFilter, setSelectedBatchFilter] = useState<string>('all')
+  const [batchSortParam, setBatchSortParam] = useState<string>('createdAt:desc')
   const [toasts, setToasts] = useState<WalletActionToast[]>([])
 
   const pushToast = useCallback((kind: 'saved' | 'deleted' | 'checked', message: string): void => {
@@ -126,45 +122,37 @@ export const WalletsTabsShell = (): React.ReactElement => {
         })}
       </div>
 
-      {/* Lazy-loaded Active Tab Content with 150ms CSS Crossfade */}
+      {/* Active Tab Content with 150ms CSS Crossfade */}
       <div key={activeTab} role="tabpanel" className="wallets-tab-fade">
-        <Suspense
-          fallback={
-            <div className="p-8 rounded-lg border border-slate-800 bg-slate-900/40 text-center text-xs text-slate-400 font-mono">
-              Loading {TAB_ITEMS.find((t) => t.id === activeTab)?.label ?? 'tab'}…
-            </div>
-          }
-        >
-          {activeTab === 'my-wallets' && (
-            <LazyVaultList
-              activeTab={activeTab}
-              externalBatchFilter={selectedBatchFilter}
-              onNavigateToCreateImport={handleNavigateToCreateImport}
-              onToast={pushToast}
-            />
-          )}
+        {activeTab === 'my-wallets' && (
+          <VaultList
+            activeTab={activeTab}
+            externalBatchFilter={selectedBatchFilter}
+            onNavigateToCreateImport={handleNavigateToCreateImport}
+            onToast={pushToast}
+          />
+        )}
 
-          {activeTab === 'create-import' && (
-            <LazyWalletForm
-              initialMode={createMode}
-              onSavedToast={(msg) => pushToast('saved', msg)}
-            />
-          )}
+        {activeTab === 'create-import' && (
+          <WalletForm
+            initialMode={createMode}
+            onSavedToast={(msg) => pushToast('saved', msg)}
+          />
+        )}
 
-          {activeTab === 'batches' && (
-            <LazyBatchesTab
-              activeBatchFilter={selectedBatchFilter}
-              onSelectBatchFilter={handleSelectBatchFromRegistry}
-              sortParam={batchSortParam}
-              onSortParamChange={setBatchSortParam}
-              onToast={pushToast}
-            />
-          )}
+        {activeTab === 'batches' && (
+          <WalletsBatchesTab
+            activeBatchFilter={selectedBatchFilter}
+            onSelectBatchFilter={handleSelectBatchFromRegistry}
+            sortParam={batchSortParam}
+            onSortParamChange={setBatchSortParam}
+            onToast={pushToast}
+          />
+        )}
 
-          {activeTab === 'compatibility' && <LazyCompatibilityTab />}
+        {activeTab === 'compatibility' && <WalletsCompatibilityTab />}
 
-          {activeTab === 'analytics' && <LazyAnalyticsTab />}
-        </Suspense>
+        {activeTab === 'analytics' && <WalletAnalyticsPanel />}
       </div>
 
       {/* Restrained CSS-only Toast Notifications (saved, deleted, checked) */}

@@ -38,7 +38,7 @@ export const HomeDashboard = (): React.ReactElement => {
   const syncStatus = useWalletStore((s) => s.syncStatus)
 
   const [initUrl] = useState(() =>
-    parseUrlStateForPage('home', typeof window !== 'undefined' ? window.location.search : '').state
+    parseUrlStateForPage('home', '').state
   )
   const [activeTab, setActiveTab] = useState<HomeTabKey>(() => initUrl.tab || 'overview')
   const [addressBookSortParam, setAddressBookSortParam] = useState<string>(() => initUrl.sort || 'createdAt:desc')

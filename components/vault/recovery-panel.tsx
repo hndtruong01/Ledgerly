@@ -23,7 +23,7 @@ import { readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 const IDLE_TIMEOUT_MS = 5 * 60 * 1000
 
 export const RecoveryPanel = (): React.ReactElement => {
-  const [initUrl] = useState(() => parseUrlStateForPage('recover', typeof window !== 'undefined' ? window.location.search : '').state)
+  const [initUrl] = useState(() => parseUrlStateForPage('recover', '').state)
   const [wordCount, setWordCount] = useState<12 | 24>(12)
   const [targetAddress, setTargetAddress] = useState<string>(() => initUrl.target || '')
   const [mode, setMode] = useState<RecoverySearchMode>('missing')

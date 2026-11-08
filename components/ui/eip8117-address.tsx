@@ -16,7 +16,7 @@ export const useEip8117Format = (): {
   setEnabled: (next: boolean) => void
   toggle: () => void
 } => {
-  const [enabled, setEnabledState] = useState<boolean>(() => getEip8117Enabled())
+  const [enabled, setEnabledState] = useState<boolean>(false)
 
   useEffect(() => {
     setEnabledState(getEip8117Enabled())

@@ -11,7 +11,7 @@ import { type ActivityUrlState, parseUrlStateForPage, type ParsedUrlStateResult,
 
 export const ActivityPanel = (): React.ReactElement => {
   const [initUrl] = useState(() =>
-    parseUrlStateForPage('activity', typeof window !== 'undefined' ? window.location.search : '').state
+    parseUrlStateForPage('activity', '').state
   )
   const [activeTab, setActiveTab] = useState<'feed' | 'history' | 'lookup'>(() => initUrl.tab || 'feed')
   const [sortParam, setSortParam] = useState<string>(() => initUrl.sort || 'time:desc')

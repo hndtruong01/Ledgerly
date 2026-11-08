@@ -28,7 +28,7 @@ export const StorageModeSwitch = ({
   disabled = false,
   onChange,
 }: StorageModeSwitchProps): React.ReactElement => {
-  const [mode, setMode] = useState<StorageBackendId>(() => readStorageBackendMode(source))
+  const [mode, setMode] = useState<StorageBackendId>('mongodb')
 
   useEffect(() => {
     setMode(readStorageBackendMode(source))

@@ -26,9 +26,7 @@ export const AutostartCountdownBanner = ({
   const [secondsRemaining, setSecondsRemaining] = useState<number>(() => Math.max(1, delaySeconds))
   const [isTabVisible, setIsTabVisible] = useState<boolean>(true)
   const [dismissed, setDismissed] = useState<boolean>(false)
-  const [localAllowed, setLocalAllowed] = useState<boolean>(() =>
-    isAllowed || (typeof window !== 'undefined' ? readAllowLinkAutostart() : false)
-  )
+  const [localAllowed, setLocalAllowed] = useState<boolean>(isAllowed)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const hasStartedRef = useRef<boolean>(false)
   const onStartNowRef = useRef<() => void>(onStartNow)
