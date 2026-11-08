@@ -4,7 +4,7 @@ import {
   sheetListIndex,
   sheetPing,
   sheetUpsertWallets,
-  type SheetActionResult,
+  type SheetIndexItem,
   type SheetWalletItem,
 } from '@/lib/sheets/client'
 import type { RemoteAddressDto, Wallet } from '@/types/wallet'
@@ -16,35 +16,26 @@ export interface SheetMigrationProgress {
 }
 
 export interface SheetSyncState {
-  dates: string[]; totalItems: number; lastSyncedAt: string | null
+  dates: string[]; indexItems: SheetIndexItem[]; totalItems: number; lastSyncedAt: string | null
   lastStatus: string | null; overviewUrl: string | null; isLoading: boolean; error: string | null
 }
 
 let inMemorySheetWalletsCache: RemoteAddressDto[] = []
 let inMemorySheetSyncState: SheetSyncState = {
-  dates: [], totalItems: 0, lastSyncedAt: null, lastStatus: null, overviewUrl: null, isLoading: false, error: null,
+  dates: [], indexItems: [], totalItems: 0, lastSyncedAt: null, lastStatus: null, overviewUrl: null, isLoading: false, error: null,
 }
 
 export const getInMemorySheetWallets = (): RemoteAddressDto[] => [...inMemorySheetWalletsCache]
-export const getInMemorySheetSyncState = (): SheetSyncState => ({ ...inMemorySheetSyncState })
+export const getInMemorySheetSyncState = (): SheetSyncState => ({ ...inMemorySheetSyncState, indexItems: [...inMemorySheetSyncState.indexItems] })
 
-const parseDatesFromRaw = (raw: Record<string, unknown> | null): string[] => {
-  if (!raw) return []
-  const list = Array.isArray(raw.dates) ? raw.dates : Array.isArray(raw.index) ? raw.index : Array.isArray(raw.items) ? raw.items : []
-  const out: string[] = []
-  for (const item of list) {
-    if (typeof item === 'string' && item.trim()) out.push(item.trim())
-    else if (item && typeof item === 'object' && 'date' in item && typeof item.date === 'string') out.push(item.date.trim())
+const extractOverviewUrl = (raw: Record<string, unknown> | null, indexItems: readonly SheetIndexItem[] = []): string | null => {
+  if (raw) {
+    if (typeof raw.overviewUrl === 'string' && raw.overviewUrl.trim()) return raw.overviewUrl.trim()
+    if (typeof raw.sheetUrl === 'string' && raw.sheetUrl.trim()) return raw.sheetUrl.trim()
+    if (typeof raw.url === 'string' && raw.url.trim()) return raw.url.trim()
   }
-  return out
-}
-
-const extractOverviewUrl = (raw: Record<string, unknown> | null): string | null => {
-  if (!raw) return null
-  if (typeof raw.overviewUrl === 'string' && raw.overviewUrl.trim()) return raw.overviewUrl.trim()
-  if (typeof raw.sheetUrl === 'string' && raw.sheetUrl.trim()) return raw.sheetUrl.trim()
-  if (typeof raw.url === 'string' && raw.url.trim()) return raw.url.trim()
-  return null
+  const withUrl = indexItems.find((i) => i.url.length > 0)
+  return withUrl ? withUrl.url : null
 }
 
 export const loadWalletsFromSheet = async (
@@ -53,23 +44,39 @@ export const loadWalletsFromSheet = async (
   inMemorySheetSyncState.isLoading = true
   inMemorySheetSyncState.error = null
   try {
-    const indexRes: SheetActionResult = await sheetListIndex()
-    const raw = indexRes.raw, dates = parseDatesFromRaw(raw), overviewUrl = extractOverviewUrl(raw)
-    const rawStatus = indexRes.ok ? `Index OK (${dates.length} date partitions)` : (indexRes.error || `HTTP ${indexRes.status}`)
-    inMemorySheetSyncState.dates = dates; inMemorySheetSyncState.overviewUrl = overviewUrl; inMemorySheetSyncState.lastStatus = rawStatus
+    const indexRes = await sheetListIndex()
+    if (!indexRes.ok) {
+      throw new Error(indexRes.error || `HTTP ${indexRes.status}`)
+    }
+    const indexItems = indexRes.items
+    const dates = indexItems.map((i) => i.date)
+    const totalExpected = indexItems.reduce((acc, i) => acc + Math.max(0, i.wallets), 0)
+    const overviewUrl = indexRes.overviewUrl ?? extractOverviewUrl(indexRes.raw, indexItems)
+    inMemorySheetSyncState.dates = dates
+    inMemorySheetSyncState.indexItems = indexItems
+    inMemorySheetSyncState.overviewUrl = overviewUrl
+    inMemorySheetSyncState.lastStatus = `Index OK (${dates.length} date partitions, ${totalExpected} indexed)`
 
     const collected: RemoteAddressDto[] = [], PAGE_LIMIT = 500
-    if (dates.length === 0) {
-      const direct = await sheetList({ limit: PAGE_LIMIT })
-      collected.push(...direct)
+    if (indexItems.length === 0) {
+      let offset = 0, hasMore = true
+      while (hasMore) {
+        const page = await sheetList({ offset, limit: PAGE_LIMIT })
+        collected.push(...page.items)
+        onProgress?.(collected.length, Math.max(collected.length, page.total))
+        if (offset + page.items.length >= page.total || page.items.length < PAGE_LIMIT) hasMore = false
+        else offset += PAGE_LIMIT
+      }
     } else {
-      for (const d of dates) {
+      for (const entry of indexItems) {
         let offset = 0, hasMore = true
         while (hasMore) {
-          const chunk = await sheetList({ date: d, offset, limit: PAGE_LIMIT })
-          collected.push(...chunk)
-          onProgress?.(collected.length, Math.max(collected.length, dates.length * 100))
-          if (chunk.length < PAGE_LIMIT) hasMore = false; else offset += PAGE_LIMIT
+          const page = await sheetList({ date: entry.date, offset, limit: PAGE_LIMIT })
+          collected.push(...page.items)
+          onProgress?.(collected.length, Math.max(collected.length, totalExpected))
+          const expectedForDate = page.total > 0 ? page.total : entry.wallets
+          if (offset + page.items.length >= expectedForDate || page.items.length < PAGE_LIMIT) hasMore = false
+          else offset += PAGE_LIMIT
         }
       }
     }
@@ -78,7 +85,7 @@ export const loadWalletsFromSheet = async (
     inMemorySheetSyncState.lastSyncedAt = new Date().toISOString()
     inMemorySheetSyncState.lastStatus = `OK · Loaded ${collected.length} wallets from Sheet`
     inMemorySheetSyncState.isLoading = false
-    return { items: [...collected], state: { ...inMemorySheetSyncState } }
+    return { items: [...collected], state: getInMemorySheetSyncState() }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Failed to sync wallets from Sheet'
     inMemorySheetSyncState.error = msg; inMemorySheetSyncState.lastStatus = `Error: ${msg}`; inMemorySheetSyncState.isLoading = false
@@ -105,8 +112,10 @@ export const migrateMongoWalletsToSheet = async (
     const sheetItems: SheetWalletItem[] = chunk.map((w) => {
       const secretPayload = w.hasSecret ? revealSecretFn(w.id) : null
       const secretStr = secretPayload?.wif ?? secretPayload?.privateKey ?? secretPayload?.seedPhrase ?? secretPayload?.secret
+      const secretType: 'seed' | 'key' | 'wif' | undefined = secretPayload?.wif ? 'wif' : w.type === 'key' ? 'key' : w.type === 'seed' ? 'seed' : undefined
       return {
         id: w.id, walletId: w.id, label: w.label, chain: w.chain, family: w.chainFamily, address: w.address, type: w.type,
+        ...(secretType ? { secretType } : {}),
         ...(secretStr ? { secret: secretStr.trim() } : {}), ...(w.addressType ? { addressType: w.addressType } : {}),
         derivationPath: w.derivationPath, ...(w.batchId ? { batchId: w.batchId } : {}), ...(w.runId ? { runId: w.runId } : {}),
         tracked: false, ...(w.tags ? { tags: w.tags } : {}), ...(w.listIds ? { listIds: w.listIds } : {}), ...(w.notes ? { note: w.notes } : {}),
@@ -135,6 +144,7 @@ export const migrateMongoWalletsToSheet = async (
 }
 
 export const checkSheetPingStatus = async (): Promise<{ ok: boolean; status: string; overviewUrl: string | null }> => {
-  const ping = await sheetPing()
-  return { ok: ping.ok, status: ping.ok ? 'Online' : ping.error ?? `HTTP ${ping.status}`, overviewUrl: extractOverviewUrl(ping.raw) }
+  const [ping, idx] = await Promise.all([sheetPing(), sheetListIndex().catch(() => null)])
+  const overviewUrl = idx?.overviewUrl ?? extractOverviewUrl(ping.raw, idx?.items ?? [])
+  return { ok: ping.ok, status: ping.ok ? 'Online' : ping.error ?? `HTTP ${ping.status}`, overviewUrl }
 }

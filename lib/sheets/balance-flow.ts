@@ -1,16 +1,47 @@
 // lib/sheets/balance-flow.ts — Sheet-mode balance checking loop over sheetListForCheck(50), RPC queue, sheetUpdateBalances, and sheetSetPrices
+import { fetchMarketDataClient, getLatestMarketSnapshot } from '@/lib/market-client'
 import { classifyRpcError } from '@/lib/rpc-queue'
 import {
   sheetListForCheck,
   sheetSetPrices,
   sheetUpdateBalances,
   type SheetBalanceUpdateItem,
+  type SheetCheckItem,
   type SheetCheckStatus,
   type SheetPriceItem,
 } from '@/lib/sheets/client'
-import type { RemoteAddressDto, RowBalanceState } from '@/types/wallet'
+import type { RowBalanceState } from '@/types/wallet'
 
-export type { SheetBalanceUpdateItem, SheetCheckStatus }
+export type { SheetBalanceUpdateItem, SheetCheckItem, SheetCheckStatus }
+
+const SYMBOL_TO_CHAINS: Readonly<Record<string, readonly string[]>> = {
+  ETH: ['ethereum', 'arbitrum', 'optimism', 'base'],
+  BNB: ['bnb'],
+  POL: ['polygon'],
+  MATIC: ['polygon'],
+  AVAX: ['avalanche'],
+  BTC: ['bitcoin'],
+  SOL: ['solana'],
+  TRX: ['tron'],
+}
+
+export const defaultFetchSheetPrices = async (): Promise<readonly SheetPriceItem[]> => {
+  const snap = getLatestMarketSnapshot() ?? (await fetchMarketDataClient().catch(() => null))
+  if (!snap?.coins) return []
+  const at = snap.updatedAt || new Date().toISOString()
+  const out: SheetPriceItem[] = []
+  const seen = new Set<string>()
+  for (const c of snap.coins) {
+    if (!Number.isFinite(c.price) || c.price <= 0) continue
+    const chains = SYMBOL_TO_CHAINS[c.symbol.toUpperCase()] ?? [c.symbol.toLowerCase()]
+    for (const ch of chains) {
+      if (seen.has(ch)) continue
+      seen.add(ch)
+      out.push({ chain: ch, price: c.price, at })
+    }
+  }
+  return out
+}
 
 export interface SheetBalanceFlowProgress {
   totalChecked: number; batchesRun: number; lastBatchCount: number; lastUpdatedCount: number
@@ -21,7 +52,7 @@ export interface SheetBalanceFlowProgress {
 export interface RunSheetBalanceFlowOptions {
   batchSize?: number; pauseBetweenBatchesSec?: number; targetChain?: string
   shouldCancel: () => boolean; isPaused: () => boolean
-  checkSingleAddress: (item: RemoteAddressDto, chain: string) => Promise<RowBalanceState>
+  checkSingleAddress: (item: SheetCheckItem, chain: string) => Promise<RowBalanceState>
   fetchCurrentPrices?: () => Promise<readonly SheetPriceItem[]>
   onProgress?: (progress: SheetBalanceFlowProgress) => void
 }
@@ -44,7 +75,7 @@ export const runSheetBalanceFlowLoop = async (
 ): Promise<SheetBalanceFlowProgress> => {
   const {
     batchSize = 50, pauseBetweenBatchesSec = 5, targetChain,
-    shouldCancel, isPaused, checkSingleAddress, fetchCurrentPrices, onProgress,
+    shouldCancel, isPaused, checkSingleAddress, fetchCurrentPrices = defaultFetchSheetPrices, onProgress,
   } = options
 
   let totalChecked = 0, batchesRun = 0, funded = 0, errors = 0, zero = 0, pricesPushed = 0
@@ -91,11 +122,11 @@ export const runSheetBalanceFlowLoop = async (
       if (isOk) {
         const ethVal = parseFloat(res.eth || '0') || 0
         if (ethVal > 0) funded += 1; else zero += 1
-        updatePayloads.push({ walletId: item.id, address: item.address, chain: chainToUse, balance: res.eth ?? '0', symbol, lastCheckedAt: nowIso, checkStatus: 'ok' })
+        updatePayloads.push({ walletId: item.walletId, address: item.address, chain: chainToUse, balance: res.eth ?? '0', symbol, lastCheckedAt: nowIso, checkStatus: 'ok' })
       } else {
         errors += 1
         // Never write 0 for failures: omit balance so existing value remains untouched
-        updatePayloads.push({ walletId: item.id, address: item.address, chain: chainToUse, symbol, lastCheckedAt: nowIso, checkStatus: classified.status, error: classified.message ?? res.errorTooltip ?? res.status })
+        updatePayloads.push({ walletId: item.walletId, address: item.address, chain: chainToUse, symbol, lastCheckedAt: nowIso, checkStatus: classified.status, error: classified.message ?? res.errorTooltip ?? res.status })
       }
       totalChecked += 1
       emit(batchNum, `Checked ${totalChecked} addresses`)
@@ -107,16 +138,14 @@ export const runSheetBalanceFlowLoop = async (
       await sheetUpdateBalances(updatePayloads)
     }
 
-    if (fetchCurrentPrices) {
-      try {
-        const prices = await fetchCurrentPrices()
-        if (prices && prices.length > 0) {
-          emit(batchNum, `Updating ${prices.length} chain prices in Sheet...`)
-          const priceRes = await sheetSetPrices(prices)
-          if (priceRes.ok) pricesPushed += prices.length
-        }
-      } catch {}
-    }
+    try {
+      const prices = await fetchCurrentPrices()
+      if (prices && prices.length > 0) {
+        emit(batchNum, `Updating ${prices.length} chain prices in Sheet...`)
+        const priceRes = await sheetSetPrices(prices)
+        if (priceRes.ok) pricesPushed += prices.length
+      }
+    } catch {}
 
     batchesRun += 1
     emit(batchNum, `Batch ${batchNum} completed`, { lastBatchCount: items.length, lastUpdatedCount: updatePayloads.length })

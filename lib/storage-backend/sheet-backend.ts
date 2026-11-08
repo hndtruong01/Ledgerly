@@ -78,12 +78,23 @@ export const createSheetStorageBackend = (): StorageBackend => ({
     return sheetUpsertWallets(sheetItems, onProgress)
   },
   updateBalance: async (input: UpdateRemoteAddressInput): Promise<RemoteAddressDto> => {
-    const res = await sheetUpdateBalances([input])
+    const snap = input.balance
+    const checkStatus = snap?.status === 'rate_limited' ? 'rate_limited' : snap?.status === 'error' ? 'bad_rpc' : 'ok'
+    const res = await sheetUpdateBalances([{
+      walletId: input.id,
+      ...(input.address ? { address: input.address } : {}),
+      ...(input.chain ? { chain: input.chain } : {}),
+      ...(checkStatus === 'ok' && snap ? { balance: snap.eth.formatted } : {}),
+      ...(snap?.symbol ? { symbol: snap.symbol } : {}),
+      lastCheckedAt: snap?.checkedAt ?? new Date().toISOString(),
+      checkStatus,
+    }])
     if (!res.ok) throw new Error(res.error ?? 'Failed to update balance in Sheet store')
     return buildFallbackDto(input)
   },
   list: async (): Promise<RemoteAddressDto[]> => {
-    return sheetList()
+    const page = await sheetList()
+    return page.items
   },
   revealSecret: async (walletId: string): Promise<RemoteSecretResponse | null> => {
     return sheetRevealSecret(walletId)
