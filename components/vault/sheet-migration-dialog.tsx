@@ -1,9 +1,14 @@
-// components/vault/sheet-migration-dialog.tsx — Modal for migrating local vault wallets with secrets to Google Sheets in batches of 200 and verifying per-date counts
+// components/vault/sheet-migration-dialog.tsx — Modal for migrating local vault wallets with secrets to Google Sheets in batches of 200 (or test batch of 5) and verifying per-date counts
 'use client'
 
 import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ExternalLink, FileSpreadsheet, Loader2, X, XCircle } from 'lucide-react'
-import { checkSheetPingStatus, migrateMongoWalletsToSheet, type SheetMigrationProgress } from '@/lib/sheets/wallets-sync'
+import { AlertTriangle, CheckCircle2, ExternalLink, FileSpreadsheet, FlaskConical, Loader2, X, XCircle } from 'lucide-react'
+import {
+  checkSheetPingStatus,
+  migrateMongoWalletsToSheet,
+  selectTestBatchWallets,
+  type SheetMigrationProgress,
+} from '@/lib/sheets/wallets-sync'
 import { useWalletStore } from '@/store/wallets'
 import type { Wallet } from '@/types/wallet'
 
@@ -28,11 +33,14 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
 
   if (!open) return null
 
-  const handleStartMigration = async (): Promise<void> => {
+  const handleStartMigration = async (testBatchLimit?: number): Promise<void> => {
     if (isMigrating) return
     setIsMigrating(true)
     try {
-      const res = await migrateMongoWalletsToSheet(wallets, (id) => revealSecret(id), (prog) => setProgress({ ...prog }))
+      const targetWallets = typeof testBatchLimit === 'number'
+        ? selectTestBatchWallets(wallets, (id) => revealSecret(id), testBatchLimit)
+        : wallets
+      const res = await migrateMongoWalletsToSheet(targetWallets, (id) => revealSecret(id), (prog) => setProgress({ ...prog }))
       setIsMigrating(false)
       if (res.verifiedSheetTotal !== null) onSuccess?.(res.verifiedSheetTotal)
     } catch { setIsMigrating(false) }
@@ -53,7 +61,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
           </button>
         </div>
         <div className="text-xs text-slate-300 space-y-2">
-          <p>Reads each wallet secret via <code className="text-sky-300">revealSecret</code> from the local store, refuses wallets with no secret, sends original <code className="text-sky-300">createdAt</code> in batches of 200, and verifies counts per date.</p>
+          <p>Reads each wallet secret via <code className="text-sky-300">revealSecret</code> from the local store, refuses wallets with no secret, sends original <code className="text-sky-300">createdAt</code> in batches of 200, and verifies counts per <code className="text-sky-300">Asia/Ho_Chi_Minh</code> date.</p>
           <div className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <span>Last Sheet Status: <strong className={sheetStatus.includes('Online') ? 'text-emerald-300' : 'text-slate-300'}>{sheetStatus}</strong></span>
             {overviewUrl && (
@@ -74,7 +82,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
             </div>
             {progress.dateComparisons.length > 0 && (
               <div className="pt-1 space-y-1 border-t border-slate-800/80 text-[11px]">
-                <div className="text-slate-400 font-semibold">Per-Date Verification (Sent vs Sheet):</div>
+                <div className="text-slate-400 font-semibold">Per-Date Verification (Asia/Ho_Chi_Minh · Sent vs Sheet):</div>
                 <div className="max-h-28 overflow-y-auto space-y-1 pr-1">
                   {progress.dateComparisons.map((dc) => (
                     <div key={dc.date} className="flex items-center justify-between text-slate-300">
@@ -117,9 +125,13 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
             )}
           </div>
         )}
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800 text-xs">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800 text-xs">
           <button type="button" disabled={isMigrating} onClick={onClose} className="px-3 py-1.5 rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer disabled:opacity-50">
             {progress?.status === 'completed' ? 'Close' : 'Cancel'}
+          </button>
+          <button type="button" disabled={isMigrating || wallets.length === 0} onClick={() => void handleStartMigration(5)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-sky-500/50 bg-sky-950/60 text-sky-200 hover:bg-sky-900/70 font-medium cursor-pointer disabled:opacity-50">
+            {isMigrating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FlaskConical className="w-3.5 h-3.5 text-sky-400" />}
+            <span>Migrate a test batch of 5</span>
           </button>
           <button type="button" disabled={isMigrating || wallets.length === 0} onClick={() => void handleStartMigration()} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 cursor-pointer disabled:opacity-50">
             {isMigrating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}

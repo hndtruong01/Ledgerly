@@ -2,12 +2,12 @@
 import type { BulkSaveProgress, BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import type { RemoteSecretResponse } from '@/lib/secret-client'
 import {
-  sheetList,
   sheetRevealSecret,
   sheetUpdateBalances,
   sheetUpsertWallets,
   type SheetWalletItem,
 } from '@/lib/sheets/client'
+import { loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
 import type { UpdateRemoteAddressInput } from '@/lib/sync'
 import type { RemoteAddressDto, WalletSaveActionType } from '@/types/wallet'
 import { mongoStorageBackend } from './mongo-backend'
@@ -93,8 +93,8 @@ export const createSheetStorageBackend = (): StorageBackend => ({
     return buildFallbackDto(input)
   },
   list: async (): Promise<RemoteAddressDto[]> => {
-    const page = await sheetList()
-    return page.items
+    const synced = await loadWalletsFromSheet()
+    return synced.items
   },
   revealSecret: async (walletId: string): Promise<RemoteSecretResponse | null> => {
     return sheetRevealSecret(walletId)

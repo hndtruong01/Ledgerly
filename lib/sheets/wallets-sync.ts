@@ -1,29 +1,14 @@
 // lib/sheets/wallets-sync.ts — In-memory cached Sheet Wallets loader via sheetListIndex + sheetList per date in 500 chunks, and 200-batch migration
-import {
-  sheetList,
-  sheetListIndex,
-  sheetPing,
-  sheetUpsertWallets,
-  type SheetIndexItem,
-  type SheetWalletItem,
-} from '@/lib/sheets/client'
+import { sheetList, sheetListIndex, sheetPing, sheetUpsertWallets, type SheetIndexItem, type SheetWalletItem } from '@/lib/sheets/client'
 import type { RemoteAddressDto, Wallet } from '@/types/wallet'
 
-export interface SheetMigrationRefusedWallet {
-  id: string; label: string; address: string; chain: string
-}
-
-export interface SheetDateCountComparison {
-  date: string; sentCount: number; sheetCount: number; matched: boolean
-}
-
+export interface SheetMigrationRefusedWallet { id: string; label: string; address: string; chain: string }
+export interface SheetDateCountComparison { date: string; sentCount: number; sheetCount: number; matched: boolean }
 export interface SheetMigrationProgress {
   processed: number; total: number; succeeded: number; failed: number
   refusedNoSecret: SheetMigrationRefusedWallet[]; dateComparisons: SheetDateCountComparison[]
-  verifiedSheetTotal: number | null; status: 'idle' | 'running' | 'verifying' | 'completed' | 'failed'
-  message: string
+  verifiedSheetTotal: number | null; status: 'idle' | 'running' | 'verifying' | 'completed' | 'failed'; message: string
 }
-
 export interface SheetSyncState {
   dates: string[]; indexItems: SheetIndexItem[]; totalItems: number; lastSyncedAt: string | null
   lastStatus: string | null; overviewUrl: string | null; isLoading: boolean; error: string | null
@@ -33,9 +18,18 @@ let inMemorySheetWalletsCache: RemoteAddressDto[] = []
 let inMemorySheetSyncState: SheetSyncState = {
   dates: [], indexItems: [], totalItems: 0, lastSyncedAt: null, lastStatus: null, overviewUrl: null, isLoading: false, error: null,
 }
-
 export const getInMemorySheetWallets = (): RemoteAddressDto[] => [...inMemorySheetWalletsCache]
 export const getInMemorySheetSyncState = (): SheetSyncState => ({ ...inMemorySheetSyncState, indexItems: [...inMemorySheetSyncState.indexItems] })
+
+const HCMC_PARTS_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })
+export const toHoChiMinhDateKey = (isoOrDate?: string): string => {
+  const trimmed = (isoOrDate ?? '').trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
+  const parsed = trimmed ? new Date(trimmed) : new Date(), safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed
+  const parts = HCMC_PARTS_FMT.formatToParts(safeDate)
+  const y = parts.find((p) => p.type === 'year')?.value ?? '1970', m = parts.find((p) => p.type === 'month')?.value ?? '01', d = parts.find((p) => p.type === 'day')?.value ?? '01'
+  return `${y}-${m}-${d}`
+}
 
 const extractOverviewUrl = (raw: Record<string, unknown> | null, indexItems: readonly SheetIndexItem[] = []): string | null => {
   if (raw) {
@@ -50,53 +44,51 @@ const extractOverviewUrl = (raw: Record<string, unknown> | null, indexItems: rea
 export const loadWalletsFromSheet = async (
   onProgress?: (loaded: number, totalEst: number) => void,
 ): Promise<{ items: RemoteAddressDto[]; state: SheetSyncState }> => {
-  inMemorySheetSyncState.isLoading = true
-  inMemorySheetSyncState.error = null
+  inMemorySheetSyncState.isLoading = true; inMemorySheetSyncState.error = null
   try {
     const indexRes = await sheetListIndex()
     if (!indexRes.ok) throw new Error(indexRes.error || `HTTP ${indexRes.status}`)
     const indexItems = indexRes.items, dates = indexItems.map((i) => i.date)
     const totalExpected = indexItems.reduce((acc, i) => acc + Math.max(0, i.wallets), 0)
     const overviewUrl = indexRes.overviewUrl ?? extractOverviewUrl(indexRes.raw, indexItems)
-    inMemorySheetSyncState.dates = dates
-    inMemorySheetSyncState.indexItems = indexItems
-    inMemorySheetSyncState.overviewUrl = overviewUrl
+    inMemorySheetSyncState.dates = dates; inMemorySheetSyncState.indexItems = indexItems; inMemorySheetSyncState.overviewUrl = overviewUrl
     inMemorySheetSyncState.lastStatus = `Index OK (${dates.length} date partitions, ${totalExpected} indexed)`
 
     const collected: RemoteAddressDto[] = [], PAGE_LIMIT = 500
-    if (indexItems.length === 0) {
+    for (const entry of indexItems) {
       let offset = 0, hasMore = true
       while (hasMore) {
-        const page = await sheetList({ offset, limit: PAGE_LIMIT })
+        const page = await sheetList({ date: entry.date, offset, limit: PAGE_LIMIT })
         collected.push(...page.items)
-        onProgress?.(collected.length, Math.max(collected.length, page.total))
-        if (offset + page.items.length >= page.total || page.items.length < PAGE_LIMIT) hasMore = false
+        onProgress?.(collected.length, Math.max(collected.length, totalExpected))
+        const expectedForDate = page.total > 0 ? page.total : entry.wallets
+        if (offset + page.items.length >= expectedForDate || page.items.length < PAGE_LIMIT) hasMore = false
         else offset += PAGE_LIMIT
       }
-    } else {
-      for (const entry of indexItems) {
-        let offset = 0, hasMore = true
-        while (hasMore) {
-          const page = await sheetList({ date: entry.date, offset, limit: PAGE_LIMIT })
-          collected.push(...page.items)
-          onProgress?.(collected.length, Math.max(collected.length, totalExpected))
-          const expectedForDate = page.total > 0 ? page.total : entry.wallets
-          if (offset + page.items.length >= expectedForDate || page.items.length < PAGE_LIMIT) hasMore = false
-          else offset += PAGE_LIMIT
-        }
-      }
     }
-    inMemorySheetWalletsCache = collected
-    inMemorySheetSyncState.totalItems = collected.length
+    inMemorySheetWalletsCache = collected; inMemorySheetSyncState.totalItems = collected.length
     inMemorySheetSyncState.lastSyncedAt = new Date().toISOString()
-    inMemorySheetSyncState.lastStatus = `OK · Loaded ${collected.length} wallets from Sheet`
-    inMemorySheetSyncState.isLoading = false
+    inMemorySheetSyncState.lastStatus = `OK · Loaded ${collected.length} wallets from Sheet`; inMemorySheetSyncState.isLoading = false
     return { items: [...collected], state: getInMemorySheetSyncState() }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Failed to sync wallets from Sheet'
     inMemorySheetSyncState.error = msg; inMemorySheetSyncState.lastStatus = `Error: ${msg}`; inMemorySheetSyncState.isLoading = false
     throw err
   }
+}
+
+export const selectTestBatchWallets = (
+  wallets: readonly Wallet[],
+  revealSecretFn: (id: string) => { secret?: string; privateKey?: string; seedPhrase?: string; wif?: string } | null,
+  limit: number = 5,
+): Wallet[] => {
+  const withSecret: Wallet[] = [], withoutSecret: Wallet[] = []
+  for (const w of wallets) {
+    const p = revealSecretFn(w.id), s = (p?.wif ?? p?.privateKey ?? p?.seedPhrase ?? p?.secret ?? '').trim()
+    if (s) withSecret.push(w); else withoutSecret.push(w)
+    if (withSecret.length >= limit) break
+  }
+  return [...withSecret, ...withoutSecret].slice(0, limit)
 }
 
 export const migrateMongoWalletsToSheet = async (
@@ -141,7 +133,7 @@ export const migrateMongoWalletsToSheet = async (
     if (bulkRes.succeeded > 0) {
       for (const item of chunk) {
         if (!failedKeys.has(item.walletId.toLowerCase()) && !failedKeys.has(item.address.toLowerCase())) {
-          const dateKey = (item.createdAt ?? '').slice(0, 10) || new Date().toISOString().slice(0, 10)
+          const dateKey = toHoChiMinhDateKey(item.createdAt)
           sentByDate.set(dateKey, (sentByDate.get(dateKey) ?? 0) + 1)
         }
       }
@@ -152,15 +144,15 @@ export const migrateMongoWalletsToSheet = async (
   }
 
   progress.status = 'verifying'
-  progress.message = 'Verifying Sheet counts per date after migration...'
+  progress.message = 'Verifying Sheet counts per date (Asia/Ho_Chi_Minh)...'
   onProgress?.({ ...progress, refusedNoSecret: [...progress.refusedNoSecret], dateComparisons: [] })
   try {
     const synced = await loadWalletsFromSheet()
-    const indexByDate = new Map<string, number>(synced.state.indexItems.map((i) => [i.date, i.wallets]))
+    const indexByDate = new Map<string, number>(synced.state.indexItems.map((i) => [toHoChiMinhDateKey(i.date), i.wallets]))
     const loadedByDate = new Map<string, number>()
     for (const item of synced.items) {
-      const d = item.createdAt.slice(0, 10)
-      if (d) loadedByDate.set(d, (loadedByDate.get(d) ?? 0) + 1)
+      const d = toHoChiMinhDateKey(item.createdAt)
+      loadedByDate.set(d, (loadedByDate.get(d) ?? 0) + 1)
     }
     const allDates = Array.from(new Set([...sentByDate.keys(), ...indexByDate.keys()])).sort()
     const dateComparisons: SheetDateCountComparison[] = allDates.map((date) => {
@@ -183,3 +175,4 @@ export const checkSheetPingStatus = async (): Promise<{ ok: boolean; status: str
   const overviewUrl = idx?.overviewUrl ?? extractOverviewUrl(ping.raw, idx?.items ?? [])
   return { ok: ping.ok, status: ping.ok ? 'Online' : ping.error ?? `HTTP ${ping.status}`, overviewUrl }
 }
+
