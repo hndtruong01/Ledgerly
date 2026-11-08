@@ -11,7 +11,7 @@ export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = ['ping', 'upsert
 export interface SheetWalletItem {
   id: string; walletId: string; label: string; chain: string; family: ChainFamily; address: string; type: 'watch' | 'seed' | 'key'
   secretType?: 'seed' | 'key' | 'wif'; secret?: string; addressType?: BitcoinAddressType; derivationPath?: string; batchId?: string; runId?: string
-  tracked?: boolean; tags?: string[]; listIds?: string[]; note?: string; balance?: PersistedBalanceSnapshot | null; source?: string
+  tracked?: boolean; tags?: string[]; listIds?: string[]; note?: string; balance?: PersistedBalanceSnapshot | null; source?: string; createdAt?: string
 }
 export interface SheetRunItem {
   id: string; source: 'vanity' | 'wordlist'; timestamp: string; mode: string; attempts: number; valid?: number; matchCount?: number
@@ -95,7 +95,7 @@ export const toSheetWalletPayload = (it: SheetWalletItem): Record<string, unknow
     ...(secretType ? { secretType } : {}), ...(it.secret ? { secret: it.secret.trim() } : {}),
     ...(it.addressType ? { addressType: it.addressType } : {}), ...(it.derivationPath ? { derivationPath: it.derivationPath } : {}),
     ...(it.batchId ? { batchId: it.batchId } : {}), ...(it.runId ? { runId: it.runId } : {}), tracked: Boolean(it.tracked),
-    ...(it.tags ? { tags: it.tags } : {}), ...(it.listIds ? { listIds: it.listIds } : {}), ...(it.note ? { note: it.note } : {}), ...(it.source ? { source: it.source } : {}),
+    ...(it.tags ? { tags: it.tags } : {}), ...(it.listIds ? { listIds: it.listIds } : {}), ...(it.note ? { note: it.note } : {}), ...(it.source ? { source: it.source } : {}), ...(it.createdAt ? { createdAt: it.createdAt } : {}),
   }
 }
 

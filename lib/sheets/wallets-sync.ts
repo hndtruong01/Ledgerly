@@ -9,8 +9,17 @@ import {
 } from '@/lib/sheets/client'
 import type { RemoteAddressDto, Wallet } from '@/types/wallet'
 
+export interface SheetMigrationRefusedWallet {
+  id: string; label: string; address: string; chain: string
+}
+
+export interface SheetDateCountComparison {
+  date: string; sentCount: number; sheetCount: number; matched: boolean
+}
+
 export interface SheetMigrationProgress {
   processed: number; total: number; succeeded: number; failed: number
+  refusedNoSecret: SheetMigrationRefusedWallet[]; dateComparisons: SheetDateCountComparison[]
   verifiedSheetTotal: number | null; status: 'idle' | 'running' | 'verifying' | 'completed' | 'failed'
   message: string
 }
@@ -45,11 +54,8 @@ export const loadWalletsFromSheet = async (
   inMemorySheetSyncState.error = null
   try {
     const indexRes = await sheetListIndex()
-    if (!indexRes.ok) {
-      throw new Error(indexRes.error || `HTTP ${indexRes.status}`)
-    }
-    const indexItems = indexRes.items
-    const dates = indexItems.map((i) => i.date)
+    if (!indexRes.ok) throw new Error(indexRes.error || `HTTP ${indexRes.status}`)
+    const indexItems = indexRes.items, dates = indexItems.map((i) => i.date)
     const totalExpected = indexItems.reduce((acc, i) => acc + Math.max(0, i.wallets), 0)
     const overviewUrl = indexRes.overviewUrl ?? extractOverviewUrl(indexRes.raw, indexItems)
     inMemorySheetSyncState.dates = dates
@@ -95,51 +101,80 @@ export const loadWalletsFromSheet = async (
 
 export const migrateMongoWalletsToSheet = async (
   wallets: readonly Wallet[],
-  revealSecretFn: (id: string) => { secret?: string; privateKey?: string; seedPhrase?: string; wif?: string } | null,
+  revealSecretFn: (id: string) => { type?: 'watch' | 'seed' | 'key'; secret?: string; privateKey?: string; seedPhrase?: string; wif?: string } | null,
   onProgress?: (progress: SheetMigrationProgress) => void,
 ): Promise<SheetMigrationProgress> => {
-  const total = wallets.length
-  const progress: SheetMigrationProgress = {
-    processed: 0, total, succeeded: 0, failed: 0, verifiedSheetTotal: null,
-    status: total === 0 ? 'completed' : 'running', message: total === 0 ? 'No wallets to migrate' : `Starting migration of ${total} wallets to Sheet...`,
-  }
-  onProgress?.(progress)
-  if (total === 0) return progress
-
-  const BATCH_SIZE = 200
-  for (let offset = 0; offset < total; offset += BATCH_SIZE) {
-    const chunk = wallets.slice(offset, offset + BATCH_SIZE)
-    const sheetItems: SheetWalletItem[] = chunk.map((w) => {
-      const secretPayload = w.hasSecret ? revealSecretFn(w.id) : null
-      const secretStr = secretPayload?.wif ?? secretPayload?.privateKey ?? secretPayload?.seedPhrase ?? secretPayload?.secret
-      const secretType: 'seed' | 'key' | 'wif' | undefined = secretPayload?.wif ? 'wif' : w.type === 'key' ? 'key' : w.type === 'seed' ? 'seed' : undefined
-      return {
-        id: w.id, walletId: w.id, label: w.label, chain: w.chain, family: w.chainFamily, address: w.address, type: w.type,
-        ...(secretType ? { secretType } : {}),
-        ...(secretStr ? { secret: secretStr.trim() } : {}), ...(w.addressType ? { addressType: w.addressType } : {}),
-        derivationPath: w.derivationPath, ...(w.batchId ? { batchId: w.batchId } : {}), ...(w.runId ? { runId: w.runId } : {}),
-        tracked: false, ...(w.tags ? { tags: w.tags } : {}), ...(w.listIds ? { listIds: w.listIds } : {}), ...(w.notes ? { note: w.notes } : {}),
-        balance: w.balance ?? null, source: 'migration',
-      }
+  const total = wallets.length, refusedNoSecret: SheetMigrationRefusedWallet[] = [], eligibleItems: SheetWalletItem[] = []
+  for (const w of wallets) {
+    const secretPayload = revealSecretFn(w.id)
+    const rawSecret = secretPayload?.wif ?? secretPayload?.privateKey ?? secretPayload?.seedPhrase ?? secretPayload?.secret ?? ''
+    const secretStr = rawSecret.trim()
+    if (!secretStr) {
+      refusedNoSecret.push({ id: w.id, label: w.label, address: w.address, chain: w.chain })
+      continue
+    }
+    const secretType: 'seed' | 'key' | 'wif' = secretPayload?.wif ? 'wif' : secretPayload?.type === 'key' || w.type === 'key' ? 'key' : 'seed'
+    const createdAt = w.createdAt && w.createdAt.trim() ? w.createdAt.trim() : new Date().toISOString()
+    eligibleItems.push({
+      id: w.id, walletId: w.id, label: w.label, chain: w.chain, family: w.chainFamily, address: w.address,
+      type: secretType === 'seed' ? 'seed' : 'key', secretType, secret: secretStr,
+      ...(w.addressType ? { addressType: w.addressType } : {}), derivationPath: w.derivationPath,
+      ...(w.batchId ? { batchId: w.batchId } : {}), ...(w.runId ? { runId: w.runId } : {}),
+      tracked: false, ...(w.tags ? { tags: w.tags } : {}), ...(w.listIds ? { listIds: w.listIds } : {}),
+      ...(w.notes ? { note: w.notes } : {}), balance: w.balance ?? null, source: 'migration', createdAt,
     })
-    const bulkRes = await sheetUpsertWallets(sheetItems)
+  }
+
+  const progress: SheetMigrationProgress = {
+    processed: refusedNoSecret.length, total, succeeded: 0, failed: refusedNoSecret.length,
+    refusedNoSecret, dateComparisons: [], verifiedSheetTotal: null,
+    status: eligibleItems.length === 0 ? 'completed' : 'running',
+    message: total === 0 ? 'No wallets to migrate' : eligibleItems.length === 0 ? `Refused ${refusedNoSecret.length} wallet(s) with no secret; 0 sent.` : `Starting migration of ${eligibleItems.length} wallets (${refusedNoSecret.length} refused without secret)...`,
+  }
+  onProgress?.({ ...progress, refusedNoSecret: [...progress.refusedNoSecret], dateComparisons: [] })
+  if (eligibleItems.length === 0) return progress
+
+  const BATCH_SIZE = 200, sentByDate = new Map<string, number>()
+  for (let offset = 0; offset < eligibleItems.length; offset += BATCH_SIZE) {
+    const chunk = eligibleItems.slice(offset, offset + BATCH_SIZE), bulkRes = await sheetUpsertWallets(chunk)
+    const failedKeys = new Set(bulkRes.failures.map((f) => (f.address ?? '').toLowerCase()).filter(Boolean))
+    if (bulkRes.succeeded > 0) {
+      for (const item of chunk) {
+        if (!failedKeys.has(item.walletId.toLowerCase()) && !failedKeys.has(item.address.toLowerCase())) {
+          const dateKey = (item.createdAt ?? '').slice(0, 10) || new Date().toISOString().slice(0, 10)
+          sentByDate.set(dateKey, (sentByDate.get(dateKey) ?? 0) + 1)
+        }
+      }
+    }
     progress.processed += chunk.length; progress.succeeded += bulkRes.succeeded; progress.failed += bulkRes.failed
-    progress.message = `Uploaded ${progress.processed}/${total} wallets (${progress.succeeded} ok, ${progress.failed} errors)`
-    onProgress?.({ ...progress })
+    progress.message = `Uploaded ${progress.processed}/${total} (${progress.succeeded} ok, ${refusedNoSecret.length} refused, ${progress.failed - refusedNoSecret.length} errors)`
+    onProgress?.({ ...progress, refusedNoSecret: [...progress.refusedNoSecret], dateComparisons: [] })
   }
 
   progress.status = 'verifying'
-  progress.message = 'Verifying Sheet counts after migration...'
-  onProgress?.({ ...progress })
+  progress.message = 'Verifying Sheet counts per date after migration...'
+  onProgress?.({ ...progress, refusedNoSecret: [...progress.refusedNoSecret], dateComparisons: [] })
   try {
     const synced = await loadWalletsFromSheet()
-    progress.verifiedSheetTotal = synced.items.length; progress.status = 'completed'
-    progress.message = `Migration completed: ${progress.succeeded}/${total} succeeded. Sheet verified with ${synced.items.length} total wallets.`
+    const indexByDate = new Map<string, number>(synced.state.indexItems.map((i) => [i.date, i.wallets]))
+    const loadedByDate = new Map<string, number>()
+    for (const item of synced.items) {
+      const d = item.createdAt.slice(0, 10)
+      if (d) loadedByDate.set(d, (loadedByDate.get(d) ?? 0) + 1)
+    }
+    const allDates = Array.from(new Set([...sentByDate.keys(), ...indexByDate.keys()])).sort()
+    const dateComparisons: SheetDateCountComparison[] = allDates.map((date) => {
+      const sentCount = sentByDate.get(date) ?? 0, sheetCount = indexByDate.get(date) ?? loadedByDate.get(date) ?? 0
+      return { date, sentCount, sheetCount, matched: sheetCount === sentCount }
+    })
+    const matchedDates = dateComparisons.filter((d) => d.matched).length
+    progress.dateComparisons = dateComparisons; progress.verifiedSheetTotal = synced.items.length; progress.status = 'completed'
+    progress.message = `Completed: ${progress.succeeded} sent, ${refusedNoSecret.length} refused (no secret). Verified ${matchedDates}/${dateComparisons.length} date(s) (${synced.items.length} total in Sheet).`
   } catch (err: unknown) {
     progress.status = 'completed'
-    progress.message = `Migration sent (${progress.succeeded} succeeded), but Sheet verification check failed: ${err instanceof Error ? err.message : 'Unknown'}`
+    progress.message = `Sent ${progress.succeeded} (${refusedNoSecret.length} refused), but Sheet verification failed: ${err instanceof Error ? err.message : 'Unknown'}`
   }
-  onProgress?.({ ...progress })
+  onProgress?.({ ...progress, refusedNoSecret: [...progress.refusedNoSecret], dateComparisons: [...progress.dateComparisons] })
   return progress
 }
 

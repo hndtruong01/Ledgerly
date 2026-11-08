@@ -1,8 +1,8 @@
-// components/vault/sheet-migration-dialog.tsx — Modal for migrating MongoDB wallets to Google Sheets in batches of 200, verifying counts, and showing Overview link
+// components/vault/sheet-migration-dialog.tsx — Modal for migrating local vault wallets with secrets to Google Sheets in batches of 200 and verifying per-date counts
 'use client'
 
 import { useEffect, useState } from 'react'
-import { CheckCircle2, ExternalLink, FileSpreadsheet, Loader2, X, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ExternalLink, FileSpreadsheet, Loader2, X, XCircle } from 'lucide-react'
 import { checkSheetPingStatus, migrateMongoWalletsToSheet, type SheetMigrationProgress } from '@/lib/sheets/wallets-sync'
 import { useWalletStore } from '@/store/wallets'
 import type { Wallet } from '@/types/wallet'
@@ -53,7 +53,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
           </button>
         </div>
         <div className="text-xs text-slate-300 space-y-2">
-          <p>Sends all <strong className="text-sky-300">{wallets.length}</strong> wallets from your database to your Google Sheet in batches of 200 items, and verifies the resulting count.</p>
+          <p>Reads each wallet secret via <code className="text-sky-300">revealSecret</code> from the local store, refuses wallets with no secret, sends original <code className="text-sky-300">createdAt</code> in batches of 200, and verifies counts per date.</p>
           <div className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
             <span>Last Sheet Status: <strong className={sheetStatus.includes('Online') ? 'text-emerald-300' : 'text-slate-300'}>{sheetStatus}</strong></span>
             {overviewUrl && (
@@ -64,24 +64,55 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
           </div>
         </div>
         {progress && (
-          <div className="space-y-2 p-3 rounded-lg border border-slate-800 bg-slate-950 font-mono text-xs">
-            <div className="flex items-center justify-between text-slate-300">
-              <span>{progress.message}</span>
+          <div className="space-y-2.5 p-3 rounded-lg border border-slate-800 bg-slate-950 font-mono text-xs">
+            <div className="flex items-center justify-between gap-2 text-slate-300">
+              <span className="text-[11px]">{progress.message}</span>
               <span className="tabular-nums font-semibold text-emerald-300">{pct}%</span>
             </div>
             <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
               <div className="h-full bg-emerald-400 transition-all duration-150" style={{ width: `${pct}%` }} />
             </div>
+            {progress.dateComparisons.length > 0 && (
+              <div className="pt-1 space-y-1 border-t border-slate-800/80 text-[11px]">
+                <div className="text-slate-400 font-semibold">Per-Date Verification (Sent vs Sheet):</div>
+                <div className="max-h-28 overflow-y-auto space-y-1 pr-1">
+                  {progress.dateComparisons.map((dc) => (
+                    <div key={dc.date} className="flex items-center justify-between text-slate-300">
+                      <span>{dc.date}</span>
+                      <span className={dc.matched ? 'text-emerald-300' : 'text-amber-300'}>
+                        sent {dc.sentCount} / sheet {dc.sheetCount} ({dc.matched ? 'match' : 'diff'})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            {progress.refusedNoSecret.length > 0 && (
+              <div className="pt-1 space-y-1 border-t border-slate-800/80 text-[11px]">
+                <div className="flex items-center gap-1.5 text-amber-300 font-semibold">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  <span>Refused {progress.refusedNoSecret.length} wallet(s) with no secret:</span>
+                </div>
+                <div className="max-h-28 overflow-y-auto space-y-1 pr-1 text-slate-300">
+                  {progress.refusedNoSecret.map((rw) => (
+                    <div key={rw.id} className="flex items-center justify-between gap-2 truncate">
+                      <span className="truncate">{rw.label} ({rw.chain})</span>
+                      <span className="text-slate-500 shrink-0">{rw.address.slice(0, 8)}…{rw.address.slice(-6)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
             {progress.status === 'completed' && (
               <div className="pt-1 flex items-center gap-1.5 text-emerald-300 text-[11px]">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Verified count: {progress.verifiedSheetTotal ?? progress.succeeded} wallets in Sheet</span>
+                <span>Verified Sheet total: {progress.verifiedSheetTotal ?? progress.succeeded} wallets</span>
               </div>
             )}
-            {progress.failed > 0 && (
+            {progress.failed > progress.refusedNoSecret.length && (
               <div className="pt-1 flex items-center gap-1.5 text-rose-300 text-[11px]">
                 <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                <span>{progress.failed} item(s) failed</span>
+                <span>{progress.failed - progress.refusedNoSecret.length} upload error(s)</span>
               </div>
             )}
           </div>
@@ -99,3 +130,4 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
     </div>
   )
 }
+
