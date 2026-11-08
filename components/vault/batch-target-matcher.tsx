@@ -5,18 +5,17 @@ import { useMemo, useState } from 'react'
 import { BellRing, Check, CheckSquare, Copy, Plus, Save, Square, Trash2, Volume2, VolumeX, X } from 'lucide-react'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
+import { getStorageBackend } from '@/lib/storage-backend'
 import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 export const playMatchAlertTone = (): void => {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    const AudioCtx = window.AudioContext
     if (!AudioCtx) return
     const ctx = new AudioCtx()
     const playNote = (freq: number, startSec: number, durationSec: number): void => {
-      const osc = ctx.createOscillator()
-      const gain = ctx.createGain()
-      osc.type = 'sine'
-      osc.frequency.setValueAtTime(freq, ctx.currentTime + startSec)
+      const osc = ctx.createOscillator(), gain = ctx.createGain()
+      osc.type = 'sine'; osc.frequency.setValueAtTime(freq, ctx.currentTime + startSec)
       gain.gain.setValueAtTime(0.18, ctx.currentTime + startSec)
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + startSec + durationSec)
       osc.connect(gain); gain.connect(ctx.destination)
@@ -78,12 +77,8 @@ export const BatchTargetMatcher = ({
     for (const tok of tokens) {
       const body = tok.startsWith('0x') || tok.startsWith('0X') ? tok.slice(2) : tok
       const bad = Array.from(new Set(body.split('').filter((c) => !/^[0-9a-fA-F]$/.test(c))))
-      if (bad.length > 0) {
-        return `Rejected non-hex character(s) ${bad.map((c) => `"${c}"`).join(', ')} in "${tok}". Only 0–9 and a–f are allowed.`
-      }
-      if (body.length > 40) {
-        return `Address "${tok}" exceeds 40 hex characters.`
-      }
+      if (bad.length > 0) return `Rejected non-hex character(s) ${bad.map((c) => `"${c}"`).join(', ')} in "${tok}". Only 0–9 and a–f are allowed.`
+      if (body.length > 40) return `Address "${tok}" exceeds 40 hex characters.`
     }
     return null
   }, [customInput])
@@ -99,6 +94,21 @@ export const BatchTargetMatcher = ({
     setCustomAddresses(Array.from(new Set([...customAddresses, ...tokens])))
     onChangeSelectedAddresses(Array.from(new Set([...selectedAddresses.map((a) => a.toLowerCase()), ...tokens.map((t) => t.toLowerCase())])))
     setCustomInput('')
+  }
+
+  const handleSaveMatch = async (m: GeneratedWalletResult, labelBase: string): Promise<void> => {
+    const walletId = crypto.randomUUID(), label = `Matched-${labelBase}`, isKey = m.secretType === 'private-key'
+    const derivationPath = isKey ? 'key/secp256k1' : "m/44'/60'/0'/0/0"
+    const prog = await getStorageBackend('wordlist').save([
+      { id: walletId, label, chain: 'ethereum', family: 'evm', address: m.address, tracked: false, type: isKey ? 'key' : 'seed', secretType: isKey ? 'key' : 'seed', secret: m.phrase, derivationPath },
+    ], undefined, { source: 'wordlist', actionType: 'manual-save' })
+    if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
+    await addWallet({
+      id: walletId, label, chain: 'ethereum', address: m.address,
+      ...(isKey ? { type: 'key', privateKey: m.phrase, derivationPath } : { type: 'seed', seedPhrase: m.phrase, derivationPath }),
+      skipRemoteSync: true,
+    })
+    setSavedIndices((prev) => new Set(prev).add(m.index))
   }
 
   return (
@@ -129,19 +139,11 @@ export const BatchTargetMatcher = ({
                     <div className="text-sky-300 break-all">{m.address}</div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={async () => { await navigator.clipboard.writeText(`${m.address}\t${m.phrase}`); setCopiedIdx(m.index); setTimeout(() => setCopiedIdx(null), 1500) }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 cursor-pointer"
-                    >
+                    <button type="button" onClick={async () => { await navigator.clipboard.writeText(`${m.address}\t${m.phrase}`); setCopiedIdx(m.index); setTimeout(() => setCopiedIdx(null), 1500) }} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 cursor-pointer">
                       {copiedIdx === m.index ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       <span>{copiedIdx === m.index ? 'Copied' : m.secretType === 'private-key' ? 'Copy Address + Key' : 'Copy Address + Seed'}</span>
                     </button>
-                    <button
-                      type="button" disabled={isSaved}
-                      onClick={async () => { try { await addWallet({ label: `Matched-${meta?.label ?? m.index}`, chain: 'ethereum', address: m.address, ...(m.secretType === 'private-key' ? { type: 'key', privateKey: m.phrase, derivationPath: 'key/secp256k1' } : { type: 'seed', seedPhrase: m.phrase }) }); setSavedIndices((prev) => new Set(prev).add(m.index)) } catch {} }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold cursor-pointer"
-                    >
+                    <button type="button" disabled={isSaved} onClick={() => { void handleSaveMatch(m, meta?.label ?? String(m.index)).catch(() => {}) }} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold cursor-pointer">
                       <Save className="w-3.5 h-3.5" /><span>{isSaved ? 'Saved' : 'Save to Wallets'}</span>
                     </button>
                   </div>
@@ -195,24 +197,12 @@ export const BatchTargetMatcher = ({
 
         <div className="flex flex-wrap gap-2">
           <input type="text" disabled={disabled} value={customInput} onChange={(e) => setCustomInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustom() } }} aria-invalid={Boolean(customInputError)} placeholder="Add extra 0x... address(es) to watch list (0-9, a-f only)..." className={`flex-1 min-w-[200px] h-8 px-3 text-xs font-mono bg-slate-900 border rounded text-slate-100 placeholder:text-slate-600 focus:outline-none ${customInputError ? 'border-rose-500 focus:border-rose-400' : 'border-slate-800 focus:border-sky-500'}`} />
-          <PickFromWallets
-            value={customInput}
-            evmOnly
-            disabled={disabled}
-            onSelect={(w) => {
-              const lower = w.address.toLowerCase()
-              if (!selectedSet.has(lower)) {
-                onChangeSelectedAddresses([...selectedAddresses, lower])
-              }
-            }}
-          />
+          <PickFromWallets value={customInput} evmOnly disabled={disabled} onSelect={(w) => { const lower = w.address.toLowerCase(); if (!selectedSet.has(lower)) onChangeSelectedAddresses([...selectedAddresses, lower]) }} />
           <button type="button" disabled={disabled || !customInput.trim() || Boolean(customInputError)} onClick={handleAddCustom} className="inline-flex items-center gap-1 px-3 h-8 text-xs font-semibold rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /><span>Add Address</span>
           </button>
         </div>
-        {customInputError && (
-          <p role="alert" className="text-[11px] font-mono text-rose-400">{customInputError}</p>
-        )}
+        {customInputError && <p role="alert" className="text-[11px] font-mono text-rose-400">{customInputError}</p>}
       </div>
     </div>
   )

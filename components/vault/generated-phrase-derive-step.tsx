@@ -6,20 +6,15 @@ import { ArrowRight, Check, Copy, KeyRound, Save } from 'lucide-react'
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { DEFAULT_PATH_TEMPLATE, derive, resolvePathFromTemplate } from '@/lib/derive'
 import { SUPPORTED_CHAINS } from '@/lib/rpc'
+import { getStorageBackend } from '@/lib/storage-backend'
 import { applySourcePrefixToLabel, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
+import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { useWalletStore } from '@/store/wallets'
 
-export interface GeneratedPhraseDeriveStepProps {
-  generatedPhrase: string
-  onActivity: () => void
-}
+export interface GeneratedPhraseDeriveStepProps { generatedPhrase: string; onActivity: () => void }
 
-export const GeneratedPhraseDeriveStep = ({
-  generatedPhrase,
-  onActivity,
-}: GeneratedPhraseDeriveStepProps): React.ReactElement => {
-  const isUnlocked = useWalletStore((state) => state.isUnlocked)
-  const addWallet = useWalletStore((state) => state.addWallet)
+export const GeneratedPhraseDeriveStep = ({ generatedPhrase, onActivity }: GeneratedPhraseDeriveStepProps): React.ReactElement => {
+  const isUnlocked = useWalletStore((state) => state.isUnlocked), addWallet = useWalletStore((state) => state.addWallet)
 
   const [pathTemplate, setPathTemplate] = useState<string>(DEFAULT_PATH_TEMPLATE)
   const [indexInput, setIndexInput] = useState<number>(0)
@@ -64,19 +59,21 @@ export const GeneratedPhraseDeriveStep = ({
     if (!isUnlocked) { setDeriveError('Vault must be unlocked to encrypt and save this wallet.'); return }
     setDeriveError(null); setIsSaving(true)
     try {
-      const batchId = createBatchId()
+      const walletId = crypto.randomUUID(), batchId = createBatchId(), family = inferChainFamily({ chain: selectedChain })
       const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, batchId, indexInput + 1)
+      const prog = await getStorageBackend('wordlist').save([
+        { id: walletId, label: canonicalLabel, chain: selectedChain, family, address: derivedAddress, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: generatedPhrase, derivationPath: resolvedPath },
+      ], undefined, { source: 'wordlist', actionType: 'manual-save' })
+      if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
       await addWallet({
-        label: canonicalLabel, labelPrefix: cleanPrefix, batchId, index: indexInput + 1, batchTag: cleanPrefix,
-        chain: selectedChain, address: derivedAddress, derivationPath: resolvedPath,
-        type: 'seed', seedPhrase: generatedPhrase,
+        id: walletId, label: canonicalLabel, labelPrefix: cleanPrefix, batchId, index: indexInput + 1, batchTag: cleanPrefix,
+        chain: selectedChain, chainFamily: family, address: derivedAddress, derivationPath: resolvedPath,
+        type: 'seed', seedPhrase: generatedPhrase, skipRemoteSync: true,
       })
       setSavedSuccess(true)
     } catch (err: unknown) {
-      setDeriveError(err instanceof Error ? err.message : 'Failed to save wallet to vault')
-    } finally {
-      setIsSaving(false)
-    }
+      setDeriveError(err instanceof Error ? err.message : 'Not saved, retry')
+    } finally { setIsSaving(false) }
   }
 
   return (

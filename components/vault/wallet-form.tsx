@@ -91,27 +91,27 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
     if (!canSave || !derivation.address) {
       setFormMessage({ text: isNonEvm && !verifiedNonEvm ? 'Verify this address in the official wallet before saving.' : (derivation.error ?? 'Valid mnemonic required.'), isError: true }); return
     }
-    const defaultBase = mode === 'import' ? 'Import-Seed' : 'Seed-Vault'
+    const defaultBase = mode === 'import' ? 'Import-Seed' : 'Seed-Vault', saveSource = mode === 'import' ? 'import' : 'wordlist'
     const prefix = applySourcePrefixToLabel(label, sourcePrefix, defaultBase).replace(/[-_\s]+$/, '') || defaultBase
-    const parsedTags = parseTagsInput(tagsInput)
+    const parsedTags = parseTagsInput(tagsInput), walletId = crypto.randomUUID()
     const batchId = createBatchId(), canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1), family = inferChainFamily({ chain })
     setIsSaving(true); setBulkProgress(null)
     try {
-      const created = await addWallet({
-        label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain, chainFamily: family,
+      const prog = await getStorageBackend(saveSource).save([
+        { id: walletId, label: canonicalLabel, chain, family, address: derivation.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: normalizedPhrase, derivationPath: derivation.derivationPath, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
+      ], setBulkProgress, { source: saveSource, actionType: 'manual-save' })
+      if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
+      await addWallet({
+        id: walletId, label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain, chainFamily: family,
         address: derivation.address, derivationPath: derivation.derivationPath, type: 'seed', seedPhrase: normalizedPhrase,
-        privateKey: compatDetails?.privateKeyExport, secret: normalizedPhrase,
-        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
+        privateKey: compatDetails?.privateKeyExport, secret: normalizedPhrase, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
       })
-      await getStorageBackend('import').save([
-        { id: created.id, label: created.label, chain, family, address: derivation.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: normalizedPhrase, derivationPath: derivation.derivationPath, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
-      ], setBulkProgress, { source: 'import', actionType: 'manual-save' })
       setLabel(''); setTagsInput(''); setVerifiedNonEvm(false); setMnemonic(mode === 'generate' ? rollPhrase(wordCount) : '')
-      const msg = `Saved ${canonicalLabel} (${chain.toUpperCase()}) · Encrypted locally.`
+      const msg = `Saved ${canonicalLabel} (${chain.toUpperCase()}) · Confirmed by storage backend.`
       setFormMessage({ text: msg }); onSavedToast?.(msg)
       setTimeout(() => setFormMessage(null), 4000)
     } catch (err: unknown) {
-      setFormMessage({ text: err instanceof Error ? err.message : 'Failed to save encrypted wallet', isError: true })
+      setFormMessage({ text: err instanceof Error ? err.message : 'Not saved, retry', isError: true })
     } finally { setIsSaving(false) }
   }
 

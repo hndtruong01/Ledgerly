@@ -87,16 +87,16 @@ export const RecoveryResultCard = ({
     if (savedSuccess || isSaving) return
     setIsSaving(true); setSaveError(null)
     try {
-      const batchId = address.slice(2, 8).toLowerCase() || 'rec01'
+      const walletId = crypto.randomUUID(), batchId = address.slice(2, 8).toLowerCase() || 'rec01'
       const prefixed = applySourcePrefixToLabel(walletLabel, activePrefix, 'Recovered').replace(/[-_\s]+$/, '') || 'Recovered'
       const canonicalLabel = formatCanonicalWalletLabel(prefixed, batchId, matchedIndex + 1)
-      const created = await addWallet({ label: canonicalLabel, labelPrefix: prefixed, batchId, index: matchedIndex + 1, batchTag: prefixed, chain: 'ethereum', address, derivationPath: matchedPath, type: 'seed', seedPhrase: phrase, isVaultRecovery: true, skipRemoteSync: true })
       const prog = await getStorageBackend('recover').save([
-        { id: created.id, label: created.label, chain: 'ethereum', family: 'evm', address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: phrase, derivationPath: matchedPath, isVaultRecovery: true },
+        { id: walletId, label: canonicalLabel, chain: 'ethereum', family: 'evm', address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: phrase, derivationPath: matchedPath, isVaultRecovery: true },
       ], undefined, { source: 'recover', actionType: 'manual-save' })
-      if (prog.failed > 0) throw new Error(prog.failures[0]?.error ?? 'Failed to save recovered wallet to storage backend')
+      if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
+      await addWallet({ id: walletId, label: canonicalLabel, labelPrefix: prefixed, batchId, index: matchedIndex + 1, batchTag: prefixed, chain: 'ethereum', address, derivationPath: matchedPath, type: 'seed', seedPhrase: phrase, isVaultRecovery: true, skipRemoteSync: true })
       setSavedSuccess(true)
-    } catch (err: unknown) { setSaveError(err instanceof Error ? err.message : 'Failed to save recovered wallet') }
+    } catch (err: unknown) { setSaveError(err instanceof Error ? err.message : 'Not saved, retry') }
     finally { setIsSaving(false) }
   }
 

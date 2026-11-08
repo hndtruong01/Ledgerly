@@ -144,10 +144,15 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
       const allSucceeded = prog.failed === 0 && prog.succeeded === bulkItems.length
       const nextStatuses: Record<string, VanityMatchSyncStatus> = {}
       let savedCount = 0
-      for (const item of itemsToSave) {
-        const itemSucceeded = allSucceeded || (prog.succeeded > 0 && failedAddrs.size > 0 && !failedAddrs.has(item.address.toLowerCase()))
+      for (let i = 0; i < itemsToSave.length; i += 1) {
+        const item = itemsToSave[i], bulkItem = bulkItems.find((b) => b.id === item.id)
+        const itemSucceeded = Boolean(bulkItem) && (allSucceeded || (prog.succeeded > 0 && failedAddrs.size > 0 && !failedAddrs.has(item.address.toLowerCase())))
         nextStatuses[item.id] = itemSucceeded ? 'Saved' : 'Not saved, retry'
-        if (itemSucceeded) { savedCount += 1; void writeThroughSaveVanityMatch({ ...item, syncStatus: 'Saved' }) }
+        if (itemSucceeded && bulkItem) {
+          savedCount += 1
+          await writeThroughSaveVanityMatch({ ...item, syncStatus: 'Saved' })
+          await useWalletStore.getState().addWallet({ id: bulkItem.id, label: bulkItem.label, batchId: bulkItem.batchId, runId: bulkItem.runId, index: i + 1, chain, chainFamily: 'evm', address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey.trim(), skipRemoteSync: true })
+        }
       }
       onUpdateMatchStatuses?.(nextStatuses)
       setStatusNote(savedCount === itemsToSave.length ? (shouldTrack ? `Saved ${savedCount} & tracked in Watchlist` : listId ? `Saved ${savedCount} to list` : `Saved ${savedCount} vanity wallet(s)`) : 'Not saved, retry — Closing this tab loses unsaved keys.')
@@ -198,14 +203,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
           <thead style={stickyHeaderStyle} className="sticky top-0 z-20 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
             <tr>
               <th style={stickyHeaderStyle} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5 sm:px-3 w-9">
-                <input
-                  type="checkbox"
-                  aria-label="Select all rows"
-                  checked={allSelected}
-                  onChange={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))}
-                  title="Select all rows"
-                  className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer"
-                />
+                <input type="checkbox" aria-label="Select all rows" checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} title="Select all rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
               </th>
               <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Matched Address & Rule" activeSort={activeSort} onToggleSort={toggleSort} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5 sm:px-3" />
               <SortableColumnHeader style={stickyHeaderStyle} column="balance" label="Balance" activeSort={activeSort} onToggleSort={toggleSort} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5" />

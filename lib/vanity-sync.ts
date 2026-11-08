@@ -98,17 +98,14 @@ export const hydrateAndSyncVanityPersistence = async (): Promise<{
 }
 
 export const writeThroughSaveVanityMatch = async (match: VanityMatchEntry): Promise<boolean> => {
+  if (readStorageBackendMode('vanity') === 'sheet') return true
   try {
     const res = await fetch('/api/vanity/matches', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(match),
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(match),
     })
     return res.ok
-  } catch {
-    return false
-  }
+  } catch { return false }
 }
 
 export const writeThroughClearVanityMatches = async (): Promise<boolean> => {

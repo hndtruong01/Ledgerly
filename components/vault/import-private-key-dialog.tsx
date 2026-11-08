@@ -109,30 +109,29 @@ export const ImportPrivateKeyDialog = ({
       const defaultTag = mode === 'wif' ? 'Import-WIF' : 'Import-Key'
       const rawBase = label.trim() || batchTag.trim() || defaultTag
       const prefix = applySourcePrefixToLabel(rawBase, sourcePrefix, defaultTag).replace(/[-_\s]+$/, '') || defaultTag
-      const parsedTags = parseTagsInput(tagsInput)
-      const batchId = createBatchId()
+      const parsedTags = parseTagsInput(tagsInput), walletId = crypto.randomUUID(), batchId = createBatchId()
       const canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1)
       if (mode === 'wif') {
-        const created = await addWallet({
-          label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix,
+        const prog = await getStorageBackend('import').save([
+          { id: walletId, label: canonicalLabel, chain: 'bitcoin', family: 'bitcoin', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'wif', secret: validation.canonicalSecret, addressType: btcAddressType, derivationPath: `wif/${btcAddressType}`, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
+        ], setBulkProgress, { source: 'import', actionType: 'manual-save' })
+        if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
+        await addWallet({
+          id: walletId, label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix,
           chain: 'bitcoin', chainFamily: 'bitcoin', addressType: btcAddressType,
           address: validation.derivedAddress, derivationPath: `wif/${btcAddressType}`,
-          type: 'key', wif: validation.canonicalSecret,
-          ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
+          type: 'key', wif: validation.canonicalSecret, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
         })
-        await getStorageBackend('import').save([
-          { id: created.id, label: created.label, chain: 'bitcoin', family: 'bitcoin', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'wif', secret: validation.canonicalSecret, addressType: btcAddressType, derivationPath: `wif/${btcAddressType}`, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
-        ], setBulkProgress, { source: 'import', actionType: 'manual-save' })
       } else {
-        const created = await addWallet({
-          label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain,
-          chainFamily: 'evm', address: validation.derivedAddress, derivationPath: 'key/secp256k1', type: 'key',
-          privateKey: validation.canonicalSecret,
-          ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
-        })
-        await getStorageBackend('import').save([
-          { id: created.id, label: created.label, chain, family: 'evm', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'key', secret: validation.canonicalSecret, derivationPath: 'key/secp256k1', ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
+        const prog = await getStorageBackend('import').save([
+          { id: walletId, label: canonicalLabel, chain, family: 'evm', address: validation.derivedAddress, batchId, tracked: false, type: 'key', secretType: 'key', secret: validation.canonicalSecret, derivationPath: 'key/secp256k1', ...(parsedTags.length > 0 ? { tags: parsedTags } : {}) },
         ], setBulkProgress, { source: 'import', actionType: 'manual-save' })
+        if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
+        await addWallet({
+          id: walletId, label: canonicalLabel, labelPrefix: prefix, batchId, index: 1, batchTag: prefix, chain,
+          chainFamily: 'evm', address: validation.derivedAddress, derivationPath: 'key/secp256k1', type: 'key',
+          privateKey: validation.canonicalSecret, ...(parsedTags.length > 0 ? { tags: parsedTags } : {}), skipRemoteSync: true,
+        })
       }
       setPrivateKeyInput(''); setShowKey(false); setLabel(''); setTagsInput('')
       setFeedback({ type: 'ok', text: `Saved ${canonicalLabel} (${validation.derivedAddress.slice(0, 10)}…) via bulk sync.` })

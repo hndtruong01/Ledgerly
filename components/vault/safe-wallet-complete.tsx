@@ -8,6 +8,7 @@ import QRCode from 'qrcode'
 import { CompatibilityPanel } from '@/components/vault/compatibility-panel'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { deriveFirstAddressForCompat, getChainCompatibility } from '@/lib/chains/compatibility'
+import { getStorageBackend } from '@/lib/storage-backend'
 import { applySourcePrefixToLabel, readSourcePrefix } from '@/lib/wallet-naming'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { useWalletStore } from '@/store/wallets'
@@ -31,6 +32,7 @@ export const SafeWalletComplete = ({ address, mnemonic, onFinishAndWipe }: Props
   const [saveToWallets, setSaveToWallets] = useState<boolean>(false)
   const [includeSecret, setIncludeSecret] = useState<boolean>(false)
   const [saving, setSaving] = useState<boolean>(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const spec = getChainCompatibility(selectedChain)
   const isNonEvm = spec ? !spec.isEvm : false
@@ -55,32 +57,30 @@ export const SafeWalletComplete = ({ address, mnemonic, onFinishAndWipe }: Props
 
   const canSave = !saveToWallets || !isNonEvm || verifiedNonEvm
 
-  const handleSaveAndExit = async () => {
+  const handleSaveAndExit = async (): Promise<void> => {
     if (!canSave) return
-    setSaving(true)
+    setSaving(true); setSaveError(null)
     try {
       if (saveToWallets) {
-        const family = inferChainFamily({ chain: selectedChain })
+        const family = inferChainFamily({ chain: selectedChain }), walletId = crypto.randomUUID()
         if (includeSecret) {
-          const baseLbl = `Safe Wallet ${activeAddress.slice(0, 6)}`
-          await addWallet({
-            label: applySourcePrefixToLabel(baseLbl, readSourcePrefix('wordlist'), baseLbl),
-            chain: selectedChain, chainFamily: family, address: activeAddress,
-            seedPhrase: mnemonic, derivationPath: selectedPath,
-          })
+          const baseLbl = `Safe Wallet ${activeAddress.slice(0, 6)}`, finalLbl = applySourcePrefixToLabel(baseLbl, readSourcePrefix('wordlist'), baseLbl)
+          const prog = await getStorageBackend('wordlist').save([{ id: walletId, label: finalLbl, chain: selectedChain, family, address: activeAddress, tracked: false, type: 'seed', secretType: 'seed', secret: mnemonic, derivationPath: selectedPath }], undefined, { source: 'wordlist', actionType: 'manual-save' })
+          if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
+          await addWallet({ id: walletId, label: finalLbl, chain: selectedChain, chainFamily: family, address: activeAddress, seedPhrase: mnemonic, derivationPath: selectedPath, skipRemoteSync: true })
         } else {
-          const baseLbl = `Safe Watch ${activeAddress.slice(0, 6)}`
-          await addWatchAddress({
-            address: activeAddress, label: applySourcePrefixToLabel(baseLbl, readSourcePrefix('add'), baseLbl), chain: selectedChain, track: false,
-          })
+          const baseLbl = `Safe Watch ${activeAddress.slice(0, 6)}`, finalLbl = applySourcePrefixToLabel(baseLbl, readSourcePrefix('add'), baseLbl)
+          const prog = await getStorageBackend('wordlist').save([{ id: walletId, label: finalLbl, chain: selectedChain, family, address: activeAddress, tracked: false, type: 'watch', derivationPath: selectedPath }], undefined, { source: 'wordlist', actionType: 'manual-save' })
+          if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
+          await addWatchAddress({ address: activeAddress, label: finalLbl, chain: selectedChain, track: false })
         }
       }
-    } catch (err) {
-      console.error('Failed to store address:', err)
-    } finally {
-      setSaving(false)
       onFinishAndWipe()
       router.push('/wallets')
+    } catch (err: unknown) {
+      setSaveError(err instanceof Error ? err.message : 'Not saved, retry')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -162,14 +162,12 @@ export const SafeWalletComplete = ({ address, mnemonic, onFinishAndWipe }: Props
         )}
       </div>
 
+      {saveError && <p role="alert" className="text-xs font-mono text-rose-400">{saveError}</p>}
       <div className="flex items-center justify-between pt-1">
         <button type="button" onClick={onFinishAndWipe} className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-slate-400 hover:text-rose-400 transition-colors cursor-pointer">
           <Trash2 className="w-3.5 h-3.5" /><span>Wipe Memory & Finish</span>
         </button>
-        <button
-          type="button" disabled={saving || !canSave} onClick={() => void handleSaveAndExit()}
-          className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg shadow-sm transition-colors cursor-pointer"
-        >
+        <button type="button" disabled={saving || !canSave} onClick={() => void handleSaveAndExit()} className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg shadow-sm transition-colors cursor-pointer">
           <Check className="w-4 h-4" />
           <span>{saving ? 'Saving...' : saveToWallets ? 'Save & Close' : 'Done & Wipe Memory'}</span>
         </button>

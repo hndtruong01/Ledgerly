@@ -19,7 +19,7 @@ import { WalletDetailDrawer } from '@/components/vault/wallet-detail-drawer'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
 import { WATCHLIST_BATCH_SIZE, WatchlistRefreshBar, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
 import { getInMemorySheetWallets, loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
-import { readStorageBackendMode, subscribeStorageBackendMode, type StorageBackendId } from '@/lib/storage-backend'
+import { getStorageBackend, readStorageBackendMode, subscribeStorageBackendMode, type StorageBackendId } from '@/lib/storage-backend'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { DEFAULT_BATCH_PAUSE_SEC, executeManagedPagedCheck } from '@/lib/addresses/paged-check-runner'
 import { readAddressBookEntries } from '@/lib/address-book'
@@ -230,18 +230,18 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
     const p = revealSecret(row.walletId), mnemonic = (p?.seedPhrase ?? p?.secret ?? '').trim(); if (!mnemonic) return
     const basePrefix = row.batchTag || row.label.replace(/[-_#\s]+\d+$/, '').trim() || 'Derived', batchId = row.batchId || createBatchId()
     const siblingPaths = wallets.filter((w) => w.chain === row.chain && (w.batchId === batchId || w.batchTag === row.batchTag)).map((w) => w.derivationPath)
-    const nextIdx = siblingPaths.length, canonicalLabel = formatCanonicalWalletLabel(basePrefix, batchId, nextIdx + 1)
-    if (row.chainFamily === 'bitcoin') {
-      const addrType = row.addressType ?? 'p2wpkh', derived = deriveBitcoinFromMnemonic(mnemonic, { addressType: addrType, pathTemplate: BITCOIN_DEFAULT_PATHS[addrType], index: nextIdx })
-      await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'bitcoin', chainFamily: 'bitcoin', addressType: addrType, address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic })
-    } else if (row.chainFamily === 'solana') {
-      const derived = deriveSolanaFromMnemonic(mnemonic, { index: nextIdx }); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'solana', chainFamily: 'solana', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic })
-    } else if (row.chainFamily === 'tron') {
-      const derived = deriveTronFromMnemonic(mnemonic, { index: nextIdx }); await addWallet({ label: canonicalLabel, labelPrefix: basePrefix, batchId, index: nextIdx + 1, batchTag: basePrefix, chain: 'tron', chainFamily: 'tron', address: derived.address, derivationPath: derived.derivationPath, type: 'seed', seedPhrase: mnemonic })
-    } else {
-      const next = deriveNextIndexedWallet({ mnemonic, currentPath: row.derivationPath, existingPaths: siblingPaths })
-      await addWallet({ label: formatCanonicalWalletLabel(basePrefix, batchId, next.index + 1), labelPrefix: basePrefix, batchId, index: next.index + 1, batchTag: basePrefix, chain: row.chain, chainFamily: 'evm', address: next.address, derivationPath: next.path, type: 'seed', seedPhrase: mnemonic })
-    }
+    const nextIdx = siblingPaths.length, walletId = crypto.randomUUID()
+    const derivedSpec: { chain: string; family: 'bitcoin' | 'solana' | 'tron' | 'evm'; addressType?: 'p2wpkh' | 'p2tr' | 'p2sh-p2wpkh' | 'p2pkh'; address: string; path: string; idx: number } = row.chainFamily === 'bitcoin'
+      ? (() => { const addrType = row.addressType ?? 'p2wpkh', d = deriveBitcoinFromMnemonic(mnemonic, { addressType: addrType, pathTemplate: BITCOIN_DEFAULT_PATHS[addrType], index: nextIdx }); return { chain: 'bitcoin', family: 'bitcoin', addressType: addrType, address: d.address, path: d.derivationPath, idx: nextIdx + 1 } })()
+      : row.chainFamily === 'solana'
+        ? (() => { const d = deriveSolanaFromMnemonic(mnemonic, { index: nextIdx }); return { chain: 'solana', family: 'solana', address: d.address, path: d.derivationPath, idx: nextIdx + 1 } })()
+        : row.chainFamily === 'tron'
+          ? (() => { const d = deriveTronFromMnemonic(mnemonic, { index: nextIdx }); return { chain: 'tron', family: 'tron', address: d.address, path: d.derivationPath, idx: nextIdx + 1 } })()
+          : (() => { const d = deriveNextIndexedWallet({ mnemonic, currentPath: row.derivationPath, existingPaths: siblingPaths }); return { chain: row.chain, family: 'evm', address: d.address, path: d.path, idx: d.index + 1 } })()
+    const canonicalLabel = formatCanonicalWalletLabel(basePrefix, batchId, derivedSpec.idx)
+    const prog = await getStorageBackend('wallets').save([{ id: walletId, label: canonicalLabel, chain: derivedSpec.chain, family: derivedSpec.family, ...(derivedSpec.addressType ? { addressType: derivedSpec.addressType } : {}), address: derivedSpec.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: mnemonic, derivationPath: derivedSpec.path }], undefined, { source: 'wallets', actionType: 'manual-save' })
+    if (prog.failed > 0 || prog.succeeded === 0) { onToast?.('deleted', prog.failures[0]?.error ?? 'Not saved, retry'); return }
+    await addWallet({ id: walletId, label: canonicalLabel, labelPrefix: basePrefix, batchId, index: derivedSpec.idx, batchTag: basePrefix, chain: derivedSpec.chain, chainFamily: derivedSpec.family, ...(derivedSpec.addressType ? { addressType: derivedSpec.addressType } : {}), address: derivedSpec.address, derivationPath: derivedSpec.path, type: 'seed', seedPhrase: mnemonic, skipRemoteSync: true })
     onToast?.('saved', `Derived and saved ${canonicalLabel}`)
   }, [revealSecret, wallets, addWallet, onToast])
 

@@ -4,25 +4,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, BookOpen, Check, Gauge, Play, Search, ShieldCheck, Square } from 'lucide-react'
 import {
-  BASE58_ALPHABET,
-  BASE58_CHAIN_SPECS,
-  BASE58_DICTIONARY_WORDS,
-  deriveBase58CandidateFromBytes,
-  matchBase58Address,
-  validateBase58Pattern,
-  verifyBase58MatchByRederivation,
-  type Base58PlacementMode,
-  type Base58VanityChain,
-  type Base58VerifiedMatch,
+  BASE58_ALPHABET, BASE58_CHAIN_SPECS, BASE58_DICTIONARY_WORDS, deriveBase58CandidateFromBytes, matchBase58Address,
+  validateBase58Pattern, verifyBase58MatchByRederivation, type Base58PlacementMode, type Base58VanityChain, type Base58VerifiedMatch,
 } from '@/lib/vanity-base58'
+import { getStorageBackend } from '@/lib/storage-backend'
 import { formatDurationEta } from '@/lib/vanity-rules'
 import { useWalletStore } from '@/store/wallets'
 
+const WORD_LENGTH_OPTIONS: Array<number | 'all'> = ['all', 3, 4, 5, 6]
+const isBase58Chain = (v: string): v is Base58VanityChain => v === 'bitcoin-p2pkh' || v === 'bitcoin-p2sh' || v === 'solana' || v === 'tron'
+const isBase58Mode = (v: string): v is Base58PlacementMode => v === 'prefix' || v === 'suffix' || v === 'contains'
 export const VanityBase58Panel = (): React.ReactElement => {
-  const [chain, setChain] = useState<Base58VanityChain>('solana')
-  const [mode, setMode] = useState<Base58PlacementMode>('prefix')
-  const [pattern, setPattern] = useState<string>('ace')
-  const [caseSensitive, setCaseSensitive] = useState<boolean>(true)
+  const [chain, setChain] = useState<Base58VanityChain>('solana'), [mode, setMode] = useState<Base58PlacementMode>('prefix')
+  const [pattern, setPattern] = useState<string>('ace'), [caseSensitive, setCaseSensitive] = useState<boolean>(true)
   const [confirmedOver24h, setConfirmedOver24h] = useState<boolean>(false)
   const [measuredSpeed, setMeasuredSpeed] = useState<number>(BASE58_CHAIN_SPECS.solana.defaultBaselineSpeed)
   const [isBenchmarking, setIsBenchmarking] = useState<boolean>(false)
@@ -87,10 +81,15 @@ export const VanityBase58Panel = (): React.ReactElement => {
   }
 
   const handleSaveMatch = async (m: Base58VerifiedMatch): Promise<void> => {
+    const label = `Base58-${m.matchedPattern}`, derivationPath = `vanity/base58/${m.chain}`
+    const prog = await getStorageBackend('vanity').save([
+      { id: m.id, label, chain: spec.walletChain, family: m.chain === 'solana' ? 'solana' : m.chain === 'tron' ? 'tron' : 'bitcoin', address: m.address, batchId: m.id, runId: m.id, tracked: false, type: 'key', secretType: 'key', secret: m.secretFormatted, derivationPath },
+    ], undefined, { source: 'vanity', actionType: 'manual-save' })
+    if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
     await useWalletStore.getState().addWallet({
-      id: m.id, label: `Base58-${m.matchedPattern}`, labelPrefix: 'Base58', batchId: m.id, runId: m.id, index: 1,
-      chain: spec.walletChain, address: m.address, derivationPath: `vanity/base58/${m.chain}`, type: 'key',
-      privateKey: m.secretFormatted, isAutoSave: false, autoSaveEnabled: false,
+      id: m.id, label, labelPrefix: 'Base58', batchId: m.id, runId: m.id, index: 1,
+      chain: spec.walletChain, address: m.address, derivationPath, type: 'key',
+      privateKey: m.secretFormatted, isAutoSave: false, autoSaveEnabled: false, skipRemoteSync: true,
     })
     setSavedIds((prev) => ({ ...prev, [m.id]: true }))
   }
@@ -118,13 +117,13 @@ export const VanityBase58Panel = (): React.ReactElement => {
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <div>
           <label className="block text-[11px] text-slate-400 mb-1">Address Family</label>
-          <select value={chain} onChange={(e) => { setChain(e.target.value as Base58VanityChain); setConfirmedOver24h(false) }} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
+          <select value={chain} onChange={(e) => { if (isBase58Chain(e.target.value)) { setChain(e.target.value); setConfirmedOver24h(false) } }} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
             {Object.values(BASE58_CHAIN_SPECS).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
         </div>
         <div>
           <label className="block text-[11px] text-slate-400 mb-1">Placement Mode</label>
-          <select value={mode} onChange={(e) => { setMode(e.target.value as Base58PlacementMode); setConfirmedOver24h(false) }} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
+          <select value={mode} onChange={(e) => { if (isBase58Mode(e.target.value)) { setMode(e.target.value); setConfirmedOver24h(false) } }} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
             <option value="prefix">Prefix {spec.fixedLeadingChar ? `(after '${spec.fixedLeadingChar}')` : '(start)'}</option>
             <option value="suffix">Suffix (end of address)</option>
             <option value="contains">Contains (anywhere in {spec.variablePositions} positions)</option>
@@ -174,7 +173,7 @@ export const VanityBase58Panel = (): React.ReactElement => {
               <input type="text" value={wordSearch} onChange={(e) => setWordSearch(e.target.value)} placeholder="Search valid Base58 dictionary words (no 0, O, I, l)…" className="w-full pl-8 pr-2.5 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
             </div>
             <div className="flex items-center gap-1">
-              {(['all', 3, 4, 5, 6] as const).map((len) => <button key={String(len)} type="button" onClick={() => setWordLengthFilter(len)} className={`px-2 py-0.5 text-[11px] font-mono rounded border cursor-pointer ${wordLengthFilter === len ? 'border-sky-500 bg-sky-950/60 text-sky-300' : 'border-slate-800 bg-slate-900 text-slate-400'}`}>{len === 'all' ? 'All' : `${len}ch`}</button>)}
+              {WORD_LENGTH_OPTIONS.map((len) => <button key={String(len)} type="button" onClick={() => setWordLengthFilter(len)} className={`px-2 py-0.5 text-[11px] font-mono rounded border cursor-pointer ${wordLengthFilter === len ? 'border-sky-500 bg-sky-950/60 text-sky-300' : 'border-slate-800 bg-slate-900 text-slate-400'}`}>{len === 'all' ? 'All' : `${len}ch`}</button>)}
             </div>
           </div>
           <div className="max-h-44 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 pr-1">

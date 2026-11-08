@@ -46,13 +46,21 @@ export const isStorageBackendId = (v: unknown): v is StorageBackendId =>
 export const readStorageBackendMode = (
   source?: StorageSaveSource,
 ): StorageBackendId => {
-  if (!source || (source !== 'vanity' && source !== 'wordlist' && source !== 'wallets')) {
-    return 'mongodb'
-  }
   if (typeof window === 'undefined') return 'mongodb'
   try {
-    const raw = window.localStorage.getItem(`${STORAGE_MODE_KEY_PREFIX}${source}`)
-    return isStorageBackendId(raw) ? raw : 'mongodb'
+    if (source === 'vanity' || source === 'wordlist' || source === 'wallets') {
+      const raw = window.localStorage.getItem(`${STORAGE_MODE_KEY_PREFIX}${source}`)
+      return isStorageBackendId(raw) ? raw : 'mongodb'
+    }
+    if (source) {
+      const custom = window.localStorage.getItem(`${STORAGE_MODE_KEY_PREFIX}${source}`)
+      if (isStorageBackendId(custom)) return custom
+    }
+    const walletsRaw = window.localStorage.getItem(`${STORAGE_MODE_KEY_PREFIX}wallets`)
+    if (isStorageBackendId(walletsRaw) && walletsRaw !== 'mongodb') return walletsRaw
+    const wordlistRaw = window.localStorage.getItem(`${STORAGE_MODE_KEY_PREFIX}wordlist`)
+    if (isStorageBackendId(wordlistRaw) && wordlistRaw !== 'mongodb') return wordlistRaw
+    return 'mongodb'
   } catch {
     return 'mongodb'
   }
@@ -90,24 +98,17 @@ export const getStorageBackendById = (id: StorageBackendId): StorageBackend => {
 
 const defaultCompositeBackend: StorageBackend = {
   id: 'mongodb',
-  save: mongoStorageBackend.save,
+  save: (items, onProgress, options) => getStorageBackend(options?.source ?? 'wallets').save(items, onProgress, options),
   updateBalance: async (input: UpdateRemoteAddressInput): Promise<RemoteAddressDto> => {
-    const vMode = readStorageBackendMode('vanity')
-    const wMode = readStorageBackendMode('wordlist')
-    if (vMode === 'sheet' && wMode === 'sheet') {
-      return sheetStorageBackend.updateBalance(input)
-    }
-    if (vMode !== 'mongodb' || wMode !== 'mongodb') {
-      return bothStorageBackend.updateBalance(input)
-    }
+    const modes = [readStorageBackendMode('wallets'), readStorageBackendMode('vanity'), readStorageBackendMode('wordlist')]
+    if (modes.every((m) => m === 'sheet')) return sheetStorageBackend.updateBalance(input)
+    if (modes.some((m) => m !== 'mongodb')) return bothStorageBackend.updateBalance(input)
     return mongoStorageBackend.updateBalance(input)
   },
   list: async (): Promise<RemoteAddressDto[]> => {
-    const vMode = readStorageBackendMode('vanity')
-    const wMode = readStorageBackendMode('wordlist')
-    if (vMode !== 'mongodb' || wMode !== 'mongodb') {
-      return bothStorageBackend.list()
-    }
+    const modes = [readStorageBackendMode('wallets'), readStorageBackendMode('vanity'), readStorageBackendMode('wordlist')]
+    if (modes.every((m) => m === 'sheet')) return sheetStorageBackend.list()
+    if (modes.some((m) => m !== 'mongodb')) return bothStorageBackend.list()
     return mongoStorageBackend.list()
   },
   revealSecret: async (walletId: string): Promise<RemoteSecretResponse | null> => {
