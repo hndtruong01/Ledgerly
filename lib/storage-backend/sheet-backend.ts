@@ -1,4 +1,4 @@
-// lib/storage-backend/sheet-backend.ts — Sheet and Both implementations of StorageBackend over /api/sheet-store
+// lib/storage-backend/sheet-backend.ts — Google Sheets StorageBackend implementation over /api/sheet-store
 import type { BulkSaveProgress, BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import type { RemoteSecretResponse } from '@/lib/secret-client'
 import {
@@ -11,7 +11,6 @@ import { recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import { loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
 import type { UpdateRemoteAddressInput } from '@/lib/sync'
 import type { RemoteAddressDto, WalletSaveActionType } from '@/types/wallet'
-import { mongoStorageBackend } from './mongo-backend'
 import type { StorageBackend, StorageSaveOptions } from './types'
 
 const toSheetWalletItem = (
@@ -117,69 +116,3 @@ export const createSheetStorageBackend = (): StorageBackend => ({
 })
 
 export const sheetStorageBackend: StorageBackend = createSheetStorageBackend()
-
-export const createBothStorageBackend = (): StorageBackend => ({
-  id: 'both',
-  save: async (
-    items: readonly BulkWalletSaveItem[],
-    onProgress?: (progress: BulkSaveProgress) => void,
-    options?: StorageSaveOptions,
-  ): Promise<BulkSaveProgress> => {
-    const total = items.length
-    if (total === 0) {
-      const empty: BulkSaveProgress = { processed: 0, total: 0, succeeded: 0, failed: 0, failures: [] }
-      onProgress?.(empty)
-      return empty
-    }
-    const [mongoRes, sheetRes] = await Promise.all([
-      mongoStorageBackend.save(items, undefined, options),
-      sheetStorageBackend.save(items, undefined, options),
-    ])
-    const combinedFailures = [...mongoRes.failures, ...sheetRes.failures]
-    const failedAddrSet = new Set(
-      combinedFailures.map((f) => f.address?.toLowerCase()).filter((a): a is string => Boolean(a)),
-    )
-    const bothOk = mongoRes.failed === 0 && sheetRes.failed === 0 && mongoRes.succeeded === total && sheetRes.succeeded === total
-    const succeeded = bothOk ? total : Math.max(0, Math.min(mongoRes.succeeded, sheetRes.succeeded) - failedAddrSet.size)
-    const failed = Math.max(total - succeeded, mongoRes.failed, sheetRes.failed)
-    const merged: BulkSaveProgress = {
-      processed: total,
-      total,
-      succeeded,
-      failed,
-      failures: combinedFailures.length > 0 ? combinedFailures : failed > 0 ? [{ error: 'One or more stores failed to confirm save' }] : [],
-    }
-    onProgress?.(merged)
-    return merged
-  },
-  updateBalance: async (input: UpdateRemoteAddressInput): Promise<RemoteAddressDto> => {
-    const [mongoDto] = await Promise.all([
-      mongoStorageBackend.updateBalance(input),
-      sheetStorageBackend.updateBalance(input).catch(() => null),
-    ])
-    return mongoDto
-  },
-  list: async (): Promise<RemoteAddressDto[]> => {
-    const [mongoList, sheetItems] = await Promise.all([
-      mongoStorageBackend.list(),
-      sheetStorageBackend.list().catch((): RemoteAddressDto[] => []),
-    ])
-    const seen = new Set(mongoList.map((d) => `${d.chain.toLowerCase()}:${d.address.toLowerCase()}`))
-    const combined = [...mongoList]
-    for (const item of sheetItems) {
-      const key = `${item.chain.toLowerCase()}:${item.address.toLowerCase()}`
-      if (!seen.has(key)) {
-        seen.add(key)
-        combined.push(item)
-      }
-    }
-    return combined
-  },
-  revealSecret: async (walletId: string): Promise<RemoteSecretResponse | null> => {
-    const fromMongo = await mongoStorageBackend.revealSecret(walletId)
-    if (fromMongo) return fromMongo
-    return sheetStorageBackend.revealSecret(walletId)
-  },
-})
-
-export const bothStorageBackend: StorageBackend = createBothStorageBackend()

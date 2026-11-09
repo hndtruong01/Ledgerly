@@ -61,9 +61,9 @@ export const GeneratedPhraseDeriveStep = ({ generatedPhrase, onActivity }: Gener
     try {
       const walletId = crypto.randomUUID(), batchId = createBatchId(), family = inferChainFamily({ chain: selectedChain })
       const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, batchId, indexInput + 1)
-      const prog = await getStorageBackend('wordlist').save([
+      const prog = await getStorageBackend('derive').save([
         { id: walletId, label: canonicalLabel, chain: selectedChain, family, address: derivedAddress, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: generatedPhrase, derivationPath: resolvedPath },
-      ], undefined, { source: 'wordlist', actionType: 'manual-save' })
+      ], undefined, { source: 'derive', actionType: 'manual-save' })
       if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
       await addWallet({
         id: walletId, label: canonicalLabel, labelPrefix: cleanPrefix, batchId, index: indexInput + 1, batchTag: cleanPrefix,

@@ -159,11 +159,11 @@ export const writeThroughRecordRun = async (run: VanityRunHistoryEntry, keepaliv
   if (mode === 'sheet') return sheetPromise
   try {
     const clean = { ...run, patterns: sanitizePatternListForStorage(run.patterns) }
-    const [res, sheetOk] = await Promise.all([
+    const [res] = await Promise.all([
       fetch('/api/vanity/runs', { method: 'POST', credentials: 'same-origin', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(clean) }),
       sheetPromise,
     ])
-    return mode === 'both' ? res.ok && sheetOk : res.ok
+    return res.ok
   } catch { return false }
 }
 

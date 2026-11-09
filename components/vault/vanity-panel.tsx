@@ -7,7 +7,6 @@ import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { AutostartCountdownBanner } from '@/components/vault/autostart-countdown-banner'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { LowSpecialnessAutoSavePauseModal, StorageLimitBanner } from '@/components/vault/storage-limit-banner'
-import { StorageModeSwitch } from '@/components/vault/storage-mode-switch'
 import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vault/vanity-activity-log'
 import { VanityBase58Panel } from '@/components/vault/vanity-base58-panel'
 import { VanityBenchmarkPanel } from '@/components/vault/vanity-benchmark-panel'
@@ -237,7 +236,6 @@ export const VanityPanel = (): React.ReactElement => {
               ))}
             </div>
           </div>
-          <StorageModeSwitch source="vanity" disabled={status === 'running'} />
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono tabular-nums">
           <Eip8117ToggleButton compact />

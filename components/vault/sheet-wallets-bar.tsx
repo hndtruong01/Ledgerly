@@ -4,7 +4,6 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink, FileSpreadsheet, Loader2, RefreshCw, UploadCloud } from 'lucide-react'
 import { SheetBalanceFlowControls } from '@/components/vault/sheet-balance-flow-controls'
-import { StorageModeSwitch } from '@/components/vault/storage-mode-switch'
 import type { SheetBalanceFlowProgress, SheetCheckItem } from '@/lib/sheets/balance-flow'
 import {
   checkSheetPingStatus,
@@ -12,12 +11,9 @@ import {
   loadWalletsFromSheet,
   type SheetSyncState,
 } from '@/lib/sheets/wallets-sync'
-import type { StorageBackendId } from '@/lib/storage-backend'
 import type { RowBalanceState } from '@/types/wallet'
 
 export interface SheetWalletsBarProps {
-  storageMode: StorageBackendId
-  onStorageModeChange: (mode: StorageBackendId) => void
   onWalletsLoaded: () => void
   onOpenMigrate: () => void
   targetChain?: string
@@ -27,7 +23,6 @@ export interface SheetWalletsBarProps {
 }
 
 export const SheetWalletsBar = ({
-  onStorageModeChange,
   onWalletsLoaded,
   onOpenMigrate,
   targetChain,
@@ -67,7 +62,6 @@ export const SheetWalletsBar = ({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 text-xs">
       <div className="flex flex-wrap items-center gap-3">
-        <StorageModeSwitch source="wallets" onChange={onStorageModeChange} />
         <button
           type="button"
           disabled={isSyncing}

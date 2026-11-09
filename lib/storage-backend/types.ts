@@ -1,4 +1,4 @@
-// lib/storage-backend/types.ts — StorageBackend interface (save, updateBalance, list, revealSecret) and per-source storage mode types
+// lib/storage-backend/types.ts — StorageBackend interface (save, updateBalance, list, revealSecret) and source types
 import type {
   BulkSaveOptions,
   BulkSaveProgress,
@@ -8,15 +8,19 @@ import type { RemoteSecretResponse } from '@/lib/secret-client'
 import type { UpdateRemoteAddressInput } from '@/lib/sync'
 import type { RemoteAddressDto } from '@/types/wallet'
 
-export type StorageBackendId = 'mongodb' | 'sheet' | 'both'
+export type StorageBackendId = 'mongodb' | 'sheet'
 
-export type ConfigurableStorageSource = 'vanity' | 'wordlist' | 'wallets'
-
-export type StorageSaveSource =
-  | ConfigurableStorageSource
+export type FixedStorageSource =
+  | 'vanity'
+  | 'wordlist'
   | 'import'
   | 'recover'
   | 'manual'
+  | 'derive'
+  | 'safe-wallet'
+  | 'wallets'
+
+export type StorageSaveSource = FixedStorageSource
 
 export interface StorageSaveOptions extends BulkSaveOptions {
   source?: StorageSaveSource

@@ -65,12 +65,12 @@ export const SafeWalletComplete = ({ address, mnemonic, onFinishAndWipe }: Props
         const family = inferChainFamily({ chain: selectedChain }), walletId = crypto.randomUUID()
         if (includeSecret) {
           const baseLbl = `Safe Wallet ${activeAddress.slice(0, 6)}`, finalLbl = applySourcePrefixToLabel(baseLbl, readSourcePrefix('wordlist'), baseLbl)
-          const prog = await getStorageBackend('wordlist').save([{ id: walletId, label: finalLbl, chain: selectedChain, family, address: activeAddress, tracked: false, type: 'seed', secretType: 'seed', secret: mnemonic, derivationPath: selectedPath }], undefined, { source: 'wordlist', actionType: 'manual-save' })
+          const prog = await getStorageBackend('safe-wallet').save([{ id: walletId, label: finalLbl, chain: selectedChain, family, address: activeAddress, tracked: false, type: 'seed', secretType: 'seed', secret: mnemonic, derivationPath: selectedPath }], undefined, { source: 'safe-wallet', actionType: 'manual-save' })
           if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
           await addWallet({ id: walletId, label: finalLbl, chain: selectedChain, chainFamily: family, address: activeAddress, seedPhrase: mnemonic, derivationPath: selectedPath, skipRemoteSync: true })
         } else {
           const baseLbl = `Safe Watch ${activeAddress.slice(0, 6)}`, finalLbl = applySourcePrefixToLabel(baseLbl, readSourcePrefix('add'), baseLbl)
-          const prog = await getStorageBackend('wordlist').save([{ id: walletId, label: finalLbl, chain: selectedChain, family, address: activeAddress, tracked: false, type: 'watch', derivationPath: selectedPath }], undefined, { source: 'wordlist', actionType: 'manual-save' })
+          const prog = await getStorageBackend('safe-wallet').save([{ id: walletId, label: finalLbl, chain: selectedChain, family, address: activeAddress, tracked: false, type: 'watch', derivationPath: selectedPath }], undefined, { source: 'safe-wallet', actionType: 'manual-save' })
           if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
           await addWatchAddress({ address: activeAddress, label: finalLbl, chain: selectedChain, track: false })
         }

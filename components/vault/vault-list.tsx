@@ -80,7 +80,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   useEffect(() => subscribeNamedLists(() => setListsTick((t) => t + 1)), [])
   useEffect(() => subscribeBatchSecrets(() => setSecretStatusTick((t) => t + 1)), [])
   useEffect(() => { setStorageMode(readStorageBackendMode('wallets')); setHourlyQuotaLeft(getHourlyChecksRemaining()); setCooldownSec(getWatchlistCooldownRemainingSec()); return subscribeStorageBackendMode(() => setStorageMode(readStorageBackendMode('wallets'))) }, [])
-  useEffect(() => { if ((storageMode === 'sheet' || storageMode === 'both') && sheetWallets.length === 0) void loadWalletsFromSheet().then((res) => setSheetWallets(res.items)).catch(() => {}) }, [storageMode, sheetWallets.length])
+  useEffect(() => { if (storageMode === 'sheet' && sheetWallets.length === 0) void loadWalletsFromSheet().then((res) => setSheetWallets(res.items)).catch(() => {}) }, [storageMode, sheetWallets.length])
   useEffect(() => { void refreshSecretsStatusCache(); return subscribeSecretsStatus(() => setSecretStatusTick((t) => t + 1)) }, [])
   useEffect(() => { if (externalBatchFilter) { setBatchFilter(externalBatchFilter); setPage(1) } }, [externalBatchFilter])
 
@@ -314,7 +314,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
         </div>
       )}
       <SheetWalletsBar
-        storageMode={storageMode} onStorageModeChange={setStorageMode} onWalletsLoaded={() => setSheetWallets(getInMemorySheetWallets())}
+        onWalletsLoaded={() => setSheetWallets(getInMemorySheetWallets())}
         onOpenMigrate={() => setMigrateModalOpen(true)} targetChain={chainFilter} customRpcUrl={customRpcUrl}
         onSheetBalanceChecked={(item, chain, st) => { const ck = `${chain}:${item.address.toLowerCase()}`, rk = `wallet:${item.walletId}`; setBalances((p) => ({ ...p, [ck]: st, [rk]: st })) }}
         onSheetBalanceLoopCompleted={(prog) => onToast?.('checked', `Sheet check: ${prog.totalChecked} checked (${prog.funded} funded)`)}
