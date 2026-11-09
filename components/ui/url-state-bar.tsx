@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { AlertTriangle, Check, Link2, Timer, X } from 'lucide-react'
 import { writeAllowLinkAutostart } from '@/lib/autostart-manager'
+import { saveAutomationSettingsRemote } from '@/lib/settings-sync'
 
 interface LoadedFromLinkBannerProps {
   visible: boolean
@@ -81,6 +82,7 @@ export const CopyLinkButton = ({
   const handleCopyAutostart = async (): Promise<void> => {
     try {
       writeAllowLinkAutostart(true)
+      void saveAutomationSettingsRemote({ allowLinkAutostart: true })
       const sep = shareUrl.includes('?') ? '&' : '?'
       const urlWithAuto = `${shareUrl}${sep}autostart=1&delay=${autoDelay}`
       await navigator.clipboard.writeText(urlWithAuto)

@@ -17,7 +17,8 @@ export interface RateLimitDocument {
 }
 
 export interface AppSettingsDocument {
-  key: 'global'; customChains: ChainConfig[]; rpcUrls: ChainRpcMap; tokens: Erc20TokenConfig[]; vanityPresets?: unknown[]; updatedAt: string
+  key: 'global'; customChains: ChainConfig[]; rpcUrls: ChainRpcMap; tokens: Erc20TokenConfig[]; vanityPresets?: unknown[]
+  allowLinkAutostart?: boolean; rollingBufferCap?: number; updatedAt: string
 }
 
 export interface VanityPresetDocument {

@@ -39,6 +39,8 @@ export interface RemoteAppSettingsPayload {
   customChains: ChainConfig[]
   rpcUrls: ChainRpcMap
   tokens: Erc20TokenConfig[]
+  allowLinkAutostart?: boolean
+  rollingBufferCap?: number
 }
 
 const sanitizeBalanceSnapshot = (b: PersistedBalanceSnapshot): PersistedBalanceSnapshot => ({
@@ -100,6 +102,8 @@ export const buildSafeSettingsPutBody = (input: {
   customChains: ChainConfig[]
   rpcUrls: ChainRpcMap
   tokens: Erc20TokenConfig[]
+  allowLinkAutostart?: boolean
+  rollingBufferCap?: number
 }): string => {
   const safePayload: RemoteAppSettingsPayload = {
     key: 'global',
@@ -110,6 +114,8 @@ export const buildSafeSettingsPutBody = (input: {
     tokens: input.tokens.map((t) => ({
       id: t.id, chain: t.chain, contractAddress: t.contractAddress, symbol: t.symbol, decimals: t.decimals, ...(t.name ? { name: t.name } : {}),
     })),
+    ...(input.allowLinkAutostart !== undefined ? { allowLinkAutostart: input.allowLinkAutostart } : {}),
+    ...(input.rollingBufferCap !== undefined ? { rollingBufferCap: input.rollingBufferCap } : {}),
   }
   return JSON.stringify(safePayload)
 }
@@ -200,6 +206,14 @@ export const fetchRemoteSettings = async (): Promise<RemoteAppSettingsPayload> =
     throw new Error(extractErrorText(errBody, response.status))
   }
   const data: { settings: RemoteAppSettingsPayload } = await response.json()
+  if (typeof window !== 'undefined' && data.settings) {
+    if (typeof data.settings.allowLinkAutostart === 'boolean') {
+      try { window.localStorage.setItem('ledgerly.allow_link_autostart', data.settings.allowLinkAutostart ? 'true' : 'false') } catch {}
+    }
+    if (typeof data.settings.rollingBufferCap === 'number') {
+      try { window.localStorage.setItem('ledgerly.rolling_buffer_cap.v1', String(data.settings.rollingBufferCap)) } catch {}
+    }
+  }
   return data.settings
 }
 
@@ -207,6 +221,8 @@ export const putRemoteSettings = async (input: {
   customChains: ChainConfig[]
   rpcUrls: ChainRpcMap
   tokens: Erc20TokenConfig[]
+  allowLinkAutostart?: boolean
+  rollingBufferCap?: number
 }): Promise<{ settings: RemoteAppSettingsPayload; requestBodyJson: string }> => {
   const requestBodyJson: string = buildSafeSettingsPutBody(input)
   const response: Response = await fetch('/api/settings', {

@@ -16,10 +16,9 @@ import {
   readStoredPref,
   ROLLING_BUFFER_WARN_SEEN_KEY,
   ROLLING_BUFFER_WARN_THRESHOLD,
-  writeAllowLinkAutostart,
-  writeRollingBufferCap,
   writeStoredPref,
 } from '@/lib/autostart-manager'
+import { loadAutomationSettings, saveAutomationSettingsRemote } from '@/lib/settings-sync'
 
 export const AutomationSettingsPanel = (): React.ReactElement => {
   const [enabled, setEnabled] = useState<boolean>(false)
@@ -34,6 +33,10 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
     setBufferCap(readRollingBufferCap())
     setHeapMb(readCurrentHeapUsageMb())
     setMounted(true)
+    void loadAutomationSettings().then((s) => {
+      setEnabled(s.allowLinkAutostart)
+      setBufferCap(s.rollingBufferCap)
+    })
     const timer = window.setInterval(() => setHeapMb(readCurrentHeapUsageMb()), 3000)
     return () => window.clearInterval(timer)
   }, [])
@@ -45,15 +48,15 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
 
   const handleToggle = (checked: boolean): void => {
     setEnabled(checked)
-    writeAllowLinkAutostart(checked)
-    showSaved(checked ? 'Link auto-start enabled' : 'Link auto-start disabled')
+    void saveAutomationSettingsRemote({ allowLinkAutostart: checked })
+    showSaved(checked ? 'Link auto-start enabled (saved to DB)' : 'Link auto-start disabled (saved to DB)')
   }
 
   const commitBufferCap = (val: number): void => {
-    const saved = writeRollingBufferCap(val)
-    setBufferCap(saved)
+    setBufferCap(val)
     setPendingHighCap(null)
-    showSaved(`Rolling buffer cap set to ${saved.toLocaleString()} rows`)
+    void saveAutomationSettingsRemote({ rollingBufferCap: val })
+    showSaved(`Rolling buffer cap set to ${val.toLocaleString()} rows (saved to DB)`)
   }
 
   const handleBufferCapChange = (rawVal: number): void => {
