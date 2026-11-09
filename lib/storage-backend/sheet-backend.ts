@@ -2,6 +2,8 @@
 import type { BulkSaveProgress, BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import type { RemoteSecretResponse } from '@/lib/secret-client'
 import {
+  resolveSheetSpecialScore,
+  resolveSheetWalletSource,
   sheetRevealSecret,
   sheetUpdateBalances,
   sheetUpsertWallets,
@@ -24,6 +26,18 @@ const toSheetWalletItem = (
   family: it.family,
   address: it.address,
   type: it.type,
+  source: resolveSheetWalletSource({
+    source,
+    label: it.label,
+    batchId: it.batchId,
+    runId: it.runId,
+    derivationPath: it.derivationPath,
+    isVaultRecovery: it.isVaultRecovery,
+  }),
+  specialScore: resolveSheetSpecialScore({
+    address: it.address,
+    family: it.family,
+  }),
   ...(it.secretType ? { secretType: it.secretType } : it.type !== 'watch' ? { secretType: it.type === 'key' ? 'key' : 'seed' } : {}),
   ...(it.secret ? { secret: it.secret.trim() } : {}),
   ...(it.addressType ? { addressType: it.addressType } : {}),
@@ -34,7 +48,6 @@ const toSheetWalletItem = (
   ...(it.tags ? { tags: it.tags } : {}),
   ...(it.listIds ? { listIds: it.listIds } : {}),
   ...(it.note ? { note: it.note } : {}),
-  ...(source ? { source } : {}),
 })
 
 const buildFallbackDto = (input: UpdateRemoteAddressInput): RemoteAddressDto => {

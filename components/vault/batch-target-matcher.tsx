@@ -39,12 +39,12 @@ export const BatchTargetMatcher = ({
 }: BatchTargetMatcherProps): React.ReactElement => {
   const wallets = useWalletStore(selectWallets)
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
-  const addWallet = useWalletStore((s) => s.addWallet)
 
   const [customInput, setCustomInput] = useState<string>('')
   const [customAddresses, setCustomAddresses] = useState<string[]>([])
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
   const [savedIndices, setSavedIndices] = useState<Set<number>>(new Set())
+  const [failedIndices, setFailedIndices] = useState<Set<number>>(new Set())
 
   const savedDirectory = useMemo(() => {
     const map = new Map<string, { address: string; label: string; isWatch: boolean }>()
@@ -99,16 +99,16 @@ export const BatchTargetMatcher = ({
   const handleSaveMatch = async (m: GeneratedWalletResult, labelBase: string): Promise<void> => {
     const walletId = crypto.randomUUID(), label = `Matched-${labelBase}`, isKey = m.secretType === 'private-key'
     const derivationPath = isKey ? 'key/secp256k1' : "m/44'/60'/0'/0/0"
-    const prog = await getStorageBackend('wordlist').save([
-      { id: walletId, label, chain: 'ethereum', family: 'evm', address: m.address, tracked: false, type: isKey ? 'key' : 'seed', secretType: isKey ? 'key' : 'seed', secret: m.phrase, derivationPath },
-    ], undefined, { source: 'wordlist', actionType: 'manual-save' })
-    if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
-    await addWallet({
-      id: walletId, label, chain: 'ethereum', address: m.address,
-      ...(isKey ? { type: 'key', privateKey: m.phrase, derivationPath } : { type: 'seed', seedPhrase: m.phrase, derivationPath }),
-      skipRemoteSync: true,
-    })
-    setSavedIndices((prev) => new Set(prev).add(m.index))
+    try {
+      const prog = await getStorageBackend('wordlist').save([
+        { id: walletId, label, chain: 'ethereum', family: 'evm', address: m.address, tracked: false, type: isKey ? 'key' : 'seed', secretType: isKey ? 'key' : 'seed', secret: m.phrase, derivationPath },
+      ], undefined, { source: 'wordlist', actionType: 'manual-save' })
+      if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
+      setFailedIndices((prev) => { const n = new Set(prev); n.delete(m.index); return n })
+      setSavedIndices((prev) => new Set(prev).add(m.index))
+    } catch {
+      setFailedIndices((prev) => new Set(prev).add(m.index))
+    }
   }
 
   return (
@@ -128,7 +128,7 @@ export const BatchTargetMatcher = ({
           <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
             {matchedItems.map((m) => {
               const meta = savedDirectory.find((d) => d.address.toLowerCase() === m.address.toLowerCase())
-              const isSaved = savedIndices.has(m.index)
+              const isSaved = savedIndices.has(m.index), isFailed = failedIndices.has(m.index)
               return (
                 <div key={m.index} className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded bg-slate-950/90 border border-emerald-500/50 text-xs font-mono">
                   <div className="space-y-0.5 min-w-0">
@@ -143,8 +143,8 @@ export const BatchTargetMatcher = ({
                       {copiedIdx === m.index ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                       <span>{copiedIdx === m.index ? 'Copied' : m.secretType === 'private-key' ? 'Copy Address + Key' : 'Copy Address + Seed'}</span>
                     </button>
-                    <button type="button" disabled={isSaved} onClick={() => { void handleSaveMatch(m, meta?.label ?? String(m.index)).catch(() => {}) }} className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold cursor-pointer">
-                      <Save className="w-3.5 h-3.5" /><span>{isSaved ? 'Saved' : 'Save to Wallets'}</span>
+                    <button type="button" disabled={isSaved} onClick={() => { void handleSaveMatch(m, meta?.label ?? String(m.index)) }} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded disabled:opacity-50 font-semibold cursor-pointer ${isFailed ? 'bg-rose-500 hover:bg-rose-400 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'}`}>
+                      <Save className="w-3.5 h-3.5" /><span>{isSaved ? 'Saved' : isFailed ? 'Not saved, retry' : 'Save to Wallets'}</span>
                     </button>
                   </div>
                 </div>

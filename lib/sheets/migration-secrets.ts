@@ -1,4 +1,5 @@
-// lib/sheets/migration-secrets.ts — RAM-only secret reader for Migrate to Sheet (local store first, else batch client with "Reading keys x/y" progress)
+// lib/sheets/migration-secrets.ts — RAM-only secret reader for Migrate to Sheet (local store first, else batch client with "Reading keys x/y" progress) and post-migration MongoDB cleanup
+import { BULK_DELETE_CHUNK_SIZE, deleteRemoteAddressesChunk } from '@/lib/bulk-delete-client'
 import {
   fetchBatchSecretsPaged,
   getCachedBatchSecret,
@@ -47,6 +48,7 @@ const emitReadingKeysProgress = (
     failed: 0,
     refusedNoSecret: [],
     dateComparisons: [],
+    migratedIds: [],
     verifiedSheetTotal: null,
     status: 'running',
     message: `Reading keys ${loaded}/${total}`,
@@ -131,4 +133,21 @@ export const runMigrationWithSecretLookup = async (params: {
       ? selectTestBatchWallets(wallets, lookupFn, testBatchLimit)
       : wallets
   return migrateMongoWalletsToSheet(targetWallets, lookupFn, onProgress)
+}
+
+export const deleteMigratedWalletsFromMongo = async (
+  migratedIds: readonly string[],
+  onCommitLocalIds?: (ids: string[]) => void,
+): Promise<{ ok: boolean; deletedCount: number; error: string | null }> => {
+  const uniqueIds = Array.from(new Set(migratedIds.map((id) => id.trim()).filter(Boolean)))
+  if (uniqueIds.length === 0) return { ok: true, deletedCount: 0, error: null }
+  let deletedCount = 0
+  for (let offset = 0; offset < uniqueIds.length; offset += BULK_DELETE_CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(offset, offset + BULK_DELETE_CHUNK_SIZE)
+    const res = await deleteRemoteAddressesChunk(chunk, [])
+    if (!res.ok) return { ok: false, deletedCount, error: res.error ?? 'Failed to delete migrated wallets from MongoDB' }
+    onCommitLocalIds?.(chunk)
+    deletedCount += chunk.length
+  }
+  return { ok: true, deletedCount, error: null }
 }

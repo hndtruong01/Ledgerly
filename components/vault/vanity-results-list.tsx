@@ -151,7 +151,6 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
         if (itemSucceeded && bulkItem) {
           savedCount += 1
           await writeThroughSaveVanityMatch({ ...item, syncStatus: 'Saved' })
-          await useWalletStore.getState().addWallet({ id: bulkItem.id, label: bulkItem.label, batchId: bulkItem.batchId, runId: bulkItem.runId, index: i + 1, chain, chainFamily: 'evm', address: item.address, derivationPath: 'vanity/secp256k1', type: 'key', privateKey: item.privateKey.trim(), skipRemoteSync: true })
         }
       }
       onUpdateMatchStatuses?.(nextStatuses)

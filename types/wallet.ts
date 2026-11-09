@@ -48,7 +48,7 @@ export interface WalletBatchRecord {
 }
 
 export interface Wallet {
-  id: string; label: string; batchId?: string; batchTag?: string; runId?: string
+  id: string; label: string; batchId?: string; batchTag?: string; runId?: string; source?: string; specialScore?: number
   chain: string; chains?: string[]; chainFamily: ChainFamily; addressType?: BitcoinAddressType
   address: string; derivationPath: string; type: WalletType; storageOrigin?: WalletStorageOrigin
   createdAt: string; updatedAt?: string; hasSecret: boolean
@@ -78,7 +78,7 @@ export interface TrackedAddress {
 export interface RemoteAddressDto {
   id: string; label: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
   address: string; type?: 'watch' | 'seed' | 'key'; derivationPath?: string; storageOrigin?: WalletStorageOrigin
-  runId?: string; tracked: boolean; trackedAt?: string | null
+  runId?: string; source?: string; specialScore?: number; tracked: boolean; trackedAt?: string | null
   createdAt: string; updatedAt?: string; tags?: string[]; listIds?: string[]; note?: string
   contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>

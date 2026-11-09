@@ -9,7 +9,6 @@ import {
 } from '@/lib/vanity-base58'
 import { getStorageBackend } from '@/lib/storage-backend'
 import { formatDurationEta } from '@/lib/vanity-rules'
-import { useWalletStore } from '@/store/wallets'
 
 const WORD_LENGTH_OPTIONS: Array<number | 'all'> = ['all', 3, 4, 5, 6]
 const isBase58Chain = (v: string): v is Base58VanityChain => v === 'bitcoin-p2pkh' || v === 'bitcoin-p2sh' || v === 'solana' || v === 'tron'
@@ -22,7 +21,7 @@ export const VanityBase58Panel = (): React.ReactElement => {
   const [isBenchmarking, setIsBenchmarking] = useState<boolean>(false)
   const [isRunning, setIsRunning] = useState<boolean>(false)
   const [attempts, setAttempts] = useState<number>(0), [elapsedMs, setElapsedMs] = useState<number>(0)
-  const [matches, setMatches] = useState<Base58VerifiedMatch[]>([]), [savedIds, setSavedIds] = useState<Record<string, boolean>>({})
+  const [matches, setMatches] = useState<Base58VerifiedMatch[]>([]), [savedIds, setSavedIds] = useState<Record<string, boolean>>({}), [failedIds, setFailedIds] = useState<Record<string, boolean>>({})
   const [wordSearch, setWordSearch] = useState<string>(''), [wordLengthFilter, setWordLengthFilter] = useState<number | 'all'>('all')
   const [showWords, setShowWords] = useState<boolean>(false)
   const runningRef = useRef<boolean>(false), timerRef = useRef<number | null>(null)
@@ -82,16 +81,16 @@ export const VanityBase58Panel = (): React.ReactElement => {
 
   const handleSaveMatch = async (m: Base58VerifiedMatch): Promise<void> => {
     const label = `Base58-${m.matchedPattern}`, derivationPath = `vanity/base58/${m.chain}`
-    const prog = await getStorageBackend('vanity').save([
-      { id: m.id, label, chain: spec.walletChain, family: m.chain === 'solana' ? 'solana' : m.chain === 'tron' ? 'tron' : 'bitcoin', address: m.address, batchId: m.id, runId: m.id, tracked: false, type: 'key', secretType: 'key', secret: m.secretFormatted, derivationPath },
-    ], undefined, { source: 'vanity', actionType: 'manual-save' })
-    if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
-    await useWalletStore.getState().addWallet({
-      id: m.id, label, labelPrefix: 'Base58', batchId: m.id, runId: m.id, index: 1,
-      chain: spec.walletChain, address: m.address, derivationPath, type: 'key',
-      privateKey: m.secretFormatted, isAutoSave: false, autoSaveEnabled: false, skipRemoteSync: true,
-    })
-    setSavedIds((prev) => ({ ...prev, [m.id]: true }))
+    try {
+      const prog = await getStorageBackend('vanity').save([
+        { id: m.id, label, chain: spec.walletChain, family: m.chain === 'solana' ? 'solana' : m.chain === 'tron' ? 'tron' : 'bitcoin', address: m.address, batchId: m.id, runId: m.id, tracked: false, type: 'key', secretType: 'key', secret: m.secretFormatted, derivationPath },
+      ], undefined, { source: 'vanity', actionType: 'manual-save' })
+      if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
+      setFailedIds((prev) => ({ ...prev, [m.id]: false }))
+      setSavedIds((prev) => ({ ...prev, [m.id]: true }))
+    } catch {
+      setFailedIds((prev) => ({ ...prev, [m.id]: true }))
+    }
   }
 
   const filteredWords = useMemo(() => {
@@ -201,7 +200,7 @@ export const VanityBase58Panel = (): React.ReactElement => {
                   <div><span className="text-slate-400">{m.address.slice(0, s)}</span><span className="text-emerald-300 font-bold bg-emerald-950/60 px-0.5 rounded">{m.address.slice(s, e)}</span><span className="text-slate-400">{m.address.slice(e)}</span></div>
                   <div className="text-[10px] text-slate-500">Verified by private-key re-derivation · {m.attempts.toLocaleString()} attempts · {(m.elapsedMs / 1000).toFixed(2)}s</div>
                 </div>
-                <button type="button" disabled={Boolean(savedIds[m.id])} onClick={() => void handleSaveMatch(m)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-700/60 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-900/40 disabled:opacity-50 cursor-pointer"><Check className="w-3 h-3" /><span>{savedIds[m.id] ? 'Saved to Wallets' : 'Save Wallet'}</span></button>
+                <button type="button" disabled={Boolean(savedIds[m.id])} onClick={() => void handleSaveMatch(m)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border disabled:opacity-50 cursor-pointer ${failedIds[m.id] ? 'border-rose-600/60 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50' : 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-900/40'}`}><Check className="w-3 h-3" /><span>{savedIds[m.id] ? 'Saved to Wallets' : failedIds[m.id] ? 'Not saved, retry' : 'Save Wallet'}</span></button>
               </div>
             )
           })}

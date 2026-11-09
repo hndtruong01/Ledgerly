@@ -1,13 +1,11 @@
-// components/vault/sheet-migration-dialog.tsx — Modal for migrating local vault wallets with secrets to Google Sheets in batches of 200 (or test batch of 5) and verifying per-date counts
+// components/vault/sheet-migration-dialog.tsx — Modal for migrating Vanity & Wordlist wallets (default) or all wallets to Google Sheets with per-date count verification and optional DELETE-confirmed MongoDB cleanup
 'use client'
 
-import { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ExternalLink, FileSpreadsheet, FlaskConical, Loader2, X, XCircle } from 'lucide-react'
-import {
-  checkSheetPingStatus,
-  type SheetMigrationProgress,
-} from '@/lib/sheets/wallets-sync'
-import { runMigrationWithSecretLookup } from '@/lib/sheets/migration-secrets'
+import { useEffect, useMemo, useState } from 'react'
+import { AlertTriangle, CheckCircle2, ExternalLink, FileSpreadsheet, FlaskConical, Loader2, Trash2, X, XCircle } from 'lucide-react'
+import { filterMigrationWallets, type MigrationWalletScope } from '@/lib/sheets/payload-mappers'
+import { checkSheetPingStatus, type SheetMigrationProgress } from '@/lib/sheets/wallets-sync'
+import { deleteMigratedWalletsFromMongo, runMigrationWithSecretLookup } from '@/lib/sheets/migration-secrets'
 import { useWalletStore } from '@/store/wallets'
 import type { Wallet } from '@/types/wallet'
 
@@ -17,13 +15,24 @@ export interface SheetMigrationDialogProps {
 
 export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: SheetMigrationDialogProps): React.ReactElement | null => {
   const revealSecret = useWalletStore((s) => s.revealSecret)
+  const softDeleteBulk = useWalletStore((s) => s.softDeleteBulk)
+  const [scope, setScope] = useState<MigrationWalletScope>('vanity-wordlist')
+  const [prefixFilter, setPrefixFilter] = useState<string>('')
   const [progress, setProgress] = useState<SheetMigrationProgress | null>(null)
   const [isMigrating, setIsMigrating] = useState<boolean>(false)
   const [sheetStatus, setSheetStatus] = useState<string>('Checking…')
   const [overviewUrl, setOverviewUrl] = useState<string | null>(null)
+  const [confirmDeleteText, setConfirmDeleteText] = useState<string>('')
+  const [isDeletingMongo, setIsDeletingMongo] = useState<boolean>(false)
+  const [mongoDeleteResult, setMongoDeleteResult] = useState<{ ok: boolean; text: string } | null>(null)
+
+  const candidateWallets = useMemo(() => filterMigrationWallets(wallets, scope, prefixFilter), [wallets, scope, prefixFilter])
 
   useEffect(() => {
-    if (!open) { setProgress(null); setIsMigrating(false); return }
+    if (!open) {
+      setProgress(null); setIsMigrating(false); setConfirmDeleteText(''); setIsDeletingMongo(false); setMongoDeleteResult(null)
+      return
+    }
     void checkSheetPingStatus().then((res) => {
       setSheetStatus(res.status)
       if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
@@ -33,11 +42,11 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
   if (!open) return null
 
   const handleStartMigration = async (testBatchLimit?: number): Promise<void> => {
-    if (isMigrating) return
-    setIsMigrating(true)
+    if (isMigrating || isDeletingMongo) return
+    setIsMigrating(true); setConfirmDeleteText(''); setMongoDeleteResult(null)
     try {
       const res = await runMigrationWithSecretLookup({
-        wallets,
+        wallets: candidateWallets,
         localRevealFn: (id) => revealSecret(id),
         testBatchLimit,
         onProgress: (prog) => setProgress({ ...prog }),
@@ -47,28 +56,68 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
     } catch { setIsMigrating(false) }
   }
 
+  const migratedIds = progress?.migratedIds ?? []
+  const allDatesMatched = Boolean(
+    progress?.status === 'completed' &&
+    migratedIds.length > 0 &&
+    progress.dateComparisons.length > 0 &&
+    progress.dateComparisons.every((dc) => dc.matched) &&
+    progress.failed === progress.refusedNoSecret.length
+  )
+
+  const handleDeleteFromMongo = async (): Promise<void> => {
+    if (confirmDeleteText !== 'DELETE' || isDeletingMongo || migratedIds.length === 0) return
+    setIsDeletingMongo(true); setMongoDeleteResult(null)
+    try {
+      const res = await deleteMigratedWalletsFromMongo(migratedIds, (chunkIds) => {
+        softDeleteBulk(chunkIds, [])
+      })
+      setMongoDeleteResult({
+        ok: res.ok,
+        text: res.ok ? `Deleted ${res.deletedCount} migrated wallet(s) from MongoDB.` : (res.error ?? 'Failed to delete from MongoDB'),
+      })
+      if (res.ok) setConfirmDeleteText('')
+    } finally { setIsDeletingMongo(false) }
+  }
+
   const pct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.processed / progress.total) * 100)) : 0
 
   return (
     <div role="dialog" aria-modal="true" aria-labelledby="migrate-to-sheet-title" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 shadow-2xl p-5 space-y-4">
+      <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-slate-700 bg-slate-900 shadow-2xl p-5 space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2 text-slate-100 font-semibold text-sm">
             <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
             <h3 id="migrate-to-sheet-title">Migrate Wallets to Google Sheet</h3>
           </div>
-          <button type="button" disabled={isMigrating} onClick={onClose} className="p-1 text-slate-400 hover:text-slate-200 rounded disabled:opacity-40 cursor-pointer">
+          <button type="button" disabled={isMigrating || isDeletingMongo} onClick={onClose} className="p-1 text-slate-400 hover:text-slate-200 rounded disabled:opacity-40 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="text-xs text-slate-300 space-y-2">
-          <p>Reads each wallet key from the local store first, else from the in-memory batch client (<code className="text-sky-300">/api/secrets/batch</code>), refuses only if both are empty, sends original <code className="text-sky-300">createdAt</code> in batches of 200, and verifies counts per <code className="text-sky-300">Asia/Ho_Chi_Minh</code> date.</p>
-          <div className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
-            <span>Last Sheet Status: <strong className={sheetStatus.includes('Online') ? 'text-emerald-300' : 'text-slate-300'}>{sheetStatus}</strong></span>
+        <div className="text-xs text-slate-300 space-y-2.5">
+          <p>Selects <strong>Vanity &amp; Wordlist</strong> wallets by default (following the fixed routing rule), reads keys from RAM/batch store, uploads in 200-item chunks, and verifies per-date counts.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-2.5 rounded-lg border border-slate-800 bg-slate-950/80">
+            <label className="space-y-1">
+              <span className="block text-[11px] text-slate-400">Source Selection</span>
+              <select disabled={isMigrating} value={scope} onChange={(e) => setScope(e.target.value === 'all' ? 'all' : 'vanity-wordlist')} className="w-full px-2.5 py-1.5 rounded border border-slate-700 bg-slate-900 text-xs text-slate-100">
+                <option value="vanity-wordlist">Vanity &amp; Wordlist only (Default)</option>
+                <option value="all">All MongoDB wallets</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] text-slate-400">Filter by Source / Batch Prefix</span>
+              <input type="text" disabled={isMigrating} value={prefixFilter} onChange={(e) => setPrefixFilter(e.target.value)} placeholder="Optional prefix (e.g. V-, W-, Vanity)" className="w-full px-2.5 py-1.5 rounded border border-slate-700 bg-slate-900 text-xs font-mono text-slate-100" />
+            </label>
+            <div className="sm:col-span-2 flex items-center justify-between text-[11px] font-mono text-slate-400 pt-1">
+              <span>Selected to migrate: <strong className="text-emerald-300">{candidateWallets.length}</strong> / {wallets.length} wallet(s)</span>
+              <span>Status: <strong className={sheetStatus.includes('Online') ? 'text-emerald-300' : 'text-slate-300'}>{sheetStatus}</strong></span>
+            </div>
             {overviewUrl && (
-              <a href={overviewUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-sky-400 hover:underline">
-                <span>Overview Link</span><ExternalLink className="w-3 h-3" />
-              </a>
+              <div className="sm:col-span-2 flex justify-end text-[11px] font-mono">
+                <a href={overviewUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-sky-400 hover:underline">
+                  <span>Overview Link</span><ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
             )}
           </div>
         </div>
@@ -84,7 +133,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
             {progress.dateComparisons.length > 0 && (
               <div className="pt-1 space-y-1 border-t border-slate-800/80 text-[11px]">
                 <div className="text-slate-400 font-semibold">Per-Date Verification (Asia/Ho_Chi_Minh · Sent vs Sheet):</div>
-                <div className="max-h-28 overflow-y-auto space-y-1 pr-1">
+                <div className="max-h-24 overflow-y-auto space-y-1 pr-1">
                   {progress.dateComparisons.map((dc) => (
                     <div key={dc.date} className="flex items-center justify-between text-slate-300">
                       <span>{dc.date}</span>
@@ -96,13 +145,34 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
                 </div>
               </div>
             )}
+            {migratedIds.length > 0 && progress.status === 'completed' && (
+              <div className="pt-1.5 space-y-1 border-t border-slate-800/80 text-[11px]">
+                <div className="text-slate-300 font-semibold">Migrated Wallet IDs ({migratedIds.length}):</div>
+                <div className="max-h-24 overflow-y-auto rounded border border-slate-800 bg-slate-900/90 p-2 text-[10px] text-slate-300 break-all space-y-0.5">
+                  {migratedIds.map((id) => <div key={id}>{id}</div>)}
+                </div>
+              </div>
+            )}
+            {allDatesMatched && (
+              <div className="pt-2 space-y-2 border-t border-slate-800 text-[11px]">
+                <p className="text-amber-200 font-sans">Per-date Sheet counts match. Optional: type <strong>DELETE</strong> to remove these {migratedIds.length} migrated wallet(s) from MongoDB (never deleted automatically).</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input type="text" value={confirmDeleteText} onChange={(e) => setConfirmDeleteText(e.target.value)} placeholder="Type DELETE to confirm" className="flex-1 min-w-[140px] px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-xs font-mono text-slate-100" />
+                  <button type="button" disabled={confirmDeleteText !== 'DELETE' || isDeletingMongo} onClick={() => void handleDeleteFromMongo()} className="inline-flex items-center gap-1.5 px-3 py-1 rounded border border-rose-500/60 bg-rose-950/60 text-rose-200 hover:bg-rose-900/80 disabled:opacity-40 font-semibold cursor-pointer">
+                    {isDeletingMongo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5 text-rose-400" />}
+                    <span>Delete these from MongoDB</span>
+                  </button>
+                </div>
+                {mongoDeleteResult && <div className={mongoDeleteResult.ok ? 'text-emerald-300' : 'text-rose-400'}>{mongoDeleteResult.text}</div>}
+              </div>
+            )}
             {progress.refusedNoSecret.length > 0 && (
               <div className="pt-1 space-y-1 border-t border-slate-800/80 text-[11px]">
                 <div className="flex items-center gap-1.5 text-amber-300 font-semibold">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span>Refused {progress.refusedNoSecret.length} wallet(s) with no secret:</span>
                 </div>
-                <div className="max-h-28 overflow-y-auto space-y-1 pr-1 text-slate-300">
+                <div className="max-h-20 overflow-y-auto space-y-1 pr-1 text-slate-300">
                   {progress.refusedNoSecret.map((rw) => (
                     <div key={rw.id} className="flex items-center justify-between gap-2 truncate">
                       <span className="truncate">{rw.label} ({rw.chain})</span>
@@ -127,16 +197,16 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
           </div>
         )}
         <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800 text-xs">
-          <button type="button" disabled={isMigrating} onClick={onClose} className="px-3 py-1.5 rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer disabled:opacity-50">
+          <button type="button" disabled={isMigrating || isDeletingMongo} onClick={onClose} className="px-3 py-1.5 rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer disabled:opacity-50">
             {progress?.status === 'completed' ? 'Close' : 'Cancel'}
           </button>
-          <button type="button" disabled={isMigrating || wallets.length === 0} onClick={() => void handleStartMigration(5)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-sky-500/50 bg-sky-950/60 text-sky-200 hover:bg-sky-900/70 font-medium cursor-pointer disabled:opacity-50">
+          <button type="button" disabled={isMigrating || isDeletingMongo || candidateWallets.length === 0} onClick={() => void handleStartMigration(5)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-sky-500/50 bg-sky-950/60 text-sky-200 hover:bg-sky-900/70 font-medium cursor-pointer disabled:opacity-50">
             {isMigrating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FlaskConical className="w-3.5 h-3.5 text-sky-400" />}
             <span>Migrate a test batch of 5</span>
           </button>
-          <button type="button" disabled={isMigrating || wallets.length === 0} onClick={() => void handleStartMigration()} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 cursor-pointer disabled:opacity-50">
+          <button type="button" disabled={isMigrating || isDeletingMongo || candidateWallets.length === 0} onClick={() => void handleStartMigration()} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 cursor-pointer disabled:opacity-50">
             {isMigrating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{isMigrating ? 'Migrating...' : 'Start Migration (200/chunk)'}</span>
+            <span>{isMigrating ? 'Migrating...' : `Start Migration (${candidateWallets.length})`}</span>
           </button>
         </div>
       </div>

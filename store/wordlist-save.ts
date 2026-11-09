@@ -7,7 +7,6 @@ import { BITCOIN_DEFAULT_PATHS, isValidWif, type BitcoinAddressType } from '@/li
 import { getStorageBackend, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/storage-backend'
 import { SOLANA_DEFAULT_PATH } from '@/lib/chains/solana'
 import { TRON_DEFAULT_PATH } from '@/lib/chains/tron'
-import { saveCanonicalWalletRecord } from '@/lib/canonical-wallet-save'
 import { applySourcePrefixToLabel } from '@/lib/wallet-naming'
 import type { ChainFamily, PersistedBalanceSnapshot } from '@/types/wallet'
 
@@ -118,14 +117,6 @@ export const saveWordlistWallets = async (
     if (!itemOk) { failedIndices.push(c.item.index); continue }
     const liveToggleNow = isAuto ? input.getAutoSaveToggle() : true
     if (isAuto && !liveToggleNow) { skipped += 1; continue }
-    await saveCanonicalWalletRecord({
-      id: c.id, label: c.canonicalLabel, labelPrefix: cleanPrefix, batchId: input.batchId, runId: effectiveRunId,
-      index: c.item.index, batchTag: cleanPrefix, chain: c.chainSlug, chainFamily: c.rowFamily,
-      ...(c.rowAddrType ? { addressType: c.rowAddrType } : {}), address: c.item.address, derivationPath: c.dPath,
-      type: c.isKey ? 'key' : 'seed', secret: c.rawSecret, ...(c.snap ? { balance: c.snap } : {}),
-      actionType: isAuto ? 'auto-save-on-match' : 'manual-save', isAutoSave: isAuto,
-      autoSaveEnabled: liveToggleNow, getAutoSaveToggle: input.getAutoSaveToggle, skipRemoteSync: true,
-    })
     savedIndices.push(c.item.index)
   }
 
