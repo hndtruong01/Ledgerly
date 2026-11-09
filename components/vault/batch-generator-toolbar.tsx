@@ -5,7 +5,6 @@ import React, { useState } from 'react'
 import Link from 'next/link'
 import { AlertTriangle, Check, CheckCircle2, Copy, Download, EyeOff, PlusCircle, RefreshCw, Search, Trash2, X } from 'lucide-react'
 import type { AddressTypeFilterOption } from '@/lib/address-type'
-import { HOURLY_CHECK_CAP } from '@/lib/rpc'
 import type { BitcoinAddressType, ChainConfig, ChainFamily } from '@/types/wallet'
 
 export const MAX_GENERATE_CHECK_PER_CLICK = 20
@@ -35,7 +34,7 @@ export const BatchGeneratorToolbar = ({
   toolbarRef, chainFamily = 'evm', addressType = 'p2wpkh',
   totalCount, totalGeneratedCount, filteredCount, selectedCount, unsavedSelectedCount, savedRowCount,
   showBalance, searchQuery, selectedChain, chains, includeTokens, hasActiveReveal, copiedId, isUnlocked,
-  isGeneratorRunning, isCheckingBalances, hourlyRemaining, pendingExportAction,
+  isGeneratorRunning, isCheckingBalances, pendingExportAction,
   typeFilter = 'all', isCheckingTypes = false, onChangeTypeFilter, onCheckPageTypes,
   onToggleShowBalance, onChangeSearchQuery, onSelectFirstN, onSelectVisible, onClearSelection, onInvertSelection,
   onSelectChain, onToggleIncludeTokens, onCheckSelectedBalances, onHideActiveReveal,
@@ -43,10 +42,10 @@ export const BatchGeneratorToolbar = ({
 }: BatchGeneratorToolbarProps): React.ReactElement => {
   const [firstNInput, setFirstNInput] = useState<string>('50')
   const totalGenerated = Math.max(totalCount, totalGeneratedCount)
-  const checkBatchCount = Math.min(selectedCount, MAX_GENERATE_CHECK_PER_CLICK, hourlyRemaining)
-  const checkDisabled = selectedCount === 0 || isGeneratorRunning || isCheckingBalances || hourlyRemaining <= 0
+  const checkBatchCount = Math.min(selectedCount, MAX_GENERATE_CHECK_PER_CLICK)
+  const checkDisabled = selectedCount === 0 || isGeneratorRunning || isCheckingBalances
   const isBitcoin = chainFamily === 'bitcoin'
-  const checkTooltip = selectedCount === 0 ? 'Tick rows to check' : isGeneratorRunning ? 'Stop generator before checking balances' : hourlyRemaining <= 0 ? 'Hourly cap of 60 balance checks reached' : `Check balances for ${checkBatchCount} ticked row(s) (max 20 per click, 1 quota per address)`
+  const checkTooltip = selectedCount === 0 ? 'Tick rows to check' : isGeneratorRunning ? 'Stop generator before checking balances' : `Check balances for ${checkBatchCount} ticked row(s) (max 20 per click)`
 
   const handleSelectFirstN = (): void => {
     const parsed = Math.max(1, Math.min(1000, parseInt(firstNInput, 10) || 1))
@@ -136,18 +135,11 @@ export const BatchGeneratorToolbar = ({
             </button>
           )}
 
-          {showBalance && (
-            <>
-              {!isBitcoin && (
-                <label title="Default is native only (1 JSON-RPC batch POST). Tick to also query ERC-20 tokens via 1 Multicall3 aggregate3 eth_call." className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
-                  <input type="checkbox" checked={includeTokens} onChange={(e) => onToggleIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
-                  <span>Include tokens</span>
-                </label>
-              )}
-              <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                Quota: <strong className={hourlyRemaining > 0 ? 'text-sky-400' : 'text-rose-400'}>{hourlyRemaining}</strong>/{HOURLY_CHECK_CAP}/hr
-              </span>
-            </>
+          {showBalance && !isBitcoin && (
+            <label title="Default is native only (1 JSON-RPC batch POST). Tick to also query ERC-20 tokens via 1 Multicall3 aggregate3 eth_call." className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
+              <input type="checkbox" checked={includeTokens} onChange={(e) => onToggleIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+              <span>Include tokens</span>
+            </label>
           )}
 
           {hasActiveReveal && (

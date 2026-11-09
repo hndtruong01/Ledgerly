@@ -70,16 +70,14 @@ export const VanityResultsToolbar = ({
 }: VanityResultsToolbarProps): React.ReactElement => {
   const [confirmingClear, setConfirmingClear] = useState<boolean>(false)
 
-  const checkSelectedDisabled = isGeneratorRunning || isCheckingBatch || selectedCount === 0 || remainingChecks <= 0
+  const checkSelectedDisabled = isGeneratorRunning || isCheckingBatch || selectedCount === 0
   const checkSelectedTooltip = isGeneratorRunning
     ? 'Disabled: Stop the vanity generator before checking balances'
     : isCheckingBatch
       ? 'Disabled: Batch balance check is already in progress'
       : selectedCount === 0
         ? 'Disabled: Select at least one discovered match row first'
-        : remainingChecks <= 0
-          ? 'Disabled: Hourly RPC check limit reached (60/60 used)'
-          : `Check balances for ${Math.min(selectedCount, maxCheckPerClick)} selected match(es)`
+        : `Check balances for ${Math.min(selectedCount, maxCheckPerClick)} selected match(es)`
 
   const saveVaultTooltip = selectedCount === 0
     ? 'Disabled: Select at least one discovered match row to save to Vault'
@@ -97,16 +95,13 @@ export const VanityResultsToolbar = ({
 
   return (
     <div className="p-3 sm:p-4 bg-slate-950 border-b border-slate-800 rounded-t-lg space-y-2.5">
-      {/* Row 1: Title, quota status, selection toggle, and visible page type classifier */}
+      {/* Row 1: Title, selection toggle, and visible page type classifier */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2.5">
           <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
           <h3 className="text-sm font-semibold text-slate-100">
             Discovered Matches ({sortedCount.toLocaleString()}/{totalCount.toLocaleString()})
           </h3>
-          <span className="text-xs font-mono text-slate-400 tabular-nums">
-            · Hourly checks left: <strong className={remainingChecks > 0 ? 'text-sky-300' : 'text-rose-400'}>{remainingChecks}/60</strong>
-          </span>
           {statusNote && <span className="text-xs text-emerald-300 font-mono">· {statusNote}</span>}
         </div>
 

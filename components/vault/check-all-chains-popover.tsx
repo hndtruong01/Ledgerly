@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { Layers, Loader2, RefreshCw, X } from 'lucide-react'
-import { type AllChainsCheckRow, checkAllEvmChainsForAddress, getHourlyChecksRemaining } from '@/lib/rpc'
+import { type AllChainsCheckRow, checkAllEvmChainsForAddress } from '@/lib/rpc'
 import { selectCustomChains, selectRpcUrls, useWalletStore } from '@/store/wallets'
 import type { PersistedBalanceSnapshot } from '@/types/wallet'
 
@@ -28,7 +28,6 @@ export const CheckAllChainsPopover = ({
 
   const [loading, setLoading] = useState<boolean>(true)
   const [rows, setRows] = useState<AllChainsCheckRow[]>([])
-  const [remainingQuota, setRemainingQuota] = useState<number>(() => getHourlyChecksRemaining())
 
   const runAllChainsCheck = async (): Promise<void> => {
     setLoading(true)
@@ -39,7 +38,6 @@ export const CheckAllChainsPopover = ({
         customChains,
       })
       setRows(results)
-      setRemainingQuota(getHourlyChecksRemaining())
 
       await Promise.all(
         results.map(async (r) => {
@@ -89,12 +87,9 @@ export const CheckAllChainsPopover = ({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <span className="rounded border border-slate-800 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300">
-              Quota remaining: {remainingQuota}/60
-            </span>
             <button
               type="button"
-              disabled={loading || remainingQuota <= 0}
+              disabled={loading}
               onClick={() => void runAllChainsCheck()}
               className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
             >

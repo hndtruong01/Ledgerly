@@ -78,17 +78,15 @@ export const VanityResultTableRow = ({
     }
   }
 
-  const checkDisabled = isGeneratorRunning || isChecking || remainingChecks <= 0
+  const checkDisabled = isGeneratorRunning || isChecking
   const checkTooltip = isGeneratorRunning
     ? 'Disabled: Stop the generator before checking balance'
     : isChecking
       ? 'Checking balance…'
-      : remainingChecks <= 0
-        ? 'Disabled: Hourly RPC check limit reached (60/60)'
-        : `Check ${entry.name} (${entry.symbol}) balance`
+      : `Check ${entry.name} (${entry.symbol}) balance`
 
   const menuItems: PortalAddressMenuItem[] = [
-    { id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', disabled: isGeneratorRunning || remainingChecks <= 0, onSelect: () => onCheckAllChains(item) },
+    { id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', disabled: isGeneratorRunning, onSelect: () => onCheckAllChains(item) },
     { id: 'copy-addr', label: copiedAddr ? 'Copied address' : 'Copy address', icon: copiedAddr ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: () => void handleCopyAddress() },
     { id: 'explorer', label: `Open in ${entry.name} Explorer`, icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky', href: getExplorerAddressUrl(rowChain, item.address) },
     { id: 'reveal', label: isRevealed ? 'Hide Private Key' : 'Reveal Private Key (15s)', icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.id) },

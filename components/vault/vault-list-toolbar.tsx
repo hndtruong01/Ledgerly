@@ -266,11 +266,6 @@ export const VaultListToolbar = ({
               </button>
             </label>
             {selectedCount > 0 && <button type="button" onClick={onClearSelection} className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer">Clear selection</button>}
-            {hourlyQuotaLeft !== undefined && (
-              <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-                Quota remaining: <strong className={hourlyQuotaLeft > 0 ? 'text-sky-300' : 'text-rose-400'}>{hourlyQuotaLeft}/60</strong>
-              </span>
-            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {onAddSelectedToList && (

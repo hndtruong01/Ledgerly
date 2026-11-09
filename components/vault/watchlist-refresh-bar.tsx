@@ -82,9 +82,9 @@ export const WatchlistRefreshBar = ({
                 value={quotaSelectValue}
                 onChange={(e) => handleQuotaSelect(e.target.value)}
                 className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[10px] text-slate-200 cursor-pointer"
-                title="Configurable hourly quota (defaults to unlimited when custom RPC URL is set, otherwise 60/hr; failed requests do not count)"
+                title="Configurable hourly quota (defaults to unlimited; failed requests do not count)"
               >
-                <option value="auto">Auto ({customRpcUrl.trim() ? 'Unlimited' : '60/hr'})</option>
+                <option value="auto">Auto (Unlimited)</option>
                 <option value="60">60 / hr</option>
                 <option value="200">200 / hr</option>
                 <option value="1000">1000 / hr</option>

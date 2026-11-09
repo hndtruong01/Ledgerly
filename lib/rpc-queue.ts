@@ -25,7 +25,7 @@ let rpcNetworkLogs: RpcNetworkLogEntry[] = []
 let rpcNetworkSeq = 0
 let hourlyCheckTimestamps: number[] = []
 let lastWatchlistRefreshMs = 0
-let configuredHourlyCap: HourlyQuotaConfig = null
+let configuredHourlyCap: HourlyQuotaConfig = 'unlimited'
 
 export type HourlyQuotaConfig = number | 'unlimited' | null
 export type RpcErrorCause = 'rate_limited' | 'timeout' | 'bad_rpc'
@@ -62,12 +62,11 @@ export const getConfiguredHourlyCheckCap = (): HourlyQuotaConfig => configuredHo
 
 export const resolveEffectiveHourlyCap = (options?: QuotaCheckOptions): number | 'unlimited' => {
   const capOverride = options?.customCap !== undefined ? options.customCap : configuredHourlyCap
-  if (capOverride === 'unlimited') return 'unlimited'
+  if (capOverride === 'unlimited' || capOverride === null || capOverride === undefined) return 'unlimited'
   if (typeof capOverride === 'number' && Number.isFinite(capOverride)) {
     return capOverride <= 0 ? 'unlimited' : Math.round(capOverride)
   }
-  if (options?.customRpcUrl && options.customRpcUrl.trim().length > 0) return 'unlimited'
-  return HOURLY_CHECK_CAP
+  return 'unlimited'
 }
 
 export const getHourlyChecksRemaining = (options?: QuotaCheckOptions): number => {
