@@ -1,72 +1,33 @@
-// lib/secret-batch-client.ts — Paginated (max 200) batch secret reader for /api/secrets/batch and Sheet revealSecretsBatch with 429 retry and RAM-only cache
+// lib/secret-batch-client.ts — Paginated (max 200) batch secret reader for /api/secrets/batch and Sheet revealSecretsBatch with 429 retry
+import {
+  type BatchSecretEntry,
+  type BatchWalletLookupTarget,
+  getCachedBatchSecret,
+  notifyBatchSecretListeners,
+  storeBatchSecretInMemory,
+  subscribeBatchSecrets,
+} from '@/lib/secret-batch-cache'
 import { ensureActiveSession } from '@/lib/secret-client'
+import { markSecretsPresentInCache } from '@/lib/secret-status-client'
 import { isRecord } from '@/lib/sheets/client'
 import { recordWalletOrigins, resolveWalletStorageOrigin } from '@/lib/sheets/wallet-origin'
-import { markSecretsPresentInCache } from '@/lib/secret-status-client'
 import type { StorageBackendId } from '@/lib/storage-backend/types'
 import type { WalletStorageOrigin } from '@/types/wallet'
+
+export {
+  getCachedBatchSecret,
+  storeBatchSecretInMemory,
+  subscribeBatchSecrets,
+  type BatchSecretEntry,
+  type BatchWalletLookupTarget,
+}
 
 export const BATCH_SECRET_PAGE_SIZE = 200
 const MAX_429_RETRIES = 3
 
-export interface BatchSecretEntry {
-  walletId: string
-  type: 'seed' | 'key' | 'wif'
-  secret: string
-  origin?: WalletStorageOrigin
-}
-
-export interface BatchWalletLookupTarget {
-  walletId: string
-  address?: string | null
-  storageOrigin?: WalletStorageOrigin
-}
-
-const ramSecretCache = new Map<string, BatchSecretEntry>()
 const inFlightIds = new Set<string>()
-const listeners = new Set<() => void>()
-
-const notifyListeners = (): void => {
-  for (const fn of listeners) fn()
-}
-
-export const subscribeBatchSecrets = (listener: () => void): (() => void) => {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
 const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 const normalizeType = (v: unknown): 'seed' | 'key' | 'wif' => (v === 'key' || v === 'wif' ? v : 'seed')
-
-export const getCachedBatchSecret = (
-  walletId?: string | null,
-  address?: string | null,
-): BatchSecretEntry | null => {
-  const idKey = (walletId ?? '').trim()
-  if (idKey) {
-    const byId = ramSecretCache.get(idKey) ?? ramSecretCache.get(idKey.toLowerCase())
-    if (byId) return byId
-  }
-  const addrKey = (address ?? '').trim().toLowerCase()
-  return addrKey ? (ramSecretCache.get(addrKey) ?? null) : null
-}
-
-export const storeBatchSecretInMemory = (entry: BatchSecretEntry, address?: string | null): void => {
-  const cleanSecret = entry.secret.trim(), cleanId = entry.walletId.trim()
-  if (!cleanSecret || !cleanId) return
-  const normalized: BatchSecretEntry = {
-    walletId: cleanId,
-    type: entry.type,
-    secret: cleanSecret,
-    ...(entry.origin ? { origin: entry.origin } : {}),
-  }
-  ramSecretCache.set(cleanId, normalized)
-  ramSecretCache.set(cleanId.toLowerCase(), normalized)
-  const cleanAddr = (address ?? '').trim().toLowerCase()
-  if (cleanAddr) ramSecretCache.set(cleanAddr, normalized)
-}
 
 const parseBatchItems = (raw: unknown, origin: WalletStorageOrigin): BatchSecretEntry[] => {
   if (!isRecord(raw) || !Array.isArray(raw.items)) return []
@@ -201,6 +162,6 @@ export const fetchBatchSecretsPaged = async (params: {
   } finally {
     for (const id of allMissing) inFlightIds.delete(id)
   }
-  notifyListeners()
+  notifyBatchSecretListeners()
   return result
 }

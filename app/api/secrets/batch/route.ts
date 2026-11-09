@@ -62,9 +62,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       .find(
         {
           userId: auth.ctx.userId,
-          $or: [{ walletId: { $in: cleanIds } }, { address: { $in: cleanIds } }],
+          walletId: { $in: cleanIds },
         },
-        { projection: { _id: 0, walletId: 1, address: 1, type: 1, secret: 1 } },
+        { projection: { _id: 0, walletId: 1, type: 1, secret: 1 } },
       )
       .toArray()
 
