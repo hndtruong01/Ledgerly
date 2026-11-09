@@ -59,3 +59,17 @@ export const storeBatchSecretInMemory = (
   const cleanAddr = (address ?? '').trim().toLowerCase()
   if (cleanAddr) ramSecretCache.set(cleanAddr, normalized)
 }
+
+export const evictDeletedBatchSecrets = (
+  keys: readonly (string | null | undefined)[],
+): void => {
+  let changed = false
+  for (const raw of keys) {
+    const clean = (raw ?? '').trim()
+    if (!clean) continue
+    if (ramSecretCache.delete(clean)) changed = true
+    if (ramSecretCache.delete(clean.toLowerCase())) changed = true
+  }
+  if (changed) notifyBatchSecretListeners()
+}
+

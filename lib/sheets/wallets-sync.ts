@@ -1,13 +1,6 @@
 // lib/sheets/wallets-sync.ts — In-memory cached Sheet Wallets loader via sheetListIndex + sheetList per date in 500 chunks, and 200-batch migration
-import {
-  resolveSheetSpecialScore,
-  sheetList,
-  sheetListIndex,
-  sheetPing,
-  sheetUpsertWallets,
-  type SheetIndexItem,
-  type SheetWalletItem,
-} from '@/lib/sheets/client'
+import { resolveSheetSpecialScore, sheetList, sheetListIndex, sheetPing, sheetUpsertWallets, type SheetIndexItem, type SheetWalletItem } from '@/lib/sheets/client'
+import { isWalletMarkedDeleted, isWalletOwnedByStore, recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import type { RemoteAddressDto, Wallet } from '@/types/wallet'
 
 export interface SheetMigrationRefusedWallet { id: string; label: string; address: string; chain: string }
@@ -27,7 +20,17 @@ let inMemorySheetWalletsCache: RemoteAddressDto[] = []
 let inMemorySheetSyncState: SheetSyncState = {
   dates: [], indexItems: [], totalItems: 0, lastSyncedAt: null, lastStatus: null, overviewUrl: null, isLoading: false, error: null,
 }
-export const getInMemorySheetWallets = (): RemoteAddressDto[] => [...inMemorySheetWalletsCache]
+export const getInMemorySheetWallets = (): RemoteAddressDto[] =>
+  inMemorySheetWalletsCache.filter((w) => !isWalletMarkedDeleted({ walletId: w.id, address: w.address }))
+
+export const removeWalletsFromSheetCache = (ids: readonly (string | null | undefined)[], addresses: readonly (string | null | undefined)[] = []): void => {
+  const idSet = new Set(ids.map((i) => (i ?? '').trim().toLowerCase()).filter(Boolean))
+  const addrSet = new Set(addresses.map((a) => (a ?? '').trim().toLowerCase()).filter(Boolean))
+  if (idSet.size === 0 && addrSet.size === 0) return
+  inMemorySheetWalletsCache = inMemorySheetWalletsCache.filter((w) => !idSet.has(w.id.trim().toLowerCase()) && !addrSet.has(w.address.trim().toLowerCase()))
+  inMemorySheetSyncState.totalItems = inMemorySheetWalletsCache.length
+}
+
 export const getInMemorySheetSyncState = (): SheetSyncState => ({ ...inMemorySheetSyncState, indexItems: [...inMemorySheetSyncState.indexItems] })
 
 const HCMC_PARTS_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -50,9 +53,7 @@ const extractOverviewUrl = (raw: Record<string, unknown> | null, indexItems: rea
   return withUrl ? withUrl.url : null
 }
 
-export const loadWalletsFromSheet = async (
-  onProgress?: (loaded: number, totalEst: number) => void,
-): Promise<{ items: RemoteAddressDto[]; state: SheetSyncState }> => {
+export const loadWalletsFromSheet = async (onProgress?: (loaded: number, totalEst: number) => void): Promise<{ items: RemoteAddressDto[]; state: SheetSyncState }> => {
   inMemorySheetSyncState.isLoading = true; inMemorySheetSyncState.error = null
   try {
     const indexRes = await sheetListIndex()
@@ -68,7 +69,9 @@ export const loadWalletsFromSheet = async (
       let offset = 0, hasMore = true
       while (hasMore) {
         const page = await sheetList({ date: entry.date, offset, limit: PAGE_LIMIT })
-        collected.push(...page.items)
+        const activePageItems = page.items.filter((it) => !isWalletMarkedDeleted({ walletId: it.id, address: it.address })).map((it): RemoteAddressDto => ({ ...it, storageOrigin: 'sheet' }))
+        recordWalletOrigins(activePageItems.flatMap((it) => [it.id, it.address]), 'sheet')
+        collected.push(...activePageItems)
         onProgress?.(collected.length, Math.max(collected.length, totalExpected))
         const expectedForDate = page.total > 0 ? page.total : entry.wallets
         if (offset + page.items.length >= expectedForDate || page.items.length < PAGE_LIMIT) hasMore = false
@@ -93,6 +96,7 @@ export const selectTestBatchWallets = (
 ): Wallet[] => {
   const withSecret: Wallet[] = [], withoutSecret: Wallet[] = []
   for (const w of wallets) {
+    if (!isWalletOwnedByStore({ walletId: w.id, address: w.address, storageOrigin: w.storageOrigin }, 'mongodb')) continue
     const p = revealSecretFn(w.id), s = (p?.wif ?? p?.privateKey ?? p?.seedPhrase ?? p?.secret ?? '').trim()
     if (s) withSecret.push(w); else withoutSecret.push(w)
     if (withSecret.length >= limit) break
@@ -105,11 +109,13 @@ export const migrateMongoWalletsToSheet = async (
   revealSecretFn: (id: string) => { type?: 'watch' | 'seed' | 'key'; secret?: string; privateKey?: string; seedPhrase?: string; wif?: string } | null,
   onProgress?: (progress: SheetMigrationProgress) => void,
 ): Promise<SheetMigrationProgress> => {
-  const total = wallets.length, refusedNoSecret: SheetMigrationRefusedWallet[] = [], eligibleItems: SheetWalletItem[] = []
-  for (const w of wallets) {
+  const mongoOwnedWallets = wallets.filter((w) =>
+    isWalletOwnedByStore({ walletId: w.id, address: w.address, storageOrigin: w.storageOrigin }, 'mongodb'),
+  )
+  const total = mongoOwnedWallets.length, refusedNoSecret: SheetMigrationRefusedWallet[] = [], eligibleItems: SheetWalletItem[] = []
+  for (const w of mongoOwnedWallets) {
     const secretPayload = revealSecretFn(w.id)
-    const rawSecret = secretPayload?.wif ?? secretPayload?.privateKey ?? secretPayload?.seedPhrase ?? secretPayload?.secret ?? ''
-    const secretStr = rawSecret.trim()
+    const secretStr = (secretPayload?.wif ?? secretPayload?.privateKey ?? secretPayload?.seedPhrase ?? secretPayload?.secret ?? '').trim()
     if (!secretStr) {
       refusedNoSecret.push({ id: w.id, label: w.label, address: w.address, chain: w.chain })
       continue
@@ -134,7 +140,7 @@ export const migrateMongoWalletsToSheet = async (
     processed: refusedNoSecret.length, total, succeeded: 0, failed: refusedNoSecret.length,
     refusedNoSecret, dateComparisons: [], migratedIds, verifiedSheetTotal: null,
     status: eligibleItems.length === 0 ? 'completed' : 'running',
-    message: total === 0 ? 'No wallets to migrate' : eligibleItems.length === 0 ? `Refused ${refusedNoSecret.length} wallet(s) with no secret; 0 sent.` : `Starting migration of ${eligibleItems.length} wallets (${refusedNoSecret.length} refused without secret)...`,
+    message: total === 0 ? 'No MongoDB-owned wallets to migrate' : eligibleItems.length === 0 ? `Refused ${refusedNoSecret.length} wallet(s) with no secret; 0 sent.` : `Starting migration of ${eligibleItems.length} wallets (${refusedNoSecret.length} refused without secret)...`,
   }
   onProgress?.({ ...progress, refusedNoSecret: [...progress.refusedNoSecret], dateComparisons: [], migratedIds: [...migratedIds] })
   if (eligibleItems.length === 0) return progress
@@ -149,6 +155,7 @@ export const migrateMongoWalletsToSheet = async (
           const dateKey = toHoChiMinhDateKey(item.createdAt)
           sentByDate.set(dateKey, (sentByDate.get(dateKey) ?? 0) + 1)
           migratedIds.push(item.walletId)
+          recordWalletOrigins([item.walletId, item.address], 'sheet')
         }
       }
     }
@@ -165,10 +172,7 @@ export const migrateMongoWalletsToSheet = async (
     const synced = await loadWalletsFromSheet()
     const indexByDate = new Map<string, number>(synced.state.indexItems.map((i) => [toHoChiMinhDateKey(i.date), i.wallets]))
     const loadedByDate = new Map<string, number>()
-    for (const item of synced.items) {
-      const d = toHoChiMinhDateKey(item.createdAt)
-      loadedByDate.set(d, (loadedByDate.get(d) ?? 0) + 1)
-    }
+    for (const item of synced.items) { const d = toHoChiMinhDateKey(item.createdAt); loadedByDate.set(d, (loadedByDate.get(d) ?? 0) + 1) }
     const allDates = Array.from(new Set([...sentByDate.keys(), ...indexByDate.keys()])).sort()
     const dateComparisons: SheetDateCountComparison[] = allDates.map((date) => {
       const sentCount = sentByDate.get(date) ?? 0, sheetCount = indexByDate.get(date) ?? loadedByDate.get(date) ?? 0
@@ -190,4 +194,3 @@ export const checkSheetPingStatus = async (): Promise<{ ok: boolean; status: str
   const overviewUrl = idx?.overviewUrl ?? extractOverviewUrl(ping.raw, idx?.items ?? [])
   return { ok: ping.ok, status: ping.ok ? 'Online' : ping.error ?? `HTTP ${ping.status}`, overviewUrl }
 }
-

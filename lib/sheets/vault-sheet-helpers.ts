@@ -6,41 +6,36 @@ import { deriveSolanaFromMnemonic } from '@/lib/chains/solana'
 import { deriveTronFromMnemonic } from '@/lib/chains/tron'
 import { DEFAULT_DERIVATION_PATH, deriveNextIndexedWallet } from '@/lib/derive'
 import { getCachedBatchSecret, storeBatchSecretInMemory } from '@/lib/secret-batch-client'
-import { recordWalletOrigins, resolveWalletStorageOrigin, revealRemoteSecretByOrigin } from '@/lib/sheets/wallet-origin'
+import { isWalletMarkedDeleted, isWalletOwnedByStore, recordWalletOrigins, resolveWalletStorageOrigin, revealRemoteSecretByOrigin } from '@/lib/sheets/wallet-origin'
 import { getStorageBackend, type StorageBackendId } from '@/lib/storage-backend'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
-import type {
-  CreateWalletInput,
-  RemoteAddressDto,
-  UnifiedWalletRow,
-  Wallet,
-  WalletSecretPayload,
-} from '@/types/wallet'
+import type { CreateWalletInput, RemoteAddressDto, UnifiedWalletRow, Wallet, WalletSecretPayload } from '@/types/wallet'
 
 export const mapSheetDtosToWallets = (
   sheetWallets: readonly RemoteAddressDto[],
 ): Wallet[] =>
-  sheetWallets.map((sw) => {
-    const fam = sw.chainFamily ?? inferChainFamily({ chain: sw.chain, address: sw.address })
-    const defaultPath = fam === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH
-    const origin = sw.storageOrigin ?? 'sheet'
-    recordWalletOrigins([sw.id, sw.address], origin)
-    return {
-      id: sw.id,
-      label: sw.label,
-      address: sw.address,
-      chain: sw.chain,
-      derivationPath: sw.derivationPath && sw.derivationPath.trim() ? sw.derivationPath.trim() : defaultPath,
-      chainFamily: fam,
-      type: sw.type === 'key' ? 'key' : 'seed',
-      storageOrigin: origin,
-      hasSecret: sw.type !== 'watch',
-      ...(sw.runId ? { runId: sw.runId } : {}),
-      ...(sw.balance ? { balance: sw.balance } : {}),
-      createdAt: sw.createdAt,
-      updatedAt: sw.updatedAt,
-    }
-  })
+  sheetWallets
+    .filter((sw) => !isWalletMarkedDeleted({ walletId: sw.id, address: sw.address }))
+    .map((sw) => {
+      const fam = sw.chainFamily ?? inferChainFamily({ chain: sw.chain, address: sw.address })
+      const defaultPath = fam === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH
+      recordWalletOrigins([sw.id, sw.address], 'sheet')
+      return {
+        id: sw.id,
+        label: sw.label,
+        address: sw.address,
+        chain: sw.chain,
+        derivationPath: sw.derivationPath && sw.derivationPath.trim() ? sw.derivationPath.trim() : defaultPath,
+        chainFamily: fam,
+        type: sw.type === 'key' ? 'key' : 'seed',
+        storageOrigin: 'sheet',
+        hasSecret: sw.type !== 'watch',
+        ...(sw.runId ? { runId: sw.runId } : {}),
+        ...(sw.balance ? { balance: sw.balance } : {}),
+        createdAt: sw.createdAt,
+        updatedAt: sw.updatedAt,
+      }
+    })
 
 export const mergeEffectiveWalletsForList = (
   storageMode: StorageBackendId,
@@ -48,19 +43,19 @@ export const mergeEffectiveWalletsForList = (
   sheetWallets: readonly RemoteAddressDto[],
 ): Wallet[] => {
   const mappedSheet = mapSheetDtosToWallets(sheetWallets)
+  const activeLocal = wallets.filter((w) => !isWalletMarkedDeleted({ walletId: w.id, address: w.address }))
   if (storageMode === 'sheet') {
     const seen = new Set(mappedSheet.map((w) => `${w.chain.toLowerCase()}:${w.address.toLowerCase()}`))
-    const localSheetOnly = wallets.filter(
+    const localSheetOnly = activeLocal.filter(
       (w) =>
-        resolveWalletStorageOrigin({ walletId: w.id, address: w.address, storageOrigin: w.storageOrigin }) === 'sheet' &&
+        isWalletOwnedByStore({ walletId: w.id, address: w.address, storageOrigin: w.storageOrigin }, 'sheet') &&
         !seen.has(`${w.chain.toLowerCase()}:${w.address.toLowerCase()}`),
     )
     return [...mappedSheet, ...localSheetOnly.map((w): Wallet => ({ ...w, storageOrigin: 'sheet' }))]
   }
-  const taggedLocal: Wallet[] = wallets.map((w) => ({
-    ...w,
-    storageOrigin: resolveWalletStorageOrigin({ walletId: w.id, address: w.address, storageOrigin: w.storageOrigin }) ?? 'mongodb',
-  }))
+  const taggedLocal: Wallet[] = activeLocal
+    .filter((w) => isWalletOwnedByStore({ walletId: w.id, address: w.address, storageOrigin: w.storageOrigin }, 'mongodb'))
+    .map((w) => ({ ...w, storageOrigin: 'mongodb' }))
   if (mappedSheet.length === 0) return taggedLocal
   const seen = new Set(taggedLocal.map((w) => `${w.chain.toLowerCase()}:${w.address.toLowerCase()}`))
   const combined = [...taggedLocal]

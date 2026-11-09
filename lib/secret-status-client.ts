@@ -69,6 +69,23 @@ export const markSecretsPresentInCache = (keys: readonly string[]): void => {
   }
 }
 
+export const evictSecretsFromStatusCache = (
+  keys: readonly (string | null | undefined)[],
+): void => {
+  let changed = false
+  const next = new Map(cachedStatusMap)
+  for (const rawKey of keys) {
+    const clean = (rawKey ?? '').trim()
+    if (!clean) continue
+    if (next.delete(clean)) changed = true
+    if (next.delete(clean.toLowerCase())) changed = true
+  }
+  if (changed) {
+    cachedStatusMap = next
+    notifyStatusListeners()
+  }
+}
+
 export const isWalletSecretInDatabase = (
   params: { walletId?: string | null; trackedId?: string | null; address: string },
   map: ReadonlyMap<string, boolean> = cachedStatusMap

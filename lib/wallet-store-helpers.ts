@@ -1,23 +1,14 @@
 // lib/wallet-store-helpers.ts — Balance snapshot merge, per-chain balances map, chain registry migration & write-through sync helpers
-
-import { detectBitcoinAddressType, isValidBitcoinAddress } from '@/lib/btc'
+import { detectBitcoinAddressType } from '@/lib/btc'
 import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
-import { isValidSolanaAddress } from '@/lib/chains/solana'
-import { isValidTronAddress } from '@/lib/chains/tron'
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
 import { isWalletSecretInDatabase } from '@/lib/secret-status-client'
+import { isWalletMarkedDeleted, isWalletOwnedByStore, recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import { patchRemoteAddress } from '@/lib/sync'
 import { HARDCODED_CHAIN_TOKENS } from '@/lib/token-metadata'
-import { getFamilyAddressKey, mergeChainsList, mergeChainTypesMaps, mergeListIds, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
+import { getFamilyAddressKey, mergeChainsList, mergeChainTypesMaps, mergeListIds, mergeNotes } from '@/lib/wallet-family-migration'
 import type {
-  BitcoinAddressType,
-  ChainFamily,
-  Erc20TokenConfig,
-  PersistedBalanceSnapshot,
-  RemoteAddressDto,
-  SeenInEntry,
-  TrackedAddress,
-  Wallet,
+  BitcoinAddressType, ChainFamily, Erc20TokenConfig, PersistedBalanceSnapshot, RemoteAddressDto, SeenInEntry, TrackedAddress, Wallet,
 } from '@/types/wallet'
 
 export const DEFAULT_PRELOADED_TOKENS: Erc20TokenConfig[] = Object.values(HARDCODED_CHAIN_TOKENS).flat()
@@ -200,20 +191,18 @@ export const mergeRemoteDocsIntoState = (params: {
   hasInMemorySecret: (id: string) => boolean
 }): { nextWallets: Wallet[]; nextTracked: TrackedAddress[] } => {
   const { remoteDocs, wallets, trackedAddresses, encryptedSecrets, hasInMemorySecret } = params
-  const localMap = new Map(wallets.map((w) => [w.id, w]))
-  const localByFamilyAddr = new Map(
-    wallets.map((w) => [getFamilyAddressKey(w.chainFamily ?? inferChainFamily(w), w.address), w])
-  )
-  const trackedByFamilyAddr = new Map(
-    trackedAddresses.map((t) => [getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address), t])
-  )
-  const nextWallets: Wallet[] = wallets.filter(
-    (w) => Boolean(encryptedSecrets[w.id]) || hasInMemorySecret(w.id)
-  )
+  const activeLocalWallets = wallets.filter((w) => !isWalletMarkedDeleted({ walletId: w.id, address: w.address }) && isWalletOwnedByStore({ walletId: w.id, address: w.address, storageOrigin: w.storageOrigin }, 'mongodb'))
+  const activeTracked = trackedAddresses.filter((t) => !isWalletMarkedDeleted({ walletId: t.id, address: t.address }) && isWalletOwnedByStore({ walletId: t.id, address: t.address }, 'mongodb'))
+  const localMap = new Map(activeLocalWallets.map((w) => [w.id, w]))
+  const localByFamilyAddr = new Map(activeLocalWallets.map((w) => [getFamilyAddressKey(w.chainFamily ?? inferChainFamily(w), w.address), w]))
+  const trackedByFamilyAddr = new Map(activeTracked.map((t) => [getFamilyAddressKey(t.chainFamily ?? inferChainFamily(t), t.address), t]))
+  const nextWallets: Wallet[] = activeLocalWallets.filter((w) => Boolean(encryptedSecrets[w.id]) || hasInMemorySecret(w.id))
   const nextTracked: TrackedAddress[] = []
   const seenRemoteKeys = new Set<string>()
 
   for (const doc of remoteDocs) {
+    if (isWalletMarkedDeleted({ walletId: doc.id, address: doc.address })) continue
+    if (!isWalletOwnedByStore({ walletId: doc.id, address: doc.address, storageOrigin: doc.storageOrigin ?? 'mongodb' }, 'mongodb')) continue
     const chainSlug = normalizeChainSlug(doc.chain, doc.chainFamily, doc.address)
     const chainFamily = doc.chainFamily ?? inferChainFamily({ chain: chainSlug, address: doc.address })
     const familyKey = getFamilyAddressKey(chainFamily, doc.address)
@@ -227,10 +216,11 @@ export const mergeRemoteDocsIntoState = (params: {
     const canonicalCreatedAt = doc.createdAt || existingW?.createdAt || existingT?.createdAt || new Date().toISOString()
     const canonicalUpdatedAt = doc.updatedAt ?? existingW?.updatedAt ?? existingT?.updatedAt ?? canonicalCreatedAt
 
-    const hasRemoteSecret = isWalletSecretInDatabase({ walletId: doc.id, address: doc.address }) || doc.storageOrigin === 'sheet'
+    const hasRemoteSecret = isWalletSecretInDatabase({ walletId: doc.id, address: doc.address })
     const isWalletDoc = doc.type === 'key' || doc.type === 'seed' || hasRemoteSecret
     if (existingW || encryptedSecrets[doc.id] || isWalletDoc) {
       const targetId = existingW?.id ?? doc.id
+      recordWalletOrigins([targetId, doc.address], 'mongodb')
       const idx = nextWallets.findIndex((w) => w.id === targetId)
       const hasSec = Boolean(encryptedSecrets[targetId]) || hasInMemorySecret(targetId) || hasRemoteSecret
       const mergedChains = mergeChainsList(existingW?.chains, doc.chains, chainSlug)
@@ -241,11 +231,10 @@ export const mergeRemoteDocsIntoState = (params: {
       const resolvedTags = doc.tags !== undefined ? doc.tags : existingW?.tags
       const resolvedListIds = mergeListIds(existingW?.listIds, doc.listIds)
       const resolvedRunId = doc.runId ?? existingW?.runId
-      const resolvedOrigin = doc.storageOrigin ?? existingW?.storageOrigin
       const mergedW: Wallet = {
         id: targetId, label: doc.label || existingW?.label || 'Wallet',
         ...(existingW?.batchId ? { batchId: existingW.batchId } : {}), ...(existingW?.batchTag ? { batchTag: existingW.batchTag } : {}),
-        ...(resolvedRunId ? { runId: resolvedRunId } : {}), ...(resolvedOrigin ? { storageOrigin: resolvedOrigin } : {}),
+        ...(resolvedRunId ? { runId: resolvedRunId } : {}), storageOrigin: 'mongodb',
         chain: chainSlug, chains: mergedChains, chainFamily, ...(addressType ? { addressType } : {}), address: doc.address,
         derivationPath: doc.derivationPath || existingW?.derivationPath || (chainFamily === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH),
         type: existingW?.type ?? (doc.type === 'key' ? 'key' : 'seed'), createdAt: canonicalCreatedAt, updatedAt: canonicalUpdatedAt, hasSecret: hasSec,

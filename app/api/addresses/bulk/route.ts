@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import type { AnyBulkWriteOperation } from 'mongodb'
 import { createAddressSchema, hasForbiddenSecretField, mergeAddressListIds } from '@/lib/address-api-schema'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
+import { getDeletedWalletKeySets, isDeletedOrNonMongoTarget } from '@/lib/db/deleted-wallets'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord, type WalletWriteActionType } from '@/lib/db/wallet-addresses-write-guard'
 import { getAllEvmChainSlugs, mergeTags } from '@/lib/wallet-family-migration'
@@ -68,7 +69,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: `Bulk limit exceeded: maximum ${MAX_BULK_ITEMS} items per request` }, { status: 400 })
     }
 
-    const col = await getWalletAddressesCollection()
+    const [col, deletedSets] = await Promise.all([getWalletAddressesCollection(), getDeletedWalletKeySets()])
     const userId = auth.ctx.userId
     const upsertedIds: string[] = []
     const failures: Array<{ index: number; address?: string; error: string }> = []
@@ -94,6 +95,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const batchId = d.batchId?.trim()
       const runId = d.runId?.trim()
       const docId = d.id?.trim() || crypto.randomUUID()
+      if (isDeletedOrNonMongoTarget(deletedSets, { id: docId, address: canonicalAddr })) {
+        continue
+      }
       const initialChains = d.chains?.length ? d.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
       const tracked = d.tracked ?? false
       const resolvedTrackedAt = tracked ? (d.trackedAt ?? nowIso) : null

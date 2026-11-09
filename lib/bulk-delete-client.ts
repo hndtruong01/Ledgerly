@@ -1,5 +1,7 @@
-// lib/bulk-delete-client.ts — Sequential 500-record chunked bulk delete client with progress reporting, resumable remaining keys, and Undo snapshot accumulation
+// lib/bulk-delete-client.ts — Sequential 500-record chunked bulk delete client with owner-store routing, cache purge, and Undo snapshot accumulation
 import { ensureActiveSession } from '@/lib/secret-client'
+import { purgeDeletedWalletsFromClientCaches, sheetDeleteWallets } from '@/lib/sheets/delete-wallets'
+import { resolveWalletStorageOrigin } from '@/lib/sheets/wallet-origin'
 import type { SoftDeletedWalletBatch, UnifiedWalletRow } from '@/types/wallet'
 
 export const BULK_DELETE_CHUNK_SIZE = 500
@@ -42,7 +44,8 @@ const appendSnapshot = (
 
 export const deleteRemoteAddressesChunk = async (
   ids: readonly string[],
-  addresses: readonly string[] = []
+  addresses: readonly string[] = [],
+  reason: 'deleted' | 'migrated_to_sheet' = 'deleted'
 ): Promise<{ ok: boolean; error: string | null }> => {
   if (ids.length === 0 && addresses.length === 0) return { ok: true, error: null }
   try {
@@ -53,11 +56,16 @@ export const deleteRemoteAddressesChunk = async (
       body: JSON.stringify({
         ...(ids.length > 0 ? { ids } : {}),
         ...(addresses.length > 0 ? { addresses } : {}),
+        reason,
       }),
     })
     if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string }
-      return { ok: false, error: data.error ?? `HTTP ${res.status} on bulk-delete chunk` }
+      const data: unknown = await res.json().catch(() => null)
+      const errMsg =
+        typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string'
+          ? data.error
+          : `HTTP ${res.status} on bulk-delete chunk`
+      return { ok: false, error: errMsg }
     }
     return { ok: true, error: null }
   } catch (err: unknown) {
@@ -82,21 +90,12 @@ export const executeChunkedBulkDelete = async (params: {
 
   if (activeRowKeys.length === 0) {
     params.onProgress?.({
-      deleted: baseDeleted,
-      total: totalCount,
-      chunkIndex: 0,
-      totalChunks: 0,
-      failed: false,
-      error: null,
-      remainingRowKeys: [],
+      deleted: baseDeleted, total: totalCount, chunkIndex: 0, totalChunks: 0,
+      failed: false, error: null, remainingRowKeys: [],
     })
     return {
-      completed: true,
-      deletedCount: baseDeleted,
-      totalCount,
-      remainingRowKeys: [],
-      deletedSnapshot: accumulatedSnapshot,
-      error: null,
+      completed: true, deletedCount: baseDeleted, totalCount,
+      remainingRowKeys: [], deletedSnapshot: accumulatedSnapshot, error: null,
     }
   }
 
@@ -113,16 +112,25 @@ export const executeChunkedBulkDelete = async (params: {
     const trackedIds: string[] = []
     const remoteIds: string[] = []
     const remoteAddresses: string[] = []
+    const sheetIds: string[] = []
+    const sheetAddresses: string[] = []
 
     for (const rk of chunkKeys) {
       const row = latestMap.get(rk)
       if (!row) continue
+      const owner = resolveWalletStorageOrigin({
+        walletId: row.walletId,
+        address: row.address,
+        storageOrigin: row.storageOrigin,
+      })
       if (row.address) {
         remoteAddresses.push(row.address)
+        if (owner === 'sheet') sheetAddresses.push(row.address)
       }
       if (row.walletId) {
         walletIds.push(row.walletId)
         remoteIds.push(row.walletId)
+        if (owner === 'sheet') sheetIds.push(row.walletId)
       }
       if (row.trackedId) {
         trackedIds.push(row.trackedId)
@@ -130,54 +138,54 @@ export const executeChunkedBulkDelete = async (params: {
       }
     }
 
-    const remoteRes = await deleteRemoteAddressesChunk(
-      Array.from(new Set(remoteIds)),
-      Array.from(new Set(remoteAddresses))
-    )
-    if (!remoteRes.ok && typeof window !== 'undefined' && navigator.onLine) {
-      const remaining = activeRowKeys.slice(start)
-      const progressState: BulkDeleteProgress = {
-        deleted: deletedSoFar,
-        total: totalCount,
-        chunkIndex: chunkIdx + 1,
-        totalChunks,
-        failed: true,
-        error: remoteRes.error ?? 'Failed on chunk delete',
-        remainingRowKeys: remaining,
-      }
-      params.onProgress?.(progressState)
-      return {
-        completed: false,
-        deletedCount: deletedSoFar,
-        totalCount,
-        remainingRowKeys: remaining,
-        deletedSnapshot: accumulatedSnapshot,
-        error: progressState.error,
+    if (sheetIds.length > 0 || sheetAddresses.length > 0) {
+      const sheetRes = await sheetDeleteWallets({ ids: sheetIds, addresses: sheetAddresses })
+      if (!sheetRes.ok && typeof window !== 'undefined' && navigator.onLine) {
+        const remaining = activeRowKeys.slice(start)
+        const errorText = sheetRes.error ?? 'Failed on Sheet deleteWallets chunk'
+        params.onProgress?.({
+          deleted: deletedSoFar, total: totalCount, chunkIndex: chunkIdx + 1, totalChunks,
+          failed: true, error: errorText, remainingRowKeys: remaining,
+        })
+        return {
+          completed: false, deletedCount: deletedSoFar, totalCount,
+          remainingRowKeys: remaining, deletedSnapshot: accumulatedSnapshot, error: errorText,
+        }
       }
     }
 
+    const remoteRes = await deleteRemoteAddressesChunk(
+      Array.from(new Set(remoteIds)),
+      Array.from(new Set(remoteAddresses)),
+      'deleted'
+    )
+    if (!remoteRes.ok && typeof window !== 'undefined' && navigator.onLine) {
+      const remaining = activeRowKeys.slice(start)
+      const errorText = remoteRes.error ?? 'Failed on chunk delete'
+      params.onProgress?.({
+        deleted: deletedSoFar, total: totalCount, chunkIndex: chunkIdx + 1, totalChunks,
+        failed: true, error: errorText, remainingRowKeys: remaining,
+      })
+      return {
+        completed: false, deletedCount: deletedSoFar, totalCount,
+        remainingRowKeys: remaining, deletedSnapshot: accumulatedSnapshot, error: errorText,
+      }
+    }
+
+    purgeDeletedWalletsFromClientCaches(remoteIds, remoteAddresses)
     const partSnap = params.commitLocalChunk(walletIds, trackedIds)
     accumulatedSnapshot = appendSnapshot(accumulatedSnapshot, partSnap)
     deletedSoFar += chunkKeys.length
     const remainingAfterChunk = activeRowKeys.slice(start + chunkKeys.length)
 
     params.onProgress?.({
-      deleted: deletedSoFar,
-      total: totalCount,
-      chunkIndex: chunkIdx + 1,
-      totalChunks,
-      failed: false,
-      error: null,
-      remainingRowKeys: remainingAfterChunk,
+      deleted: deletedSoFar, total: totalCount, chunkIndex: chunkIdx + 1, totalChunks,
+      failed: false, error: null, remainingRowKeys: remainingAfterChunk,
     })
   }
 
   return {
-    completed: true,
-    deletedCount: deletedSoFar,
-    totalCount,
-    remainingRowKeys: [],
-    deletedSnapshot: accumulatedSnapshot,
-    error: null,
+    completed: true, deletedCount: deletedSoFar, totalCount,
+    remainingRowKeys: [], deletedSnapshot: accumulatedSnapshot, error: null,
   }
 }

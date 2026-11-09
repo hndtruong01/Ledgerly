@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAddressSchema, hasForbiddenSecretField, mergeAddressListIds, mergeSeenInEntries, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
+import { filterActiveMongoAddressDocs, getDeletedWalletKeySets, isDeletedOrNonMongoTarget, recordDeletedWalletIds } from '@/lib/db/deleted-wallets'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord, type WalletWriteActionType } from '@/lib/db/wallet-addresses-write-guard'
 import { getAllEvmChainSlugs, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
@@ -60,7 +61,8 @@ export async function GET(): Promise<NextResponse> {
   try {
     const col = await getWalletAddressesCollection()
     const docs = await col.find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray()
-    return NextResponse.json({ addresses: docs.map(toPublicDto) })
+    const { activeDocs, deletedIds, migratedIds } = await filterActiveMongoAddressDocs(docs)
+    return NextResponse.json({ addresses: activeDocs.map(toPublicDto), deletedIds, migratedIds })
   } catch (err: unknown) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Database query failed' }, { status: 500 })
   }
@@ -78,12 +80,15 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const parsed = createAddressSchema.safeParse(payload)
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid input payload' }, { status: 400 })
 
-    const col = await getWalletAddressesCollection()
+    const [col, deletedSets] = await Promise.all([getWalletAddressesCollection(), getDeletedWalletKeySets()])
     const userId = auth.ctx.userId
     const chainClean = parsed.data.chain.trim().toLowerCase()
     const addressTrimmed = parsed.data.address.trim()
     const family: ChainFamily = parsed.data.chainFamily ?? inferChainFamily({ chain: chainClean, address: addressTrimmed })
     const addressLower = family === 'evm' ? addressTrimmed.toLowerCase() : addressTrimmed
+    if (isDeletedOrNonMongoTarget(deletedSets, { id: parsed.data.id, address: addressLower })) {
+      return NextResponse.json({ skippedDeleted: true, address: null }, { status: 200 })
+    }
     const duplicate = await col.findOne({
       $or: [
         ...(parsed.data.id?.trim() ? [{ id: parsed.data.id.trim() }] : []),
@@ -92,7 +97,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         { chain: chainClean, addressLower },
       ],
     })
-
     const nowIso = new Date().toISOString()
 
     if (duplicate) {
@@ -104,16 +108,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const mergedNote = mergeNotes(duplicate.note, parsed.data.note)
       const mergedSeenIn = parsed.data.seenIn ? mergeSeenInEntries(duplicate.seenIn, parsed.data.seenIn) : duplicate.seenIn
       const resolvedType = resolveWalletType(duplicate.type, parsed.data.type)
-
       const updates: Partial<WalletAddressDocument> = {
-        userId,
-        family,
-        chains: mergedChains,
-        chainFamily: family,
-        address: addressTrimmed,
-        addressLower,
-        balances: mergedBalances,
-        updatedAt: nowIso,
+        userId, family, chains: mergedChains, chainFamily: family, address: addressTrimmed, addressLower,
+        balances: mergedBalances, updatedAt: nowIso,
         ...(resolvedType ? { type: resolvedType } : {}),
         ...(parsed.data.batchId ? { batchId: parsed.data.batchId.trim() } : {}),
         ...(parsed.data.runId ? { runId: parsed.data.runId.trim() } : {}),
@@ -125,11 +122,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         ...(mergedSeenIn?.length ? { seenIn: mergedSeenIn } : {}),
         ...(parsed.data.balance ? { balance: parsed.data.balance } : {}),
       }
-      await writeWalletAddressRecord(col, {
-        actionType,
-        autoSaveEnabled,
-        execute: (c) => c.updateOne({ id: duplicate.id }, { $set: updates }),
-      })
+      await writeWalletAddressRecord(col, { actionType, autoSaveEnabled, execute: (c) => c.updateOne({ id: duplicate.id }, { $set: updates }) })
       const updated = await col.findOne({ id: duplicate.id }, { projection: { _id: 0 } })
       return NextResponse.json({ address: toPublicDto(updated ?? { ...duplicate, ...updates }) }, { status: 200 })
     }
@@ -281,8 +274,10 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
       orClauses.push({ address: addr })
       orClauses.push({ addressLower: addr.toLowerCase() })
     }
-    const result = await col.deleteMany({ $or: orClauses })
-    if (result.deletedCount === 0) return NextResponse.json({ error: 'Address not found' }, { status: 404 })
+    const [result] = await Promise.all([
+      col.deleteMany({ $or: orClauses }),
+      recordDeletedWalletIds({ ids: id ? [id] : [], addresses: addr ? [addr] : [] }),
+    ])
     return NextResponse.json({ success: true, id, deletedCount: result.deletedCount })
   } catch (err: unknown) {
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Delete failed' }, { status: 500 })

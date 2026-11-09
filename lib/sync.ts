@@ -5,15 +5,9 @@ import { isValidSolanaAddress } from '@/lib/chains/solana'
 import { isValidTronAddress } from '@/lib/chains/tron'
 import { isPublicEvmAddress } from '@/lib/rpc'
 import { refreshSecretsStatusCache } from '@/lib/secret-status-client'
+import { hydrateDeletedWalletIdsFromServer, recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import type {
-  ChainConfig,
-  ChainRpcMap,
-  Erc20TokenConfig,
-  PersistedBalanceSnapshot,
-  RemoteAddressDto,
-  SeenInEntry,
-  StoredContractType,
-  WalletSaveActionType,
+  ChainConfig, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, RemoteAddressDto, SeenInEntry, StoredContractType, WalletSaveActionType,
 } from '@/types/wallet'
 
 export interface CreateRemoteAddressInput {
@@ -134,8 +128,12 @@ export const fetchRemoteAddresses = async (): Promise<RemoteAddressDto[]> => {
     const errBody: unknown = await response.json().catch(() => null)
     throw new Error(extractErrorText(errBody, response.status))
   }
-  const data: { addresses?: RemoteAddressDto[] } = await response.json()
-  return Array.isArray(data.addresses) ? data.addresses : []
+  const data: { addresses?: RemoteAddressDto[]; deletedIds?: string[]; migratedIds?: string[] } = await response.json()
+  if (Array.isArray(data.deletedIds)) hydrateDeletedWalletIdsFromServer(data.deletedIds)
+  if (Array.isArray(data.migratedIds) && data.migratedIds.length > 0) recordWalletOrigins(data.migratedIds, 'sheet')
+  const list = Array.isArray(data.addresses) ? data.addresses : []
+  for (const dto of list) recordWalletOrigins([dto.id, dto.address], 'mongodb')
+  return list
 }
 
 export const postRemoteAddress = async (
@@ -150,8 +148,8 @@ export const postRemoteAddress = async (
     const errBody: unknown = await response.json().catch(() => null)
     throw new Error(extractErrorText(errBody, response.status))
   }
-  const data: { address: RemoteAddressDto } = await response.json()
-  return { dto: data.address, requestBodyJson }
+  const data: { address?: RemoteAddressDto | null } = await response.json()
+  return { dto: data.address ?? null, requestBodyJson }
 }
 
 export const patchRemoteAddress = async (input: UpdateRemoteAddressInput): Promise<RemoteAddressDto> => {

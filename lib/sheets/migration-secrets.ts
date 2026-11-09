@@ -6,6 +6,8 @@ import {
   type BatchSecretEntry,
   type BatchWalletLookupTarget,
 } from '@/lib/secret-batch-client'
+import { purgeDeletedWalletsFromClientCaches } from '@/lib/sheets/delete-wallets'
+import { recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import {
   migrateMongoWalletsToSheet,
   selectTestBatchWallets,
@@ -144,8 +146,10 @@ export const deleteMigratedWalletsFromMongo = async (
   let deletedCount = 0
   for (let offset = 0; offset < uniqueIds.length; offset += BULK_DELETE_CHUNK_SIZE) {
     const chunk = uniqueIds.slice(offset, offset + BULK_DELETE_CHUNK_SIZE)
-    const res = await deleteRemoteAddressesChunk(chunk, [])
+    const res = await deleteRemoteAddressesChunk(chunk, [], 'migrated_to_sheet')
     if (!res.ok) return { ok: false, deletedCount, error: res.error ?? 'Failed to delete migrated wallets from MongoDB' }
+    purgeDeletedWalletsFromClientCaches(chunk, [], { markDeleted: false })
+    recordWalletOrigins(chunk, 'sheet')
     onCommitLocalIds?.(chunk)
     deletedCount += chunk.length
   }
