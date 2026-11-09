@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react'
 import { ExternalLink, FileSpreadsheet, Loader2, RefreshCw, UploadCloud } from 'lucide-react'
 import { SheetBalanceFlowControls } from '@/components/vault/sheet-balance-flow-controls'
+import { SheetRoutingToggle } from '@/components/vault/sheet-routing-toggle'
 import type { SheetBalanceFlowProgress, SheetCheckItem } from '@/lib/sheets/balance-flow'
 import {
   checkSheetPingStatus,
@@ -62,6 +63,7 @@ export const SheetWalletsBar = ({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-b border-slate-800 bg-slate-950/60 text-xs">
       <div className="flex flex-wrap items-center gap-3">
+        <SheetRoutingToggle compact />
         <button
           type="button"
           disabled={isSyncing}

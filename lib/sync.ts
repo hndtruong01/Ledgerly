@@ -41,6 +41,7 @@ export interface RemoteAppSettingsPayload {
   tokens: Erc20TokenConfig[]
   allowLinkAutostart?: boolean
   rollingBufferCap?: number
+  saveResultsToSheet?: boolean
 }
 
 const sanitizeBalanceSnapshot = (b: PersistedBalanceSnapshot): PersistedBalanceSnapshot => ({
@@ -104,6 +105,7 @@ export const buildSafeSettingsPutBody = (input: {
   tokens: Erc20TokenConfig[]
   allowLinkAutostart?: boolean
   rollingBufferCap?: number
+  saveResultsToSheet?: boolean
 }): string => {
   const safePayload: RemoteAppSettingsPayload = {
     key: 'global',
@@ -116,6 +118,7 @@ export const buildSafeSettingsPutBody = (input: {
     })),
     ...(input.allowLinkAutostart !== undefined ? { allowLinkAutostart: input.allowLinkAutostart } : {}),
     ...(input.rollingBufferCap !== undefined ? { rollingBufferCap: input.rollingBufferCap } : {}),
+    ...(input.saveResultsToSheet !== undefined ? { saveResultsToSheet: input.saveResultsToSheet } : {}),
   }
   return JSON.stringify(safePayload)
 }
@@ -213,6 +216,9 @@ export const fetchRemoteSettings = async (): Promise<RemoteAppSettingsPayload> =
     if (typeof data.settings.rollingBufferCap === 'number') {
       try { window.localStorage.setItem('ledgerly.rolling_buffer_cap.v1', String(data.settings.rollingBufferCap)) } catch {}
     }
+    if (typeof data.settings.saveResultsToSheet === 'boolean') {
+      try { window.localStorage.setItem('ledgerly.save_results_to_sheet', data.settings.saveResultsToSheet ? 'true' : 'false') } catch {}
+    }
   }
   return data.settings
 }
@@ -223,6 +229,7 @@ export const putRemoteSettings = async (input: {
   tokens: Erc20TokenConfig[]
   allowLinkAutostart?: boolean
   rollingBufferCap?: number
+  saveResultsToSheet?: boolean
 }): Promise<{ settings: RemoteAppSettingsPayload; requestBodyJson: string }> => {
   const requestBodyJson: string = buildSafeSettingsPutBody(input)
   const response: Response = await fetch('/api/settings', {

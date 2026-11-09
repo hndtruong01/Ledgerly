@@ -3,6 +3,7 @@
 
 import React, { useEffect, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Cpu, PlayCircle, ShieldAlert } from 'lucide-react'
+import { SheetRoutingToggle } from '@/components/vault/sheet-routing-toggle'
 import {
   BASE_MEMORY_GUARD_MB,
   clampRollingBufferCap,
@@ -102,6 +103,8 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
           <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-1/2 after:-translate-y-1/2 after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600" />
         </label>
       </div>
+
+      <SheetRoutingToggle />
 
       {/* Results Rolling Buffer Cap (Prompt 257: 100 to 20,000, default 10,000, proportional 300MB RAM guard) */}
       <div className="pt-4 border-t border-slate-800/80 space-y-3">

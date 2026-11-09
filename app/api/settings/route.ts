@@ -44,6 +44,7 @@ const putSettingsSchema = z.object({
   vanityPresets: z.array(vanityPresetSchema).max(30).optional(),
   allowLinkAutostart: z.boolean().optional(),
   rollingBufferCap: z.number().int().min(100).max(20000).optional(),
+  saveResultsToSheet: z.boolean().optional(),
 }).strict()
 
 const DEFAULT_PRELOADED_TOKENS = [
@@ -57,7 +58,7 @@ export async function GET(): Promise<NextResponse> {
     const doc = await col.findOne({ key: 'global' }, { projection: { _id: 0 } })
     if (!doc) {
       return NextResponse.json({
-        settings: { key: 'global', customChains: [], rpcUrls: getDefaultRpcUrls(), tokens: DEFAULT_PRELOADED_TOKENS, vanityPresets: [], allowLinkAutostart: false, rollingBufferCap: 10000, updatedAt: new Date().toISOString() },
+        settings: { key: 'global', customChains: [], rpcUrls: getDefaultRpcUrls(), tokens: DEFAULT_PRELOADED_TOKENS, vanityPresets: [], allowLinkAutostart: false, rollingBufferCap: 10000, saveResultsToSheet: true, updatedAt: new Date().toISOString() },
       })
     }
     return NextResponse.json({ settings: doc })
@@ -84,6 +85,7 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
     if (parsed.data.vanityPresets !== undefined) updateFields.vanityPresets = parsed.data.vanityPresets
     if (parsed.data.allowLinkAutostart !== undefined) updateFields.allowLinkAutostart = parsed.data.allowLinkAutostart
     if (parsed.data.rollingBufferCap !== undefined) updateFields.rollingBufferCap = parsed.data.rollingBufferCap
+    if (parsed.data.saveResultsToSheet !== undefined) updateFields.saveResultsToSheet = parsed.data.saveResultsToSheet
     await col.updateOne({ key: 'global' }, { $set: updateFields }, { upsert: true })
     const doc = await col.findOne({ key: 'global' }, { projection: { _id: 0 } })
     return NextResponse.json({ settings: doc ?? updateFields })

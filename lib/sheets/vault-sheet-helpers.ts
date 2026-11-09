@@ -187,13 +187,13 @@ export const deriveAndSaveNextWalletRow = async (params: {
           : (() => { const d = deriveNextIndexedWallet({ mnemonic, currentPath: row.derivationPath, existingPaths: siblingPaths }); return { chain: row.chain, family: 'evm', address: d.address, path: d.path, idx: d.index + 1 } })()
 
   const canonicalLabel = formatCanonicalWalletLabel(basePrefix, batchId, derivedSpec.idx)
-  const prog = await getStorageBackend('wallets').save(
+  const prog = await getStorageBackend('derive').save(
     [{ id: walletId, label: canonicalLabel, chain: derivedSpec.chain, family: derivedSpec.family, ...(derivedSpec.addressType ? { addressType: derivedSpec.addressType } : {}), address: derivedSpec.address, batchId, tracked: false, type: 'seed', secretType: 'seed', secret: mnemonic, derivationPath: derivedSpec.path }],
     undefined,
-    { source: 'wallets', actionType: 'manual-save' },
+    { source: 'derive', actionType: 'manual-save' },
   )
   if (prog.failed > 0 || prog.succeeded === 0) return { ok: false, message: prog.failures[0]?.error ?? 'Not saved, retry' }
-  const savedOrigin = storageMode === 'sheet' ? 'sheet' : 'mongodb'
+  const savedOrigin: StorageBackendId = 'mongodb'
   await addWallet({ id: walletId, label: canonicalLabel, labelPrefix: basePrefix, batchId, index: derivedSpec.idx, batchTag: basePrefix, chain: derivedSpec.chain, chainFamily: derivedSpec.family, ...(derivedSpec.addressType ? { addressType: derivedSpec.addressType } : {}), address: derivedSpec.address, derivationPath: derivedSpec.path, type: 'seed', storageOrigin: savedOrigin, seedPhrase: mnemonic, skipRemoteSync: true })
   return { ok: true, message: `Derived and saved ${canonicalLabel}` }
 }

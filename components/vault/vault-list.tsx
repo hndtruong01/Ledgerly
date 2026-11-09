@@ -21,7 +21,7 @@ import { WATCHLIST_BATCH_SIZE, WatchlistRefreshBar, type WatchlistRefreshSummary
 import { getInMemorySheetWallets, loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
 import { deriveAndSaveNextWalletRow, mapSheetDtosToWallets, mergeEffectiveWalletsForList } from '@/lib/sheets/vault-sheet-helpers'
 import { fetchBatchSecretsPaged, subscribeBatchSecrets } from '@/lib/secret-batch-client'
-import { readStorageBackendMode, subscribeStorageBackendMode, type StorageBackendId } from '@/lib/storage-backend'
+import { readSaveResultsToSheet, readStorageBackendMode, subscribeStorageBackendMode, type StorageBackendId } from '@/lib/storage-backend'
 import { DEFAULT_BATCH_PAUSE_SEC, executeManagedPagedCheck } from '@/lib/addresses/paged-check-runner'
 import { readAddressBookEntries } from '@/lib/address-book'
 import { classifyBatch, subscribeAddressTypes } from '@/lib/address-type'
@@ -80,7 +80,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   useEffect(() => subscribeNamedLists(() => setListsTick((t) => t + 1)), [])
   useEffect(() => subscribeBatchSecrets(() => setSecretStatusTick((t) => t + 1)), [])
   useEffect(() => { setStorageMode(readStorageBackendMode('wallets')); setHourlyQuotaLeft(getHourlyChecksRemaining()); setCooldownSec(getWatchlistCooldownRemainingSec()); return subscribeStorageBackendMode(() => setStorageMode(readStorageBackendMode('wallets'))) }, [])
-  useEffect(() => { if (storageMode === 'sheet' && sheetWallets.length === 0) void loadWalletsFromSheet().then((res) => setSheetWallets(res.items)).catch(() => {}) }, [storageMode, sheetWallets.length])
+  useEffect(() => { if ((storageMode === 'sheet' || readSaveResultsToSheet()) && sheetWallets.length === 0) void loadWalletsFromSheet().then((res) => setSheetWallets(res.items)).catch(() => {}) }, [storageMode, sheetWallets.length])
   useEffect(() => { void refreshSecretsStatusCache(); return subscribeSecretsStatus(() => setSecretStatusTick((t) => t + 1)) }, [])
   useEffect(() => { if (externalBatchFilter) { setBatchFilter(externalBatchFilter); setPage(1) } }, [externalBatchFilter])
 

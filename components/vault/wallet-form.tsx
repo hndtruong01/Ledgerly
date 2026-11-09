@@ -91,7 +91,7 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
     if (!canSave || !derivation.address) {
       setFormMessage({ text: isNonEvm && !verifiedNonEvm ? 'Verify this address in the official wallet before saving.' : (derivation.error ?? 'Valid mnemonic required.'), isError: true }); return
     }
-    const defaultBase = mode === 'import' ? 'Import-Seed' : 'Seed-Vault', saveSource = mode === 'import' ? 'import' : 'wordlist'
+    const defaultBase = mode === 'import' ? 'Import-Seed' : 'Seed-Vault', saveSource = mode === 'import' ? 'import' : 'manual'
     const prefix = applySourcePrefixToLabel(label, sourcePrefix, defaultBase).replace(/[-_\s]+$/, '') || defaultBase
     const parsedTags = parseTagsInput(tagsInput), walletId = crypto.randomUUID()
     const batchId = createBatchId(), canonicalLabel = formatCanonicalWalletLabel(prefix, batchId, 1), family = inferChainFamily({ chain })
