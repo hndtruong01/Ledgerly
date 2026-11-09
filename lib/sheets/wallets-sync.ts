@@ -142,7 +142,7 @@ export const migrateMongoWalletsToSheet = async (
   const BATCH_SIZE = 200, sentByDate = new Map<string, number>()
   for (let offset = 0; offset < eligibleItems.length; offset += BATCH_SIZE) {
     const chunk = eligibleItems.slice(offset, offset + BATCH_SIZE), bulkRes = await sheetUpsertWallets(chunk)
-    const failedKeys = new Set(bulkRes.failures.map((f) => (f.address ?? f.walletId ?? '').toLowerCase()).filter(Boolean))
+    const failedKeys = new Set(bulkRes.failures.map((f) => (f.address ?? '').toLowerCase()).filter(Boolean))
     if (bulkRes.succeeded > 0) {
       for (const item of chunk) {
         if (!failedKeys.has(item.walletId.toLowerCase()) && !failedKeys.has(item.address.toLowerCase())) {
