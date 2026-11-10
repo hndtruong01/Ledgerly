@@ -97,7 +97,7 @@ export interface SavedVanityPreset {
 export interface VanityRunHistoryEntry {
   id: string; timestamp: string; patterns: VanityPatternInput[]; patternSummary: string; mode: string; workerCount: number
   stopMode: VanityStopMode; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
-  attempts: number; durationMs: number; speed: number; stopReason: VanityStopReason; interrupted?: boolean; matchCount: number
+  attempts: number; durationMs: number; speed: number; stopReason: VanityStopReason; interrupted?: boolean; matchCount: number; savedCount?: number; source?: 'vanity' | 'wordlist'
 }
 
 export const formatSinglePatternRule = (p: VanityPatternInput): string => {

@@ -1,43 +1,10 @@
 // app/api/sheet-store/route.ts — Login-protected proxy forwarding { action, ...payload } to SHEETS_WEBAPP_URL with server-side SHEETS_TOKEN, 30s timeout, 2x 'busy' retry, and 200-item chunking
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateSecretRoute, checkSecretRateLimit } from '@/lib/auth/secret-auth'
-import {
-  isRecord,
-  isSheetBusyResponse,
-  isSheetStoreAction,
-  SHEET_CHUNK_SIZE,
-  SHEET_MAX_BUSY_RETRIES,
-  SHEET_TIMEOUT_MS,
-} from '@/lib/sheets/client'
+import { isRecord, isSheetStoreAction, SHEET_CHUNK_SIZE } from '@/lib/sheets/client'
+import { forwardSheetActionWithRetry, validateSheetProxyPayload } from '@/lib/sheets/runs-proxy'
 
 const NO_STORE = { 'Cache-Control': 'no-store' }
-const sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
-
-const forwardWithRetry = async (
-  webappUrl: string,
-  bodyWithToken: Record<string, unknown>,
-): Promise<{ status: number; body: Record<string, unknown> }> => {
-  for (let attempt = 0; attempt <= SHEET_MAX_BUSY_RETRIES; attempt += 1) {
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), SHEET_TIMEOUT_MS)
-    try {
-      const upstream = await fetch(webappUrl, {
-        method: 'POST', redirect: 'follow',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(bodyWithToken), signal: ctrl.signal,
-      })
-      const parsed: unknown = await upstream.json().catch(() => null)
-      const rec: Record<string, unknown> = isRecord(parsed) ? parsed : { ok: upstream.ok }
-      const busy = isSheetBusyResponse(rec, upstream.status)
-      if (busy && attempt < SHEET_MAX_BUSY_RETRIES) { await sleepMs(250 * (attempt + 1)); continue }
-      return { status: upstream.ok && !busy ? 200 : upstream.status || 502, body: rec }
-    } catch (err: unknown) {
-      const isTimeout = err instanceof Error && err.name === 'AbortError'
-      return { status: isTimeout ? 504 : 502, body: { ok: false, error: isTimeout ? 'Upstream Sheet web app timed out (30s)' : 'Upstream Sheet web app unreachable' } }
-    } finally { clearTimeout(timer) }
-  }
-  return { status: 503, body: { ok: false, busy: true, error: 'busy' } }
-}
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const auth = await authenticateSecretRoute(req)
@@ -59,15 +26,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   const { action, token: _ignoredToken, ...restPayload } = rawBody
   void _ignoredToken
-  if (action === 'revealSecretsBatch') {
-    const ids = Array.isArray(restPayload.walletIds) ? restPayload.walletIds : null
-    if (!ids || ids.length > SHEET_CHUNK_SIZE) {
-      return NextResponse.json({ ok: false, error: `walletIds array (max ${SHEET_CHUNK_SIZE}) is required` }, { status: 400, headers: NO_STORE })
-    }
+  const validation = validateSheetProxyPayload(action, restPayload)
+  if (!validation.valid) {
+    return NextResponse.json({ ok: false, error: validation.error }, { status: 400, headers: NO_STORE })
   }
+
   const rawItems = Array.isArray(restPayload.items) ? restPayload.items : null
   if (!rawItems || rawItems.length <= SHEET_CHUNK_SIZE) {
-    const single = await forwardWithRetry(webappUrl, { ...restPayload, action, token: sheetsToken })
+    const single = await forwardSheetActionWithRetry(webappUrl, { ...restPayload, action, token: sheetsToken }, action)
     return NextResponse.json(single.body, { status: single.status, headers: NO_STORE })
   }
 
@@ -75,7 +41,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const failures: unknown[] = []
   for (let offset = 0; offset < rawItems.length; offset += SHEET_CHUNK_SIZE) {
     const chunk = rawItems.slice(offset, offset + SHEET_CHUNK_SIZE)
-    const res = await forwardWithRetry(webappUrl, { ...restPayload, items: chunk, action, token: sheetsToken })
+    const res = await forwardSheetActionWithRetry(webappUrl, { ...restPayload, items: chunk, action, token: sheetsToken }, action)
     const chunkOk = res.status >= 200 && res.status < 300 && res.body.ok !== false
     succeededCount += typeof res.body.succeededCount === 'number' ? res.body.succeededCount : chunkOk ? chunk.length : 0
     failedCount += typeof res.body.failedCount === 'number' ? res.body.failedCount : chunkOk ? 0 : chunk.length

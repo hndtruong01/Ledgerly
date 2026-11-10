@@ -153,23 +153,27 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
     attempts: clampInt(raw.attempts, 0, 100_000_000_000, 0), durationMs: clampInt(raw.durationMs, 0, 864_000_000, 0),
     speed: clampInt(raw.speed, 0, 100_000_000, 0), stopReason, interrupted,
     matchCount: clampInt(raw.matchCount, 0, 10_000, 0),
+    ...(raw.savedCount !== undefined ? { savedCount: clampInt(raw.savedCount, 0, 10_000, 0) } : {}),
+    ...(raw.source === 'wordlist' || raw.source === 'vanity' ? { source: raw.source } : {}),
   }
 }
 
 export const toPresetDto = (doc: VanityPresetDocument): SavedVanityPreset => ({
-  id: doc.id, name: doc.name, patterns: doc.patterns as VanityPatternInput[],
+  id: doc.id, name: doc.name, patterns: sanitizeVanityPatterns(doc.patterns),
   workerCount: doc.workerCount, stopMode: doc.stopMode, targetMatches: doc.targetMatches,
   targetSeconds: doc.targetSeconds, maxRunMinutes: doc.maxRunMinutes, maxAttemptsCap: doc.maxAttemptsCap,
   updatedAt: doc.updatedAt,
 })
 
 export const toRunDto = (doc: VanityRunDocument): VanityRunHistoryEntry => ({
-  id: doc.id, timestamp: doc.timestamp, patterns: doc.patterns as VanityPatternInput[],
+  id: doc.id, timestamp: doc.timestamp, patterns: sanitizeVanityPatterns(doc.patterns),
   patternSummary: doc.patternSummary, mode: doc.mode, workerCount: doc.workerCount,
   stopMode: doc.stopMode, targetMatches: doc.targetMatches, targetSeconds: doc.targetSeconds,
   maxRunMinutes: doc.maxRunMinutes, maxAttemptsCap: doc.maxAttemptsCap, attempts: doc.attempts,
   durationMs: doc.durationMs, speed: doc.speed, stopReason: doc.stopReason,
   interrupted: Boolean(doc.interrupted), matchCount: doc.matchCount,
+  ...(doc.savedCount !== undefined ? { savedCount: doc.savedCount } : {}),
+  ...(doc.source ? { source: doc.source } : {}),
 })
 
 export const enforcePresetCap = async (userId: string): Promise<void> => {

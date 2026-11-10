@@ -15,9 +15,9 @@ import {
   toSheetWalletPayload,
 } from './payload-mappers'
 import type { SheetCheckScopeMode } from './balance-state'
+import { toSheetRunPayload } from './runs-client'
 
 export type { SheetCheckScopeMode }
-
 export {
   resolveSheetSpecialScore,
   resolveSheetWalletSource,
@@ -30,16 +30,16 @@ export {
 }
 
 export const SHEET_CHUNK_SIZE = 200, SHEET_TIMEOUT_MS = 30_000, SHEET_MAX_BUSY_RETRIES = 2
-export type SheetStoreAction = 'ping' | 'upsertWallets' | 'upsertRuns' | 'listIndex' | 'list' | 'revealSecret' | 'revealSecretsBatch' | 'listForCheck' | 'updateBalances' | 'setPrices' | 'deleteWallets'
-export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = ['ping', 'upsertWallets', 'upsertRuns', 'listIndex', 'list', 'revealSecret', 'revealSecretsBatch', 'listForCheck', 'updateBalances', 'setPrices', 'deleteWallets']
+export type SheetStoreAction = 'ping' | 'upsertWallets' | 'upsertRuns' | 'listRuns' | 'listByRun' | 'listIndex' | 'list' | 'revealSecret' | 'revealSecretsBatch' | 'listForCheck' | 'updateBalances' | 'setPrices' | 'deleteWallets'
+export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = ['ping', 'upsertWallets', 'upsertRuns', 'listRuns', 'listByRun', 'listIndex', 'list', 'revealSecret', 'revealSecretsBatch', 'listForCheck', 'updateBalances', 'setPrices', 'deleteWallets']
 export interface SheetWalletItem {
   id: string; walletId: string; label: string; chain: string; family: ChainFamily; address: string; type: 'watch' | 'seed' | 'key'
   secretType?: 'seed' | 'key' | 'wif'; secret?: string; addressType?: BitcoinAddressType; derivationPath?: string; batchId?: string; runId?: string
   tracked?: boolean; tags?: string[]; listIds?: string[]; note?: string; balance?: PersistedBalanceSnapshot | null; source?: SheetWalletSource | string; specialScore?: number; createdAt?: string
 }
 export interface SheetRunItem {
-  id: string; source: 'vanity' | 'wordlist'; timestamp: string; mode: string; attempts: number; valid?: number; matchCount?: number
-  durationMs: number; speed?: number; stopReason?: string; patternSummary?: string; chainFamily?: string; labelPrefix?: string
+  id: string; runId?: string; source: 'vanity' | 'wordlist'; timestamp: string; time?: string; mode: string; workers?: number; workerCount?: number; attempts: number
+  valid?: number; matchCount?: number; savedCount?: number; durationMs: number; durationSec?: number; speed?: number; stopReason?: string; patterns?: string; patternSummary?: string; chainFamily?: string; labelPrefix?: string
 }
 export interface SheetPriceItem { chain: string; price: number; at: string }
 export interface SheetIndexItem { date: string; fileId: string; url: string; wallets: number; runs: number; checked: number; funded: number }
@@ -107,7 +107,7 @@ export const postSheetStoreAction = async (action: SheetStoreAction, payload: Re
 }
 
 export const sheetPing = async (): Promise<SheetActionResult> => postSheetStoreAction('ping')
-export const sheetUpsertRuns = async (items: readonly SheetRunItem[]): Promise<SheetActionResult> => postSheetStoreAction('upsertRuns', { items })
+export const sheetUpsertRuns = async (items: readonly SheetRunItem[]): Promise<SheetActionResult> => postSheetStoreAction('upsertRuns', { items: items.map(toSheetRunPayload) })
 export const sheetUpdateBalances = async (items: readonly SheetBalanceUpdateItem[]): Promise<SheetActionResult> => postSheetStoreAction('updateBalances', { items })
 export const sheetSetPrices = async (items: readonly SheetPriceItem[]): Promise<SheetActionResult> => postSheetStoreAction('setPrices', { items: items.map(toSheetPricePayload) })
 

@@ -1,35 +1,14 @@
-// lib/db/lists-db.ts — MongoDB collections and CRUD helpers for persistent wallet_lists and wallet_list_members (Sheet + MongoDB wallets)
+// lib/db/lists-db.ts — MongoDB collections and CRUD helpers for persistent wallet_lists and wallet_list_members (single source of truth for list membership)
 import type { Collection } from 'mongodb'
 import { getMongoDb, getWalletAddressesCollection } from '@/lib/db/mongo'
 import { writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
-import type { NamedListColor } from '@/types/wallet'
+import type {
+  ListMemberTargetInput,
+  WalletListDocument,
+  WalletListMemberDocument,
+} from '@/types/wallet-lists'
 
-export interface WalletListDocument {
-  userId: string
-  id: string
-  name: string
-  color: NamedListColor
-  createdAt: string
-  updatedAt: string
-}
-
-export interface WalletListMemberDocument {
-  userId: string
-  listId: string
-  memberKey: string
-  walletId?: string
-  address: string
-  addressLower: string
-  chain: string
-  createdAt: string
-  updatedAt: string
-}
-
-export interface ListMemberTargetInput {
-  walletId?: string
-  address: string
-  chain: string
-}
+export type { ListMemberTargetInput, WalletListDocument, WalletListMemberDocument }
 
 let listIndexesEnsured = false
 
@@ -78,7 +57,7 @@ export const fetchUserListsAndMembers = async (
 
 export const upsertUserWalletList = async (
   userId: string,
-  input: { id: string; name: string; color: NamedListColor },
+  input: { id: string; name: string; color: WalletListDocument['color'] },
 ): Promise<WalletListDocument> => {
   const col = await getWalletListsCollection()
   const now = new Date().toISOString()
@@ -101,15 +80,54 @@ export const upsertUserWalletList = async (
   return doc
 }
 
+const syncDerivedListIdsToWalletAddresses = async (
+  userId: string,
+  addrLowers: readonly string[],
+): Promise<void> => {
+  if (addrLowers.length === 0) return
+  const membersCol = await getWalletListMembersCollection()
+  const activeMembers = await membersCol
+    .find({ userId, addressLower: { $in: Array.from(addrLowers) } }, { projection: { addressLower: 1, listId: 1 } })
+    .toArray()
+  const derivedMap = new Map<string, string[]>()
+  for (const a of addrLowers) derivedMap.set(a, [])
+  for (const doc of activeMembers) {
+    if (doc.listId && doc.listId !== 'all') {
+      const cur = derivedMap.get(doc.addressLower) ?? []
+      if (!cur.includes(doc.listId)) cur.push(doc.listId)
+      derivedMap.set(doc.addressLower, cur)
+    }
+  }
+  const now = new Date().toISOString()
+  const walletCol = await getWalletAddressesCollection()
+  await writeWalletAddressRecord(walletCol, {
+    actionType: 'metadata-update',
+    execute: async (c) => {
+      for (const [addressLower, listIds] of derivedMap.entries()) {
+        await c.updateMany({ userId, addressLower }, { $set: { listIds, updatedAt: now } })
+      }
+    },
+  })
+}
+
 export const deleteUserWalletList = async (userId: string, listId: string): Promise<void> => {
   const [listsCol, membersCol] = await Promise.all([
     getWalletListsCollection(),
     getWalletListMembersCollection(),
   ])
+  const affected = await membersCol.find({ userId, listId }, { projection: { addressLower: 1 } }).toArray()
+  const affectedAddrs = Array.from(new Set(affected.map((m) => m.addressLower).filter(Boolean)))
+
   await Promise.all([
     listsCol.deleteOne({ userId, id: listId }),
     membersCol.deleteMany({ userId, listId }),
   ])
+
+  if (affectedAddrs.length > 0) {
+    try {
+      await syncDerivedListIdsToWalletAddresses(userId, affectedAddrs)
+    } catch {}
+  }
 }
 
 export const assignUserWalletListMembers = async (
@@ -161,26 +179,7 @@ export const assignUserWalletListMembers = async (
 
   try {
     const addrLowers = Array.from(new Set(valid.map((m) => m.address.trim().toLowerCase())))
-    const walletCol = await getWalletAddressesCollection()
-    if (mode === 'move') {
-      await writeWalletAddressRecord(walletCol, {
-        actionType: 'metadata-update',
-        execute: (c) =>
-          c.updateMany(
-            { userId, addressLower: { $in: addrLowers } },
-            { $set: { listIds: listId === 'all' ? [] : [listId], updatedAt: now } },
-          ),
-      })
-    } else if (listId !== 'all') {
-      await writeWalletAddressRecord(walletCol, {
-        actionType: 'metadata-update',
-        execute: (c) =>
-          c.updateMany(
-            { userId, addressLower: { $in: addrLowers } },
-            { $addToSet: { listIds: listId }, $set: { updatedAt: now } },
-          ),
-      })
-    }
+    await syncDerivedListIdsToWalletAddresses(userId, addrLowers)
   } catch {}
 
   return valid.length

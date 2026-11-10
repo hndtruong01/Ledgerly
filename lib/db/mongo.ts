@@ -34,7 +34,7 @@ export interface VanityRunDocument {
   targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
   attempts: number; durationMs: number; speed: number
   stopReason: 'Target matches reached' | 'Time limit reached' | 'Attempts limit reached' | 'User stop' | 'Interrupted by reload'
-  interrupted: boolean; matchCount: number
+  interrupted: boolean; matchCount: number; savedCount?: number; source?: 'vanity' | 'wordlist'
 }
 
 export interface VanityMatchDocument {

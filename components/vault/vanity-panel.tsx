@@ -189,7 +189,7 @@ export const VanityPanel = (): React.ReactElement => {
             return
           }
         }
-        void (async () => {
+        autoSaveQueueRef.current.markSeen(verified); void (async () => {
           try {
             if (!readLiveToggle() || !cleanPrivKey) { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Not saved' } : r)); return }
             const prog = await getStorageBackend('vanity').save([{ id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, runId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: cleanPrivKey, derivationPath: 'vanity/secp256k1' }], setBulkProgress, { source: 'vanity', actionType: 'auto-save-on-match', autoSaveEnabled: readLiveToggle() })
@@ -202,7 +202,7 @@ export const VanityPanel = (): React.ReactElement => {
       onStopped: (total, elapsed, reason) => {
         wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; activeRunRef.current = null; clearInProgressVanityRun()
         setAttempts(total); setElapsedMs(elapsed); setNearMissCount(nearMissRef.current); setPatternStats({ ...patternStatsRef.current }); setStopReason(reason); setStatus('stopped')
-        const entry: VanityRunHistoryEntry = { ...baseRun, attempts: total, durationMs: elapsed, speed: elapsed > 0 ? Math.round((total / elapsed) * 1000) : effectiveSpeed, stopReason: reason, interrupted: false, matchCount: seenMatchesRef.current.size }
+        const entry: VanityRunHistoryEntry = { ...baseRun, source: 'vanity', attempts: total, durationMs: elapsed, speed: elapsed > 0 ? Math.round((total / elapsed) * 1000) : effectiveSpeed, stopReason: reason, interrupted: false, matchCount: seenMatchesRef.current.size, savedCount: autoSaveQueueRef.current.getSavedCount() }
         setHistory((prev) => saveVanityHistory([entry, ...prev.filter((r) => r.id !== entry.id)])); void writeThroughRecordRun(entry).then((ok) => setVanitySyncState(ok ? 'synced' : 'offline'))
       },
       onError: (msg) => { wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; setErrorMessage(msg); setStatus('error') },

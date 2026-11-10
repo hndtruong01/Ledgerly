@@ -116,7 +116,7 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
 
   const recordWordlistRunSummary = useCallback((genCount: number, validCount: number, elapsed: number, stopReason: string = 'stopped'): void => {
     recordWordlistRunToServices({
-      runId: runIdRef.current, genCount, validCount, elapsed, stopReason, runMode, secretType,
+      runId: runIdRef.current, genCount, validCount, savedCount: autoSaveQueueRef.current.getSavedCount(), elapsed, stopReason, runMode, secretType,
       chainFamily: chainFamilyRef.current, addressType: addressTypeRef.current, labelPrefix: prefixRef.current, recordHistory,
       onAddRun: (entry) => setWordlistRuns((prev) => appendWordlistRun(prev, entry)),
     })

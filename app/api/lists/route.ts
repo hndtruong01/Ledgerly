@@ -1,6 +1,5 @@
 // app/api/lists/route.ts — Persistent named wallet lists and list memberships API (GET, POST create/delete/add/move)
 import { NextRequest, NextResponse } from 'next/server'
-import { z } from 'zod'
 import { SESSION_COOKIE_NAME, validateSessionToken } from '@/lib/auth/session'
 import {
   assignUserWalletListMembers,
@@ -8,47 +7,9 @@ import {
   fetchUserListsAndMembers,
   upsertUserWalletList,
 } from '@/lib/db/lists-db'
+import { PostActionSchema } from '@/lib/validations/lists'
 
 export const dynamic = 'force-dynamic'
-
-const NamedListColorSchema = z.enum([
-  'emerald',
-  'sky',
-  'amber',
-  'violet',
-  'rose',
-  'indigo',
-  'cyan',
-])
-
-const MemberInputSchema = z.object({
-  walletId: z.string().trim().max(120).optional(),
-  address: z.string().trim().min(1).max(160),
-  chain: z.string().trim().min(1).max(64).default('ethereum'),
-})
-
-const PostActionSchema = z.discriminatedUnion('action', [
-  z.object({
-    action: z.literal('createList'),
-    id: z.string().trim().min(1).max(80),
-    name: z.string().trim().min(1).max(32),
-    color: NamedListColorSchema.default('violet'),
-  }),
-  z.object({
-    action: z.literal('deleteList'),
-    listId: z.string().trim().min(1).max(80),
-  }),
-  z.object({
-    action: z.literal('addMembers'),
-    listId: z.string().trim().min(1).max(80),
-    members: z.array(MemberInputSchema).min(1).max(5000),
-  }),
-  z.object({
-    action: z.literal('moveMembers'),
-    listId: z.string().trim().min(1).max(80),
-    members: z.array(MemberInputSchema).min(1).max(5000),
-  }),
-])
 
 const resolveUserId = async (request: NextRequest): Promise<string> => {
   const token =

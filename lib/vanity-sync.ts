@@ -152,8 +152,10 @@ export const writeThroughDeletePreset = async (id: string): Promise<boolean> => 
 
 export const writeThroughRecordRun = async (run: VanityRunHistoryEntry, keepalive = false): Promise<boolean> => {
   const sheetPromise = sheetUpsertRuns([{
-    id: run.id, source: 'vanity', timestamp: run.timestamp, mode: run.mode, attempts: run.attempts,
-    matchCount: run.matchCount, durationMs: run.durationMs, speed: run.speed, stopReason: run.stopReason, patternSummary: run.patternSummary,
+    id: run.id, runId: run.id, source: run.source === 'wordlist' ? 'wordlist' : 'vanity', timestamp: run.timestamp, time: run.timestamp,
+    patterns: run.patternSummary, patternSummary: run.patternSummary, mode: run.mode, workers: run.workerCount, workerCount: run.workerCount,
+    attempts: run.attempts, durationMs: run.durationMs, durationSec: Number((run.durationMs / 1000).toFixed(2)), speed: run.speed,
+    stopReason: run.stopReason, matchCount: run.matchCount, savedCount: run.savedCount ?? 0,
   }]).then((r) => r.ok).catch(() => false)
   try {
     const clean = { ...run, patterns: sanitizePatternListForStorage(run.patterns) }
