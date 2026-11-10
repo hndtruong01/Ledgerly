@@ -106,9 +106,12 @@ export const toRemoteAddressDto = (r: Record<string, unknown>): RemoteAddressDto
   const derivationPath = typeof r.derivationPath === 'string' && r.derivationPath.trim() ? r.derivationPath.trim() : undefined
   if (type === 'key' || type === 'seed' || r.hasSecret === true || typeof r.secretType === 'string') markSecretsPresentInCache([walletId, address])
   const nowIso = new Date().toISOString(), balStr = typeof r.balance === 'number' ? String(r.balance) : typeof r.balance === 'string' ? r.balance.trim() : ''
-  const checkedAt = typeof r.lastCheckedAt === 'string' && r.lastCheckedAt.trim() ? r.lastCheckedAt.trim() : nowIso
-  const balance: PersistedBalanceSnapshot | undefined = balStr
-    ? { eth: { raw: balStr, formatted: balStr }, usdt: { raw: '0', formatted: '0' }, usdc: { raw: '0', formatted: '0' }, chain, ...(typeof r.symbol === 'string' ? { symbol: r.symbol } : {}), status: r.checkStatus === 'rate_limited' ? 'rate_limited' : r.checkStatus === 'timeout' || r.checkStatus === 'bad_rpc' ? 'error' : (parseFloat(balStr) || 0) > 0 ? 'ok' : 'zero', endpoint: 'sheet', blockNumber: null, checkedAt }
+  const rawCheckedAt = typeof r.lastCheckedAt === 'string' ? r.lastCheckedAt.trim() : '', rawStatus = typeof r.checkStatus === 'string' ? r.checkStatus.trim() : ''
+  const isErrStatus = rawStatus === 'rate_limited' || rawStatus === 'timeout' || rawStatus === 'bad_rpc'
+  const hasBeenChecked = rawCheckedAt.length > 0 || rawStatus === 'ok' || isErrStatus
+  const checkedAt = rawCheckedAt || nowIso, usdtStr = typeof r.usdt === 'number' || typeof r.usdt === 'string' ? String(r.usdt).trim() || '0' : '0', usdcStr = typeof r.usdc === 'number' || typeof r.usdc === 'string' ? String(r.usdc).trim() || '0' : '0'
+  const balance: PersistedBalanceSnapshot | undefined = hasBeenChecked
+    ? { eth: { raw: balStr || '0', formatted: balStr || '0' }, usdt: { raw: usdtStr, formatted: usdtStr }, usdc: { raw: usdcStr, formatted: usdcStr }, chain, ...(typeof r.symbol === 'string' && r.symbol ? { symbol: r.symbol } : {}), status: rawStatus === 'rate_limited' ? 'rate_limited' : rawStatus === 'timeout' || rawStatus === 'bad_rpc' ? 'error' : (parseFloat(balStr || '0') || 0) > 0 ? 'ok' : 'zero', endpoint: 'sheet', blockNumber: null, checkedAt, ...(isErrStatus ? { lastErrorAt: checkedAt } : {}) }
     : undefined
   return {
     id: walletId, label: typeof r.label === 'string' && r.label.trim() ? r.label.trim() : walletId,

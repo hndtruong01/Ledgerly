@@ -1,196 +1,197 @@
-'use client';
+// components/vault/named-lists-selector.tsx — Named Lists selector (Watchlist, Address Book, custom lists), + New List creator, Add to list, and Move to list dropdowns
+'use client'
 
-import React, { useEffect, useState } from 'react';
-import { ListPlus, Plus, Trash2, FolderKanban } from 'lucide-react';
-import { NamedListColor } from '@/types/wallet';
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRightLeft, BookmarkCheck, FolderPlus, ListFilter, Plus, Star, Trash2, X } from 'lucide-react'
 import {
-  createNamedList,
-  deleteNamedList,
-  getNamedListColorClasses,
-  getNamedLists,
-  NAMED_LIST_COLORS,
-  NamedListDefinition,
-  subscribeNamedLists,
-  WATCHLIST_LIST_ID,
-} from '@/lib/named-lists';
+  ALL_WALLETS_LIST_ID, createNamedList, deleteNamedList, getNamedListColorClasses,
+  getNamedLists, hydrateNamedListsFromServer, NAMED_LIST_COLOR_PALETTE,
+  subscribeNamedLists, WATCHLIST_LIST_ID, type NamedListDefinition,
+} from '@/lib/named-lists'
+import type { NamedListColor } from '@/types/wallet'
 
-export function useNamedListsState(): NamedListDefinition[] {
-  const [lists, setLists] = useState<NamedListDefinition[]>(() => getNamedLists());
+export interface NamedListsSelectorProps {
+  activeListId: string; onSelectList: (listId: string) => void
+  totalWalletsCount?: number; watchlistCount?: number; addressBookCount?: number
+  listCounts: Record<string, number>
+}
+
+export const useNamedListsState = (): NamedListDefinition[] => {
+  const [lists, setLists] = useState<NamedListDefinition[]>(() => getNamedLists())
   useEffect(() => {
-    setLists(getNamedLists());
-    return subscribeNamedLists(() => setLists(getNamedLists()));
-  }, []);
-  return lists;
+    setLists(getNamedLists())
+    return subscribeNamedLists(() => setLists(getNamedLists()))
+  }, [])
+  return lists
 }
 
-interface NamedListsSelectorProps {
-  activeListId: string;
-  onSelectList: (listId: string) => void;
-  watchlistCount: number;
-  addressBookCount: number;
-  listCounts: Record<string, number>;
-}
+export const NamedListsSelector = ({
+  activeListId, onSelectList, totalWalletsCount, listCounts,
+}: NamedListsSelectorProps): React.ReactElement => {
+  const [lists, setLists] = useState<NamedListDefinition[]>(() => getNamedLists())
+  const [creating, setCreating] = useState<boolean>(false)
+  const [newName, setNewName] = useState<string>('')
+  const [newColor, setNewColor] = useState<NamedListColor>('violet')
 
-export function NamedListsSelector({
-  activeListId,
-  onSelectList,
-  watchlistCount,
-  addressBookCount,
-  listCounts,
-}: NamedListsSelectorProps) {
-  const lists = useNamedListsState();
-  const [showCreate, setShowCreate] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newColor, setNewColor] = useState<NamedListColor>('emerald');
+  useEffect(() => {
+    setLists(getNamedLists())
+    void hydrateNamedListsFromServer()
+    return subscribeNamedLists(() => setLists(getNamedLists()))
+  }, [])
 
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    const created = createNamedList(newName, newColor);
+  const handleCreate = (e: React.FormEvent): void => {
+    e.preventDefault()
+    const created = createNamedList(newName, newColor)
     if (created) {
-      setNewName('');
-      setShowCreate(false);
-      onSelectList(created.id);
+      setNewName('')
+      setCreating(false)
+      onSelectList(created.id)
     }
-  };
+  }
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
-        <FolderKanban className="w-3.5 h-3.5 text-indigo-400" />
-        Lists:
-      </span>
       <button
-        type="button"
-        onClick={() => onSelectList('all')}
-        className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors border ${
-          activeListId === 'all'
-            ? 'bg-indigo-600/20 text-indigo-300 border-indigo-500/40'
-            : 'bg-slate-900/60 text-slate-400 border-slate-800 hover:text-white'
+        type="button" onClick={() => onSelectList(ALL_WALLETS_LIST_ID)}
+        className={`px-2.5 py-1.5 text-xs font-semibold rounded border transition-colors cursor-pointer ${
+          activeListId === ALL_WALLETS_LIST_ID ? 'bg-sky-400 text-slate-950 border-sky-400' : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-slate-100'
         }`}
       >
-        All
+        All Wallets ({totalWalletsCount})
       </button>
+
       {lists.map((list) => {
-        const colors = getNamedListColorClasses(list.color);
-        const isActive = activeListId === list.id;
-        const count =
-          list.id === 'watchlist'
-            ? watchlistCount
-            : list.id === 'address-book'
-              ? addressBookCount
-              : (listCounts[list.id] ?? 0);
+        const isActive = activeListId === list.id, count = listCounts[list.id] ?? 0
         return (
           <div key={list.id} className="inline-flex items-center">
             <button
-              type="button"
-              onClick={() => onSelectList(list.id)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors border ${
-                isActive
-                  ? `${colors.badgeBg} ${colors.badgeText} ${colors.badgeBorder}`
-                  : 'bg-slate-900/60 text-slate-300 border-slate-800 hover:border-slate-700'
-              }`}
+              type="button" onClick={() => onSelectList(list.id)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border transition-colors cursor-pointer ${
+                list.builtIn ? 'rounded' : 'rounded-l'
+              } ${getNamedListColorClasses(list.color, isActive)}`}
             >
-              <span className={`w-2 h-2 rounded-full ${colors.dot}`} />
-              <span>{list.name}</span>
-              <span className="font-mono text-[10px] opacity-80">({count})</span>
+              {list.id === WATCHLIST_LIST_ID ? <Star className="w-3 h-3" /> : <BookmarkCheck className="w-3 h-3" />}
+              <span>{list.name} ({count})</span>
             </button>
-            {!list.builtIn && isActive && (
+            {!list.builtIn && (
               <button
-                type="button"
-                onClick={() => {
-                  deleteNamedList(list.id);
-                  onSelectList('all');
-                }}
-                title={`Delete list ${list.name}`}
-                className="ml-1 p-1 text-slate-500 hover:text-red-400 transition-colors"
+                type="button" title={`Delete list "${list.name}"`}
+                onClick={() => { if (activeListId === list.id) onSelectList(ALL_WALLETS_LIST_ID); deleteNamedList(list.id) }}
+                className="px-1.5 py-1.5 text-xs rounded-r border border-l-0 border-slate-800 bg-slate-950 text-slate-400 hover:text-rose-400 cursor-pointer"
               >
                 <Trash2 className="w-3 h-3" />
               </button>
             )}
           </div>
-        );
+        )
       })}
-      {!showCreate ? (
+
+      {!creating ? (
         <button
           type="button"
-          onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium bg-slate-900/60 hover:bg-slate-800 text-slate-300 border border-slate-800"
+          onClick={() => setCreating(true)}
+          className="inline-flex items-center gap-1 px-2 py-1.5 text-xs font-medium rounded border border-dashed border-slate-700 bg-slate-950 text-slate-300 hover:border-sky-500/50 hover:text-sky-300 cursor-pointer"
         >
-          <Plus className="w-3 h-3" /> New list
+          <Plus className="w-3 h-3 text-sky-400" />
+          <span>New List</span>
         </button>
       ) : (
-        <form onSubmit={handleCreate} className="inline-flex items-center gap-1.5 bg-slate-950/90 border border-slate-700 rounded-lg px-2 py-1">
+        <form onSubmit={handleCreate} className="inline-flex flex-wrap items-center gap-1.5 p-1 rounded border border-slate-700 bg-slate-900">
           <input
-            type="text"
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="List name..."
-            className="w-28 bg-transparent text-xs text-white focus:outline-none"
-            autoFocus
+            type="text" value={newName} onChange={(e) => setNewName(e.target.value)}
+            placeholder="List name…" maxLength={32} autoFocus
+            className="w-28 px-2 py-1 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-500"
           />
-          <div className="flex items-center gap-1">
-            {NAMED_LIST_COLORS.map((color) => {
-              const c = getNamedListColorClasses(color);
-              return (
-                <button
-                  key={color}
-                  type="button"
-                  onClick={() => setNewColor(color)}
-                  className={`w-3.5 h-3.5 rounded-full ${c.dot} ${newColor === color ? 'ring-2 ring-white' : 'opacity-60'}`}
-                  title={color}
-                />
-              );
-            })}
+          <div className="flex items-center gap-1 px-1">
+            {NAMED_LIST_COLOR_PALETTE.map((c) => (
+              <button
+                key={c} type="button" onClick={() => setNewColor(c)} aria-label={`Color ${c}`}
+                className={`w-3.5 h-3.5 rounded-full border cursor-pointer ${getNamedListColorClasses(c, true)} ${newColor === c ? 'ring-2 ring-white' : 'opacity-60 hover:opacity-100'}`}
+              />
+            ))}
           </div>
-          <button type="submit" className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[11px] font-medium">
-            Save
-          </button>
-          <button type="button" onClick={() => setShowCreate(false)} className="text-[11px] text-slate-400 hover:text-white px-1">
-            Cancel
-          </button>
+          <button type="submit" disabled={!newName.trim()} className="px-2 py-1 text-[11px] font-semibold rounded bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer">Save</button>
+          <button type="button" onClick={() => { setCreating(false); setNewName('') }} className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"><X className="w-3 h-3" /></button>
         </form>
       )}
     </div>
-  );
+  )
 }
 
-interface AddToListDropdownProps {
-  disabled?: boolean;
-  onAddToList: (listId: string) => void;
-  buttonClassName?: string;
+interface BulkListDropdownProps {
+  disabled?: boolean
+  mode: 'add' | 'move'
+  label?: string
+  onSelectList: (listId: string) => void
 }
 
-export function AddToListDropdown({ disabled = false, onAddToList, buttonClassName }: AddToListDropdownProps) {
-  const lists = useNamedListsState();
-  const [selectedListId, setSelectedListId] = useState<string>(WATCHLIST_LIST_ID);
+const BulkListActionDropdown = ({ disabled = false, mode, label, onSelectList }: BulkListDropdownProps): React.ReactElement => {
+  const [open, setOpen] = useState<boolean>(false)
+  const [lists, setLists] = useState<NamedListDefinition[]>(() => getNamedLists())
+  const [quickName, setQuickName] = useState<string>('')
+  const ref = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    setLists(getNamedLists())
+    void hydrateNamedListsFromServer()
+    return subscribeNamedLists(() => setLists(getNamedLists()))
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    const handleOutside = (e: MouseEvent): void => {
+      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    return () => document.removeEventListener('mousedown', handleOutside)
+  }, [open])
+
+  const defaultLabel = mode === 'move' ? 'Move to list' : 'Add to list'
 
   return (
-    <div className="inline-flex items-center gap-1">
-      <select
-        value={selectedListId}
-        onChange={(e) => setSelectedListId(e.target.value)}
-        disabled={disabled}
-        aria-label="Select destination list"
-        className="px-2 py-1 bg-slate-950/80 border border-slate-700/80 rounded-lg text-xs text-slate-200 focus:outline-none focus:border-indigo-500/60"
-      >
-        {lists.map((list) => (
-          <option key={list.id} value={list.id}>
-            {list.name}
-          </option>
-        ))}
-      </select>
+    <div ref={ref} className="relative inline-block">
       <button
-        type="button"
-        disabled={disabled}
-        onClick={() => onAddToList(selectedListId)}
-        className={
-          buttonClassName ||
-          'inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-600/20 hover:bg-indigo-600/30 disabled:opacity-50 text-indigo-300 border border-indigo-500/30 rounded-lg text-xs font-medium transition-colors'
-        }
+        type="button" disabled={disabled} onClick={() => setOpen((o) => !o)}
+        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border disabled:opacity-40 font-medium text-xs cursor-pointer ${
+          mode === 'move'
+            ? 'bg-amber-950/80 border-amber-500/40 text-amber-200 hover:bg-amber-900/70'
+            : 'bg-violet-950/80 border-violet-500/40 text-violet-200 hover:bg-violet-900/70'
+        }`}
       >
-        <ListPlus className="w-3.5 h-3.5" />
-        Add to list
+        {mode === 'move' ? <ArrowRightLeft className="w-3.5 h-3.5 text-amber-400" /> : <ListFilter className="w-3.5 h-3.5 text-violet-400" />}
+        <span>{label ?? defaultLabel}</span>
       </button>
+      {open && (
+        <div className="wallets-popover-enter absolute right-0 mt-1.5 w-56 z-50 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-2 space-y-1.5 text-xs">
+          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+            {mode === 'move' ? 'Move Selected To List' : 'Assign Selected To List'}
+          </div>
+          {lists.map((l) => (
+            <button
+              key={l.id} type="button" onClick={() => { setOpen(false); onSelectList(l.id) }}
+              className="w-full px-2.5 py-1.5 rounded text-left flex items-center justify-between text-slate-200 hover:bg-slate-800 cursor-pointer"
+            >
+              <span className="truncate font-medium">{l.name}</span>
+              <span className={`px-1.5 py-0.5 text-[10px] rounded border ${getNamedListColorClasses(l.color, false)}`}>{l.builtIn ? 'Built-in' : 'Custom'}</span>
+            </button>
+          ))}
+          <form
+            onSubmit={(e) => { e.preventDefault(); const c = createNamedList(quickName); if (c) { setQuickName(''); setOpen(false); onSelectList(c.id) } }}
+            className="pt-1.5 border-t border-slate-800 flex items-center gap-1"
+          >
+            <input type="text" value={quickName} onChange={(e) => setQuickName(e.target.value)} placeholder="+ New list name…" maxLength={32} className="flex-1 min-w-0 px-2 py-1 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
+            <button type="submit" disabled={!quickName.trim()} className="px-2 py-1 rounded bg-sky-400 text-slate-950 font-semibold disabled:opacity-40 cursor-pointer"><FolderPlus className="w-3.5 h-3.5" /></button>
+          </form>
+        </div>
+      )}
     </div>
-  );
+  )
 }
+
+export const AddToListDropdown = ({ disabled, label, onAddToList }: { disabled?: boolean; label?: string; onAddToList: (listId: string) => void }): React.ReactElement => (
+  <BulkListActionDropdown disabled={disabled} mode="add" label={label} onSelectList={onAddToList} />
+)
+
+export const MoveToListDropdown = ({ disabled, label, onMoveToList }: { disabled?: boolean; label?: string; onMoveToList: (listId: string) => void }): React.ReactElement => (
+  <BulkListActionDropdown disabled={disabled} mode="move" label={label} onSelectList={onMoveToList} />
+)

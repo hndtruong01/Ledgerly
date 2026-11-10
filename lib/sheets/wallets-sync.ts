@@ -20,17 +20,17 @@ let inMemorySheetWalletsCache: RemoteAddressDto[] = []
 let inMemorySheetSyncState: SheetSyncState = {
   dates: [], indexItems: [], totalItems: 0, lastSyncedAt: null, lastStatus: null, overviewUrl: null, isLoading: false, error: null,
 }
-export const getInMemorySheetWallets = (): RemoteAddressDto[] =>
-  inMemorySheetWalletsCache.filter((w) => !isWalletMarkedDeleted({ walletId: w.id, address: w.address }))
-
+export const getInMemorySheetWallets = (): RemoteAddressDto[] => inMemorySheetWalletsCache.filter((w) => !isWalletMarkedDeleted({ walletId: w.id, address: w.address }))
 export const removeWalletsFromSheetCache = (ids: readonly (string | null | undefined)[], addresses: readonly (string | null | undefined)[] = []): void => {
-  const idSet = new Set(ids.map((i) => (i ?? '').trim().toLowerCase()).filter(Boolean))
-  const addrSet = new Set(addresses.map((a) => (a ?? '').trim().toLowerCase()).filter(Boolean))
+  const idSet = new Set(ids.map((i) => (i ?? '').trim().toLowerCase()).filter(Boolean)), addrSet = new Set(addresses.map((a) => (a ?? '').trim().toLowerCase()).filter(Boolean))
   if (idSet.size === 0 && addrSet.size === 0) return
   inMemorySheetWalletsCache = inMemorySheetWalletsCache.filter((w) => !idSet.has(w.id.trim().toLowerCase()) && !addrSet.has(w.address.trim().toLowerCase()))
   inMemorySheetSyncState.totalItems = inMemorySheetWalletsCache.length
 }
-
+export const updateWalletBalanceInSheetCache = (walletId: string, address: string, balance: NonNullable<RemoteAddressDto['balance']>): void => {
+  const wLower = walletId.trim().toLowerCase(), aLower = address.trim().toLowerCase()
+  inMemorySheetWalletsCache = inMemorySheetWalletsCache.map((w) => (w.id.trim().toLowerCase() === wLower || w.address.trim().toLowerCase() === aLower ? { ...w, balance, updatedAt: balance.checkedAt } : w))
+}
 export const getInMemorySheetSyncState = (): SheetSyncState => ({ ...inMemorySheetSyncState, indexItems: [...inMemorySheetSyncState.indexItems] })
 
 const HCMC_PARTS_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })

@@ -6,7 +6,6 @@ import { BarChart3, X } from 'lucide-react'
 import { WalletAnalyticsBreakdownTable } from '@/components/vault/wallet-analytics-breakdown-table'
 import { WalletAnalyticsFilterBar } from '@/components/vault/wallet-analytics-filter-bar'
 import { WalletAnalyticsHeatmapCard } from '@/components/vault/wallet-analytics-heatmap-card'
-import { WalletAnalyticsIntersectionCard } from '@/components/vault/wallet-analytics-intersection-card'
 import { WalletAnalyticsSummaryCards } from '@/components/vault/wallet-analytics-summary-cards'
 import { WalletAnalyticsTraitsCard } from '@/components/vault/wallet-analytics-traits-card'
 import { buildUnifiedRows, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
@@ -158,7 +157,6 @@ export const WalletAnalyticsPanel = ({
         </div>
       )}
 
-      <WalletAnalyticsIntersectionCard report={report} selectedTokenKey={activeTokenStat?.token ?? null} onSelectToken={setActiveTokenStat} />
       <WalletAnalyticsTraitsCard report={report} selectedTraitKind={activeTraitKind} onSelectTraitKind={setActiveTraitKind} />
       <WalletAnalyticsHeatmapCard report={report} selectedPositionalSlot={activePositionalSlot} onSelectPositionalSlot={setActivePositionalSlot} onSelectSingleChar={(ch) => setSearchQuery(ch)} />
       <WalletAnalyticsBreakdownTable

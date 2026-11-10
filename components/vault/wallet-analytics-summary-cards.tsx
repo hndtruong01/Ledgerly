@@ -2,7 +2,8 @@
 'use client'
 
 import React from 'react'
-import { CalendarRange, CheckCircle2, Coins, Layers, Percent, Sparkles } from 'lucide-react'
+import { CalendarRange, CheckCircle2, Layers, Percent, Sparkles } from 'lucide-react'
+import { PerChainValueTable } from '@/components/vault/per-chain-value-table'
 import type { CohortAnalyticsReport } from '@/lib/wallet-analytics'
 import type { WalletGroupSummary } from '@/lib/wallet-groups'
 
@@ -47,56 +48,40 @@ export const WalletAnalyticsSummaryCards = ({
   return (
     <div className="space-y-3">
       {groupSummary && (
-        <div className={`grid gap-2.5 sm:gap-3 ${compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3'}`}>
-          <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 sm:p-3.5">
-            <div className="text-[11px] font-medium text-slate-400 flex items-center gap-1">
-              <Coins className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Total Value</span>
+        <div className="space-y-2.5">
+          <PerChainValueTable precomputedChains={groupSummary.perChainValues} compact={compact} />
+          <div className={`grid gap-2.5 sm:gap-3 ${compact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 sm:p-3.5">
+              <div className="text-[11px] font-medium text-slate-400 flex items-center gap-1">
+                <Percent className="w-3.5 h-3.5 text-sky-400" />
+                <span>Funded Ratio</span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-2">
+                <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-sky-300">
+                  {(groupSummary.fundedRatio * 100).toFixed(1)}%
+                </span>
+                <span className="text-xs font-mono text-slate-300 tabular-nums">
+                  {groupSummary.fundedCount} / {groupSummary.walletCount} funded
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] text-slate-400 font-mono">
+                {groupSummary.walletCount - groupSummary.fundedCount} empty, dust, or unchecked
+              </div>
             </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-emerald-300">
-                {groupSummary.totalNativeValue.toFixed(4)}
-                <span className="text-xs font-normal text-slate-400 ml-1">native</span>
-              </span>
-              <span className="text-xs font-mono text-slate-300 tabular-nums">
-                ${groupSummary.totalUsdStableValue.toFixed(2)} USD
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] text-slate-400 font-mono truncate">
-              Combined native + USDT/USDC across {groupSummary.walletCount} wallet(s)
-            </div>
-          </div>
 
-          <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 sm:p-3.5">
-            <div className="text-[11px] font-medium text-slate-400 flex items-center gap-1">
-              <Percent className="w-3.5 h-3.5 text-sky-400" />
-              <span>Funded Ratio</span>
-            </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <span className="text-lg sm:text-xl font-bold font-mono tabular-nums text-sky-300">
-                {(groupSummary.fundedRatio * 100).toFixed(1)}%
-              </span>
-              <span className="text-xs font-mono text-slate-300 tabular-nums">
-                {groupSummary.fundedCount} / {groupSummary.walletCount} funded
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] text-slate-400 font-mono">
-              {groupSummary.walletCount - groupSummary.fundedCount} zero or unchecked
-            </div>
-          </div>
-
-          <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 sm:p-3.5">
-            <div className="text-[11px] font-medium text-slate-400 flex items-center gap-1">
-              <CalendarRange className="w-3.5 h-3.5 text-amber-400" />
-              <span>Created Date Range</span>
-            </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <span className="text-sm font-bold font-mono tabular-nums text-slate-100 truncate">
-                {formatShortDate(groupSummary.minCreatedAt)} → {formatShortDate(groupSummary.maxCreatedAt)}
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] text-slate-400 font-mono">
-              {computeDateSpanLabel(groupSummary.minCreatedAt, groupSummary.maxCreatedAt)}
+            <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 sm:p-3.5">
+              <div className="text-[11px] font-medium text-slate-400 flex items-center gap-1">
+                <CalendarRange className="w-3.5 h-3.5 text-amber-400" />
+                <span>Created Date Range</span>
+              </div>
+              <div className="mt-1 flex items-baseline justify-between gap-2">
+                <span className="text-sm font-bold font-mono tabular-nums text-slate-100 truncate">
+                  {formatShortDate(groupSummary.minCreatedAt)} → {formatShortDate(groupSummary.maxCreatedAt)}
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] text-slate-400 font-mono">
+                {computeDateSpanLabel(groupSummary.minCreatedAt, groupSummary.maxCreatedAt)}
+              </div>
             </div>
           </div>
         </div>

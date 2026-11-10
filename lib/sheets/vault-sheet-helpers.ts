@@ -31,6 +31,7 @@ export const mapSheetDtosToWallets = (
         storageOrigin: 'sheet',
         hasSecret: sw.type !== 'watch',
         ...(sw.runId ? { runId: sw.runId } : {}),
+        ...(sw.source ? { source: sw.source } : {}),
         ...(sw.balance ? { balance: sw.balance } : {}),
         createdAt: sw.createdAt,
         updatedAt: sw.updatedAt,

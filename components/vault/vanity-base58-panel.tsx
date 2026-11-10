@@ -2,15 +2,15 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, BookOpen, Check, Gauge, Play, Search, ShieldCheck, Square } from 'lucide-react'
+import { AlertCircle, BookOpen, Check, Gauge, Play, ShieldCheck, Square } from 'lucide-react'
 import {
   BASE58_ALPHABET, BASE58_CHAIN_SPECS, BASE58_DICTIONARY_WORDS, deriveBase58CandidateFromBytes, matchBase58Address,
   validateBase58Pattern, verifyBase58MatchByRederivation, type Base58PlacementMode, type Base58VanityChain, type Base58VerifiedMatch,
 } from '@/lib/vanity-base58'
 import { getStorageBackend } from '@/lib/storage-backend'
 import { formatDurationEta } from '@/lib/vanity-rules'
+import { VanityBase58DictionaryBrowser } from '@/components/vault/vanity-base58-dictionary-browser'
 
-const WORD_LENGTH_OPTIONS: Array<number | 'all'> = ['all', 3, 4, 5, 6]
 const isBase58Chain = (v: string): v is Base58VanityChain => v === 'bitcoin-p2pkh' || v === 'bitcoin-p2sh' || v === 'solana' || v === 'tron'
 const isBase58Mode = (v: string): v is Base58PlacementMode => v === 'prefix' || v === 'suffix' || v === 'contains'
 export const VanityBase58Panel = (): React.ReactElement => {
@@ -22,7 +22,6 @@ export const VanityBase58Panel = (): React.ReactElement => {
   const [isRunning, setIsRunning] = useState<boolean>(false)
   const [attempts, setAttempts] = useState<number>(0), [elapsedMs, setElapsedMs] = useState<number>(0)
   const [matches, setMatches] = useState<Base58VerifiedMatch[]>([]), [savedIds, setSavedIds] = useState<Record<string, boolean>>({}), [failedIds, setFailedIds] = useState<Record<string, boolean>>({})
-  const [wordSearch, setWordSearch] = useState<string>(''), [wordLengthFilter, setWordLengthFilter] = useState<number | 'all'>('all')
   const [showWords, setShowWords] = useState<boolean>(false)
   const runningRef = useRef<boolean>(false), timerRef = useRef<number | null>(null)
 
@@ -93,11 +92,6 @@ export const VanityBase58Panel = (): React.ReactElement => {
     }
   }
 
-  const filteredWords = useMemo(() => {
-    const q = wordSearch.trim().toLowerCase()
-    return BASE58_DICTIONARY_WORDS.filter((w) => (wordLengthFilter === 'all' || w.length === wordLengthFilter) && (!q || w.toLowerCase().includes(q)))
-  }, [wordSearch, wordLengthFilter])
-
   const startDisabled = !validation.valid || validation.exceeds30d || (validation.exceeds24h && !confirmedOver24h)
 
   return (
@@ -165,28 +159,10 @@ export const VanityBase58Panel = (): React.ReactElement => {
       </div>
 
       {showWords && (
-        <div className="p-3 rounded border border-slate-800 bg-slate-950/90 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="relative flex-1 min-w-[180px]">
-              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input type="text" value={wordSearch} onChange={(e) => setWordSearch(e.target.value)} placeholder="Search valid Base58 dictionary words (no 0, O, I, l)…" className="w-full pl-8 pr-2.5 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100" />
-            </div>
-            <div className="flex items-center gap-1">
-              {WORD_LENGTH_OPTIONS.map((len) => <button key={String(len)} type="button" onClick={() => setWordLengthFilter(len)} className={`px-2 py-0.5 text-[11px] font-mono rounded border cursor-pointer ${wordLengthFilter === len ? 'border-sky-500 bg-sky-950/60 text-sky-300' : 'border-slate-800 bg-slate-900 text-slate-400'}`}>{len === 'all' ? 'All' : `${len}ch`}</button>)}
-            </div>
-          </div>
-          <div className="max-h-44 overflow-y-auto grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 pr-1">
-            {filteredWords.slice(0, 120).map((w) => {
-              const info = validateBase58Pattern({ rawPattern: w, chain, mode, caseSensitive, effectiveSpeed })
-              return (
-                <button key={w} type="button" onClick={() => { setPattern(w); setConfirmedOver24h(false) }} className="flex flex-col items-start p-1.5 rounded border border-slate-800/80 bg-slate-900/60 hover:border-sky-500/40 text-left cursor-pointer">
-                  <span className="text-xs font-mono font-semibold text-emerald-300">{w}</span>
-                  <span className="text-[10px] font-mono text-slate-400">1 in {info.oddsOneIn.toLocaleString()} · ~{formatDurationEta(info.expectedSeconds)}</span>
-                </button>
-              )
-            })}
-          </div>
-        </div>
+        <VanityBase58DictionaryBrowser
+          chain={chain} mode={mode} caseSensitive={caseSensitive} effectiveSpeed={effectiveSpeed}
+          onSelectWord={(w) => { setPattern(w); setConfirmedOver24h(false) }}
+        />
       )}
 
       {matches.length > 0 && (

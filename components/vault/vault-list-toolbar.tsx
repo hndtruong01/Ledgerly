@@ -1,13 +1,16 @@
-// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: search, Filters popover, Add/Actions menus, Add to list bulk action, Select all matching, and Check selected
+// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: search, Filters popover, Add/Actions menus, Add/Move to list bulk actions, Select all matching, and Check selected
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CheckSquare, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Eye, FileSpreadsheet, KeyRound, Layers, MoreHorizontal, Plus, RefreshCw, RotateCcw, SlidersHorizontal, Sparkles, Trash2, XCircle } from 'lucide-react'
+import { CheckSquare, ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Eye, FileSpreadsheet, KeyRound, Layers, MoreHorizontal, Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2, XCircle } from 'lucide-react'
 import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { CopyLinkButton } from '@/components/ui/url-state-bar'
-import { AddToListDropdown } from '@/components/vault/named-lists-selector'
+import { AddToListDropdown, MoveToListDropdown } from '@/components/vault/named-lists-selector'
+import { VaultListFiltersPopover } from '@/components/vault/vault-list-filters-popover'
 import type { BalanceFilterStatus, BalanceSortField, SecretStateFilter, WalletTypeFilter } from '@/components/vault/wallet-balance-types'
 import type { ManagedCheckProgress } from '@/lib/addresses/paged-check-runner'
+import { ALL_WALLETS_LIST_ID } from '@/lib/named-lists'
+import { DEFAULT_WALLET_TABLE_EXTRA_FILTERS, type WalletTableExtraFiltersState } from '@/lib/wallet-table-filters'
 
 export interface ChainFilterOption { id: string; label: string }
 
@@ -15,59 +18,36 @@ interface VaultListToolbarProps {
   visibleCount: number; totalCount: number; selectedCount: number; allMatchingSelected?: boolean
   includeTokens: boolean; onToggleIncludeTokens: (checked: boolean) => void
   searchQuery: string; onSearchChange: (q: string) => void
+  activeListId?: string; onSelectList?: (listId: string) => void
   chainFilter: string; chainOptions: ChainFilterOption[]; onChainFilterChange: (chainId: string) => void
   typeFilter: WalletTypeFilter; onTypeFilterChange: (t: WalletTypeFilter) => void
   secretStateFilter: SecretStateFilter; onSecretStateFilterChange: (s: SecretStateFilter) => void
   batchFilter: string; batchTags: string[]; onBatchFilterChange: (b: string) => void
+  runIdFilter?: string; onRunIdFilterChange?: (r: string) => void
   statusFilter: BalanceFilterStatus; onStatusFilterChange: (f: BalanceFilterStatus) => void
+  extraFilters?: WalletTableExtraFiltersState; onExtraFiltersChange?: (next: WalletTableExtraFiltersState) => void
   sortBy: BalanceSortField; onSortChange: (s: BalanceSortField) => void
   shareUrl?: string; isCheckingPageTypes?: boolean; onCheckPageTypes?: () => void
   onSelectAllMatching: () => void; onSelectBatch: () => void; onClearSelection: () => void
   onCheckSelected?: () => void; onCancelCheckSelected?: () => void
   isCheckingSelected?: boolean; checkSelectedProgress?: ManagedCheckProgress | null; hourlyQuotaLeft?: number
   onAddSelectedToList?: (listId: string) => void
+  onMoveSelectedToList?: (listId: string) => void
   onExportScope?: () => void
   onOpenDeleteSelected: () => void; onOpenAddAddress: () => void
   onOpenImportKey: () => void; onOpenImportWif: () => void; onOpenUploadSecrets?: () => void
   onOpenGenerateNew?: () => void; onOpenImportSeed?: () => void; onOpenBulkImport?: () => void
 }
 
-const parseWalletTypeFilter = (val: string): WalletTypeFilter => {
-  if (val === 'seed' || val === 'key' || val === 'watch' || val === 'eoa' || val === 'contract' || val === 'btc-address' || val === 'unknown') return val
-  return 'all'
-}
-
-const parseSecretStateFilter = (val: string): SecretStateFilter => {
-  if (val === 'stored' || val === 'missing' || val === 'watch-only') return val
-  return 'all'
-}
-
-const parseBalanceFilterStatus = (val: string): BalanceFilterStatus => {
-  if (val === 'funded' || val === 'zero' || val === 'empty' || val === 'fresh' || val === 'active' || val === 'not-checked' || val === 'unchecked' || val === 'errors' || val === 'tracked') return val
-  return 'all'
-}
-
-const parseBalanceSortField = (val: string): BalanceSortField => {
-  switch (val) {
-    case 'createdAt:desc': case 'createdAt:asc': case 'newest': case 'oldest': case 'default':
-    case 'label:asc': case 'label:desc': case 'label':
-    case 'address:asc': case 'address:desc':
-    case 'balance:desc': case 'balance:asc': case 'balance': case 'eth_desc': case 'eth_asc':
-    case 'chain:asc': case 'chain:desc': case 'batch:asc': case 'batch:desc':
-    case 'secret:asc': case 'secret:desc': case 'usdt_desc': case 'usdc_desc':
-      return val
-    default:
-      return 'createdAt:desc'
-  }
-}
-
 export const VaultListToolbar = ({
   visibleCount, totalCount, selectedCount, allMatchingSelected = false, includeTokens, onToggleIncludeTokens, searchQuery, onSearchChange,
-  chainFilter, chainOptions, onChainFilterChange, typeFilter, onTypeFilterChange,
+  activeListId = ALL_WALLETS_LIST_ID, onSelectList, chainFilter, chainOptions, onChainFilterChange, typeFilter, onTypeFilterChange,
   secretStateFilter, onSecretStateFilterChange, batchFilter, batchTags, onBatchFilterChange,
-  statusFilter, onStatusFilterChange, sortBy, onSortChange, shareUrl, isCheckingPageTypes = false, onCheckPageTypes,
+  runIdFilter = '', onRunIdFilterChange, statusFilter, onStatusFilterChange,
+  extraFilters = DEFAULT_WALLET_TABLE_EXTRA_FILTERS, onExtraFiltersChange,
+  sortBy, onSortChange, shareUrl, isCheckingPageTypes = false, onCheckPageTypes,
   onSelectAllMatching, onSelectBatch, onClearSelection, onCheckSelected, onCancelCheckSelected,
-  isCheckingSelected = false, checkSelectedProgress = null, hourlyQuotaLeft, onAddSelectedToList, onExportScope, onOpenDeleteSelected,
+  isCheckingSelected = false, checkSelectedProgress = null, onAddSelectedToList, onMoveSelectedToList, onExportScope, onOpenDeleteSelected,
   onOpenAddAddress, onOpenImportKey, onOpenImportWif, onOpenUploadSecrets,
   onOpenGenerateNew, onOpenImportSeed, onOpenBulkImport,
 }: VaultListToolbarProps): React.ReactElement => {
@@ -87,18 +67,23 @@ export const VaultListToolbar = ({
 
   const activeFilterCount = useMemo(() => {
     let count = 0
+    if (activeListId !== ALL_WALLETS_LIST_ID) count += 1
     if (chainFilter !== 'all') count += 1
     if (typeFilter !== 'all') count += 1
-    if (secretStateFilter !== 'all') count += 1
+    if (secretStateFilter !== 'all' || extraFilters.keyLocationFilter !== 'all') count += 1
     if (batchFilter !== 'all') count += 1
+    if (runIdFilter.trim().length > 0) count += 1
     if (statusFilter !== 'all') count += 1
+    if (extraFilters.sourceFilter !== 'all') count += 1
+    if (extraFilters.dateFrom.trim() || extraFilters.dateTo.trim()) count += 1
     if (sortBy !== 'newest' && sortBy !== 'default' && sortBy !== 'createdAt:desc') count += 1
     return count
-  }, [chainFilter, typeFilter, secretStateFilter, batchFilter, statusFilter, sortBy])
+  }, [activeListId, chainFilter, typeFilter, secretStateFilter, batchFilter, runIdFilter, statusFilter, extraFilters, sortBy])
 
   const handleResetFilters = (): void => {
-    onChainFilterChange('all'); onTypeFilterChange('all'); onSecretStateFilterChange('all')
-    onBatchFilterChange('all'); onStatusFilterChange('all'); onSortChange('createdAt:desc')
+    onSelectList?.(ALL_WALLETS_LIST_ID); onChainFilterChange('all'); onTypeFilterChange('all'); onSecretStateFilterChange('all')
+    onBatchFilterChange('all'); onRunIdFilterChange?.(''); onStatusFilterChange('all')
+    onExtraFiltersChange?.(DEFAULT_WALLET_TABLE_EXTRA_FILTERS); onSortChange('createdAt:desc')
   }
 
   return (
@@ -133,71 +118,18 @@ export const VaultListToolbar = ({
             </button>
 
             {openMenu === 'filters' && (
-              <div className="wallets-popover-enter fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 w-auto sm:w-96 max-h-[80vh] overflow-y-auto z-40 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-4 space-y-3">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                  <span className="text-xs font-semibold text-slate-100">Filter &amp; Sort Wallets</span>
-                  {activeFilterCount > 0 && (
-                    <button type="button" onClick={handleResetFilters} className="wallets-btn-press inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300 cursor-pointer">
-                      <RotateCcw className="w-3 h-3" /><span>Reset ({activeFilterCount})</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400 block">Chain</span>
-                    <select value={chainFilter} onChange={(e) => onChainFilterChange(e.target.value)} aria-label="Filter by chain" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
-                      <option value="all">All Chains</option>
-                      {chainOptions.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400 block">Type</span>
-                    <select value={typeFilter} onChange={(e) => onTypeFilterChange(parseWalletTypeFilter(e.target.value))} aria-label="Filter by wallet or address type" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
-                      <option value="all">All Types</option>
-                      <option value="eoa">EOA only</option><option value="contract">Contract only</option>
-                      <option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
-                      <option value="seed">Wallet: Seed</option><option value="key">Wallet: Key / WIF</option><option value="watch">Wallet: Watch</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400 block">Secret state</span>
-                    <select value={secretStateFilter} onChange={(e) => onSecretStateFilterChange(parseSecretStateFilter(e.target.value))} aria-label="Filter by secret state" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
-                      <option value="all">All States</option>
-                      <option value="stored">Stored on this device</option><option value="missing">Missing</option><option value="watch-only">Watch-only</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400 block">Group / Batch</span>
-                    <select value={batchFilter} onChange={(e) => onBatchFilterChange(e.target.value)} aria-label="Filter by group or batch" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
-                      <option value="all">All groups ({batchTags.length})</option>
-                      {batchTags.map((tag) => (<option key={tag} value={tag}>{tag}</option>))}
-                      <option value="ungrouped">Ungrouped</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400 block">Balance &amp; Activity</span>
-                    <select value={statusFilter} onChange={(e) => onStatusFilterChange(parseBalanceFilterStatus(e.target.value))} aria-label="Filter by balance or activity status" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
-                      <option value="all">All Balances</option>
-                      <option value="funded">Funded</option><option value="zero">Zero</option><option value="empty">Empty</option>
-                      <option value="fresh">Fresh (0 bal, 0 nonce)</option><option value="active">Active (has history/funds)</option>
-                      <option value="not-checked">Not checked</option><option value="unchecked">Unchecked</option><option value="errors">Errors</option><option value="tracked">Tracked (Watchlist)</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400 block">Sort</span>
-                    <select value={sortBy} onChange={(e) => onSortChange(parseBalanceSortField(e.target.value))} aria-label="Sort wallets" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
-                      <option value="createdAt:desc">Created (Newest First)</option><option value="createdAt:asc">Created (Oldest First)</option>
-                      <option value="newest">Newest (Legacy)</option><option value="oldest">Oldest (Legacy)</option>
-                      <option value="label:asc">Label (A → Z)</option><option value="label:desc">Label (Z → A)</option>
-                      <option value="address:asc">Address (Hex Asc)</option><option value="address:desc">Address (Hex Desc)</option>
-                      <option value="balance:desc">Balance High → Low</option><option value="balance:asc">Balance Low → High</option>
-                      <option value="chain:asc">Chain (A → Z)</option><option value="batch:asc">Batch (A → Z)</option>
-                      <option value="secret:asc">Secret State</option><option value="usdt_desc">USDT High → Low</option><option value="usdc_desc">USDC High → Low</option>
-                    </select>
-                  </label>
-                </div>
-              </div>
+              <VaultListFiltersPopover
+                activeFilterCount={activeFilterCount} onResetFilters={handleResetFilters}
+                activeListId={activeListId} onSelectList={onSelectList}
+                chainFilter={chainFilter} chainOptions={chainOptions} onChainFilterChange={onChainFilterChange}
+                typeFilter={typeFilter} onTypeFilterChange={onTypeFilterChange}
+                secretStateFilter={secretStateFilter} onSecretStateFilterChange={onSecretStateFilterChange}
+                batchFilter={batchFilter} batchTags={batchTags} onBatchFilterChange={onBatchFilterChange}
+                runIdFilter={runIdFilter} onRunIdFilterChange={onRunIdFilterChange}
+                statusFilter={statusFilter} onStatusFilterChange={onStatusFilterChange}
+                sortBy={sortBy} onSortChange={onSortChange}
+                extraFilters={extraFilters} onExtraFiltersChange={onExtraFiltersChange}
+              />
             )}
           </div>
 
@@ -254,23 +186,14 @@ export const VaultListToolbar = ({
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 text-slate-300 font-mono tabular-nums"><CheckSquare className="w-3.5 h-3.5 text-sky-400" /><span>{selectedCount} selected</span></span>
             <label className="inline-flex items-center gap-1.5 text-sky-400 hover:text-sky-300 font-medium cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={allMatchingSelected}
-                onChange={() => (allMatchingSelected ? onClearSelection() : onSelectAllMatching())}
-                aria-label={`Select all (${visibleCount} matching current filters)`}
-                className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer"
-              />
-              <button type="button" onClick={() => (allMatchingSelected ? onClearSelection() : onSelectAllMatching())} className="underline underline-offset-2 cursor-pointer">
-                Select all ({visibleCount} matching current filters)
-              </button>
+              <input type="checkbox" checked={allMatchingSelected} onChange={() => (allMatchingSelected ? onClearSelection() : onSelectAllMatching())} aria-label={`Select all (${visibleCount} matching current filters)`} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+              <button type="button" onClick={() => (allMatchingSelected ? onClearSelection() : onSelectAllMatching())} className="underline underline-offset-2 cursor-pointer">Select all ({visibleCount} matching current filters)</button>
             </label>
             {selectedCount > 0 && <button type="button" onClick={onClearSelection} className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer">Clear selection</button>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {onAddSelectedToList && (
-              <AddToListDropdown disabled={selectedCount === 0} onAddToList={onAddSelectedToList} />
-            )}
+            {onAddSelectedToList && <AddToListDropdown disabled={selectedCount === 0} onAddToList={onAddSelectedToList} />}
+            {onMoveSelectedToList && <MoveToListDropdown disabled={selectedCount === 0} onMoveToList={onMoveSelectedToList} />}
             {isCheckingSelected && checkSelectedProgress && (
               <span className="px-2 py-0.5 rounded bg-slate-900 border border-sky-500/40 font-mono text-[11px] text-sky-200 tabular-nums">
                 {checkSelectedProgress.progressLine} (Batch {checkSelectedProgress.currentBatch}/{checkSelectedProgress.totalBatches})

@@ -1,226 +1,111 @@
-// components/vault/wallet-analytics-heatmap-card.tsx — 40-position EVM hex character heatmap (16x40) and hex alphabet frequency distribution
+// components/vault/wallet-analytics-heatmap-card.tsx — Single-line hex randomness check flagging only positional cells exceeding 4 standard deviations
 'use client'
 
-import React, { useState } from 'react'
-import { BarChart3, Grid3X3 } from 'lucide-react'
+import { useMemo } from 'react'
+import { AlertTriangle, CheckCircle2, X } from 'lucide-react'
 import { HEX_ALPHABET, type CohortAnalyticsReport } from '@/lib/wallet-analytics'
 
-interface WalletAnalyticsHeatmapCardProps {
+export interface WalletAnalyticsHeatmapCardProps {
   report: CohortAnalyticsReport
   selectedPositionalSlot: { pos: number; char: string } | null
   onSelectPositionalSlot: (slot: { pos: number; char: string } | null) => void
-  onSelectSingleChar: (char: string) => void
+  onSelectSingleChar?: (char: string) => void
+}
+
+interface OutlierCell {
+  pos: number
+  char: string
+  count: number
+  zScore: number
 }
 
 export const WalletAnalyticsHeatmapCard = ({
   report,
   selectedPositionalSlot,
   onSelectPositionalSlot,
-  onSelectSingleChar,
 }: WalletAnalyticsHeatmapCardProps): React.ReactElement => {
-  const [viewMode, setViewMode] = useState<'distribution' | 'heatmap'>('distribution')
-  const [hoveredCell, setHoveredCell] = useState<{ pos: number; char: string; count: number } | null>(null)
-
-  const maxCharCount = Math.max(
-    1,
-    ...report.charDistribution.map((c) => c.totalOccurrences)
-  )
+  const outlierCells = useMemo<OutlierCell[]>(() => {
+    const n = report.evmCount
+    if (n < 2) return []
+    const p = 1 / 16
+    const mean = n * p
+    const sd = Math.sqrt(n * p * (1 - p))
+    if (sd <= 0) return []
+    const flagged: OutlierCell[] = []
+    for (const slot of report.positionalHeatmap) {
+      for (const ch of HEX_ALPHABET) {
+        const count = slot.countsByChar[ch] ?? 0
+        const zScore = (count - mean) / sd
+        if (zScore > 4) {
+          flagged.push({
+            pos: slot.position,
+            char: ch,
+            count,
+            zScore,
+          })
+        }
+      }
+    }
+    return flagged.sort((a, b) => b.zScore - a.zScore)
+  }, [report.evmCount, report.positionalHeatmap])
 
   return (
-    <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-4 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-            <Grid3X3 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>Character Frequency Distribution &amp; 40-Position Hex Heatmap</span>
-          </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Inspect global character frequency (<span className="font-mono text-slate-300">0–9</span> vs <span className="font-mono text-slate-300">A–F</span>) or switch to the 16×40 positional matrix to spot slot collisions.
-          </p>
+    <div className="px-4 py-2.5 rounded-lg border border-slate-800 bg-slate-950/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+      {outlierCells.length === 0 ? (
+        <div className="inline-flex items-center gap-2 text-slate-300 font-mono">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>
+            Distribution looks random
+            <span className="text-slate-500">
+              {' '}· 0 cells &gt; 4σ across {report.evmCount} EVM wallet{report.evmCount === 1 ? '' : 's'}
+            </span>
+          </span>
         </div>
-
-        <div className="inline-flex rounded-md border border-slate-800 bg-slate-950/80 p-0.5">
-          <button
-            type="button"
-            onClick={() => setViewMode('distribution')}
-            className={`px-2.5 py-1 text-xs font-medium rounded inline-flex items-center gap-1.5 cursor-pointer ${
-              viewMode === 'distribution'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span>Hex Alphabet (0–F)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('heatmap')}
-            className={`px-2.5 py-1 text-xs font-medium rounded inline-flex items-center gap-1.5 cursor-pointer ${
-              viewMode === 'heatmap'
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Grid3X3 className="w-3.5 h-3.5" />
-            <span>40-Slot Heatmap</span>
-          </button>
-        </div>
-      </div>
-
-      {viewMode === 'distribution' ? (
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
-            {report.charDistribution.map((item) => {
-              const barPct = Math.round((item.totalOccurrences / maxCharCount) * 100)
-              const covPct = Math.round(item.walletCoverageRatio * 100)
-              return (
-                <button
-                  key={item.char}
-                  type="button"
-                  onClick={() => onSelectSingleChar(item.char)}
-                  title={`Click to filter wallets containing '${item.char.toUpperCase()}'`}
-                  className="p-2.5 rounded-md border border-slate-800/90 bg-slate-950/60 hover:border-sky-500/50 text-left space-y-1.5 cursor-pointer"
-                >
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`font-mono text-sm font-bold ${
-                        item.isDigit ? 'text-sky-300' : 'text-amber-300'
-                      }`}
-                    >
-                      {item.char.toUpperCase()}
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-300 tabular-nums">
-                      {item.totalOccurrences}×
-                    </span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full ${
-                        item.isDigit ? 'bg-sky-400' : 'bg-amber-400'
-                      }`}
-                      style={{ width: `${barPct}%` }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
-                    <span>{ (item.frequencyRatio * 100).toFixed(1) }% share</span>
-                    <span className={covPct === 100 ? 'text-emerald-400 font-semibold' : ''}>
-                      {item.walletsContainingCount}/{report.scopedCount} wlts
-                    </span>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-
-          {report.highestCollisionSlots.length > 0 && (
-            <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="text-slate-400">
-                Highest Positional Collisions (Most Wallets Sharing Same Char at Exact Index):
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {report.highestCollisionSlots.slice(0, 6).map((slot) => {
-                  const isSel =
-                    selectedPositionalSlot?.pos === slot.position &&
-                    selectedPositionalSlot?.char === slot.dominantChar
-                  return (
-                    <button
-                      key={slot.position}
-                      type="button"
-                      onClick={() =>
-                        onSelectPositionalSlot(
-                          isSel ? null : { pos: slot.position, char: slot.dominantChar }
-                        )
-                      }
-                      className={`px-2 py-0.5 rounded font-mono text-[11px] tabular-nums border cursor-pointer ${
-                        isSel
-                          ? 'bg-emerald-400 text-slate-950 border-emerald-300 font-bold'
-                          : 'bg-slate-950 text-emerald-300 border-slate-700 hover:border-emerald-500/50'
-                      }`}
-                    >
-                      pos[{slot.position}]={slot.dominantChar.toUpperCase()} ({slot.dominantCount}/{report.evmCount})
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-        </div>
-      ) : report.evmCount === 0 ? (
-        <p className="text-xs text-slate-400 py-4 text-center">
-          No 40-nibble EVM hex addresses in current scope to render the 16×40 positional heatmap.
-        </p>
       ) : (
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between text-xs font-mono text-slate-400">
+        <div className="flex flex-wrap items-center gap-2 font-mono">
+          <span className="inline-flex items-center gap-1.5 text-amber-300">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
             <span>
-              40 Hex Nibbles (pos 0 = first char after 0x · pos 39 = last char) across {report.evmCount} EVM wallets
+              Distribution looks random except {outlierCells.length} cell{outlierCells.length === 1 ? '' : 's'} &gt; 4σ:
             </span>
-            <span>
-              {hoveredCell
-                ? `pos[${hoveredCell.pos}] = '${hoveredCell.char.toUpperCase()}' → ${hoveredCell.count}/${report.evmCount} wallets (${Math.round((hoveredCell.count / report.evmCount) * 100)}%)`
-                : 'Hover or click any slot cell to inspect & filter'}
-            </span>
-          </div>
-
-          <div className="overflow-x-auto pb-1">
-            <div className="min-w-[740px] space-y-1">
-              <div className="grid grid-cols-[28px_repeat(40,minmax(0,1fr))] gap-0.5 text-[9px] font-mono text-slate-500 text-center">
-                <div>Hex</div>
-                {Array.from({ length: 40 }, (_, i) => (
-                  <div key={i}>{i}</div>
-                ))}
-              </div>
-              {HEX_ALPHABET.map((hexCh) => (
-                <div
-                  key={hexCh}
-                  className="grid grid-cols-[28px_repeat(40,minmax(0,1fr))] gap-0.5 items-center"
-                >
-                  <div className="text-[10px] font-mono font-bold text-slate-300 uppercase">
-                    {hexCh}
-                  </div>
-                  {report.positionalHeatmap.map((slot) => {
-                    const count = slot.countsByChar[hexCh] ?? 0
-                    const ratio = report.evmCount > 0 ? count / report.evmCount : 0
-                    const isSel =
-                      selectedPositionalSlot?.pos === slot.position &&
-                      selectedPositionalSlot?.char === hexCh
-                    const bgClass =
-                      count === 0
-                        ? 'bg-slate-950/60 text-transparent'
-                        : ratio >= 0.75
-                          ? 'bg-emerald-400 text-slate-950 font-bold'
-                          : ratio >= 0.4
-                            ? 'bg-sky-400/80 text-slate-950 font-semibold'
-                            : ratio >= 0.2
-                              ? 'bg-sky-500/40 text-sky-100'
-                              : 'bg-slate-800 text-slate-300'
-                    return (
-                      <button
-                        key={slot.position}
-                        type="button"
-                        onMouseEnter={() =>
-                          setHoveredCell({ pos: slot.position, char: hexCh, count })
-                        }
-                        onMouseLeave={() => setHoveredCell(null)}
-                        onClick={() =>
-                          count > 0 &&
-                          onSelectPositionalSlot(
-                            isSel ? null : { pos: slot.position, char: hexCh }
-                          )
-                        }
-                        className={`h-4 rounded-[2px] text-[9px] font-mono tabular-nums flex items-center justify-center cursor-pointer ${bgClass} ${
-                          isSel ? 'ring-2 ring-amber-300 z-10' : ''
-                        }`}
-                      >
-                        {count > 0 ? count : ''}
-                      </button>
-                    )
-                  })}
-                </div>
-              ))}
-            </div>
-          </div>
+          </span>
+          {outlierCells.map((cell) => {
+            const isSelected =
+              selectedPositionalSlot?.pos === cell.pos &&
+              selectedPositionalSlot.char === cell.char
+            return (
+              <button
+                key={`${cell.pos}:${cell.char}`}
+                type="button"
+                onClick={() =>
+                  onSelectPositionalSlot(
+                    isSelected ? null : { pos: cell.pos, char: cell.char },
+                  )
+                }
+                className={`px-2 py-0.5 rounded border text-[11px] cursor-pointer ${
+                  isSelected
+                    ? 'bg-sky-400 text-slate-950 border-sky-300 font-bold'
+                    : 'bg-amber-950/60 text-amber-200 border-amber-500/40 hover:border-amber-400'
+                }`}
+              >
+                pos[{cell.pos}]=&apos;{cell.char.toUpperCase()}&apos; ({cell.count}/{report.evmCount}, +{cell.zScore.toFixed(1)}σ)
+              </button>
+            )
+          })}
         </div>
+      )}
+
+      {selectedPositionalSlot && (
+        <button
+          type="button"
+          onClick={() => onSelectPositionalSlot(null)}
+          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-950/60 text-sky-300 hover:text-white text-[11px] font-mono cursor-pointer"
+        >
+          <span>
+            Slot pos[{selectedPositionalSlot.pos}]=&apos;{selectedPositionalSlot.char.toUpperCase()}&apos;
+          </span>
+          <X className="w-3 h-3" />
+        </button>
       )}
     </div>
   )

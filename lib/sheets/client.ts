@@ -14,6 +14,9 @@ import {
   toSheetPricePayload,
   toSheetWalletPayload,
 } from './payload-mappers'
+import type { SheetCheckScopeMode } from './balance-state'
+
+export type { SheetCheckScopeMode }
 
 export {
   resolveSheetSpecialScore,
@@ -45,7 +48,8 @@ export interface SheetListParams { date?: string; offset?: number; limit?: numbe
 export interface SheetListResult { items: RemoteAddressDto[]; total: number }
 export interface SheetCheckItem { id: string; walletId: string; address: string; chain: string; family: ChainFamily }
 export type SheetCheckStatus = 'ok' | 'rate_limited' | 'timeout' | 'bad_rpc'
-export interface SheetBalanceUpdateItem { walletId: string; address?: string; chain?: string; balance?: string; symbol?: string; lastCheckedAt?: string; checkStatus?: SheetCheckStatus; error?: string }
+export interface SheetBalanceUpdateItem { walletId: string; address?: string; chain?: string; balance?: string; usdt?: string; usdc?: string; symbol?: string; lastCheckedAt?: string; checkStatus?: SheetCheckStatus; error?: string }
+export interface SheetListForCheckParams { limit?: number; chain?: string; mode?: SheetCheckScopeMode; olderThanHours?: number; excludeIds?: readonly string[] }
 export interface SheetActionResult {
   ok: boolean; status: number; succeededCount: number; failedCount: number
   failures: Array<{ address?: string; walletId?: string; error: string }>; raw: Record<string, unknown> | null; error?: string; busy?: boolean
@@ -155,8 +159,15 @@ export const sheetRevealSecret = async (walletId: string): Promise<RemoteSecretR
   return { walletId: rId, type, secret: secretStr, createdAt: typeof src.createdAt === 'string' ? src.createdAt : new Date().toISOString() }
 }
 
-export const sheetListForCheck = async (params: { limit?: number; chain?: string } = {}): Promise<SheetCheckItem[]> => {
-  const res = await postSheetStoreAction('listForCheck', params)
+export const sheetListForCheck = async (params: SheetListForCheckParams = {}): Promise<SheetCheckItem[]> => {
+  const payload: Record<string, unknown> = {
+    mode: params.mode ?? 'unchecked',
+    olderThanHours: typeof params.olderThanHours === 'number' && Number.isFinite(params.olderThanHours) && params.olderThanHours > 0 ? params.olderThanHours : 24,
+    ...(typeof params.limit === 'number' ? { limit: params.limit } : {}),
+    ...(params.chain ? { chain: params.chain } : {}),
+    ...(params.excludeIds && params.excludeIds.length > 0 ? { excludeIds: params.excludeIds } : {}),
+  }
+  const res = await postSheetStoreAction('listForCheck', payload)
   if (!res.ok || !res.raw) return []
   return (Array.isArray(res.raw.items) ? res.raw.items : []).filter(isRecord).map(toSheetCheckItem).filter((d): d is SheetCheckItem => d !== null)
 }

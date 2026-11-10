@@ -1,97 +1,84 @@
-// components/vault/sheet-balance-flow-controls.tsx — "Check balances (Sheet)" runner UI wired to runSheetBalanceFlowLoop with Pause, Resume, Cancel, progress, and pause-seconds field
+// components/vault/sheet-balance-flow-controls.tsx — "Check balances (Sheet)" runner UI with scope selector + counts, Fresh (h), Dust ($), Pause (s), Pause/Resume/Cancel
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clock, Pause, Play, RefreshCw, XCircle } from 'lucide-react'
 import { DEFAULT_BATCH_PAUSE_SEC, MAX_BATCH_PAUSE_SEC, MIN_BATCH_PAUSE_SEC } from '@/lib/addresses/paged-check-runner'
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
+import { subscribeMarketSnapshot } from '@/lib/market-client'
+import { defaultFetchSheetPrices, runSheetBalanceFlowLoop, type SheetBalanceFlowProgress, type SheetCheckItem, type SheetCheckScopeMode } from '@/lib/sheets/balance-flow'
 import {
-  defaultFetchSheetPrices,
-  runSheetBalanceFlowLoop,
-  type SheetBalanceFlowProgress,
-  type SheetCheckItem,
-} from '@/lib/sheets/balance-flow'
+  computeSheetCheckScopeCounts, DEFAULT_BALANCE_DUST_USD, DEFAULT_BALANCE_FRESH_HOURS, getBalanceDustThresholdUsd,
+  getBalanceFreshnessHours, setBalanceDustThresholdUsd, setBalanceFreshnessHours, SHEET_CHECK_SCOPE_MODES, subscribeBalanceThresholds,
+} from '@/lib/sheets/balance-state'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
-import type { RowBalanceState } from '@/types/wallet'
+import type { RowBalanceState, UnifiedWalletRow } from '@/types/wallet'
 
 export interface SheetBalanceFlowControlsProps {
-  targetChain?: string
-  customRpcUrl?: string
+  targetChain?: string; customRpcUrl?: string
+  rows?: readonly UnifiedWalletRow[]; resolvedBalances?: Readonly<Record<string, RowBalanceState>>
   onBalanceChecked?: (item: SheetCheckItem, chain: string, state: RowBalanceState) => void
   onLoopCompleted?: (progress: SheetBalanceFlowProgress) => void
 }
 
+const parseScopeMode = (val: string): SheetCheckScopeMode => SHEET_CHECK_SCOPE_MODES.find((m) => m === val) ?? 'unchecked'
+
 export const SheetBalanceFlowControls = ({
-  targetChain,
-  customRpcUrl,
-  onBalanceChecked,
-  onLoopCompleted,
+  targetChain, customRpcUrl, rows = [], resolvedBalances = {}, onBalanceChecked, onLoopCompleted,
 }: SheetBalanceFlowControlsProps): React.ReactElement => {
-  const customChains = useWalletStore(selectCustomChains)
-  const tokens = useWalletStore(selectTokens)
-  const rpcUrls = useWalletStore(selectRpcUrls)
-
-  const [pauseSeconds, setPauseSeconds] = useState<number>(DEFAULT_BATCH_PAUSE_SEC)
-  const [isRunning, setIsRunning] = useState<boolean>(false)
-  const [isPaused, setIsPaused] = useState<boolean>(false)
-  const [isCancelling, setIsCancelling] = useState<boolean>(false)
+  const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
+  const [scopeMode, setScopeMode] = useState<SheetCheckScopeMode>('unchecked')
+  const [freshHours, setFreshHours] = useState<number>(() => getBalanceFreshnessHours()), [dustUsd, setDustUsd] = useState<number>(() => getBalanceDustThresholdUsd())
+  const [priceTick, setPriceTick] = useState<number>(0), [pauseSeconds, setPauseSeconds] = useState<number>(DEFAULT_BATCH_PAUSE_SEC)
+  const [isRunning, setIsRunning] = useState<boolean>(false), [isPaused, setIsPaused] = useState<boolean>(false), [isCancelling, setIsCancelling] = useState<boolean>(false)
   const [progress, setProgress] = useState<SheetBalanceFlowProgress | null>(null)
-  const cancelRef = useRef<boolean>(false)
-  const pausedRef = useRef<boolean>(false)
-  const runIdRef = useRef<number>(0)
+  const cancelRef = useRef<boolean>(false), pausedRef = useRef<boolean>(false), runIdRef = useRef<number>(0)
 
-  const checkSingleAddress = useCallback(
-    async (item: SheetCheckItem, chain: string): Promise<RowBalanceState> => {
-      const trimmedCustomRpc = customRpcUrl?.trim() || undefined
-      const effectiveRpcUrls = trimmedCustomRpc ? { ...rpcUrls, [chain]: trimmedCustomRpc } : rpcUrls
-      const state = await fetchAddressBalanceQueued({
-        address: item.address, chain, customChains, tokens, rpcUrls: effectiveRpcUrls, customRpcUrl: trimmedCustomRpc, bypassCache: true,
-      })
-      onBalanceChecked?.(item, chain, state)
-      return state
-    },
-    [customChains, tokens, rpcUrls, customRpcUrl, onBalanceChecked],
-  )
+  useEffect(() => {
+    const u1 = subscribeBalanceThresholds(() => { setFreshHours(getBalanceFreshnessHours()); setDustUsd(getBalanceDustThresholdUsd()) })
+    const u2 = subscribeMarketSnapshot(() => setPriceTick((t) => t + 1))
+    return () => { u1(); u2() }
+  }, [])
+
+  const counts = useMemo(() => {
+    void priceTick
+    return computeSheetCheckScopeCounts({ rows, resolvedBalances, targetChain, freshHours, dustUsd, customChains })
+  }, [rows, resolvedBalances, targetChain, freshHours, dustUsd, customChains, priceTick])
+
+  const checkSingleAddress = useCallback(async (item: SheetCheckItem, chain: string): Promise<RowBalanceState> => {
+    const trimmedCustomRpc = customRpcUrl?.trim() || undefined, effectiveRpcUrls = trimmedCustomRpc ? { ...rpcUrls, [chain]: trimmedCustomRpc } : rpcUrls
+    const state = await fetchAddressBalanceQueued({ address: item.address, chain, customChains, tokens, rpcUrls: effectiveRpcUrls, customRpcUrl: trimmedCustomRpc, bypassCache: true })
+    onBalanceChecked?.(item, chain, state)
+    return state
+  }, [customChains, tokens, rpcUrls, customRpcUrl, onBalanceChecked])
 
   const handleStart = async (): Promise<void> => {
     if (isRunning) return
     const runId = ++runIdRef.current
-    cancelRef.current = false; pausedRef.current = false
-    setIsPaused(false); setIsCancelling(false); setIsRunning(true)
+    cancelRef.current = false; pausedRef.current = false; setIsPaused(false); setIsCancelling(false); setIsRunning(true)
     try {
       const finalProgress = await runSheetBalanceFlowLoop({
-        batchSize: 50,
-        pauseBetweenBatchesSec: pauseSeconds,
+        batchSize: 50, pauseBetweenBatchesSec: pauseSeconds, mode: scopeMode, olderThanHours: freshHours,
         ...(targetChain && targetChain !== 'all' ? { targetChain } : {}),
         shouldCancel: () => cancelRef.current || runIdRef.current !== runId,
         isPaused: () => pausedRef.current && !cancelRef.current && runIdRef.current === runId,
-        checkSingleAddress,
-        fetchCurrentPrices: defaultFetchSheetPrices,
+        checkSingleAddress, fetchCurrentPrices: defaultFetchSheetPrices,
         onProgress: (snap) => { if (runIdRef.current === runId) setProgress({ ...snap }) },
       })
-      if (runIdRef.current === runId) {
-        setProgress({ ...finalProgress })
-        onLoopCompleted?.(finalProgress)
-      }
+      if (runIdRef.current === runId) { setProgress({ ...finalProgress }); onLoopCompleted?.(finalProgress) }
     } finally {
-      if (runIdRef.current === runId) {
-        pausedRef.current = false; setIsRunning(false); setIsPaused(false); setIsCancelling(false)
-      }
+      if (runIdRef.current === runId) { pausedRef.current = false; setIsRunning(false); setIsPaused(false); setIsCancelling(false) }
     }
   }
 
   const handlePause = (): void => {
     if (!isRunning || isCancelling || cancelRef.current) return
-    pausedRef.current = true; setIsPaused(true)
-    setProgress((prev) => (prev ? { ...prev, isPaused: true, statusText: 'Paused' } : null))
+    pausedRef.current = true; setIsPaused(true); setProgress((prev) => (prev ? { ...prev, isPaused: true, statusText: 'Paused' } : null))
   }
-
   const handleResume = (): void => {
     if (!isRunning || isCancelling || cancelRef.current) return
-    pausedRef.current = false; setIsPaused(false)
-    setProgress((prev) => (prev ? { ...prev, isPaused: false, statusText: 'Resuming...' } : null))
+    pausedRef.current = false; setIsPaused(false); setProgress((prev) => (prev ? { ...prev, isPaused: false, statusText: 'Resuming...' } : null))
   }
-
   const handleCancel = (): void => {
     if (!isRunning || isCancelling) return
     cancelRef.current = true; pausedRef.current = false; setIsPaused(false); setIsCancelling(true)
@@ -100,20 +87,29 @@ export const SheetBalanceFlowControls = ({
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
-      <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Pause seconds between 50-item Sheet balance batches">
-        <Clock className="w-3 h-3 text-emerald-400 shrink-0" />
-        <span>Pause (s):</span>
-        <input
-          type="number" min={MIN_BATCH_PAUSE_SEC} max={MAX_BATCH_PAUSE_SEC} value={pauseSeconds}
-          onChange={(e) => {
-            const parsed = Number(e.target.value)
-            setPauseSeconds(Number.isFinite(parsed) ? Math.min(MAX_BATCH_PAUSE_SEC, Math.max(MIN_BATCH_PAUSE_SEC, Math.round(parsed))) : DEFAULT_BATCH_PAUSE_SEC)
-          }}
-          aria-label="Sheet batch pause seconds"
-          className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100"
-        />
+      <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Freshness window in hours (default 24h); older checks are Stale">
+        <span>Fresh (h):</span>
+        <input type="number" min={1} max={8760} step={1} value={freshHours} onChange={(e) => { const n = Number(e.target.value); setFreshHours(setBalanceFreshnessHours(Number.isFinite(n) && n > 0 ? n : DEFAULT_BALANCE_FRESH_HOURS)) }} aria-label="Freshness threshold hours" className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
       </label>
-      <button type="button" disabled={isRunning} onClick={() => void handleStart()} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-amber-500/40 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50 cursor-pointer disabled:opacity-50" title="Loop sheetListForCheck(50), check via RPC queue, sheetUpdateBalances, and sheetSetPrices">
+      <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Dust USD threshold (default $1 from shared Prices)">
+        <span>Dust ($):</span>
+        <input type="number" min={0} max={100000} step={0.1} value={dustUsd} onChange={(e) => { const n = Number(e.target.value); setDustUsd(setBalanceDustThresholdUsd(Number.isFinite(n) && n >= 0 ? n : DEFAULT_BALANCE_DUST_USD)) }} aria-label="Dust USD threshold" className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
+      </label>
+      <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Scope for Check balances (Sheet) / listForCheck(mode, olderThanHours)">
+        <span>Scope:</span>
+        <select value={scopeMode} disabled={isRunning} onChange={(e) => setScopeMode(parseScopeMode(e.target.value))} aria-label="Check balances scope" className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-amber-200">
+          <option value="unchecked">Unchecked only ({counts.unchecked})</option>
+          <option value="stale">Stale &gt;{freshHours}h ({counts.stale})</option>
+          <option value="errors">Errors only ({counts.errors})</option>
+          <option value="funded">Funded only ({counts.funded})</option>
+          <option value="all">All ({counts.all})</option>
+        </select>
+      </label>
+      <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Pause seconds between 50-item Sheet balance batches">
+        <Clock className="w-3 h-3 text-emerald-400 shrink-0" /><span>Pause (s):</span>
+        <input type="number" min={MIN_BATCH_PAUSE_SEC} max={MAX_BATCH_PAUSE_SEC} value={pauseSeconds} onChange={(e) => { const p = Number(e.target.value); setPauseSeconds(Number.isFinite(p) ? Math.min(MAX_BATCH_PAUSE_SEC, Math.max(MIN_BATCH_PAUSE_SEC, Math.round(p))) : DEFAULT_BATCH_PAUSE_SEC) }} aria-label="Sheet batch pause seconds" className="w-11 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
+      </label>
+      <button type="button" disabled={isRunning} onClick={() => void handleStart()} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-amber-500/40 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50 cursor-pointer disabled:opacity-50" title="Loop sheetListForCheck(50, mode, olderThanHours), check via RPC queue, sheetUpdateBalances, and sheetSetPrices">
         <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${isRunning && !isPaused ? 'animate-spin' : ''}`} />
         <span>Check balances (Sheet)</span>
       </button>
@@ -129,11 +125,8 @@ export const SheetBalanceFlowControls = ({
       )}
       {progress && (
         <div className="inline-flex flex-wrap items-center gap-2 px-2.5 py-1 rounded border border-slate-800 bg-slate-900/90 text-[11px] text-slate-300 tabular-nums">
-          <span className="text-sky-300">{progress.statusText}</span>
-          <span>· Batch #{progress.currentBatch}</span>
-          <span>· Checked: {progress.totalChecked}</span>
-          <span className="text-emerald-300">· Funded: {progress.funded}</span>
-          <span>· Zero: {progress.zero}</span>
+          <span className="text-sky-300">{progress.statusText}</span><span>· Batch #{progress.currentBatch}</span><span>· Checked: {progress.totalChecked}</span>
+          <span className="text-emerald-300">· Funded: {progress.funded}</span>{progress.dust > 0 && <span className="text-amber-200">· Dust: {progress.dust}</span>}<span>· Empty: {progress.zero}</span>
           <span className={progress.errors > 0 ? 'text-rose-300' : 'text-slate-400'}>· Errors: {progress.errors}</span>
           {progress.pricesPushed > 0 && <span className="text-amber-300">· Prices: {progress.pricesPushed}</span>}
         </div>

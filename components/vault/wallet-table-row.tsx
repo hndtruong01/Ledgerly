@@ -80,15 +80,8 @@ export const WalletTableRow = ({
   const displaySecret =
     preloadedSecret ??
     (cachedBatch
-      ? formatWalletRowSecretText(row, {
-          secret: cachedBatch.secret,
-          ...(cachedBatch.type === 'seed' ? { seedPhrase: cachedBatch.secret } : {}),
-          ...(cachedBatch.type === 'key' ? { privateKey: cachedBatch.secret } : {}),
-          ...(cachedBatch.type === 'wif' ? { wif: cachedBatch.secret } : {}),
-        })
-      : localPayload
-        ? formatWalletRowSecretText(row, localPayload)
-        : null)
+      ? formatWalletRowSecretText(row, { secret: cachedBatch.secret, ...(cachedBatch.type === 'seed' ? { seedPhrase: cachedBatch.secret } : {}), ...(cachedBatch.type === 'key' ? { privateKey: cachedBatch.secret } : {}), ...(cachedBatch.type === 'wif' ? { wif: cachedBatch.secret } : {}) })
+      : localPayload ? formatWalletRowSecretText(row, localPayload) : null)
   const isStoredInSheet = resolvedOrigin === 'sheet'
   const isStoredInDb = Boolean(inDatabase ?? isWalletSecretInDatabase({ walletId: row.walletId, trackedId: row.trackedId, address: row.address })) || Boolean(displaySecret && !isStoredInSheet)
 
@@ -103,13 +96,7 @@ export const WalletTableRow = ({
 
   const handleCopySecret = async (): Promise<void> => {
     if (!displaySecret) return
-    try {
-      await navigator.clipboard.writeText(displaySecret)
-      setSecretCopied(true)
-      window.setTimeout(() => setSecretCopied(false), 1500)
-    } catch {
-      setSecretCopied(false)
-    }
+    try { await navigator.clipboard.writeText(displaySecret); setSecretCopied(true); window.setTimeout(() => setSecretCopied(false), 1500) } catch { setSecretCopied(false) }
   }
 
   const handleCommitLabel = async (): Promise<void> => {
@@ -145,7 +132,7 @@ export const WalletTableRow = ({
             <div className="flex items-center gap-1 flex-wrap min-w-0">
               <button type="button" onClick={() => onOpenDetail?.(row)} className="text-xs font-semibold text-slate-100 hover:text-sky-300 truncate max-w-[130px] sm:max-w-[155px] text-left cursor-pointer" title={`View details for ${row.label}`}>{row.label}</button>
               {row.isTracked && <span title="Tracked in Watchlist"><BookmarkCheck className="w-3 h-3 text-emerald-400 shrink-0" /></span>}
-              {isFunded && <span className="px-1 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
+              {balInfo.valueLabel && <span className={`px-1 py-0.2 text-[9px] font-bold uppercase rounded border shrink-0 ${balInfo.valueClass === 'funded' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : balInfo.valueClass === 'dust' ? 'bg-amber-500/20 text-amber-200 border-amber-500/40' : 'bg-slate-800/80 text-slate-400 border-slate-700'}`}>{balInfo.valueLabel}</span>}
               {tonSchemeBadge && <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 shrink-0">{tonSchemeBadge}</span>}
               {needsBackupBadge && <span title="Secret stored locally without a backup export" className="px-1.5 py-0.2 text-[9px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/50 shrink-0">Not backed up</span>}
               {row.verifiedRestore && <span title="Restore verified by user" className="inline-flex items-center gap-0.5 px-1 py-0.2 text-[9px] font-mono uppercase rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shrink-0"><ShieldCheck className="w-2.5 h-2.5" /><span>Verified</span></span>}
@@ -180,18 +167,21 @@ export const WalletTableRow = ({
         </div>
       </td>
 
-      <td className="py-2.5 px-2 sm:px-2.5 min-w-[125px] max-w-[180px] align-top">
+      <td className="py-2.5 px-2 sm:px-2.5 min-w-[135px] max-w-[200px] align-top">
         <div title={balInfo.tooltip} className={`inline-flex flex-col gap-0.5 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/80 cursor-help max-w-full truncate ${balanceFlash ? 'wallets-balance-flash' : ''}`}>
-          <div className="inline-flex items-center gap-1.5 min-w-0">
+          <div className="inline-flex items-center gap-1 flex-wrap min-w-0">
             <span className={`w-2 h-2 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
             {balInfo.mainAmountText ? (
               <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums truncate">{balInfo.mainAmountText}</span>
             ) : (
               <span className="font-mono text-[11px] text-slate-300 tabular-nums truncate">{balInfo.statusLabel}</span>
             )}
-            {balInfo.activityState && (
-              <span className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 ${balInfo.activityState === 'Active' ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40' : 'bg-sky-950/70 text-sky-300 border-sky-500/40'}`}>
-                {balInfo.activityState}
+            <span className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 ${balInfo.checkState === 'fresh' ? 'bg-sky-950/70 text-sky-300 border-sky-500/40' : balInfo.checkState === 'stale' ? 'bg-amber-950/70 text-amber-300 border-amber-500/40' : balInfo.checkState === 'error' ? 'bg-rose-950/70 text-rose-300 border-rose-500/40' : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
+              {balInfo.checkLabel}
+            </span>
+            {balInfo.valueLabel && (
+              <span className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 ${balInfo.valueClass === 'funded' ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40' : balInfo.valueClass === 'dust' ? 'bg-amber-950/70 text-amber-200 border-amber-500/40' : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
+                {balInfo.valueLabel}
               </span>
             )}
             {activeBalance?.syncFailed && (

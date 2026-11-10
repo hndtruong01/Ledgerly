@@ -1,6 +1,7 @@
-// lib/wallet-groups.ts — Group resolution, Batches Registry + All/Ungrouped summaries, and multi-group comparison metrics
+// lib/wallet-groups.ts — Group resolution, Batches Registry + All/Ungrouped summaries, and per-chain valuation breakdown
 import { isBatchLabelledWallet, parseCanonicalLabel } from '@/lib/batch-registry'
-import { hasPositiveBalance, type ChainFamily, type PersistedBalanceSnapshot, type RowBalanceState, type UnifiedWalletRow, type WalletBatchRecord } from '@/types/wallet'
+import { computePerChainValueRows, evaluateWalletBalanceState, resolveRowBalanceForChain, type PerChainValueRow } from '@/lib/sheets/balance-state'
+import type { ChainFamily, RowBalanceState, UnifiedWalletRow, WalletBatchRecord } from '@/types/wallet'
 
 export const WALLET_GROUP_ALL = 'all'
 export const WALLET_GROUP_UNGROUPED = 'ungrouped'
@@ -22,8 +23,7 @@ export interface WalletGroupSummary {
   walletCount: number
   fundedCount: number
   fundedRatio: number
-  totalNativeValue: number
-  totalUsdStableValue: number
+  perChainValues: PerChainValueRow[]
   minCreatedAt: string | null
   maxCreatedAt: string | null
   rows: UnifiedWalletRow[]
@@ -79,44 +79,6 @@ export const matchesWalletGroup = (
   return false
 }
 
-const parseAmount = (val: string | null | undefined): number => {
-  if (!val) return 0
-  const n = Number.parseFloat(val)
-  return Number.isFinite(n) && n > 0 ? n : 0
-}
-
-const extractRowAmounts = (
-  row: UnifiedWalletRow,
-  balances: Record<string, RowBalanceState>
-): { funded: boolean; nativeVal: number; stableUsdVal: number } => {
-  const live = balances[row.rowKey]
-  if (live) {
-    const eth = parseAmount(live.eth)
-    const usdt = parseAmount(live.usdt)
-    const usdc = parseAmount(live.usdc)
-    return {
-      funded: hasPositiveBalance(live),
-      nativeVal: eth,
-      stableUsdVal: usdt + usdc,
-    }
-  }
-  const snap: PersistedBalanceSnapshot | null | undefined = row.persistedBalance
-  if (snap) {
-    const ethStr = typeof snap.eth === 'string' ? snap.eth : snap.eth.formatted
-    const usdtStr = typeof snap.usdt === 'string' ? snap.usdt : snap.usdt.formatted
-    const usdcStr = typeof snap.usdc === 'string' ? snap.usdc : snap.usdc.formatted
-    const eth = parseAmount(ethStr)
-    const usdt = parseAmount(usdtStr)
-    const usdc = parseAmount(usdcStr)
-    return {
-      funded: eth > 0 || usdt > 0 || usdc > 0,
-      nativeVal: eth,
-      stableUsdVal: usdt + usdc,
-    }
-  }
-  return { funded: false, nativeVal: 0, stableUsdVal: 0 }
-}
-
 const summarizeRows = (
   key: string,
   name: string,
@@ -128,16 +90,13 @@ const summarizeRows = (
   fallbackCreatedAt?: string
 ): WalletGroupSummary => {
   let fundedCount = 0
-  let totalNativeValue = 0
-  let totalUsdStableValue = 0
   let minCreatedAt: string | null = fallbackCreatedAt ?? null
   let maxCreatedAt: string | null = fallbackCreatedAt ?? null
 
   for (const row of rows) {
-    const { funded, nativeVal, stableUsdVal } = extractRowAmounts(row, balances)
-    if (funded) fundedCount += 1
-    totalNativeValue += nativeVal
-    totalUsdStableValue += stableUsdVal
+    const { chainSlug, balance } = resolveRowBalanceForChain(row, balances)
+    const ev = evaluateWalletBalanceState(balance, chainSlug)
+    if (ev.valueClass === 'funded') fundedCount += 1
     if (row.createdAt) {
       if (!minCreatedAt || row.createdAt < minCreatedAt) minCreatedAt = row.createdAt
       if (!maxCreatedAt || row.createdAt > maxCreatedAt) maxCreatedAt = row.createdAt
@@ -154,8 +113,7 @@ const summarizeRows = (
     walletCount,
     fundedCount,
     fundedRatio: walletCount > 0 ? fundedCount / walletCount : 0,
-    totalNativeValue,
-    totalUsdStableValue,
+    perChainValues: computePerChainValueRows({ rows, resolvedBalances: balances }),
     minCreatedAt,
     maxCreatedAt,
     rows,
