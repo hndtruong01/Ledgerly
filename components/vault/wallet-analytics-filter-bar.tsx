@@ -1,4 +1,4 @@
-// components/vault/wallet-analytics-filter-bar.tsx — Filter and scope bar for wallet analytics
+// components/vault/wallet-analytics-filter-bar.tsx — Filter and scope bar for wallet analytics defaulting to Mine
 'use client'
 
 import React from 'react'
@@ -13,6 +13,8 @@ export interface WalletAnalyticsFilterBarProps {
   onBatchFilterChange: (filter: string) => void
   chainFilter: AnalyticsChainFilter
   onChainFilterChange: (filter: AnalyticsChainFilter) => void
+  mineCount: number
+  runResultsCount: number
   allInputsCount: number
   vaultCount: number
   watchlistCount: number
@@ -23,6 +25,12 @@ export interface WalletAnalyticsFilterBarProps {
   onGroupFilterChange?: (groupKey: string) => void
 }
 
+const CHAIN_FILTERS: ReadonlyArray<{ id: AnalyticsChainFilter; label: string }> = [
+  { id: 'all', label: 'All Chains' },
+  { id: 'evm', label: 'EVM 40-Hex' },
+  { id: 'non-evm', label: 'Non-EVM' },
+]
+
 export const WalletAnalyticsFilterBar = ({
   scopeMode,
   onScopeModeChange,
@@ -30,6 +38,8 @@ export const WalletAnalyticsFilterBar = ({
   onBatchFilterChange,
   chainFilter,
   onChainFilterChange,
+  mineCount,
+  runResultsCount,
   allInputsCount,
   vaultCount,
   watchlistCount,
@@ -39,6 +49,16 @@ export const WalletAnalyticsFilterBar = ({
   externalGroupFilter = WALLET_GROUP_ALL,
   onGroupFilterChange,
 }: WalletAnalyticsFilterBarProps): React.ReactElement => {
+  const scopeTabs: ReadonlyArray<{ id: AnalyticsScopeMode; label: string }> = [
+    { id: 'mine', label: `Mine (${mineCount})` },
+    { id: 'run-results', label: `Run results (${runResultsCount})` },
+    { id: 'all', label: `All (${allInputsCount})` },
+    { id: 'vault', label: `My Vault (${vaultCount})` },
+    { id: 'watchlist', label: `Watchlist (${watchlistCount})` },
+    { id: 'batch', label: 'By Group / Batch' },
+    { id: 'selected', label: `Selected (${selectedCount})` },
+  ]
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-lg border border-slate-800 bg-slate-900/60">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -46,19 +66,13 @@ export const WalletAnalyticsFilterBar = ({
           <Filter className="w-3.5 h-3.5 text-sky-400" />
           <span>Cohort Scope:</span>
         </span>
-        {([
-          { id: 'all', label: `All (${allInputsCount})` },
-          { id: 'vault', label: `My Vault (${vaultCount})` },
-          { id: 'watchlist', label: `Watchlist (${watchlistCount})` },
-          { id: 'batch', label: 'By Group / Batch' },
-          { id: 'selected', label: `Selected (${selectedCount})` },
-        ] as const).map((tab) => (
+        {scopeTabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => {
               onScopeModeChange(tab.id)
-              if (tab.id === 'all' && externalGroupFilter !== WALLET_GROUP_ALL) {
+              if ((tab.id === 'mine' || tab.id === 'all') && externalGroupFilter !== WALLET_GROUP_ALL) {
                 onBatchFilterChange(WALLET_GROUP_ALL)
                 onGroupFilterChange?.(WALLET_GROUP_ALL)
               }
@@ -98,11 +112,7 @@ export const WalletAnalyticsFilterBar = ({
       </div>
 
       <div className="inline-flex rounded-md border border-slate-800 bg-slate-950/80 p-0.5">
-        {([
-          { id: 'all', label: 'All Chains' },
-          { id: 'evm', label: 'EVM 40-Hex' },
-          { id: 'non-evm', label: 'Non-EVM' },
-        ] as const).map((cf) => (
+        {CHAIN_FILTERS.map((cf) => (
           <button
             key={cf.id}
             type="button"

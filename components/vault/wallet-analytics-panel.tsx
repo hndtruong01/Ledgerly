@@ -11,11 +11,14 @@ import { WalletAnalyticsTraitsCard } from '@/components/vault/wallet-analytics-t
 import { buildUnifiedRows, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { WalletDetailDrawer } from '@/components/vault/wallet-detail-drawer'
 import { getCachedWalletBalance } from '@/lib/rpc'
+import { readAddressBookEntries } from '@/lib/address-book'
+import { subscribeNamedLists } from '@/lib/named-lists'
 import {
   analyzeWalletCohort, type AnalyzableWalletInput, type AnalyticsChainFilter,
   type AnalyticsScopeMode, type TokenCohortStat, type TraitKind,
 } from '@/lib/wallet-analytics'
-import { buildWalletGroupSummaries, matchesWalletGroup, WALLET_GROUP_ALL, WALLET_GROUP_UNGROUPED } from '@/lib/wallet-groups'
+import { buildWalletGroupSummaries, matchesWalletGroup, WALLET_GROUP_ALL } from '@/lib/wallet-groups'
+import { classifyWalletOwnership } from '@/lib/wallet-ownership-tabs'
 import { getSharedWatchlistTrackedCount } from '@/lib/watchlist-bulk'
 import { selectBatches, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -34,8 +37,9 @@ export const WalletAnalyticsPanel = ({
   const toggleTrackedAddress = useWalletStore((s) => s.toggleTrackedAddress)
 
   const [scopeMode, setScopeMode] = useState<AnalyticsScopeMode>(() =>
-    externalGroupFilter && externalGroupFilter !== WALLET_GROUP_ALL ? 'batch' : 'all'
+    externalGroupFilter && externalGroupFilter !== WALLET_GROUP_ALL ? 'batch' : 'mine'
   )
+  const [listsTick, setListsTick] = useState<number>(0)
   const [selectedBatchFilter, setSelectedBatchFilter] = useState<string>(() => externalGroupFilter || WALLET_GROUP_ALL)
   const [chainFilter, setChainFilter] = useState<AnalyticsChainFilter>('all')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
@@ -46,6 +50,8 @@ export const WalletAnalyticsPanel = ({
   const [detailRow, setDetailRow] = useState<UnifiedWalletRow | null>(null)
   const [resolvedBalances, setResolvedBalances] = useState<Record<string, RowBalanceState>>({})
 
+  useEffect(() => subscribeNamedLists(() => setListsTick((t) => t + 1)), [])
+
   useEffect(() => {
     if (externalGroupFilter && externalGroupFilter !== selectedBatchFilter) {
       setSelectedBatchFilter(externalGroupFilter)
@@ -55,6 +61,16 @@ export const WalletAnalyticsPanel = ({
 
   const allRows = useMemo(() => buildUnifiedRows(wallets, trackedAddresses), [wallets, trackedAddresses])
   const rowByIdMap = useMemo(() => new Map(allRows.map((r) => [r.walletId ?? r.trackedId ?? r.rowKey, r])), [allRows])
+  const addressBookSet = useMemo(() => { void listsTick; return new Set(readAddressBookEntries().map((e) => e.address.trim().toLowerCase())) }, [listsTick])
+  const ownershipById = useMemo(() => {
+    void listsTick
+    const map = new Map<string, 'mine' | 'run-results'>()
+    for (const r of allRows) {
+      const id = r.walletId ?? r.trackedId ?? r.rowKey
+      map.set(id, classifyWalletOwnership(r, addressBookSet))
+    }
+    return map
+  }, [allRows, addressBookSet, listsTick])
   const groupSummaries = useMemo(() => buildWalletGroupSummaries(allRows, batches, resolvedBalances), [allRows, batches, resolvedBalances])
   const activeGroupSummary = useMemo(() => groupSummaries.find((g) => g.key === (scopeMode === 'batch' ? selectedBatchFilter : scopeMode)) ?? null, [groupSummaries, scopeMode, selectedBatchFilter])
 
@@ -93,9 +109,14 @@ export const WalletAnalyticsPanel = ({
     })),
   ], [wallets, trackedAddresses])
 
+  const mineInputsCount = useMemo(() => allInputs.filter((w) => (ownershipById.get(w.id) ?? 'mine') === 'mine').length, [allInputs, ownershipById])
+  const runResultsInputsCount = useMemo(() => allInputs.filter((w) => ownershipById.get(w.id) === 'run-results').length, [allInputs, ownershipById])
+
   const scopedInputs = useMemo<AnalyzableWalletInput[]>(() => {
     let pool = allInputs
-    if (scopeMode === 'vault') pool = pool.filter((w) => w.source === 'vault')
+    if (scopeMode === 'mine') pool = pool.filter((w) => (ownershipById.get(w.id) ?? 'mine') === 'mine')
+    else if (scopeMode === 'run-results') pool = pool.filter((w) => ownershipById.get(w.id) === 'run-results')
+    else if (scopeMode === 'vault') pool = pool.filter((w) => w.source === 'vault')
     else if (scopeMode === 'watchlist') pool = pool.filter((w) => w.source === 'watchlist')
     else if (scopeMode === 'selected') {
       const set = new Set(selectedIds)
@@ -106,7 +127,7 @@ export const WalletAnalyticsPanel = ({
     if (chainFilter === 'evm') pool = pool.filter((w) => w.chainFamily === 'evm')
     else if (chainFilter === 'non-evm') pool = pool.filter((w) => w.chainFamily !== 'evm')
     return pool
-  }, [allInputs, scopeMode, selectedBatchFilter, selectedIds, chainFilter, batches])
+  }, [allInputs, scopeMode, ownershipById, selectedBatchFilter, selectedIds, chainFilter, batches])
 
   const report = useMemo(() => analyzeWalletCohort(scopedInputs), [scopedInputs])
 
@@ -135,6 +156,7 @@ export const WalletAnalyticsPanel = ({
         scopeMode={scopeMode} onScopeModeChange={setScopeMode}
         selectedBatchFilter={selectedBatchFilter} onBatchFilterChange={setSelectedBatchFilter}
         chainFilter={chainFilter} onChainFilterChange={setChainFilter}
+        mineCount={mineInputsCount} runResultsCount={runResultsInputsCount}
         allInputsCount={allInputs.length} vaultCount={wallets.length}
         watchlistCount={explicitlyTrackedCount} selectedCount={selectedIds.length}
         allRowsCount={allRows.length} groupSummaries={groupSummaries}

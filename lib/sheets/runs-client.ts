@@ -161,9 +161,9 @@ export const sheetListByRun = async (params: { runId: string; date?: string; off
     const fam = dto.chainFamily ?? 'evm', scoreInfo = computeAddressSpecialnessScore(dto.address, fam === 'evm' ? 'evm' : fam)
     const specialScore = resolveSheetSpecialScore({ address: dto.address, family: fam, specialScore: dto.specialScore })
     items.push({
-      id: dto.id, walletId: dto.id, label: dto.label, address: dto.address, chain: dto.chain, chainFamily: fam, type: dto.type,
+      id: dto.id, walletId: dto.id, label: dto.label, address: dto.address, chain: dto.chain, chainFamily: fam, type: dto.type ?? 'key',
       ...(dto.derivationPath ? { derivationPath: dto.derivationPath } : {}), runId: cleanRunId, source: dto.source ?? 'vanity',
-      pattern: derivePattern(dto.label, raw.pattern ?? raw.matchedPattern), specialScore, specialTier: scoreInfo.tier,
+      pattern: derivePattern(dto.label, raw.pattern ?? raw.matchedPattern), specialScore, specialTier: scoreInfo.readout,
       ...(dto.balance ? { balance: dto.balance } : {}), storageOrigin: 'sheet', createdAt: dto.createdAt,
     })
   }

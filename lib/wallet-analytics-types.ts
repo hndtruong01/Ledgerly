@@ -1,7 +1,7 @@
 // lib/wallet-analytics-types.ts — Domain types, constants, and curated hex/leet vocabulary for Wallet Address & Character Analytics
 import type { PersistedBalanceSnapshot } from '@/types/wallet'
 
-export type AnalyticsScopeMode = 'all' | 'vault' | 'watchlist' | 'batch' | 'selected'
+export type AnalyticsScopeMode = 'mine' | 'run-results' | 'all' | 'vault' | 'watchlist' | 'batch' | 'selected'
 export type AnalyticsChainFilter = 'all' | 'evm' | 'non-evm'
 export type NgramLength = 1 | 2 | 3 | 4
 export type CreatedAtGranularity = 'daily' | 'weekly'

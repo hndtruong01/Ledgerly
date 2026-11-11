@@ -9,6 +9,6 @@ echo "[2/3] Lint..."
 bun run lint
 
 echo "[3/3] Build..."
-env -u NODE_ENV bun run build
+env -u NODE_ENV NEXT_BUILD_DIR=.next-verify bun run build
 
 echo "=== All checks passed (typecheck, lint, build) ==="

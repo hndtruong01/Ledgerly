@@ -17,6 +17,7 @@ import { type ChainFilterOption, VaultListPagination, VaultListToolbar } from '@
 import { type BalanceFilterStatus, type BalanceSortField, buildUnifiedRows, fetchAddressBalanceQueued, filterAndSortWalletRows, hasPositiveBalance, persistedSnapshotToRowBalance, resolveWalletSortState, type RowBalanceState, type SecretStateFilter, type UnifiedWalletRow, walletSortStateToParam, type WalletSortColumn, type WalletTypeFilter } from '@/components/vault/wallet-balance-types'
 import { WalletDetailDrawer } from '@/components/vault/wallet-detail-drawer'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
+import { WalletsOwnershipTabsBar } from '@/components/vault/wallets-ownership-tabs-bar'
 import { WATCHLIST_BATCH_SIZE, WatchlistRefreshBar, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
 import { getInMemorySheetWallets, loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
 import { subscribeBalanceThresholds } from '@/lib/sheets/balance-state'
@@ -33,6 +34,7 @@ import { ADDRESS_BOOK_LIST_ID, getNamedLists, hydrateNamedListsFromServer, rowBe
 import { getCachedWalletBalance, getHourlyChecksRemaining, getWatchlistCooldownRemainingSec, isAddressCheckInFlight, markWatchlistRefreshStarted } from '@/lib/rpc'
 import { getCachedSecretsStatusMap, isWalletSecretInDatabase, refreshSecretsStatusCache, subscribeSecretsStatus } from '@/lib/secret-status-client'
 import { parseUrlStateForPage, type ParsedUrlStateResult, useUrlState, type WalletsTabId, type WalletsUrlState } from '@/lib/url-state'
+import { collectRunResultGroups, computeOwnershipTabCounts, filterRowsByOwnershipTab, readPersistedOwnershipTab, type WalletOwnershipTab, writePersistedOwnershipTab } from '@/lib/wallet-ownership-tabs'
 import { applyExtraWalletTableFilters, DEFAULT_WALLET_TABLE_EXTRA_FILTERS, runBulkWalletListAssignment, type WalletTableExtraFiltersState } from '@/lib/wallet-table-filters'
 import { getSharedWatchlistTrackedCount } from '@/lib/watchlist-bulk'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
@@ -56,6 +58,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   const markBackupExported = useWalletStore((s) => s.markBackupExported), setWalletVerifiedRestore = useWalletStore((s) => s.setWalletVerifiedRestore), revealSecret = useWalletStore((s) => s.revealSecret)
 
   const [initUrl] = useState(() => parseUrlStateForPage('wallets', '').state)
+  const [ownershipTab, setOwnershipTab] = useState<WalletOwnershipTab>(() => (initUrl.runId ? 'run-results' : 'mine'))
   const [viewMode, setViewMode] = useState<'all' | 'watchlist'>(() => (initUrl.filter === 'tracked' ? 'watchlist' : 'all')), [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [activeListId, setActiveListId] = useState<string>(() => (initUrl.filter === 'tracked' ? WATCHLIST_LIST_ID : 'all'))
   const [listsTick, setListsTick] = useState<number>(0), [secretStatusTick, setSecretStatusTick] = useState<number>(0)
@@ -80,7 +83,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   const cancelWatchlistRef = useRef<boolean>(false), pausedCheckRef = useRef<boolean>(false)
 
   useEffect(() => { const u1 = subscribeAddressTypes(() => setTypeTick((t) => t + 1)), u2 = subscribeBalanceThresholds(() => setTypeTick((t) => t + 1)); return () => { u1(); u2() } }, [])
-  useEffect(() => { void hydrateNamedListsFromServer(); const u1 = subscribeNamedLists(() => setListsTick((t) => t + 1)), u2 = subscribeBatchSecrets(() => setSecretStatusTick((t) => t + 1)); return () => { u1(); u2() } }, [])
+  useEffect(() => { if (!initUrl.runId) setOwnershipTab(readPersistedOwnershipTab()); void hydrateNamedListsFromServer(); const u1 = subscribeNamedLists(() => setListsTick((t) => t + 1)), u2 = subscribeBatchSecrets(() => setSecretStatusTick((t) => t + 1)); return () => { u1(); u2() } }, [initUrl.runId])
   useEffect(() => { setStorageMode(readStorageBackendMode('wallets')); setHourlyQuotaLeft(getHourlyChecksRemaining()); setCooldownSec(getWatchlistCooldownRemainingSec()); return subscribeStorageBackendMode(() => setStorageMode(readStorageBackendMode('wallets'))) }, [])
   useEffect(() => { if ((storageMode === 'sheet' || readSaveResultsToSheet()) && sheetWallets.length === 0) void loadWalletsFromSheet().then((res) => setSheetWallets(res.items)).catch(() => {}) }, [storageMode, sheetWallets.length])
   useEffect(() => { void refreshSecretsStatusCache(); return subscribeSecretsStatus(() => setSecretStatusTick((t) => t + 1)) }, [])
@@ -88,7 +91,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
 
   const handleInitialUrlLoad = useCallback((parsed: ParsedUrlStateResult<'wallets'>) => {
     const s = parsed.state
-    setSearchQuery(s.q); setBatchFilter(s.batch); setRunIdFilter(s.runId || ''); setTypeFilter(s.type); setChainFilter(s.chain)
+    setSearchQuery(s.q); setBatchFilter(s.batch); setRunIdFilter(s.runId || ''); if (s.runId) setOwnershipTab('run-results'); setTypeFilter(s.type); setChainFilter(s.chain)
     setStatusFilter(s.filter); setViewMode(s.filter === 'tracked' ? 'watchlist' : 'all'); setActiveListId(s.filter === 'tracked' ? WATCHLIST_LIST_ID : 'all'); setSortBy(s.sort); setPage(s.page)
   }, [])
 
@@ -125,6 +128,9 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   const trackedRows = useMemo(() => allRows.filter((r) => r.isTracked), [allRows])
   const sharedTrackedCount = useMemo(() => getSharedWatchlistTrackedCount(trackedAddresses), [trackedAddresses])
   const addressBookSet = useMemo(() => { void listsTick; return new Set(readAddressBookEntries().map((e) => e.address.trim().toLowerCase())) }, [listsTick])
+  const ownershipCounts = useMemo(() => { void listsTick; return computeOwnershipTabCounts(allRows, addressBookSet) }, [allRows, addressBookSet, listsTick])
+  const runGroups = useMemo(() => { void listsTick; return collectRunResultGroups(allRows, addressBookSet) }, [allRows, addressBookSet, listsTick])
+  const ownershipRows = useMemo(() => { void listsTick; return filterRowsByOwnershipTab(allRows, ownershipTab, addressBookSet) }, [allRows, ownershipTab, addressBookSet, listsTick])
   const listCounts = useMemo(() => {
     void listsTick; const counts: Record<string, number> = {}
     for (const l of getNamedLists()) counts[l.id] = allRows.filter((r) => rowBelongsToNamedList(r, l.id, addressBookSet)).length
@@ -150,9 +156,9 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
 
   const baseRows = useMemo(() => {
     void listsTick
-    if (activeListId === 'all') return viewMode === 'watchlist' ? trackedRows : allRows
-    return allRows.filter((r) => rowBelongsToNamedList(r, activeListId, addressBookSet))
-  }, [activeListId, viewMode, trackedRows, allRows, addressBookSet, listsTick])
+    if (activeListId === 'all') return viewMode === 'watchlist' ? ownershipRows.filter((r) => r.isTracked) : ownershipRows
+    return ownershipRows.filter((r) => rowBelongsToNamedList(r, activeListId, addressBookSet))
+  }, [activeListId, viewMode, ownershipRows, addressBookSet, listsTick])
 
   const activeWalletSort = useMemo(() => resolveWalletSortState(sortBy), [sortBy])
   const walletColumns = useMemo<ReadonlyArray<SortableColumnDef<UnifiedWalletRow, WalletSortColumn>>>(() => [
@@ -303,20 +309,9 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   return (
     <section className="w-full max-w-full overflow-hidden border border-slate-800 bg-slate-900/50 rounded-lg">
       {urlState.loadedFromLink && <div className="p-3 border-b border-slate-800"><LoadedFromLinkBanner visible={urlState.loadedFromLink} appliedParts={urlState.appliedParts} ignoredParts={urlState.ignoredParts} onDismiss={urlState.dismissBanner} /></div>}
-      {runIdFilter && (
-        <div className="px-4 py-2 border-b border-sky-500/40 bg-sky-950/30 flex items-center justify-between text-xs font-mono text-sky-200">
-          <span>Filtered by Run ID: <strong>{runIdFilter}</strong> ({filteredAndSortedRows.length} saved wallet{filteredAndSortedRows.length === 1 ? '' : 's'})</span>
-          <button type="button" onClick={() => setRunIdFilter('')} className="inline-flex items-center gap-1 text-slate-300 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /><span>Clear Run Filter</span></button>
-        </div>
-      )}
-      <SheetWalletsBar
-        onWalletsLoaded={() => setSheetWallets(getInMemorySheetWallets())}
-        onOpenMigrate={() => setMigrateModalOpen(true)} targetChain={chainFilter} customRpcUrl={customRpcUrl}
-        rows={baseRows} resolvedBalances={resolvedBalances} customChains={customChains} statusFilter={statusFilter}
-        onStatusFilterChange={(f) => { setStatusFilter(f); if (f === 'tracked') { setViewMode('watchlist'); setActiveListId(WATCHLIST_LIST_ID) } else if (viewMode === 'watchlist') { setViewMode('all'); setActiveListId('all') }; setPage(1) }}
-        onSheetBalanceChecked={(item, chain, st) => { const withTs: RowBalanceState = { ...st, updatedAt: st.updatedAt ?? new Date().toISOString(), isStale: false }, ck = `${chain}:${item.address.toLowerCase()}`, fk = `${item.family}:${item.address.toLowerCase()}`, rk = `wallet:${item.walletId}`; setBalances((p) => ({ ...p, [ck]: withTs, [fk]: withTs, [rk]: withTs })) }}
-        onSheetBalanceLoopCompleted={(prog) => { setSheetWallets(getInMemorySheetWallets()); onToast?.('checked', `Sheet check: ${prog.totalChecked} checked (${prog.funded} funded, ${prog.dust} dust)`) }}
-      />
+      <WalletsOwnershipTabsBar activeOwnershipTab={ownershipTab} counts={ownershipCounts} runGroups={runGroups} runIdFilter={runIdFilter} selectedCount={selectedKeys.size} onSelectOwnershipTab={(t) => { setOwnershipTab(t); writePersistedOwnershipTab(t); setPage(1) }} onChangeRunIdFilter={(r) => { setRunIdFilter(r); setPage(1) }} onAddSelectedToList={(listId) => void handleBulkListAction('add', listId)} />
+      {runIdFilter && <div className="px-4 py-2 border-b border-sky-500/40 bg-sky-950/30 flex items-center justify-between text-xs font-mono text-sky-200"><span>Filtered by Run ID: <strong>{runIdFilter}</strong> ({filteredAndSortedRows.length} saved wallet{filteredAndSortedRows.length === 1 ? '' : 's'})</span><button type="button" onClick={() => setRunIdFilter('')} className="inline-flex items-center gap-1 text-slate-300 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /><span>Clear Run Filter</span></button></div>}
+      <SheetWalletsBar onWalletsLoaded={() => setSheetWallets(getInMemorySheetWallets())} onOpenMigrate={() => setMigrateModalOpen(true)} targetChain={chainFilter} customRpcUrl={customRpcUrl} rows={baseRows} resolvedBalances={resolvedBalances} customChains={customChains} statusFilter={statusFilter} onStatusFilterChange={(f) => { setStatusFilter(f); if (f === 'tracked') { setViewMode('watchlist'); setActiveListId(WATCHLIST_LIST_ID) } else if (viewMode === 'watchlist') { setViewMode('all'); setActiveListId('all') }; setPage(1) }} onSheetBalanceChecked={(item, chain, st) => { const withTs: RowBalanceState = { ...st, updatedAt: st.updatedAt ?? new Date().toISOString(), isStale: false }, ck = `${chain}:${item.address.toLowerCase()}`, fk = `${item.family}:${item.address.toLowerCase()}`, rk = `wallet:${item.walletId}`; setBalances((p) => ({ ...p, [ck]: withTs, [fk]: withTs, [rk]: withTs })) }} onSheetBalanceLoopCompleted={(prog) => { setSheetWallets(getInMemorySheetWallets()); onToast?.('checked', `Sheet check: ${prog.totalChecked} checked (${prog.funded} funded, ${prog.dust} dust)`) }} />
       <SheetMigrationDialog open={migrateModalOpen} wallets={wallets} onClose={() => setMigrateModalOpen(false)} onSuccess={() => setSheetWallets(getInMemorySheetWallets())} />
       <AddWatchAddressDialog open={addDialogOpen} initialTab={addDialogTab} onClose={() => setAddDialogOpen(false)} onSavedToast={(msg) => onToast?.('saved', msg)} />
       <ImportPrivateKeyDialog open={importKeyOpen} initialMode={importKeyMode} onClose={() => setImportKeyOpen(false)} />

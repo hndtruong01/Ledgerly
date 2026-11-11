@@ -55,6 +55,7 @@ export interface SheetBalanceFlowProgress {
 export interface RunSheetBalanceFlowOptions {
   batchSize?: number; pauseBetweenBatchesSec?: number; targetChain?: string
   mode?: SheetCheckScopeMode; olderThanHours?: number
+  includeRunResults?: boolean; allowedMineAddresses?: ReadonlySet<string>
   shouldCancel: () => boolean; isPaused: () => boolean
   checkSingleAddress: (item: SheetCheckItem, chain: string) => Promise<RowBalanceState>
   fetchCurrentPrices?: () => Promise<readonly SheetPriceItem[]>
@@ -80,6 +81,7 @@ export const runSheetBalanceFlowLoop = async (
   const {
     batchSize = 50, pauseBetweenBatchesSec = 5, targetChain,
     mode = 'unchecked', olderThanHours = getBalanceFreshnessHours(),
+    includeRunResults = false, allowedMineAddresses,
     shouldCancel, isPaused, checkSingleAddress, fetchCurrentPrices = defaultFetchSheetPrices, onProgress,
   } = options
 
@@ -112,7 +114,7 @@ export const runSheetBalanceFlowLoop = async (
   while (!shouldCancel()) {
     const batchNum = batchesRun + 1
     if (await waitWhilePaused(batchNum)) break
-    emit(batchNum, `Fetching up to ${batchSize} wallets (${mode})...`)
+    emit(batchNum, `Fetching up to ${batchSize} wallets (${mode}, ${includeRunResults ? 'Mine + Run results' : 'Mine only'})...`)
     const rawItems = await sheetListForCheck({
       limit: batchSize,
       mode,
@@ -120,6 +122,11 @@ export const runSheetBalanceFlowLoop = async (
       excludeIds: Array.from(checkedWalletIds),
       ...(targetChain && targetChain !== 'all' ? { chain: targetChain } : {}),
     })
+    for (const r of rawItems) {
+      if (!includeRunResults && allowedMineAddresses && !allowedMineAddresses.has(r.address.toLowerCase()) && !allowedMineAddresses.has(r.walletId)) {
+        checkedWalletIds.add(r.walletId)
+      }
+    }
     const items = rawItems.filter((it) => !checkedWalletIds.has(it.walletId))
     if (shouldCancel()) break
     if (items.length === 0) return emit(batchNum, `Completed — no more (${mode}) wallets to check in Sheet`, { exhausted: true })

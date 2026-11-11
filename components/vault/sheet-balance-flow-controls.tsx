@@ -1,16 +1,19 @@
-// components/vault/sheet-balance-flow-controls.tsx — "Check balances (Sheet)" runner UI with scope selector + counts, Fresh (h), Dust ($), Pause (s), Pause/Resume/Cancel
+// components/vault/sheet-balance-flow-controls.tsx — "Check balances (Sheet)" runner UI with Mine source filter + Include Run results toggle, scope selector, Fresh (h), Dust ($), Pause (s)
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Clock, Pause, Play, RefreshCw, XCircle } from 'lucide-react'
+import { readAddressBookEntries } from '@/lib/address-book'
 import { DEFAULT_BATCH_PAUSE_SEC, MAX_BATCH_PAUSE_SEC, MIN_BATCH_PAUSE_SEC } from '@/lib/addresses/paged-check-runner'
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
 import { subscribeMarketSnapshot } from '@/lib/market-client'
+import { subscribeNamedLists } from '@/lib/named-lists'
 import { defaultFetchSheetPrices, runSheetBalanceFlowLoop, type SheetBalanceFlowProgress, type SheetCheckItem, type SheetCheckScopeMode } from '@/lib/sheets/balance-flow'
 import {
   computeSheetCheckScopeCounts, DEFAULT_BALANCE_DUST_USD, DEFAULT_BALANCE_FRESH_HOURS, getBalanceDustThresholdUsd,
   getBalanceFreshnessHours, setBalanceDustThresholdUsd, setBalanceFreshnessHours, SHEET_CHECK_SCOPE_MODES, subscribeBalanceThresholds,
 } from '@/lib/sheets/balance-state'
+import { classifyWalletOwnership } from '@/lib/wallet-ownership-tabs'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 import type { RowBalanceState, UnifiedWalletRow } from '@/types/wallet'
 
@@ -28,6 +31,8 @@ export const SheetBalanceFlowControls = ({
 }: SheetBalanceFlowControlsProps): React.ReactElement => {
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
   const [scopeMode, setScopeMode] = useState<SheetCheckScopeMode>('unchecked')
+  const [includeRunResults, setIncludeRunResults] = useState<boolean>(false)
+  const [listsTick, setListsTick] = useState<number>(0)
   const [freshHours, setFreshHours] = useState<number>(() => getBalanceFreshnessHours()), [dustUsd, setDustUsd] = useState<number>(() => getBalanceDustThresholdUsd())
   const [priceTick, setPriceTick] = useState<number>(0), [pauseSeconds, setPauseSeconds] = useState<number>(DEFAULT_BATCH_PAUSE_SEC)
   const [isRunning, setIsRunning] = useState<boolean>(false), [isPaused, setIsPaused] = useState<boolean>(false), [isCancelling, setIsCancelling] = useState<boolean>(false)
@@ -37,13 +42,23 @@ export const SheetBalanceFlowControls = ({
   useEffect(() => {
     const u1 = subscribeBalanceThresholds(() => { setFreshHours(getBalanceFreshnessHours()); setDustUsd(getBalanceDustThresholdUsd()) })
     const u2 = subscribeMarketSnapshot(() => setPriceTick((t) => t + 1))
-    return () => { u1(); u2() }
+    const u3 = subscribeNamedLists(() => setListsTick((t) => t + 1))
+    return () => { u1(); u2(); u3() }
   }, [])
+
+  const addressBookSet = useMemo(() => { void listsTick; return new Set(readAddressBookEntries().map((e) => e.address.trim().toLowerCase())) }, [listsTick])
+  const mineRows = useMemo(() => { void listsTick; return rows.filter((r) => classifyWalletOwnership(r, addressBookSet) === 'mine') }, [rows, addressBookSet, listsTick])
+  const scopedRows = includeRunResults ? rows : mineRows
+  const allowedMineAddresses = useMemo(() => {
+    const set = new Set<string>()
+    for (const r of mineRows) { set.add(r.address.toLowerCase()); if (r.walletId) set.add(r.walletId) }
+    return set
+  }, [mineRows])
 
   const counts = useMemo(() => {
     void priceTick
-    return computeSheetCheckScopeCounts({ rows, resolvedBalances, targetChain, freshHours, dustUsd, customChains })
-  }, [rows, resolvedBalances, targetChain, freshHours, dustUsd, customChains, priceTick])
+    return computeSheetCheckScopeCounts({ rows: scopedRows, resolvedBalances, targetChain, freshHours, dustUsd, customChains })
+  }, [scopedRows, resolvedBalances, targetChain, freshHours, dustUsd, customChains, priceTick])
 
   const checkSingleAddress = useCallback(async (item: SheetCheckItem, chain: string): Promise<RowBalanceState> => {
     const trimmedCustomRpc = customRpcUrl?.trim() || undefined, effectiveRpcUrls = trimmedCustomRpc ? { ...rpcUrls, [chain]: trimmedCustomRpc } : rpcUrls
@@ -59,6 +74,7 @@ export const SheetBalanceFlowControls = ({
     try {
       const finalProgress = await runSheetBalanceFlowLoop({
         batchSize: 50, pauseBetweenBatchesSec: pauseSeconds, mode: scopeMode, olderThanHours: freshHours,
+        includeRunResults, allowedMineAddresses,
         ...(targetChain && targetChain !== 'all' ? { targetChain } : {}),
         shouldCancel: () => cancelRef.current || runIdRef.current !== runId,
         isPaused: () => pausedRef.current && !cancelRef.current && runIdRef.current === runId,
@@ -71,22 +87,13 @@ export const SheetBalanceFlowControls = ({
     }
   }
 
-  const handlePause = (): void => {
-    if (!isRunning || isCancelling || cancelRef.current) return
-    pausedRef.current = true; setIsPaused(true); setProgress((prev) => (prev ? { ...prev, isPaused: true, statusText: 'Paused' } : null))
-  }
-  const handleResume = (): void => {
-    if (!isRunning || isCancelling || cancelRef.current) return
-    pausedRef.current = false; setIsPaused(false); setProgress((prev) => (prev ? { ...prev, isPaused: false, statusText: 'Resuming...' } : null))
-  }
-  const handleCancel = (): void => {
-    if (!isRunning || isCancelling) return
-    cancelRef.current = true; pausedRef.current = false; setIsPaused(false); setIsCancelling(true)
-    setProgress((prev) => (prev ? { ...prev, cancelled: true, isPaused: false, statusText: 'Cancelling...' } : null))
-  }
-
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+      <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Source filter for Check balances (Sheet): defaults to Mine, toggle to include Run results">
+        <span>Source: <strong className="text-sky-300">{includeRunResults ? 'Mine + Run results' : 'Mine'}</strong></span>
+        <input type="checkbox" checked={includeRunResults} disabled={isRunning} onChange={(e) => setIncludeRunResults(e.target.checked)} aria-label="Include Run results in Sheet balance check" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+        <span className="text-slate-400">Include Run results</span>
+      </label>
       <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Freshness window in hours (default 24h); older checks are Stale">
         <span>Fresh (h):</span>
         <input type="number" min={1} max={8760} step={1} value={freshHours} onChange={(e) => { const n = Number(e.target.value); setFreshHours(setBalanceFreshnessHours(Number.isFinite(n) && n > 0 ? n : DEFAULT_BALANCE_FRESH_HOURS)) }} aria-label="Freshness threshold hours" className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
@@ -110,17 +117,16 @@ export const SheetBalanceFlowControls = ({
         <input type="number" min={MIN_BATCH_PAUSE_SEC} max={MAX_BATCH_PAUSE_SEC} value={pauseSeconds} onChange={(e) => { const p = Number(e.target.value); setPauseSeconds(Number.isFinite(p) ? Math.min(MAX_BATCH_PAUSE_SEC, Math.max(MIN_BATCH_PAUSE_SEC, Math.round(p))) : DEFAULT_BATCH_PAUSE_SEC) }} aria-label="Sheet batch pause seconds" className="w-11 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
       </label>
       <button type="button" disabled={isRunning} onClick={() => void handleStart()} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-amber-500/40 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50 cursor-pointer disabled:opacity-50" title="Loop sheetListForCheck(50, mode, olderThanHours), check via RPC queue, sheetUpdateBalances, and sheetSetPrices">
-        <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${isRunning && !isPaused ? 'animate-spin' : ''}`} />
-        <span>Check balances (Sheet)</span>
+        <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${isRunning && !isPaused ? 'animate-spin' : ''}`} /><span>Check balances (Sheet)</span>
       </button>
       {isRunning && (
         <>
           {!isPaused ? (
-            <button type="button" disabled={isCancelling} onClick={handlePause} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-700/70 bg-amber-950/60 text-amber-300 hover:bg-amber-900/70 cursor-pointer disabled:opacity-50"><Pause className="w-3 h-3" /><span>Pause</span></button>
+            <button type="button" disabled={isCancelling} onClick={() => { if (!isRunning || isCancelling || cancelRef.current) return; pausedRef.current = true; setIsPaused(true); setProgress((prev) => (prev ? { ...prev, isPaused: true, statusText: 'Paused' } : null)) }} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-amber-700/70 bg-amber-950/60 text-amber-300 hover:bg-amber-900/70 cursor-pointer disabled:opacity-50"><Pause className="w-3 h-3" /><span>Pause</span></button>
           ) : (
-            <button type="button" disabled={isCancelling} onClick={handleResume} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-700/70 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/70 cursor-pointer disabled:opacity-50"><Play className="w-3 h-3" /><span>Resume</span></button>
+            <button type="button" disabled={isCancelling} onClick={() => { if (!isRunning || isCancelling || cancelRef.current) return; pausedRef.current = false; setIsPaused(false); setProgress((prev) => (prev ? { ...prev, isPaused: false, statusText: 'Resuming...' } : null)) }} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-700/70 bg-emerald-950/60 text-emerald-300 hover:bg-emerald-900/70 cursor-pointer disabled:opacity-50"><Play className="w-3 h-3" /><span>Resume</span></button>
           )}
-          <button type="button" disabled={isCancelling} onClick={handleCancel} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-700/70 bg-rose-950/60 text-rose-300 hover:bg-rose-900/70 cursor-pointer disabled:opacity-50"><XCircle className="w-3 h-3" /><span>{isCancelling ? 'Cancelling...' : 'Cancel'}</span></button>
+          <button type="button" disabled={isCancelling} onClick={() => { if (!isRunning || isCancelling) return; cancelRef.current = true; pausedRef.current = false; setIsPaused(false); setIsCancelling(true); setProgress((prev) => (prev ? { ...prev, cancelled: true, isPaused: false, statusText: 'Cancelling...' } : null)) }} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-rose-700/70 bg-rose-950/60 text-rose-300 hover:bg-rose-900/70 cursor-pointer disabled:opacity-50"><XCircle className="w-3 h-3" /><span>{isCancelling ? 'Cancelling...' : 'Cancel'}</span></button>
         </>
       )}
       {progress && (
