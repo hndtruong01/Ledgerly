@@ -295,7 +295,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   }, [viewMode])
 
   return (
-    <section className="w-full max-w-full overflow-hidden border border-slate-800 bg-slate-900/50 rounded-lg">
+    <section className="w-full max-w-full border border-slate-800 bg-slate-900/50 rounded-lg">
       {urlState.loadedFromLink && <div className="p-3 border-b border-slate-800"><LoadedFromLinkBanner visible={urlState.loadedFromLink} appliedParts={urlState.appliedParts} ignoredParts={urlState.ignoredParts} onDismiss={urlState.dismissBanner} /></div>}
       <WalletsOwnershipTabsBar activeOwnershipTab={ownershipTab} counts={ownershipCounts} runGroups={runGroups} runIdFilter={runIdFilter} selectedCount={selectedKeys.size} onSelectOwnershipTab={(t) => { setOwnershipTab(t); writePersistedOwnershipTab(t); setPage(1) }} onChangeRunIdFilter={(r) => { setRunIdFilter(r); setPage(1) }} onAddSelectedToList={(listId) => void handleBulkListAction('add', listId)} />
       {runIdFilter && <div className="px-4 py-2 border-b border-sky-500/40 bg-sky-950/30 flex items-center justify-between text-xs font-mono text-sky-200"><span>Filtered by Run ID: <strong>{runIdFilter}</strong> ({filteredAndSortedRows.length} saved wallet{filteredAndSortedRows.length === 1 ? '' : 's'})</span><button type="button" onClick={() => setRunIdFilter('')} className="inline-flex items-center gap-1 text-slate-300 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /><span>Clear Run Filter</span></button></div>}

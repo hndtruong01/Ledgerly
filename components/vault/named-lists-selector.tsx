@@ -12,68 +12,47 @@ import type { NamedListColor } from '@/types/wallet'
 
 export interface NamedListsSelectorProps {
   activeListId: string; onSelectList: (listId: string) => void
-  totalWalletsCount?: number; watchlistCount?: number; addressBookCount?: number
+  totalCount?: number; totalWalletsCount?: number; watchlistCount?: number; addressBookCount?: number
   listCounts: Record<string, number>
 }
 
 export const useNamedListsState = (): NamedListDefinition[] => {
   const [lists, setLists] = useState<NamedListDefinition[]>(() => getNamedLists())
-  useEffect(() => {
-    setLists(getNamedLists())
-    return subscribeNamedLists(() => setLists(getNamedLists()))
-  }, [])
+  useEffect(() => { setLists(getNamedLists()); return subscribeNamedLists(() => setLists(getNamedLists())) }, [])
   return lists
 }
 
 export const NamedListsSelector = ({
-  activeListId, onSelectList, totalWalletsCount = 0, listCounts,
+  activeListId, onSelectList, totalCount, totalWalletsCount = 0, listCounts,
 }: NamedListsSelectorProps): React.ReactElement => {
-  const [open, setOpen] = useState<boolean>(false)
-  const [lists, setLists] = useState<NamedListDefinition[]>(() => getNamedLists())
-  const [creating, setCreating] = useState<boolean>(false)
-  const [newName, setNewName] = useState<string>('')
-  const [newColor, setNewColor] = useState<NamedListColor>('violet')
+  const [open, setOpen] = useState<boolean>(false), [lists, setLists] = useState<NamedListDefinition[]>(() => getNamedLists())
+  const [creating, setCreating] = useState<boolean>(false), [newName, setNewName] = useState<string>(''), [newColor, setNewColor] = useState<NamedListColor>('violet')
   const ref = useRef<HTMLDivElement | null>(null)
+  const resolvedTotal = totalCount ?? totalWalletsCount
 
-  useEffect(() => {
-    setLists(getNamedLists())
-    void hydrateNamedListsFromServer()
-    return subscribeNamedLists(() => setLists(getNamedLists()))
-  }, [])
-
+  useEffect(() => { setLists(getNamedLists()); void hydrateNamedListsFromServer(); return subscribeNamedLists(() => setLists(getNamedLists())) }, [])
   useEffect(() => {
     if (!open) return
-    const handleOutside = (e: MouseEvent): void => {
-      if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) setOpen(false)
-    }
-    document.addEventListener('mousedown', handleOutside)
-    return () => document.removeEventListener('mousedown', handleOutside)
+    const handleOutside = (e: MouseEvent): void => { if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', handleOutside); return () => document.removeEventListener('mousedown', handleOutside)
   }, [open])
 
   const activeList = lists.find((l) => l.id === activeListId)
-  const activeCount = activeList ? (listCounts[activeList.id] ?? 0) : totalWalletsCount
-  const activeLabel = activeList ? `${activeList.name} (${activeCount})` : `All Lists (${totalWalletsCount})`
+  const activeCount = activeList ? (listCounts[activeList.id] ?? 0) : resolvedTotal
+  const activeLabel = activeList ? `${activeList.name} (${activeCount})` : `All Lists (${resolvedTotal})`
 
   const handleCreate = (e: React.FormEvent): void => {
     e.preventDefault()
     const created = createNamedList(newName, newColor)
-    if (created) {
-      setNewName('')
-      setCreating(false)
-      setOpen(false)
-      onSelectList(created.id)
-    }
+    if (created) { setNewName(''); setCreating(false); setOpen(false); onSelectList(created.id) }
   }
 
   return (
     <div ref={ref} className="relative inline-block">
       <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
+        type="button" onClick={() => setOpen((o) => !o)}
         className={`wallets-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border cursor-pointer ${
-          activeListId !== ALL_WALLETS_LIST_ID
-            ? 'bg-sky-950/70 text-sky-200 border-sky-500/50'
-            : 'bg-slate-950 text-slate-200 border-slate-800 hover:bg-slate-900'
+          activeListId !== ALL_WALLETS_LIST_ID ? 'bg-sky-950/70 text-sky-200 border-sky-500/50' : 'bg-slate-950 text-slate-200 border-slate-800 hover:bg-slate-900'
         }`}
       >
         <ListFilter className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -84,14 +63,13 @@ export const NamedListsSelector = ({
       {open && (
         <div className="wallets-popover-enter absolute left-0 mt-1.5 w-64 z-50 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-2 space-y-1.5 text-xs">
           <button
-            type="button"
-            onClick={() => { setOpen(false); onSelectList(ALL_WALLETS_LIST_ID) }}
+            type="button" onClick={() => { setOpen(false); onSelectList(ALL_WALLETS_LIST_ID) }}
             className={`w-full px-2.5 py-1.5 rounded text-left flex items-center justify-between cursor-pointer ${
               activeListId === ALL_WALLETS_LIST_ID ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-200 hover:bg-slate-800'
             }`}
           >
             <span>All Wallets</span>
-            <span className="font-mono text-[11px]">{totalWalletsCount}</span>
+            <span className="font-mono text-[11px]">{resolvedTotal}</span>
           </button>
 
           {lists.map((list) => {
@@ -99,8 +77,7 @@ export const NamedListsSelector = ({
             return (
               <div key={list.id} className="flex items-center gap-1">
                 <button
-                  type="button"
-                  onClick={() => { setOpen(false); onSelectList(list.id) }}
+                  type="button" onClick={() => { setOpen(false); onSelectList(list.id) }}
                   className={`flex-1 px-2.5 py-1.5 rounded text-left flex items-center justify-between cursor-pointer ${
                     isActive ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-200 hover:bg-slate-800'
                   }`}
@@ -113,8 +90,7 @@ export const NamedListsSelector = ({
                 </button>
                 {!list.builtIn && (
                   <button
-                    type="button"
-                    title={`Delete list "${list.name}"`}
+                    type="button" title={`Delete list "${list.name}"`}
                     onClick={() => { if (activeListId === list.id) onSelectList(ALL_WALLETS_LIST_ID); deleteNamedList(list.id) }}
                     className="p-1.5 rounded text-slate-400 hover:text-rose-400 hover:bg-slate-800 cursor-pointer"
                   >
@@ -128,8 +104,7 @@ export const NamedListsSelector = ({
           <div className="pt-1.5 border-t border-slate-800">
             {!creating ? (
               <button
-                type="button"
-                onClick={() => setCreating(true)}
+                type="button" onClick={() => setCreating(true)}
                 className="w-full inline-flex items-center justify-center gap-1 px-2 py-1.5 text-xs font-medium rounded border border-dashed border-slate-700 bg-slate-950 text-slate-300 hover:border-sky-500/50 hover:text-sky-300 cursor-pointer"
               >
                 <Plus className="w-3 h-3 text-sky-400" />

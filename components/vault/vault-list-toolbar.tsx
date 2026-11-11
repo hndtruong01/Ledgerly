@@ -105,7 +105,7 @@ export const VaultListToolbar = ({
           {onSelectList && (
             <NamedListsSelector
               activeListId={activeListId}
-              totalCount={totalWalletsCount}
+              totalWalletsCount={totalWalletsCount}
               watchlistCount={watchlistCount}
               addressBookCount={addressBookCount}
               listCounts={listCounts}

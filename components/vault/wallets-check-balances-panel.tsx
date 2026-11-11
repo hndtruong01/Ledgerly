@@ -103,14 +103,10 @@ export const WalletsCheckBalancesPanel = ({
           <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900 border border-slate-800 rounded px-2 py-1">
             <span>Scope:</span>
             <select value={scope} disabled={isRunning} onChange={(e) => { const v = e.target.value; if (v === 'watchlist' || v === 'all-visible' || v === 'selected' || v === 'sheet:unchecked' || v === 'sheet:stale' || v === 'sheet:errors' || v === 'sheet:funded' || v === 'sheet:all') setScope(v) }} aria-label="Check balances scope" className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-amber-200">
-              <option value="sheet:unchecked">Unchecked only ({counts.unchecked})</option>
-              <option value="sheet:stale">Stale &gt;{freshHours}h ({counts.stale})</option>
-              <option value="sheet:errors">Errors only ({counts.errors})</option>
-              <option value="sheet:funded">Funded only ({counts.funded})</option>
-              <option value="sheet:all">All Sheet ({counts.all})</option>
-              <option value="watchlist">Refresh watchlist ({trackedCount})</option>
-              <option value="all-visible">Refresh all visible ({scopedRows.length})</option>
-              <option value="selected">Check selected ({selectedCount})</option>
+              <option value="sheet:unchecked">Unchecked only ({counts.unchecked})</option><option value="sheet:stale">Stale &gt;{freshHours}h ({counts.stale})</option>
+              <option value="sheet:errors">Errors only ({counts.errors})</option><option value="sheet:funded">Funded only ({counts.funded})</option>
+              <option value="sheet:all">All Sheet ({counts.all})</option><option value="watchlist">Refresh watchlist ({trackedCount})</option>
+              <option value="all-visible">Refresh all visible ({scopedRows.length})</option><option value="selected">Check selected ({selectedCount})</option>
             </select>
           </label>
           <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 bg-slate-900 border border-slate-800 rounded px-2 py-1">

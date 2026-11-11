@@ -4,7 +4,7 @@ import { WalletsTabsShell } from '@/components/vault/wallets-tabs-shell'
 
 const WalletsPage = (): React.ReactElement => {
   return (
-    <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6 overflow-x-hidden">
+    <main className="max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-800 pb-5">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-100">

@@ -73,7 +73,7 @@ export const VaultListFiltersPopover = ({
   const namedLists = getNamedLists()
 
   return (
-    <div className="wallets-popover-enter fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 w-auto sm:w-[440px] max-h-[82vh] overflow-y-auto z-40 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-4 space-y-3">
+    <div className="wallets-popover-enter fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:left-0 sm:top-auto sm:mt-2 w-auto sm:w-[440px] max-w-[calc(100vw-2rem)] max-h-[82vh] overflow-y-auto z-50 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-4 space-y-3">
       <div className="flex items-center justify-between pb-2 border-b border-slate-800">
         <span className="text-xs font-semibold text-slate-100">Filter &amp; Sort Wallets</span>
         {activeFilterCount > 0 && (
