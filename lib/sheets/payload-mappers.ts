@@ -109,9 +109,10 @@ export const toRemoteAddressDto = (r: Record<string, unknown>): RemoteAddressDto
   const rawCheckedAt = typeof r.lastCheckedAt === 'string' ? r.lastCheckedAt.trim() : '', rawStatus = typeof r.checkStatus === 'string' ? r.checkStatus.trim() : ''
   const isErrStatus = rawStatus === 'rate_limited' || rawStatus === 'timeout' || rawStatus === 'bad_rpc'
   const hasBeenChecked = rawCheckedAt.length > 0 || rawStatus === 'ok' || isErrStatus
-  const checkedAt = rawCheckedAt || nowIso, usdtStr = typeof r.usdt === 'number' || typeof r.usdt === 'string' ? String(r.usdt).trim() || '0' : '0', usdcStr = typeof r.usdc === 'number' || typeof r.usdc === 'string' ? String(r.usdc).trim() || '0' : '0'
+  const checkedAt = rawCheckedAt || nowIso, usdtStr = typeof r.usdt === 'number' || typeof r.usdt === 'string' ? String(r.usdt).trim() : '', usdcStr = typeof r.usdc === 'number' || typeof r.usdc === 'string' ? String(r.usdc).trim() : ''
+  const ethVal = isErrStatus ? balStr : (balStr || '0'), usdtVal = isErrStatus ? usdtStr : (usdtStr || '0'), usdcVal = isErrStatus ? usdcStr : (usdcStr || '0')
   const balance: PersistedBalanceSnapshot | undefined = hasBeenChecked
-    ? { eth: { raw: balStr || '0', formatted: balStr || '0' }, usdt: { raw: usdtStr, formatted: usdtStr }, usdc: { raw: usdcStr, formatted: usdcStr }, chain, ...(typeof r.symbol === 'string' && r.symbol ? { symbol: r.symbol } : {}), status: rawStatus === 'rate_limited' ? 'rate_limited' : rawStatus === 'timeout' || rawStatus === 'bad_rpc' ? 'error' : (parseFloat(balStr || '0') || 0) > 0 ? 'ok' : 'zero', endpoint: 'sheet', blockNumber: null, checkedAt, ...(isErrStatus ? { lastErrorAt: checkedAt } : {}) }
+    ? { eth: { raw: ethVal, formatted: ethVal }, usdt: { raw: usdtVal, formatted: usdtVal }, usdc: { raw: usdcVal, formatted: usdcVal }, chain, ...(typeof r.symbol === 'string' && r.symbol ? { symbol: r.symbol } : {}), status: rawStatus === 'rate_limited' ? 'rate_limited' : rawStatus === 'timeout' || rawStatus === 'bad_rpc' ? 'error' : (parseFloat(balStr || '0') || 0) > 0 ? 'ok' : 'zero', endpoint: 'sheet', blockNumber: null, checkedAt, ...(isErrStatus ? { lastErrorAt: checkedAt } : {}) }
     : undefined
   return {
     id: walletId, label: typeof r.label === 'string' && r.label.trim() ? r.label.trim() : walletId,

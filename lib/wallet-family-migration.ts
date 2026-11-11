@@ -1,6 +1,6 @@
 // lib/wallet-family-migration.ts — Unify wallets by (chainFamily, address), merge EVM duplicates, union chains, notes, tags & balances
 import { getEvmRegistryChains, normalizeChainId, sortAndDedupeChainSlugs } from '@/lib/chains/registry'
-import { inferBitcoinAddressType, inferChainFamily } from '@/lib/wallet-store-helpers'
+import { applyLocalBalanceSnapshot, inferBitcoinAddressType, inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily, PersistedBalanceSnapshot, StoredContractType, TrackedAddress, Wallet } from '@/types/wallet'
 
 export interface MigrationResultCounts {
@@ -91,30 +91,25 @@ export const mergeBalancesMaps = (
   chainB?: string
 ): Record<string, PersistedBalanceSnapshot> => {
   const out: Record<string, PersistedBalanceSnapshot> = {}
+  const applyEntry = (chainKey: string, snap: PersistedBalanceSnapshot): void => {
+    const cleanK = normalizeChainId(chainKey)
+    const existing = out[cleanK]
+    if (!existing) {
+      out[cleanK] = applyLocalBalanceSnapshot(undefined, snap)
+      return
+    }
+    if (Date.parse(snap.checkedAt) >= Date.parse(existing.checkedAt)) {
+      out[cleanK] = applyLocalBalanceSnapshot(existing, snap)
+    }
+  }
   if (mapA) {
-    for (const [k, v] of Object.entries(mapA)) {
-      const cleanK = normalizeChainId(k)
-      const existing = out[cleanK]
-      if (!existing || Date.parse(v.checkedAt) >= Date.parse(existing.checkedAt)) out[cleanK] = v
-    }
+    for (const [k, v] of Object.entries(mapA)) applyEntry(k, v)
   }
-  if (singleA && chainA) {
-    const cleanA = normalizeChainId(chainA)
-    const existing = out[cleanA]
-    if (!existing || Date.parse(singleA.checkedAt) >= Date.parse(existing.checkedAt)) out[cleanA] = singleA
-  }
+  if (singleA && chainA) applyEntry(chainA, singleA)
   if (mapB) {
-    for (const [k, v] of Object.entries(mapB)) {
-      const cleanK = normalizeChainId(k)
-      const existing = out[cleanK]
-      if (!existing || Date.parse(v.checkedAt) >= Date.parse(existing.checkedAt)) out[cleanK] = v
-    }
+    for (const [k, v] of Object.entries(mapB)) applyEntry(k, v)
   }
-  if (singleB && chainB) {
-    const cleanB = normalizeChainId(chainB)
-    const existing = out[cleanB]
-    if (!existing || Date.parse(singleB.checkedAt) >= Date.parse(existing.checkedAt)) out[cleanB] = singleB
-  }
+  if (singleB && chainB) applyEntry(chainB, singleB)
   return out
 }
 

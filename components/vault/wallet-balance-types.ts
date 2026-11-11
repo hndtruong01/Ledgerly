@@ -38,8 +38,10 @@ export const walletSortStateToParam = (state: SortState<WalletSortColumn>): Bala
 }
 
 export const persistedSnapshotToRowBalance = (snap: PersistedBalanceSnapshot, chainSlug?: string): RowBalanceState => {
-  const eth = typeof snap.eth === 'string' ? snap.eth : snap.eth.formatted, usdt = typeof snap.usdt === 'string' ? snap.usdt : snap.usdt.formatted, usdc = typeof snap.usdc === 'string' ? snap.usdc : snap.usdc.formatted
+  const rawEth = typeof snap.eth === 'string' ? snap.eth : snap.eth.formatted, rawUsdt = typeof snap.usdt === 'string' ? snap.usdt : snap.usdt.formatted, rawUsdc = typeof snap.usdc === 'string' ? snap.usdc : snap.usdc.formatted
   const status: ShortBalanceStatus = snap.status === 'rate_limited' ? 'Rate limited' : snap.status === 'error' ? 'Offline' : 'OK'
+  const isErr = status !== 'OK'
+  const eth = isErr && !rawEth.trim() ? null : rawEth, usdt = isErr && !rawUsdt.trim() ? null : rawUsdt, usdc = isErr && !rawUsdc.trim() ? null : rawUsdc
   const symbol = snap.symbol ?? (chainSlug ? getChainRegistryEntry(chainSlug).symbol : undefined)
   const funded = (parseFloat(eth || '0') || 0) > 0 || (parseFloat(usdt || '0') || 0) > 0 || (parseFloat(usdc || '0') || 0) > 0
   const txOrNonce = snap.txCount ?? snap.nonce ?? 0, checkedMs = snap.checkedAt ? Date.parse(snap.checkedAt) : Number.NaN

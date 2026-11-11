@@ -189,7 +189,7 @@ export const WalletTableRow = ({
               </button>
             )}
             {activeBalance?.syncFailed && (
-              <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/50 shrink-0" title="Balance checked locally, but PATCH /api/addresses failed to sync">
+              <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/50 shrink-0" title="Balance checked locally, but owner store write failed to sync">
                 Not synced
               </span>
             )}

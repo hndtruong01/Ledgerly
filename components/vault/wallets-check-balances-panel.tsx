@@ -67,13 +67,15 @@ export const WalletsCheckBalancesPanel = ({
     onRunSheetScope(sheetMode, includeRunResults, allowedMineSet)
   }
 
+  const notSyncedCount = useMemo(() => {
+    const rowFailCount = Object.values(resolvedBalances).filter((b) => b.syncFailed).length
+    return Math.max(rowFailCount, (localSummary?.notSyncedCount ?? 0) + (sheetProgress?.notSyncedCount ?? 0))
+  }, [resolvedBalances, localSummary?.notSyncedCount, sheetProgress?.notSyncedCount])
   const oneLineStatus = isSheetRunning && sheetProgress
     ? `${sheetProgress.statusText} · Checked ${sheetProgress.totalChecked} (Funded ${sheetProgress.funded}, Dust ${sheetProgress.dust}, Errors ${sheetProgress.errors})`
     : isLocalRunning && localSummary
       ? `${localSummary.progressLine} · Batch ${localSummary.currentBatch}/${localSummary.totalBatches} (Funded ${localSummary.funded}, Errors ${localSummary.errors})`
-      : cooldownSec > 0
-        ? `Cooldown ${cooldownSec}s · Unchecked: ${counts.unchecked} · Watchlist: ${trackedCount}`
-        : `Unchecked: ${counts.unchecked} · Stale: ${counts.stale} · Watchlist: ${trackedCount} · Quota: ${isUnlimited ? 'Unlimited' : `${hourlyQuotaLeft}/${effectiveCap}`}`
+      : cooldownSec > 0 ? `Cooldown ${cooldownSec}s · Unchecked: ${counts.unchecked} · Watchlist: ${trackedCount}` : `Unchecked: ${counts.unchecked} · Stale: ${counts.stale} · Watchlist: ${trackedCount} · Quota: ${isUnlimited ? 'Unlimited' : `${hourlyQuotaLeft}/${effectiveCap}`}`
 
   return (
     <div className="rounded-md border border-slate-800 bg-slate-950/80 text-xs font-mono">
@@ -85,6 +87,7 @@ export const WalletsCheckBalancesPanel = ({
             {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
           <span className="text-[11px] text-slate-300 truncate">{oneLineStatus}</span>
+          {notSyncedCount > 0 && <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/50" title="One or more balance writes to the wallet owner store failed">Not synced ({notSyncedCount})</span>}
         </div>
         {isRunning && (
           <div className="inline-flex items-center gap-1.5">

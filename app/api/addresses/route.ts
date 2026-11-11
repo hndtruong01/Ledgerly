@@ -1,6 +1,6 @@
 // app/api/addresses/route.ts — Public CRUD API for wallet_addresses collection with family-based uniqueness and multi-chain merging
 import { NextRequest, NextResponse } from 'next/server'
-import { createAddressSchema, hasForbiddenSecretField, mergeAddressListIds, mergeSeenInEntries, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
+import { createAddressSchema, hasForbiddenSecretField, mergeAddressListIds, mergePersistedBalanceSnapshot, mergeSeenInEntries, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { filterActiveMongoAddressDocs, getDeletedWalletKeySets, isDeletedOrNonMongoTarget, recordDeletedWalletIds } from '@/lib/db/deleted-wallets'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
@@ -213,8 +213,12 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       inferChainFamily({ chain: chainClean, address: canonicalAddress })
     const addressLower = family === 'evm' ? canonicalAddress.toLowerCase() : canonicalAddress
 
+    const mergedSingleBalance =
+      parsed.data.balance !== undefined
+        ? mergePersistedBalanceSnapshot(existing.balance, parsed.data.balance)
+        : undefined
     const mergedChains = mergeChainsList(existing.chains, parsed.data.chains, chainClean)
-    const mergedBalances = mergeBalancesMaps(existing.balances, parsed.data.balances, existing.balance, existing.chain, parsed.data.balance, chainClean)
+    const mergedBalances = mergeBalancesMaps(existing.balances, parsed.data.balances, existing.balance, existing.chain, mergedSingleBalance, chainClean)
     const mergedChainTypes = mergeChainTypesMaps(existing.chainTypes, parsed.data.chainTypes)
     const resolvedTags = parsed.data.tags !== undefined
       ? (parsed.data.replaceTags ? mergeTags([], parsed.data.tags) : mergeTags(existing.tags, parsed.data.tags))
@@ -246,7 +250,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       ...(parsed.data.contractType !== undefined ? { contractType: parsed.data.contractType } : {}),
       ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),
       ...(parsed.data.seenIn !== undefined ? { seenIn: mergeSeenInEntries(existing.seenIn, parsed.data.seenIn) } : {}),
-      ...(parsed.data.balance !== undefined ? { balance: parsed.data.balance } : {}),
+      ...(mergedSingleBalance !== undefined ? { balance: mergedSingleBalance } : {}),
     }
 
     const updated = await writeWalletAddressRecord(col, {

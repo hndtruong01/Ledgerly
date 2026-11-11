@@ -7,7 +7,7 @@ import { isPublicEvmAddress } from '@/lib/rpc'
 import { refreshSecretsStatusCache } from '@/lib/secret-status-client'
 import { hydrateDeletedWalletIdsFromServer, recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import type {
-  ChainConfig, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, RemoteAddressDto, SeenInEntry, StoredContractType, WalletSaveActionType,
+  ChainConfig, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, RemoteAddressDto, SeenInEntry, StoredContractType, WalletSaveActionType, WalletStorageOrigin,
 } from '@/types/wallet'
 
 export interface CreateRemoteAddressInput {
@@ -21,7 +21,7 @@ export interface CreateRemoteAddressInput {
 
 export interface UpdateRemoteAddressInput {
   id: string; runId?: string; chain?: string; address?: string; label?: string
-  type?: 'watch' | 'seed' | 'key'; tracked?: boolean; trackedAt?: string | null
+  type?: 'watch' | 'seed' | 'key'; storageOrigin?: WalletStorageOrigin; tracked?: boolean; trackedAt?: string | null
   tags?: string[]; replaceTags?: boolean; listIds?: string[]; replaceListIds?: boolean
   note?: string; contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot
@@ -42,6 +42,7 @@ const sanitizeBalanceSnapshot = (b: PersistedBalanceSnapshot): PersistedBalanceS
   eth: { raw: String(b.eth.raw), formatted: String(b.eth.formatted) },
   usdt: { raw: String(b.usdt.raw), formatted: String(b.usdt.formatted) },
   usdc: { raw: String(b.usdc.raw), formatted: String(b.usdc.formatted) },
+  ...(b.symbol ? { symbol: String(b.symbol) } : {}),
   status: b.status,
   endpoint: String(b.endpoint || ''),
   blockNumber: typeof b.blockNumber === 'number' ? b.blockNumber : null,

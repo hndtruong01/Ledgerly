@@ -128,6 +128,7 @@ export interface WalletStoreState {
     chain: string
     address: string
     label?: string
+    storageOrigin?: 'mongodb' | 'sheet'
     balance: PersistedBalanceSnapshot
   }) => Promise<RemoteAddressDto | null>
   setWalletChainType: (params: {

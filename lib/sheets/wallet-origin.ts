@@ -136,11 +136,20 @@ export const resolveWalletStorageOrigin = (params: {
   ownerStore?: WalletStorageOrigin
 }): WalletStorageOrigin | undefined => {
   hydrateOriginsIfNeeded()
-  const byId = inMemoryOriginMap.get(normalizeKey(params.walletId))
+  const explicit = params.ownerStore ?? params.storageOrigin
+  if (explicit === 'sheet') {
+    recordWalletOrigins([params.walletId, params.address], 'sheet')
+    return 'sheet'
+  }
+  const idKey = normalizeKey(params.walletId)
+  if (idKey.startsWith('match-')) {
+    recordWalletOrigins([params.walletId, params.address], 'sheet')
+    return 'sheet'
+  }
+  const byId = inMemoryOriginMap.get(idKey)
   if (byId) return byId
   const byAddr = inMemoryOriginMap.get(normalizeKey(params.address))
   if (byAddr) return byAddr
-  const explicit = params.ownerStore ?? params.storageOrigin
   if (isWalletStorageOrigin(explicit)) {
     recordWalletOrigins([params.walletId, params.address], explicit)
     return explicit

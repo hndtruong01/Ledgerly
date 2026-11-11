@@ -132,8 +132,9 @@ const toPublicWallet = (wallet: Partial<Wallet> & Pick<Wallet, 'id' | 'label' | 
   const createdAt = wallet.createdAt && wallet.createdAt.trim() ? wallet.createdAt : new Date().toISOString()
   const updatedAt = wallet.updatedAt && wallet.updatedAt.trim() ? wallet.updatedAt : createdAt
   const cleanTags = sanitizeWalletTags(wallet.tags)
-  const storageOrigin = resolveWalletStorageOrigin({ walletId: wallet.id, address: wallet.address, storageOrigin: wallet.storageOrigin }) ?? wallet.storageOrigin ?? 'mongodb'
-  recordWalletOrigins([wallet.id, wallet.address], storageOrigin)
+  const resolvedOrigin = resolveWalletStorageOrigin({ walletId: wallet.id, address: wallet.address, storageOrigin: wallet.storageOrigin })
+  const storageOrigin = resolvedOrigin ?? wallet.storageOrigin ?? 'mongodb'
+  if (resolvedOrigin || wallet.storageOrigin) recordWalletOrigins([wallet.id, wallet.address], storageOrigin)
   return {
     id: wallet.id, label: wallet.label, ...(wallet.batchId ? { batchId: wallet.batchId } : {}), ...(wallet.batchTag ? { batchTag: wallet.batchTag } : {}),
     ...(wallet.runId ? { runId: wallet.runId } : {}), storageOrigin,
@@ -468,14 +469,13 @@ export const useWalletStore = create<WalletStoreState>()(
         } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline tags edit cached' }) }
       },
 
-      updateAddressBalance: async ({ id, chain, address, label, balance }): Promise<RemoteAddressDto | null> => {
-        const cleanChain = normalizeChainSlug(chain, undefined, address), cleanAddr = address.trim().toLowerCase()
-        const nowIso = new Date().toISOString()
-        let targetId = id?.trim() || '', targetLabel = label?.trim() || ''
+      updateAddressBalance: async ({ id, chain, address, label, storageOrigin, balance }): Promise<RemoteAddressDto | null> => {
+        const cleanChain = normalizeChainSlug(chain, undefined, address), cleanAddr = address.trim().toLowerCase(), nowIso = new Date().toISOString()
+        let targetId = id?.trim() || '', targetLabel = label?.trim() || '', targetOrigin = storageOrigin
         set((state) => ({
           wallets: state.wallets.map((w) => {
             if (w.id === targetId || w.address.trim().toLowerCase() === cleanAddr) {
-              if (!targetId) targetId = w.id; if (!targetLabel) targetLabel = w.label
+              if (!targetId) targetId = w.id; if (!targetLabel) targetLabel = w.label; if (!targetOrigin) targetOrigin = w.storageOrigin
               const nextBalances = mergePerChainBalancesMap(w.balances, cleanChain, balance, w.balance, w.chain)
               return { ...w, updatedAt: nowIso, balance: applyLocalBalanceSnapshot(w.balance, balance), balances: nextBalances }
             }
@@ -483,7 +483,7 @@ export const useWalletStore = create<WalletStoreState>()(
           }),
           trackedAddresses: state.trackedAddresses.map((t) => {
             if (t.id === targetId || t.address.trim().toLowerCase() === cleanAddr) {
-              if (!targetId) targetId = t.id; if (!targetLabel) targetLabel = t.label
+              if (!targetId) targetId = t.id; if (!targetLabel) targetLabel = t.label; if (!targetOrigin) targetOrigin = t.storageOrigin
               const nextBalances = mergePerChainBalancesMap(t.balances, cleanChain, balance, t.balance, t.chain)
               return { ...t, updatedAt: nowIso, balance: applyLocalBalanceSnapshot(t.balance, balance), balances: nextBalances }
             }
@@ -491,7 +491,7 @@ export const useWalletStore = create<WalletStoreState>()(
           }),
         }))
         try {
-          const dto = await getStorageBackend().updateBalance({ id: targetId || createWalletEntityId('wlt'), chain: cleanChain, address: address.trim(), ...(targetLabel ? { label: targetLabel } : {}), balance })
+          const dto = await getStorageBackend().updateBalance({ id: targetId || createWalletEntityId('wlt'), chain: cleanChain, address: address.trim(), ...(targetLabel ? { label: targetLabel } : {}), ...(targetOrigin ? { storageOrigin: targetOrigin } : {}), balance })
           recordLastSyncAt(); set({ syncStatus: 'online', syncError: null }); return dto
         } catch (err: unknown) { set({ syncStatus: 'offline', syncError: err instanceof Error ? err.message : 'Offline balance cached' }); return null }
       },

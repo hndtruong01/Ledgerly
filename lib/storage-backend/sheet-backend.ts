@@ -5,10 +5,10 @@ import {
   resolveSheetSpecialScore,
   resolveSheetWalletSource,
   sheetRevealSecret,
-  sheetUpdateBalances,
   sheetUpsertWallets,
   type SheetWalletItem,
 } from '@/lib/sheets/client'
+import { persistSheetWalletBalance } from '@/lib/sheets/owner-balance-writer'
 import { recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import { loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
 import type { UpdateRemoteAddressInput } from '@/lib/sync'
@@ -50,22 +50,6 @@ const toSheetWalletItem = (
   ...(it.note ? { note: it.note } : {}),
 })
 
-const buildFallbackDto = (input: UpdateRemoteAddressInput): RemoteAddressDto => {
-  const nowIso = new Date().toISOString()
-  return {
-    id: input.id,
-    label: input.label ?? input.id,
-    chain: input.chain ?? 'ethereum',
-    address: input.address ?? '',
-    type: input.type ?? 'watch',
-    storageOrigin: 'sheet',
-    tracked: Boolean(input.tracked),
-    ...(input.balance ? { balance: input.balance } : {}),
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  }
-}
-
 export const createSheetStorageBackend = (): StorageBackend => ({
   id: 'sheet',
   save: async (
@@ -99,19 +83,7 @@ export const createSheetStorageBackend = (): StorageBackend => ({
     return res
   },
   updateBalance: async (input: UpdateRemoteAddressInput): Promise<RemoteAddressDto> => {
-    const snap = input.balance
-    const checkStatus = snap?.status === 'rate_limited' ? 'rate_limited' : snap?.status === 'error' ? 'bad_rpc' : 'ok'
-    const res = await sheetUpdateBalances([{
-      walletId: input.id,
-      ...(input.address ? { address: input.address } : {}),
-      ...(input.chain ? { chain: input.chain } : {}),
-      ...(checkStatus === 'ok' && snap ? { balance: snap.eth.formatted } : {}),
-      ...(snap?.symbol ? { symbol: snap.symbol } : {}),
-      lastCheckedAt: snap?.checkedAt ?? new Date().toISOString(),
-      checkStatus,
-    }])
-    if (!res.ok) throw new Error(res.error ?? 'Failed to update balance in Sheet store')
-    return buildFallbackDto(input)
+    return persistSheetWalletBalance(input)
   },
   list: async (): Promise<RemoteAddressDto[]> => {
     const synced = await loadWalletsFromSheet()

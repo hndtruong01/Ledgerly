@@ -7,7 +7,7 @@ import type { BalanceFilterStatus } from '@/components/vault/wallet-balance-type
 import { WalletsCheckBalancesPanel } from '@/components/vault/wallets-check-balances-panel'
 import type { ManagedCheckProgress } from '@/lib/addresses/paged-check-runner'
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
-import { defaultFetchSheetPrices, runSheetBalanceFlowLoop, type SheetBalanceFlowProgress, type SheetCheckItem, type SheetCheckScopeMode } from '@/lib/sheets/balance-flow'
+import { defaultFetchSheetPrices, runSheetBalanceFlowLoop, type SheetBalanceFlowProgress, type SheetBalanceUpdateItem, type SheetCheckItem, type SheetCheckScopeMode } from '@/lib/sheets/balance-flow'
 import { getBalanceFreshnessHours } from '@/lib/sheets/balance-state'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 import type { ChainConfig, RowBalanceState, UnifiedWalletRow } from '@/types/wallet'
@@ -38,6 +38,7 @@ export interface SheetWalletsBarProps {
   statusFilter?: BalanceFilterStatus
   onStatusFilterChange?: (next: BalanceFilterStatus) => void
   onSheetBalanceChecked?: (item: SheetCheckItem, chain: string, state: RowBalanceState) => void
+  onSheetSyncFailures?: (items: readonly SheetBalanceUpdateItem[]) => void
   onSheetBalanceLoopCompleted?: (progress: SheetBalanceFlowProgress) => void
 }
 
@@ -45,7 +46,7 @@ export const SheetWalletsBar = ({
   targetChain, customRpcUrl, onCustomRpcUrlChange, pauseBetweenBatchesSec, onPauseBetweenBatchesChange,
   hourlyQuotaLeft, onQuotaConfigChange, cooldownSec, trackedCount, selectedCount,
   isLocalRunning, isLocalPaused, localSummary, onRunWatchlist, onRunAllVisible, onRunSelected, onPauseLocal, onResumeLocal, onCancelLocal,
-  rows = [], resolvedBalances = {}, customChains = [], statusFilter, onStatusFilterChange, onSheetBalanceChecked, onSheetBalanceLoopCompleted,
+  rows = [], resolvedBalances = {}, customChains = [], statusFilter, onStatusFilterChange, onSheetBalanceChecked, onSheetSyncFailures, onSheetBalanceLoopCompleted,
 }: SheetWalletsBarProps): React.ReactElement => {
   const storeCustomChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
   const [isSheetRunning, setIsSheetRunning] = useState<boolean>(false), [isSheetPaused, setIsSheetPaused] = useState<boolean>(false)
@@ -71,6 +72,7 @@ export const SheetWalletsBar = ({
         shouldCancel: () => cancelRef.current || runIdRef.current !== runId,
         isPaused: () => pausedRef.current && !cancelRef.current && runIdRef.current === runId,
         checkSingleAddress, fetchCurrentPrices: defaultFetchSheetPrices,
+        onBatchSyncFailures: (failedItems) => { if (runIdRef.current === runId) onSheetSyncFailures?.(failedItems) },
         onProgress: (snap) => { if (runIdRef.current === runId) setSheetProgress({ ...snap }) },
       })
       if (runIdRef.current === runId) { setSheetProgress({ ...finalProgress }); onSheetBalanceLoopCompleted?.(finalProgress) }

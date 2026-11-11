@@ -57,6 +57,8 @@ export const balanceSnapshotSchema = z
     eth: tokenAmountSchema,
     usdt: tokenAmountSchema,
     usdc: tokenAmountSchema,
+    chain: z.string().max(60).optional(),
+    symbol: z.string().max(32).optional(),
     status: statusSchema,
     endpoint: z.string().max(300),
     blockNumber: z.number().int().nonnegative().nullable(),
@@ -64,6 +66,10 @@ export const balanceSnapshotSchema = z
     lastErrorAt: z.string().min(1).max(64).optional(),
     confirmedSats: z.number().int().optional(),
     unconfirmedSats: z.number().int().optional(),
+    nonce: z.number().int().nonnegative().optional(),
+    hasCode: z.boolean().optional(),
+    txCount: z.number().int().nonnegative().optional(),
+    activityState: z.enum(['Fresh', 'Active']).optional(),
   })
   .strict()
 

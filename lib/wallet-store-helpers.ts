@@ -77,19 +77,23 @@ export const applyLocalBalanceSnapshot = (
   incoming: PersistedBalanceSnapshot
 ): PersistedBalanceSnapshot => {
   const isFailed = incoming.status === 'error' || incoming.status === 'rate_limited'
-  if (isFailed && existing) {
+  if (isFailed) {
+    const hasExisting = Boolean(existing && existing.eth.formatted.trim() !== '')
+    const eth = hasExisting && existing ? { raw: existing.eth.raw, formatted: existing.eth.formatted } : { raw: '', formatted: '' }
+    const usdt = hasExisting && existing ? { raw: existing.usdt.raw, formatted: existing.usdt.formatted } : { raw: '', formatted: '' }
+    const usdc = hasExisting && existing ? { raw: existing.usdc.raw, formatted: existing.usdc.formatted } : { raw: '', formatted: '' }
     return {
-      eth: { raw: existing.eth.raw, formatted: existing.eth.formatted },
-      usdt: { raw: existing.usdt.raw, formatted: existing.usdt.formatted },
-      usdc: { raw: existing.usdc.raw, formatted: existing.usdc.formatted },
-      ...(existing.symbol || incoming.symbol ? { symbol: incoming.symbol ?? existing.symbol } : {}),
+      eth,
+      usdt,
+      usdc,
+      ...(existing?.symbol || incoming.symbol ? { symbol: incoming.symbol ?? existing?.symbol } : {}),
       status: incoming.status,
-      endpoint: existing.endpoint || incoming.endpoint,
-      blockNumber: existing.blockNumber ?? incoming.blockNumber,
-      checkedAt: existing.checkedAt || incoming.checkedAt,
+      endpoint: existing?.endpoint || incoming.endpoint,
+      blockNumber: existing?.blockNumber ?? incoming.blockNumber,
+      checkedAt: existing?.checkedAt || incoming.checkedAt,
       lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString(),
-      ...(existing.confirmedSats !== undefined ? { confirmedSats: existing.confirmedSats } : {}),
-      ...(existing.unconfirmedSats !== undefined ? { unconfirmedSats: existing.unconfirmedSats } : {}),
+      ...(existing?.confirmedSats !== undefined ? { confirmedSats: existing.confirmedSats } : {}),
+      ...(existing?.unconfirmedSats !== undefined ? { unconfirmedSats: existing.unconfirmedSats } : {}),
     }
   }
   return {
@@ -103,7 +107,7 @@ export const applyLocalBalanceSnapshot = (
     checkedAt: incoming.checkedAt,
     ...(incoming.confirmedSats !== undefined ? { confirmedSats: incoming.confirmedSats } : {}),
     ...(incoming.unconfirmedSats !== undefined ? { unconfirmedSats: incoming.unconfirmedSats } : {}),
-    ...(isFailed ? { lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString() } : incoming.lastErrorAt ? { lastErrorAt: incoming.lastErrorAt } : {}),
+    ...(incoming.lastErrorAt ? { lastErrorAt: incoming.lastErrorAt } : {}),
   }
 }
 

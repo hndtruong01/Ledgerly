@@ -11,6 +11,7 @@ import {
   type SheetCheckStatus,
   type SheetPriceItem,
 } from '@/lib/sheets/client'
+import { applySheetBalanceUpdateToCache } from '@/lib/sheets/owner-balance-writer'
 import { updateWalletBalanceInSheetCache } from '@/lib/sheets/wallets-sync'
 import type { RowBalanceState } from '@/types/wallet'
 
@@ -47,7 +48,7 @@ export const defaultFetchSheetPrices = async (): Promise<readonly SheetPriceItem
 
 export interface SheetBalanceFlowProgress {
   totalChecked: number; batchesRun: number; lastBatchCount: number; lastUpdatedCount: number
-  currentBatch: number; funded: number; dust: number; errors: number; zero: number; statusText: string
+  currentBatch: number; funded: number; dust: number; errors: number; zero: number; notSyncedCount: number; statusText: string
   isPaused: boolean; cancelled: boolean; exhausted: boolean; pricesPushed: number
   mode: SheetCheckScopeMode; olderThanHours: number
 }
@@ -59,6 +60,7 @@ export interface RunSheetBalanceFlowOptions {
   shouldCancel: () => boolean; isPaused: () => boolean
   checkSingleAddress: (item: SheetCheckItem, chain: string) => Promise<RowBalanceState>
   fetchCurrentPrices?: () => Promise<readonly SheetPriceItem[]>
+  onBatchSyncFailures?: (failedItems: readonly SheetBalanceUpdateItem[]) => void
   onProgress?: (progress: SheetBalanceFlowProgress) => void
 }
 
@@ -82,10 +84,10 @@ export const runSheetBalanceFlowLoop = async (
     batchSize = 50, pauseBetweenBatchesSec = 5, targetChain,
     mode = 'unchecked', olderThanHours = getBalanceFreshnessHours(),
     includeRunResults = false, allowedMineAddresses,
-    shouldCancel, isPaused, checkSingleAddress, fetchCurrentPrices = defaultFetchSheetPrices, onProgress,
+    shouldCancel, isPaused, checkSingleAddress, fetchCurrentPrices = defaultFetchSheetPrices, onBatchSyncFailures, onProgress,
   } = options
 
-  let totalChecked = 0, batchesRun = 0, funded = 0, dust = 0, errors = 0, zero = 0, pricesPushed = 0
+  let totalChecked = 0, batchesRun = 0, funded = 0, dust = 0, errors = 0, zero = 0, notSyncedCount = 0, pricesPushed = 0
   const checkedWalletIds = new Set<string>()
 
   const emit = (
@@ -94,7 +96,7 @@ export const runSheetBalanceFlowLoop = async (
   ): SheetBalanceFlowProgress => {
     const snap: SheetBalanceFlowProgress = {
       totalChecked, batchesRun, lastBatchCount: extra.lastBatchCount ?? 0, lastUpdatedCount: extra.lastUpdatedCount ?? 0,
-      currentBatch, funded, dust, errors, zero, statusText, isPaused: Boolean(isPaused()),
+      currentBatch, funded, dust, errors, zero, notSyncedCount, statusText, isPaused: Boolean(isPaused()),
       cancelled: Boolean(extra.cancelled || shouldCancel()), exhausted: Boolean(extra.exhausted), pricesPushed,
       mode, olderThanHours,
     }
@@ -116,10 +118,7 @@ export const runSheetBalanceFlowLoop = async (
     if (await waitWhilePaused(batchNum)) break
     emit(batchNum, `Fetching up to ${batchSize} wallets (${mode}, ${includeRunResults ? 'Mine + Run results' : 'Mine only'})...`)
     const rawItems = await sheetListForCheck({
-      limit: batchSize,
-      mode,
-      olderThanHours,
-      excludeIds: Array.from(checkedWalletIds),
+      limit: batchSize, mode, olderThanHours, excludeIds: Array.from(checkedWalletIds),
       ...(targetChain && targetChain !== 'all' ? { chain: targetChain } : {}),
     })
     for (const r of rawItems) {
@@ -152,7 +151,10 @@ export const runSheetBalanceFlowLoop = async (
       } else {
         errors += 1
         updatePayloads.push({ walletId: item.walletId, address: item.address, chain: chainToUse, symbol, lastCheckedAt: nowIso, checkStatus: classified.status, error: classified.message ?? res.errorTooltip ?? res.status })
-        updateWalletBalanceInSheetCache(item.walletId, item.address, { eth: { raw: res.eth ?? '0', formatted: res.eth ?? '0' }, usdt: { raw: res.usdt ?? '0', formatted: res.usdt ?? '0' }, usdc: { raw: res.usdc ?? '0', formatted: res.usdc ?? '0' }, chain: chainToUse, symbol, status: classified.status === 'rate_limited' ? 'rate_limited' : 'error', endpoint: 'sheet', blockNumber: res.blockNumber ?? null, checkedAt: nowIso, lastErrorAt: nowIso })
+        applySheetBalanceUpdateToCache({
+          walletId: item.walletId, address: item.address, chain: chainToUse,
+          incoming: { eth: { raw: res.eth ?? '', formatted: res.eth ?? '' }, usdt: { raw: res.usdt ?? '', formatted: res.usdt ?? '' }, usdc: { raw: res.usdc ?? '', formatted: res.usdc ?? '' }, chain: chainToUse, symbol, status: classified.status === 'rate_limited' ? 'rate_limited' : 'error', endpoint: 'sheet', blockNumber: res.blockNumber ?? null, checkedAt: nowIso, lastErrorAt: nowIso },
+        })
       }
       totalChecked += 1
       emit(batchNum, `Checked ${totalChecked} addresses`)
@@ -161,7 +163,15 @@ export const runSheetBalanceFlowLoop = async (
     if (shouldCancel()) break
     if (updatePayloads.length > 0) {
       emit(batchNum, `Saving ${updatePayloads.length} balances to Sheet...`)
-      await sheetUpdateBalances(updatePayloads)
+      const writeRes = await sheetUpdateBalances(updatePayloads)
+      if (!writeRes.ok || writeRes.failedCount > 0) {
+        const failedKeys = new Set(writeRes.failures.flatMap((f) => [f.walletId?.toLowerCase(), f.address?.toLowerCase()]).filter((x): x is string => Boolean(x)))
+        const failedBatchItems = failedKeys.size > 0
+          ? updatePayloads.filter((u) => failedKeys.has(u.walletId.toLowerCase()) || (u.address ? failedKeys.has(u.address.toLowerCase()) : false))
+          : updatePayloads
+        notSyncedCount += failedBatchItems.length
+        onBatchSyncFailures?.(failedBatchItems)
+      }
     }
 
     try {

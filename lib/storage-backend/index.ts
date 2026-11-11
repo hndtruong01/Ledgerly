@@ -2,6 +2,7 @@
 import type { BulkSaveProgress, BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import type { RemoteSecretResponse } from '@/lib/secret-client'
 import { sheetUpsertRuns, type SheetRunItem } from '@/lib/sheets/client'
+import { persistBalanceByWalletOwner } from '@/lib/sheets/owner-balance-writer'
 import type { UpdateRemoteAddressInput } from '@/lib/sync'
 import type { RemoteAddressDto } from '@/types/wallet'
 import { createMongoStorageBackend, mongoStorageBackend } from './mongo-backend'
@@ -65,7 +66,7 @@ const defaultCompositeBackend: StorageBackend = {
   save: (items, onProgress, options) =>
     getStorageBackend(options?.source).save(items, onProgress, options),
   updateBalance: async (input: UpdateRemoteAddressInput): Promise<RemoteAddressDto> => {
-    return mongoStorageBackend.updateBalance(input)
+    return persistBalanceByWalletOwner(input)
   },
   list: async (): Promise<RemoteAddressDto[]> => {
     return mongoStorageBackend.list()

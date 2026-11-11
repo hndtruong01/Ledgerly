@@ -51,19 +51,24 @@ const parseBatchResult = (raw: unknown, fallbackCount: number): SecretBatchUploa
 }
 
 let sessionInitPromise: Promise<boolean> | null = null
+let lastVerifiedSessionMs = 0
+const SESSION_CACHE_TTL_MS = 60_000
 
 export const ensureActiveSession = async (): Promise<boolean> => {
+  if (Date.now() - lastVerifiedSessionMs < SESSION_CACHE_TTL_MS) return true
   if (sessionInitPromise) return sessionInitPromise
   sessionInitPromise = (async () => {
     try {
       const res = await fetch('/api/auth/session', {
-        method: 'POST',
+        method: 'GET',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { Accept: 'application/json' },
       })
       if (!res.ok) return false
       const raw: unknown = await res.json().catch(() => null)
-      return isRecord(raw) && Boolean(raw.ok)
+      const ok = isRecord(raw) && (Boolean(raw.authenticated) || Boolean(raw.ok))
+      if (ok) lastVerifiedSessionMs = Date.now()
+      return ok
     } catch {
       return false
     } finally {

@@ -109,8 +109,10 @@ export const evaluateWalletBalanceState = (
 }
 
 const snapshotToMinimalRowBalance = (snap: PersistedBalanceSnapshot, chainSlug: string, freshHours: number): RowBalanceState => {
-  const eth = typeof snap.eth === 'string' ? snap.eth : snap.eth.formatted, usdt = typeof snap.usdt === 'string' ? snap.usdt : snap.usdt.formatted, usdc = typeof snap.usdc === 'string' ? snap.usdc : snap.usdc.formatted
+  const rawEth = typeof snap.eth === 'string' ? snap.eth : snap.eth.formatted, rawUsdt = typeof snap.usdt === 'string' ? snap.usdt : snap.usdt.formatted, rawUsdc = typeof snap.usdc === 'string' ? snap.usdc : snap.usdc.formatted
   const status: ShortBalanceStatus = snap.status === 'rate_limited' ? 'Rate limited' : snap.status === 'error' ? 'Offline' : 'OK'
+  const isErr = status !== 'OK'
+  const eth = isErr && !rawEth.trim() ? null : rawEth, usdt = isErr && !rawUsdt.trim() ? null : rawUsdt, usdc = isErr && !rawUsdc.trim() ? null : rawUsdc
   const ms = snap.checkedAt ? Date.parse(snap.checkedAt) : Number.NaN, isStale = !Number.isFinite(ms) || Date.now() - ms > freshHours * 3_600_000
   return { eth, usdt, usdc, ...(snap.symbol ? { symbol: snap.symbol } : {}), status, errorTooltip: snap.lastErrorAt ? `Last error at ${snap.lastErrorAt}` : null, updatedAt: snap.checkedAt, isStale, endpointUsed: snap.endpoint || chainSlug, blockNumber: snap.blockNumber ?? null, snapshot: snap }
 }
