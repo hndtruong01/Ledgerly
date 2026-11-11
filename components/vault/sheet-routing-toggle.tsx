@@ -1,9 +1,10 @@
-// components/vault/sheet-routing-toggle.tsx — Global toggle "Save Vanity/Wordlist results to Sheet" (default ON) with fixed routing summary
+// components/vault/sheet-routing-toggle.tsx — Global toggle "Save Vanity/Wordlist results to Sheet" (default ON) with direct Google Sheet link
 'use client'
 
 import React, { useEffect, useState } from 'react'
-import { Database, FileSpreadsheet } from 'lucide-react'
+import { Database, ExternalLink, FileSpreadsheet } from 'lucide-react'
 import { loadAutomationSettings, saveAutomationSettingsRemote } from '@/lib/settings-sync'
+import { checkSheetPingStatus, getInMemorySheetSyncState } from '@/lib/sheets/wallets-sync'
 import {
   readSaveResultsToSheet,
   subscribeSaveResultsToSheet,
@@ -20,12 +21,16 @@ export const SheetRoutingToggle = ({
 }: SheetRoutingToggleProps): React.ReactElement => {
   const [saveToSheet, setSaveToSheet] = useState<boolean>(true)
   const [mounted, setMounted] = useState<boolean>(false)
+  const [overviewUrl, setOverviewUrl] = useState<string | null>(() => getInMemorySheetSyncState().overviewUrl)
 
   useEffect(() => {
     setSaveToSheet(readSaveResultsToSheet())
     setMounted(true)
     void loadAutomationSettings().then((s) => {
       setSaveToSheet(s.saveResultsToSheet)
+    })
+    void checkSheetPingStatus().then((res) => {
+      if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
     })
     return subscribeSaveResultsToSheet(() => {
       setSaveToSheet(readSaveResultsToSheet())
@@ -40,40 +45,55 @@ export const SheetRoutingToggle = ({
 
   if (compact) {
     return (
-      <label
-        className={`inline-flex items-center gap-2 px-2.5 py-1 rounded border text-xs font-mono select-none ${
-          disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
-        } ${
-          saveToSheet
-            ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-            : 'border-slate-700 bg-slate-900 text-slate-300'
-        }`}
-        title="When ON, Vanity and Wordlist results save to Google Sheets. When OFF, they fall back to MongoDB. Import, Recover, Manual, Derive, and Safe wallet always save to MongoDB."
-      >
-        <input
-          type="checkbox"
-          checked={mounted ? saveToSheet : true}
-          disabled={disabled}
-          onChange={(e) => handleToggle(e.target.checked)}
-          className="rounded border-slate-700 bg-slate-950 text-emerald-500"
-        />
-        {saveToSheet ? (
-          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-        ) : (
-          <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+      <div className="inline-flex flex-wrap items-center gap-2">
+        <label
+          className={`inline-flex items-center gap-2 px-2.5 py-1 rounded border text-xs font-mono select-none ${
+            disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+          } ${
+            saveToSheet
+              ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
+              : 'border-slate-700 bg-slate-900 text-slate-300'
+          }`}
+          title="When ON, Vanity and Wordlist results save to Google Sheets. When OFF, they fall back to MongoDB. Import, Recover, Manual, Derive, and Safe wallet always save to MongoDB."
+        >
+          <input
+            type="checkbox"
+            checked={mounted ? saveToSheet : true}
+            disabled={disabled}
+            onChange={(e) => handleToggle(e.target.checked)}
+            className="rounded border-slate-700 bg-slate-950 text-emerald-500"
+          />
+          {saveToSheet ? (
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          ) : (
+            <Database className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          )}
+          <span>Save Vanity/Wordlist results to Sheet</span>
+          <span className="px-1.5 py-0.5 rounded bg-slate-950/80 text-[10px] font-semibold">
+            {saveToSheet ? 'ON (Sheet)' : 'OFF (MongoDB)'}
+          </span>
+        </label>
+        {overviewUrl && (
+          <a
+            href={overviewUrl}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-sky-500/40 bg-sky-950/40 text-sky-300 hover:bg-sky-900/50 hover:text-sky-100 text-xs font-mono"
+            title="Open the Google Sheet workbook storing Vanity & Wordlist runs and wallets"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span>Open Google Sheet</span>
+            <ExternalLink className="w-3 h-3 shrink-0" />
+          </a>
         )}
-        <span>Save Vanity/Wordlist results to Sheet</span>
-        <span className="px-1.5 py-0.5 rounded bg-slate-950/80 text-[10px] font-semibold">
-          {saveToSheet ? 'ON (Sheet)' : 'OFF (MongoDB)'}
-        </span>
-      </label>
+      </div>
     )
   }
 
   return (
     <div className="pt-4 border-t border-slate-800/80 flex items-start justify-between gap-4">
       <div className="space-y-1">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <FileSpreadsheet className="w-4 h-4 text-emerald-400 shrink-0" />
           <h3 className="text-sm font-semibold text-slate-100">
             Save Vanity/Wordlist results to Sheet
@@ -87,6 +107,17 @@ export const SheetRoutingToggle = ({
           >
             {saveToSheet ? 'ON → Sheet' : 'OFF → MongoDB'}
           </span>
+          {overviewUrl && (
+            <a
+              href={overviewUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-950/40 text-sky-300 hover:text-sky-100 text-[11px] font-mono"
+            >
+              <span>Open Google Sheet</span>
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
         </div>
         <p className="text-xs text-slate-400 max-w-2xl">
           Fixed routing rule: <strong>Vanity</strong> and <strong>Wordlist</strong> save to Google Sheets when enabled (or fall back to MongoDB when OFF).{' '}

@@ -45,12 +45,13 @@ export const toHoChiMinhDateKey = (isoOrDate?: string): string => {
 
 const extractOverviewUrl = (raw: Record<string, unknown> | null, indexItems: readonly SheetIndexItem[] = []): string | null => {
   if (raw) {
-    if (typeof raw.overviewUrl === 'string' && raw.overviewUrl.trim()) return raw.overviewUrl.trim()
-    if (typeof raw.sheetUrl === 'string' && raw.sheetUrl.trim()) return raw.sheetUrl.trim()
-    if (typeof raw.url === 'string' && raw.url.trim()) return raw.url.trim()
+    for (const k of ['overviewUrl', 'sheetUrl', 'url']) { const v = raw[k]; if (typeof v === 'string' && v.trim()) return v.trim() }
+    for (const k of ['overviewFileId', 'spreadsheetId', 'fileId']) { const v = raw[k]; if (typeof v === 'string' && v.trim()) return `https://docs.google.com/spreadsheets/d/${v.trim()}/edit` }
   }
   const withUrl = indexItems.find((i) => i.url.length > 0)
-  return withUrl ? withUrl.url : null
+  if (withUrl) return withUrl.url
+  const withId = indexItems.find((i) => i.fileId.length > 0)
+  return withId ? `https://docs.google.com/spreadsheets/d/${withId.fileId}/edit` : null
 }
 
 export const loadWalletsFromSheet = async (onProgress?: (loaded: number, totalEst: number) => void): Promise<{ items: RemoteAddressDto[]; state: SheetSyncState }> => {

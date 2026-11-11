@@ -2,6 +2,7 @@
 'use client'
 
 import { History, RefreshCw, RotateCcw, Trash2 } from 'lucide-react'
+import { SheetRoutingToggle } from '@/components/vault/sheet-routing-toggle'
 import type { VanityStopReason } from '@/lib/vanity-rules'
 
 export type RunSourceFilter = 'all' | 'vanity' | 'wordlist'
@@ -64,6 +65,7 @@ export const VanityHistoryFilters = ({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <SheetRoutingToggle compact />
           <button type="button" onClick={onRefresh} disabled={isRefreshing} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-sky-950/40 border border-sky-700/60 hover:bg-sky-900/50 disabled:opacity-50 rounded cursor-pointer">
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} /><span>{isRefreshing ? 'Refreshing…' : 'Refresh Runs'}</span>
           </button>
