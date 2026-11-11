@@ -159,30 +159,45 @@ export const VanityResultTableRow = ({
       </td>
 
       {/* Merged Balance + Chain tracker column */}
-      <td className="h-14 py-1.5 px-2.5 whitespace-nowrap align-middle">
+      <td className="h-14 py-1 px-2.5 whitespace-nowrap align-middle">
         <div
           title={balInfo.tooltip}
-          className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/90 max-w-full"
+          className="inline-flex flex-col justify-center gap-0.5 px-2 py-1 rounded border border-slate-800/90 bg-slate-950/90 max-w-full"
         >
-          <span className={`w-2 h-2 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
-          {balInfo.mainAmountText ? (
-            <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums">{balInfo.mainAmountText}</span>
-          ) : (
-            <span className="font-mono text-[11px] text-slate-400 tabular-nums">{balInfo.statusLabel}</span>
-          )}
-          <select
-            aria-label={`Select chain for ${item.address}`}
-            value={rowChain}
-            onChange={(e) => setRowChain(e.target.value)}
-            className="h-5 max-w-[74px] rounded border border-slate-800 bg-slate-900 px-1 text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer shrink-0"
-          >
-            {evmChains.map((c) => (
-              <option key={c.id} value={c.id}>{c.symbol}</option>
-            ))}
-          </select>
-          {isFunded && (
-            <span className="px-1 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">
-              Funded
+          <div className="inline-flex items-center gap-1.5 min-w-0">
+            <span className={`w-2 h-2 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
+            {balInfo.mainAmountText ? (
+              <span className="font-mono text-xs font-semibold text-emerald-300 tabular-nums">{balInfo.mainAmountText}</span>
+            ) : (
+              <span className="font-mono text-[11px] text-slate-300 tabular-nums">{balInfo.statusLabel}</span>
+            )}
+            <span className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 ${balInfo.checkState === 'fresh' ? 'bg-sky-950/70 text-sky-300 border-sky-500/40' : balInfo.checkState === 'stale' ? 'bg-amber-950/70 text-amber-300 border-amber-500/40' : balInfo.checkState === 'error' ? 'bg-rose-950/70 text-rose-300 border-rose-500/40' : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
+              {balInfo.checkLabel}
+            </span>
+            {balInfo.valueLabel && (
+              <span className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 ${balInfo.valueClass === 'funded' ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40' : balInfo.valueClass === 'dust' ? 'bg-amber-950/70 text-amber-200 border-amber-500/40' : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
+                {balInfo.valueLabel}
+              </span>
+            )}
+            {activeBalance?.syncFailed && (
+              <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/50 shrink-0" title="Balance checked locally, but owner store write failed to sync">
+                Not synced
+              </span>
+            )}
+            <select
+              aria-label={`Select chain for ${item.address}`}
+              value={rowChain}
+              onChange={(e) => setRowChain(e.target.value)}
+              className="h-4 max-w-[68px] rounded border border-slate-800 bg-slate-900 px-1 text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer shrink-0"
+            >
+              {evmChains.map((c) => (
+                <option key={c.id} value={c.id}>{c.symbol}</option>
+              ))}
+            </select>
+          </div>
+          {balInfo.checkedTimeShort && (
+            <span className="text-[9px] font-mono text-slate-400 tabular-nums truncate leading-3">
+              Checked {balInfo.checkedTimeShort}{balInfo.activityState ? ` · ${balInfo.activityState}` : ''}{balInfo.activityDetail ? ` (${balInfo.activityDetail})` : ''}
             </span>
           )}
         </div>

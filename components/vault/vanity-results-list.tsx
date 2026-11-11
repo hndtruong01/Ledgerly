@@ -15,7 +15,7 @@ import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFligh
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
 import { executeSaveVanityMatches } from '@/lib/vanity-match-saver'
-import type { BulkSaveProgress } from '@/lib/storage-backend'
+import { readStorageBackendMode, type BulkSaveProgress } from '@/lib/storage-backend'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 
 export type VanityMatchSyncStatus = MatchSyncStatus | 'Not saved, retry'
@@ -39,6 +39,7 @@ const VANITY_MATCH_SORT_COLS: readonly VanityMatchSortCol[] = ['address', 'attem
 
 export const VanityResultsList = ({ results, isGeneratorRunning = false, activeRunId, sortParam, onSortParamChange, onUpdateMatchStatuses, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
+  const updateAddressBalance = useWalletStore((s) => s.updateAddressBalance)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()), [revealedId, setRevealedId] = useState<string | null>(null)
   const [checkAllItem, setCheckAllItem] = useState<VanityMatchEntry | null>(null), [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
   const [chain, setChain] = useState<string>('ethereum'), [includeTokens, setIncludeTokens] = useState<boolean>(false)
@@ -56,7 +57,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
     const next: Record<string, RowBalanceState> = { ...balances }
     for (const r of results) {
       const rk = rowKeyFor(r.address), cached = !next[rk] ? getCachedWalletBalance(chain, r.address) : null
-      if (cached) next[rk] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber }
+      if (cached) next[rk] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber, nonce: cached.entry.nonce ?? null, hasCode: cached.entry.hasCode ?? false, txCount: cached.entry.txCount ?? null, activityState: cached.entry.activityState }
     }
     return next
   }, [results, balances, chain, rowKeyFor])
@@ -90,9 +91,15 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const executeCheckAddress = useCallback(async (item: VanityMatchEntry, bypassCache: boolean, targetChain?: string): Promise<void> => {
     const checkChain = normalizeChainSlug(targetChain ?? chain), rk = rowKeyFor(item.address, checkChain)
     setBalances((p) => ({ ...p, [rk]: { eth: p[rk]?.eth ?? null, usdt: p[rk]?.usdt ?? null, usdc: p[rk]?.usdc ?? null, status: p[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking via hardened RPC queue...', updatedAt: p[rk]?.updatedAt ?? null, isStale: Boolean(p[rk]?.eth), endpointUsed: p[rk]?.endpointUsed ?? null, blockNumber: p[rk]?.blockNumber ?? null } }))
-    const nextState = await fetchAddressBalanceQueued({ address: item.address, chain: checkChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
+    const rawState = await fetchAddressBalanceQueued({ address: item.address, chain: checkChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
+    let syncFailed = false
+    if (item.syncStatus === 'Saved' && rawState.snapshot) {
+      const synced = await updateAddressBalance({ id: item.id, chain: checkChain, address: item.address, label: item.matchedLabel ?? `Vanity-${item.matchedPattern}`, storageOrigin: readStorageBackendMode('vanity'), balance: rawState.snapshot })
+      if (!synced) syncFailed = true
+    }
+    const nextState: RowBalanceState = syncFailed ? { ...rawState, syncFailed: true } : rawState
     setBalances((p) => ({ ...p, [rk]: nextState })); setRemainingChecks(getHourlyChecksRemaining())
-  }, [chain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, includeTokens])
+  }, [chain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, includeTokens, updateAddressBalance])
 
   const handleCheckRow = async (item: VanityMatchEntry, targetChain?: string): Promise<void> => {
     const checkChain = normalizeChainSlug(targetChain ?? chain)
