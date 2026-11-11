@@ -45,13 +45,12 @@ export const toHoChiMinhDateKey = (isoOrDate?: string): string => {
 
 const extractOverviewUrl = (raw: Record<string, unknown> | null, indexItems: readonly SheetIndexItem[] = []): string | null => {
   if (raw) {
-    for (const k of ['overviewUrl', 'sheetUrl', 'url']) { const v = raw[k]; if (typeof v === 'string' && v.trim()) return v.trim() }
-    for (const k of ['overviewFileId', 'spreadsheetId', 'fileId']) { const v = raw[k]; if (typeof v === 'string' && v.trim()) return `https://docs.google.com/spreadsheets/d/${v.trim()}/edit` }
+    for (const k of ['overviewUrl', 'masterUrl', 'indexUrl', 'sheetUrl', 'url']) { const v = raw[k]; if (typeof v === 'string' && v.trim()) return v.trim() }
+    for (const k of ['overviewFileId', 'overviewId', 'masterFileId', 'spreadsheetId', 'fileId']) { const v = raw[k]; if (typeof v === 'string' && v.trim()) return `https://docs.google.com/spreadsheets/d/${v.trim()}/edit` }
   }
-  const withUrl = indexItems.find((i) => i.url.length > 0)
-  if (withUrl) return withUrl.url
-  const withId = indexItems.find((i) => i.fileId.length > 0)
-  return withId ? `https://docs.google.com/spreadsheets/d/${withId.fileId}/edit` : null
+  const todayKey = toHoChiMinhDateKey(), sorted = [...indexItems].sort((a, b) => b.date.localeCompare(a.date))
+  const todayItem = sorted.find((i) => i.date === todayKey && (i.url.length > 0 || i.fileId.length > 0)), best = todayItem ?? sorted.find((i) => i.url.length > 0 || i.fileId.length > 0)
+  return best ? (best.url || `https://docs.google.com/spreadsheets/d/${best.fileId}/edit`) : null
 }
 
 export const loadWalletsFromSheet = async (onProgress?: (loaded: number, totalEst: number) => void): Promise<{ items: RemoteAddressDto[]; state: SheetSyncState }> => {
@@ -59,9 +58,9 @@ export const loadWalletsFromSheet = async (onProgress?: (loaded: number, totalEs
   try {
     const indexRes = await sheetListIndex()
     if (!indexRes.ok) throw new Error(indexRes.error || `HTTP ${indexRes.status}`)
-    const indexItems = indexRes.items, dates = indexItems.map((i) => i.date)
+    const indexItems = [...indexRes.items].sort((a, b) => b.date.localeCompare(a.date)), dates = indexItems.map((i) => i.date)
     const totalExpected = indexItems.reduce((acc, i) => acc + Math.max(0, i.wallets), 0)
-    const overviewUrl = indexRes.overviewUrl ?? extractOverviewUrl(indexRes.raw, indexItems)
+    const overviewUrl = extractOverviewUrl(indexRes.raw, indexItems) ?? indexRes.overviewUrl
     inMemorySheetSyncState.dates = dates; inMemorySheetSyncState.indexItems = indexItems; inMemorySheetSyncState.overviewUrl = overviewUrl
     inMemorySheetSyncState.lastStatus = `Index OK (${dates.length} date partitions, ${totalExpected} indexed)`
 
@@ -190,8 +189,12 @@ export const migrateMongoWalletsToSheet = async (
   return progress
 }
 
-export const checkSheetPingStatus = async (): Promise<{ ok: boolean; status: string; overviewUrl: string | null }> => {
+export const checkSheetPingStatus = async (): Promise<{ ok: boolean; status: string; overviewUrl: string | null; todayUrl?: string | null; todayDate?: string | null }> => {
   const [ping, idx] = await Promise.all([sheetPing(), sheetListIndex().catch(() => null)])
-  const overviewUrl = idx?.overviewUrl ?? extractOverviewUrl(ping.raw, idx?.items ?? [])
-  return { ok: ping.ok, status: ping.ok ? 'Online' : ping.error ?? `HTTP ${ping.status}`, overviewUrl }
+  const items = idx ? [...idx.items].sort((a, b) => b.date.localeCompare(a.date)) : [], todayKey = toHoChiMinhDateKey()
+  const latest = items.find((i) => i.date === todayKey && Boolean(i.url || i.fileId)) ?? items.find((i) => Boolean(i.url || i.fileId))
+  const todayUrl = latest ? (latest.url || `https://docs.google.com/spreadsheets/d/${latest.fileId}/edit`) : null
+  const masterUrl = extractOverviewUrl(ping.raw, []) ?? extractOverviewUrl(idx?.raw ?? null, []), overviewUrl = masterUrl ?? todayUrl ?? idx?.overviewUrl ?? null
+  if (overviewUrl) inMemorySheetSyncState.overviewUrl = overviewUrl
+  return { ok: ping.ok, status: ping.ok ? 'Online' : ping.error ?? `HTTP ${ping.status}`, overviewUrl, todayUrl, todayDate: latest?.date ?? null }
 }

@@ -119,6 +119,7 @@ export const saveWordlistWallets = async (
     if (isAuto && !liveToggleNow) { skipped += 1; continue }
     savedIndices.push(c.item.index)
   }
+  if (isAuto && savedIndices.length > 0) input.autoSaveQueue?.confirmSaved(savedIndices.length)
 
   const syncStatus: MatchSyncStatus = failedIndices.length === 0 ? 'Saved' : 'Not saved, retry'
   return {

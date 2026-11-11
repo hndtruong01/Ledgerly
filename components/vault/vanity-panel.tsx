@@ -194,7 +194,12 @@ export const VanityPanel = (): React.ReactElement => {
             if (!readLiveToggle() || !cleanPrivKey) { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: 'Not saved' } : r)); return }
             const prog = await getStorageBackend('vanity').save([{ id: matchId, label: matchWalletLabel, chain: 'ethereum', family: 'evm', address: verified, batchId: baseRun.id, runId: baseRun.id, tracked: false, type: 'key', secretType: 'key', secret: cleanPrivKey, derivationPath: 'vanity/secp256k1' }], setBulkProgress, { source: 'vanity', actionType: 'auto-save-on-match', autoSaveEnabled: readLiveToggle() })
             const bothSucceeded = prog.succeeded === 1 && prog.failed === 0
-            if (bothSucceeded && readLiveToggle()) await writeThroughSaveVanityMatch({ ...matchEntry, syncStatus: 'Saved' })
+            if (bothSucceeded && readLiveToggle()) {
+              autoSaveQueueRef.current.confirmSaved(prog.succeeded)
+              const confirmedNow = autoSaveQueueRef.current.getSavedCount()
+              setHistory((prev) => { const cur = prev.find((r) => r.id === baseRun.id); if (!cur) return prev; const upd = { ...cur, savedCount: confirmedNow }; void writeThroughRecordRun(upd); return saveVanityHistory(prev.map((r) => (r.id === baseRun.id ? upd : r))) })
+              await writeThroughSaveVanityMatch({ ...matchEntry, syncStatus: 'Saved' })
+            }
             setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: bothSucceeded ? 'Saved' : (readLiveToggle() ? 'Not saved, retry' : 'Not saved') } : r))
           } catch { setResults((prev) => prev.map((r) => r.id === matchId ? { ...r, syncStatus: readLiveToggle() ? 'Not saved, retry' : 'Not saved' } : r)) }
         })()
@@ -252,16 +257,8 @@ export const VanityPanel = (): React.ReactElement => {
         <button type="button" onClick={() => setActiveTab('diagnostics')} className={`inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 text-xs font-semibold rounded-md cursor-pointer ${activeTab === 'diagnostics' ? 'bg-sky-400 text-slate-950' : 'bg-slate-900/70 text-slate-300 border border-slate-800 hover:bg-slate-800'}`}><Activity className="w-3.5 h-3.5 shrink-0" /><span className="truncate">4. Diagnostics</span></button>
       </div>
 
-      {status === 'running' && (
-        <VanityActivityLog lines={logLines} bestMatch={bestMatch} workerAttemptsPerSec={workerSpeed} nearMissCount={nearMissCount} isLogPaused={isLogPaused} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0) }} />
-      )}
-
-      {funnelNotice && activeTab === 'search' && (
-        <div role="status" className="px-3.5 py-2 rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-200 flex items-center justify-between">
-          <span>✓ {funnelNotice}</span>
-          <button type="button" onClick={() => setFunnelNotice(null)} className="text-slate-400 hover:text-white cursor-pointer">Dismiss</button>
-        </div>
-      )}
+      {status === 'running' && <VanityActivityLog lines={logLines} bestMatch={bestMatch} workerAttemptsPerSec={workerSpeed} nearMissCount={nearMissCount} isLogPaused={isLogPaused} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0) }} />}
+      {funnelNotice && activeTab === 'search' && <div role="status" className="px-3.5 py-2 rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-200 flex items-center justify-between"><span>✓ {funnelNotice}</span><button type="button" onClick={() => setFunnelNotice(null)} className="text-slate-400 hover:text-white cursor-pointer">Dismiss</button></div>}
 
       {activeTab === 'search' && (
         chainMode === 'base58' ? <VanityBase58Panel /> : (
@@ -299,11 +296,7 @@ export const VanityPanel = (): React.ReactElement => {
         </div>
       )}
 
-      {activeTab === 'diagnostics' && (
-        <div className="space-y-5">
-          <VanityBenchmarkPanel patterns={validation.compiledPatterns} disabled={status === 'running'} />
-        </div>
-      )}
+      {activeTab === 'diagnostics' && <div className="space-y-5"><VanityBenchmarkPanel patterns={validation.compiledPatterns} disabled={status === 'running'} /></div>}
     </div>
   )
 }

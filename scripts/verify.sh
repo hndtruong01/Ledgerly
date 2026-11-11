@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+rm -rf .next-verify t*dst
+trap 'rm -rf .next-verify' EXIT
+
 echo "=== Ledgerly Verification Suite ==="
 echo "[1/3] Typecheck..."
 bun run typecheck

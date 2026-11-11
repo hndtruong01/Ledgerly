@@ -188,5 +188,6 @@ export class AutoSaveQueueManager {
   public isRunCapped(): boolean { return this.savedCountInRun >= this.maxPerRun }
   public getSavedCount(): number { return this.savedCountInRun }
   public isAddressSeen(addr: string): boolean { return this.savedAddresses.has(addr.trim().toLowerCase()) }
-  public markSeen(addr: string): void { this.savedAddresses.add(addr.trim().toLowerCase()); this.savedCountInRun += 1 }
+  public markSeen(addr: string): void { this.savedAddresses.add(addr.trim().toLowerCase()) }
+  public confirmSaved(count: number = 1): void { if (count > 0) this.savedCountInRun += count }
 }

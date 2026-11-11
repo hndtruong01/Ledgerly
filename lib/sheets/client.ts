@@ -15,6 +15,7 @@ import {
   toSheetWalletPayload,
 } from './payload-mappers'
 import type { SheetCheckScopeMode } from './balance-state'
+import { recordSheetCallActivity } from './activity-reconcile'
 import { toSheetRunPayload } from './runs-client'
 
 export type { SheetCheckScopeMode }
@@ -65,8 +66,22 @@ const parseFailures = (raw: unknown): Array<{ address?: string; walletId?: strin
     error: typeof f.error === 'string' ? f.error : 'Sheet item error',
   }))
 
+const countReqItems = (b: Record<string, unknown>): number =>
+  Array.isArray(b.items) ? b.items.length : Array.isArray(b.walletIds) ? b.walletIds.length : typeof b.walletId === 'string' ? 1 : 0
+const readAckSucceeded = (rec: Record<string, unknown> | null): { hasAck: boolean; count: number } => {
+  if (!rec) return { hasAck: false, count: 0 }
+  if (typeof rec.succeededCount === 'number') return { hasAck: true, count: Math.max(0, rec.succeededCount) }
+  if (typeof rec.upserted === 'number' || typeof rec.updated === 'number') {
+    return { hasAck: true, count: Math.max(0, (typeof rec.upserted === 'number' ? rec.upserted : 0) + (typeof rec.updated === 'number' ? rec.updated : 0)) }
+  }
+  if (typeof rec.saved === 'number') return { hasAck: true, count: Math.max(0, rec.saved) }
+  if (typeof rec.count === 'number') return { hasAck: true, count: Math.max(0, rec.count) }
+  return { hasAck: false, count: 0 }
+}
+
 const sendSingleSheetPost = async (bodyObj: Record<string, unknown>): Promise<SheetActionResult> => {
   await ensureActiveSession()
+  const actionStr = typeof bodyObj.action === 'string' ? bodyObj.action : 'unknown', reqCount = countReqItems(bodyObj), t0 = performance.now()
   for (let attempt = 0; attempt <= SHEET_MAX_BUSY_RETRIES; attempt += 1) {
     const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), SHEET_TIMEOUT_MS)
     try {
@@ -75,14 +90,18 @@ const sendSingleSheetPost = async (bodyObj: Record<string, unknown>): Promise<Sh
       if (busy && attempt < SHEET_MAX_BUSY_RETRIES) { await delayMs(250 * (attempt + 1)); continue }
       const ok = res.ok && (!rec || rec.ok !== false) && !busy, failures = rec ? parseFailures(rec.failures) : []
       const failedCount = rec && typeof rec.failedCount === 'number' ? rec.failedCount : failures.length
-      const succeededCount = rec && typeof rec.succeededCount === 'number' ? rec.succeededCount : rec && typeof rec.upserted === 'number' ? rec.upserted : rec && typeof rec.updated === 'number' ? rec.updated : 0
+      const ack = readAckSucceeded(rec), itemLen = rec && Array.isArray(rec.items) ? rec.items.length : reqCount
+      const succeededCount = ack.hasAck ? ack.count : ok ? Math.max(0, reqCount - failedCount) : 0
       const error = !ok ? (rec && typeof rec.error === 'string' ? rec.error : busy ? 'busy' : `HTTP ${res.status}`) : undefined
+      recordSheetCallActivity({ action: actionStr, itemCount: reqCount > 0 ? reqCount : itemLen, ok, errorText: error, durationMs: performance.now() - t0, busy, raw: rec })
       return { ok, status: res.status, succeededCount, failedCount, failures, raw: rec, ...(error ? { error } : {}), ...(busy ? { busy: true } : {}) }
     } catch (err: unknown) {
       const msg = err instanceof Error && err.name === 'AbortError' ? 'Sheet request timed out after 30s' : 'Sheet network request failed'
+      recordSheetCallActivity({ action: actionStr, itemCount: reqCount, ok: false, errorText: msg, durationMs: performance.now() - t0 })
       return { ok: false, status: 504, succeededCount: 0, failedCount: 0, failures: [{ error: msg }], raw: null, error: msg }
     } finally { clearTimeout(timer) }
   }
+  recordSheetCallActivity({ action: actionStr, itemCount: reqCount, ok: false, errorText: 'busy', durationMs: performance.now() - t0, busy: true })
   return { ok: false, status: 503, succeededCount: 0, failedCount: 0, failures: [{ error: 'busy' }], raw: null, error: 'busy', busy: true }
 }
 
@@ -98,8 +117,7 @@ export const postSheetStoreAction = async (action: SheetStoreAction, payload: Re
       failedCount += res.failedCount > 0 ? res.failedCount : chunk.length
       failures.push(...(res.failures.length > 0 ? res.failures : [{ error: res.error ?? 'Sheet chunk failed' }]))
     } else {
-      succeededCount += res.succeededCount > 0 ? res.succeededCount : chunk.length - res.failedCount
-      failedCount += res.failedCount; failures.push(...res.failures)
+      succeededCount += res.succeededCount; failedCount += res.failedCount; failures.push(...res.failures)
     }
   }
   const ok = failedCount === 0
@@ -120,11 +138,12 @@ export const sheetUpsertWallets = async (items: readonly SheetWalletItem[], onPr
       state.failed += chunk.length; const msg = res.error ?? 'Sheet upsertWallets failed'
       state.failures.push(...(res.failures.length > 0 ? res.failures : chunk.map((c) => ({ address: c.address, walletId: c.walletId || c.id, error: msg }))))
     } else {
-      const chunkFailed = res.failedCount, chunkSucceeded = res.succeededCount > 0 ? res.succeededCount : Math.max(0, chunk.length - chunkFailed)
+      const ack = readAckSucceeded(res.raw), chunkFailed = res.failedCount
+      const chunkSucceeded = ack.hasAck ? ack.count : Math.max(0, chunk.length - chunkFailed)
       state.succeeded += chunkSucceeded; state.failed += chunkFailed; if (res.failures.length > 0) state.failures.push(...res.failures)
       const failedSet = new Set(res.failures.map((f) => (f.walletId ?? f.address)?.toLowerCase()).filter((a): a is string => Boolean(a)))
       const savedKeys = chunk.filter((it) => it.type !== 'watch' && !failedSet.has((it.walletId || it.id).toLowerCase()) && !failedSet.has(it.address.toLowerCase())).flatMap((it) => [it.id, it.walletId, it.address])
-      if (savedKeys.length > 0) markSecretsPresentInCache(savedKeys)
+      if (savedKeys.length > 0 && chunkSucceeded > 0) markSecretsPresentInCache(savedKeys)
     }
     state.processed = Math.min(total, offset + chunk.length); onProgress?.({ ...state, failures: [...state.failures] })
   }
@@ -134,8 +153,9 @@ export const sheetUpsertWallets = async (items: readonly SheetWalletItem[], onPr
 export const sheetListIndex = async (): Promise<SheetListIndexResult> => {
   const res = await postSheetStoreAction('listIndex'), rawArr = res.raw && Array.isArray(res.raw.items) ? res.raw.items : []
   const items = rawArr.filter(isRecord).map(toSheetIndexItem).filter((x): x is SheetIndexItem => x !== null)
+  const newestItem = [...items].sort((a, b) => b.date.localeCompare(a.date)).find((i) => i.url.length > 0)
   const topUrl = res.raw && typeof res.raw.overviewUrl === 'string' && res.raw.overviewUrl.trim() ? res.raw.overviewUrl.trim() : res.raw && typeof res.raw.url === 'string' && res.raw.url.trim() ? res.raw.url.trim() : null
-  return { ok: res.ok, status: res.status, items, overviewUrl: topUrl ?? items.find((i) => i.url.length > 0)?.url ?? null, raw: res.raw, ...(res.error ? { error: res.error } : {}) }
+  return { ok: res.ok, status: res.status, items, overviewUrl: topUrl ?? newestItem?.url ?? null, raw: res.raw, ...(res.error ? { error: res.error } : {}) }
 }
 
 export const sheetList = async (params: SheetListParams = {}): Promise<SheetListResult> => {
