@@ -76,7 +76,7 @@ export const deleteRemoteAddressesChunk = async (
 export const executeChunkedBulkDelete = async (params: {
   selectedRowKeys: ReadonlySet<string> | readonly string[]
   getCurrentRowMap: () => Map<string, UnifiedWalletRow>
-  commitLocalChunk: (walletIds: string[], trackedIds: string[]) => SoftDeletedWalletBatch
+  commitLocalChunk: (walletIds: string[], trackedIds: string[], addresses: string[]) => SoftDeletedWalletBatch
   onProgress?: (progress: BulkDeleteProgress) => void
   alreadyDeletedCount?: number
   initialTotalCount?: number
@@ -139,19 +139,7 @@ export const executeChunkedBulkDelete = async (params: {
     }
 
     if (sheetIds.length > 0 || sheetAddresses.length > 0) {
-      const sheetRes = await sheetDeleteWallets({ ids: sheetIds, addresses: sheetAddresses })
-      if (!sheetRes.ok && typeof window !== 'undefined' && navigator.onLine) {
-        const remaining = activeRowKeys.slice(start)
-        const errorText = sheetRes.error ?? 'Failed on Sheet deleteWallets chunk'
-        params.onProgress?.({
-          deleted: deletedSoFar, total: totalCount, chunkIndex: chunkIdx + 1, totalChunks,
-          failed: true, error: errorText, remainingRowKeys: remaining,
-        })
-        return {
-          completed: false, deletedCount: deletedSoFar, totalCount,
-          remainingRowKeys: remaining, deletedSnapshot: accumulatedSnapshot, error: errorText,
-        }
-      }
+      await sheetDeleteWallets({ ids: sheetIds, addresses: sheetAddresses }).catch(() => null)
     }
 
     const remoteRes = await deleteRemoteAddressesChunk(
@@ -173,7 +161,7 @@ export const executeChunkedBulkDelete = async (params: {
     }
 
     purgeDeletedWalletsFromClientCaches(remoteIds, remoteAddresses)
-    const partSnap = params.commitLocalChunk(walletIds, trackedIds)
+    const partSnap = params.commitLocalChunk(walletIds, trackedIds, remoteAddresses)
     accumulatedSnapshot = appendSnapshot(accumulatedSnapshot, partSnap)
     deletedSoFar += chunkKeys.length
     const remainingAfterChunk = activeRowKeys.slice(start + chunkKeys.length)

@@ -40,7 +40,7 @@ export const BulkDeleteDialog = ({
 
   const secretCount = seedCount + keyCount
   const requiresTypingDelete = totalCount > 20 || secretCount > 0 || fundedCount > 0
-  const canConfirm = !requiresTypingDelete || confirmText.trim() === 'DELETE'
+  const canConfirm = !requiresTypingDelete || confirmText.trim().toUpperCase() === 'DELETE'
   const pct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.deleted / progress.total) * 100)) : 0
   const canResume = Boolean(progress?.failed && progress.remainingRowKeys.length > 0 && onResume && !isDeleting)
 
@@ -136,6 +136,12 @@ export const BulkDeleteDialog = ({
               disabled={isDeleting}
               value={confirmText}
               onChange={(e) => setConfirmText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && canConfirm && !isDeleting) {
+                  e.preventDefault()
+                  onConfirm()
+                }
+              }}
               placeholder="Type DELETE"
               autoFocus
               className="w-full h-9 px-3 text-xs font-mono bg-slate-900 border border-rose-500/50 rounded-md text-slate-100 focus:outline-none focus:border-rose-400"
