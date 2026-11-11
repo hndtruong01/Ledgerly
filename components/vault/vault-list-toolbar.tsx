@@ -1,17 +1,17 @@
-// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: search, Filters popover, Add/Actions menus, and toolbar controls
+// components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: Lists dropdown, Storage popover, search, Filters popover, Add/Actions menus
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { CopyLinkButton } from '@/components/ui/url-state-bar'
+import { NamedListsSelector } from '@/components/vault/named-lists-selector'
 import { VaultListActionsMenu } from '@/components/vault/vault-list-actions-menu'
 import { VaultListAddMenu } from '@/components/vault/vault-list-add-menu'
 import { VaultListFiltersPopover } from '@/components/vault/vault-list-filters-popover'
 import { VaultListPagination, type VaultListPaginationProps } from '@/components/vault/vault-list-pagination'
-import { VaultListSelectionBar } from '@/components/vault/vault-list-selection-bar'
 import type { BalanceFilterStatus, BalanceSortField, SecretStateFilter, WalletTypeFilter } from '@/components/vault/wallet-balance-types'
-import type { ManagedCheckProgress } from '@/lib/addresses/paged-check-runner'
+import { WalletsStoragePopover } from '@/components/vault/wallets-storage-popover'
 import { ALL_WALLETS_LIST_ID } from '@/lib/named-lists'
 import { DEFAULT_WALLET_TABLE_EXTRA_FILTERS, type WalletTableExtraFiltersState } from '@/lib/wallet-table-filters'
 
@@ -20,10 +20,12 @@ export { VaultListPagination, type VaultListPaginationProps }
 export interface ChainFilterOption { id: string; label: string }
 
 interface VaultListToolbarProps {
-  visibleCount: number; totalCount: number; selectedCount: number; allMatchingSelected?: boolean
+  visibleCount: number; totalCount: number; selectedCount: number
   includeTokens: boolean; onToggleIncludeTokens: (checked: boolean) => void
   searchQuery: string; onSearchChange: (q: string) => void
   activeListId?: string; onSelectList?: (listId: string) => void
+  totalWalletsCount?: number; watchlistCount?: number; addressBookCount?: number; listCounts?: Record<string, number>
+  onWalletsLoaded?: () => void; onOpenMigrate?: () => void
   chainFilter: string; chainOptions: ChainFilterOption[]; onChainFilterChange: (chainId: string) => void
   typeFilter: WalletTypeFilter; onTypeFilterChange: (t: WalletTypeFilter) => void
   secretStateFilter: SecretStateFilter; onSecretStateFilterChange: (s: SecretStateFilter) => void
@@ -33,11 +35,8 @@ interface VaultListToolbarProps {
   extraFilters?: WalletTableExtraFiltersState; onExtraFiltersChange?: (next: WalletTableExtraFiltersState) => void
   sortBy: BalanceSortField; onSortChange: (s: BalanceSortField) => void
   shareUrl?: string; isCheckingPageTypes?: boolean; onCheckPageTypes?: () => void
-  onSelectAllMatching: () => void; onSelectBatch: () => void; onClearSelection: () => void
-  onCheckSelected?: () => void; onCancelCheckSelected?: () => void
-  isCheckingSelected?: boolean; checkSelectedProgress?: ManagedCheckProgress | null; hourlyQuotaLeft?: number
-  onAddSelectedToList?: (listId: string) => void
-  onMoveSelectedToList?: (listId: string) => void
+  onSelectAllMatching: () => void; onSelectBatch: () => void
+  onCheckSelected?: () => void; isCheckingSelected?: boolean
   onExportScope?: () => void
   onOpenDeleteSelected: () => void; onOpenAddAddress: () => void
   onOpenImportKey: () => void; onOpenImportWif: () => void; onOpenUploadSecrets?: () => void
@@ -45,14 +44,14 @@ interface VaultListToolbarProps {
 }
 
 export const VaultListToolbar = ({
-  visibleCount, totalCount, selectedCount, allMatchingSelected = false, includeTokens, onToggleIncludeTokens, searchQuery, onSearchChange,
-  activeListId = ALL_WALLETS_LIST_ID, onSelectList, chainFilter, chainOptions, onChainFilterChange, typeFilter, onTypeFilterChange,
+  visibleCount, totalCount, selectedCount, includeTokens, onToggleIncludeTokens, searchQuery, onSearchChange,
+  activeListId = ALL_WALLETS_LIST_ID, onSelectList, totalWalletsCount = totalCount, watchlistCount = 0, addressBookCount = 0, listCounts = {},
+  onWalletsLoaded, onOpenMigrate, chainFilter, chainOptions, onChainFilterChange, typeFilter, onTypeFilterChange,
   secretStateFilter, onSecretStateFilterChange, batchFilter, batchTags, onBatchFilterChange,
   runIdFilter = '', onRunIdFilterChange, statusFilter, onStatusFilterChange,
   extraFilters = DEFAULT_WALLET_TABLE_EXTRA_FILTERS, onExtraFiltersChange,
   sortBy, onSortChange, shareUrl, isCheckingPageTypes = false, onCheckPageTypes,
-  onSelectAllMatching, onSelectBatch, onClearSelection, onCheckSelected, onCancelCheckSelected,
-  isCheckingSelected = false, checkSelectedProgress = null, onAddSelectedToList, onMoveSelectedToList, onExportScope, onOpenDeleteSelected,
+  onSelectAllMatching, onSelectBatch, onCheckSelected, isCheckingSelected = false, onExportScope, onOpenDeleteSelected,
   onOpenAddAddress, onOpenImportKey, onOpenImportWif, onOpenUploadSecrets,
   onOpenGenerateNew, onOpenImportSeed, onOpenBulkImport,
 }: VaultListToolbarProps): React.ReactElement => {
@@ -98,15 +97,26 @@ export const VaultListToolbar = ({
           <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets &amp; Multi-Asset Balances</h2>
           <p className="text-xs text-slate-400">
             Showing <span className="font-mono text-sky-400 tabular-nums">{visibleCount}</span> of{' '}
-            <span className="font-mono tabular-nums">{totalCount}</span> addresses · Metadata syncs to MongoDB; Secret on this device only
+            <span className="font-mono tabular-nums">{totalCount}</span> addresses · Synced with MongoDB &amp; Google Sheets · Keys loaded in memory only
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          {onSelectList && (
+            <NamedListsSelector
+              activeListId={activeListId}
+              totalCount={totalWalletsCount}
+              watchlistCount={watchlistCount}
+              addressBookCount={addressBookCount}
+              listCounts={listCounts}
+              onSelectList={onSelectList}
+            />
+          )}
+
           <input
             type="search" value={searchQuery} onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search label, batch, 0x or bc1..."
-            className="w-full sm:w-64 px-3 py-2 sm:py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
+            className="w-full sm:w-60 px-3 py-2 sm:py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
           />
 
           <div className="relative">
@@ -137,6 +147,10 @@ export const VaultListToolbar = ({
               />
             )}
           </div>
+
+          {onWalletsLoaded && onOpenMigrate && (
+            <WalletsStoragePopover onWalletsLoaded={onWalletsLoaded} onOpenMigrate={onOpenMigrate} />
+          )}
 
           <Eip8117ToggleButton compact />
           {shareUrl && <CopyLinkButton shareUrl={shareUrl} label="Copy link" />}
@@ -176,24 +190,6 @@ export const VaultListToolbar = ({
           />
         </div>
       </div>
-
-      {visibleCount > 0 && (
-        <VaultListSelectionBar
-          visibleCount={visibleCount}
-          selectedCount={selectedCount}
-          allMatchingSelected={allMatchingSelected}
-          onSelectAllMatching={onSelectAllMatching}
-          onClearSelection={onClearSelection}
-          isCheckingSelected={isCheckingSelected}
-          checkSelectedProgress={checkSelectedProgress}
-          onCheckSelected={onCheckSelected}
-          onCancelCheckSelected={onCancelCheckSelected}
-          onAddSelectedToList={onAddSelectedToList}
-          onMoveSelectedToList={onMoveSelectedToList}
-          onExportScope={onExportScope}
-          onOpenDeleteSelected={onOpenDeleteSelected}
-        />
-      )}
     </div>
   )
 }

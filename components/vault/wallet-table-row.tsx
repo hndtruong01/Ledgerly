@@ -35,11 +35,12 @@ interface WalletTableRowProps {
   onDeleteRow: (row: UnifiedWalletRow) => void
   onCopyAddressNotice: (row: UnifiedWalletRow) => void
   onOpenDetail?: (row: UnifiedWalletRow) => void
+  onFilterByStatus?: (status: 'not-checked' | 'fresh' | 'stale' | 'errors' | 'empty' | 'dust' | 'funded') => void
 }
 
 export const WalletTableRow = ({
   row, balance, chainBalancesMap, evmChains, selected, inDatabase, preloadedSecret,
-  onToggleSelect, onDeriveNextAddress, onSaveLabel, onSaveTags, onToggleTrack, onCheckRow, onCheckAllChains, onDeleteRow, onCopyAddressNotice, onOpenDetail,
+  onToggleSelect, onDeriveNextAddress, onSaveLabel, onSaveTags, onToggleTrack, onCheckRow, onCheckAllChains, onDeleteRow, onCopyAddressNotice, onOpenDetail, onFilterByStatus,
 }: WalletTableRowProps): React.ReactElement => {
   const [copied, setCopied] = useState<boolean>(false), [copyNotice, setCopyNotice] = useState<boolean>(false)
   const [secretCopied, setSecretCopied] = useState<boolean>(false)
@@ -112,6 +113,9 @@ export const WalletTableRow = ({
     } finally { setIsCheckingType(false) }
   }
 
+  const checkFilterKey = balInfo.checkState === 'fresh' ? 'fresh' : balInfo.checkState === 'stale' ? 'stale' : balInfo.checkState === 'error' ? 'errors' : 'not-checked'
+  const valFilterKey = balInfo.valueClass === 'funded' ? 'funded' : balInfo.valueClass === 'dust' ? 'dust' : 'empty'
+
   return (
     <tr className={isFunded ? 'bg-emerald-950/25 hover:bg-emerald-950/35' : selected ? 'bg-sky-950/15 hover:bg-slate-900/70' : 'hover:bg-slate-900/70'}>
       <td className="py-2.5 px-2 sm:px-2.5 w-8 sm:w-9 align-top">
@@ -132,7 +136,7 @@ export const WalletTableRow = ({
             <div className="flex items-center gap-1 flex-wrap min-w-0">
               <button type="button" onClick={() => onOpenDetail?.(row)} className="text-xs font-semibold text-slate-100 hover:text-sky-300 truncate max-w-[130px] sm:max-w-[155px] text-left cursor-pointer" title={`View details for ${row.label}`}>{row.label}</button>
               {row.isTracked && <span title="Tracked in Watchlist"><BookmarkCheck className="w-3 h-3 text-emerald-400 shrink-0" /></span>}
-              {balInfo.valueLabel && <span className={`px-1 py-0.2 text-[9px] font-bold uppercase rounded border shrink-0 ${balInfo.valueClass === 'funded' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : balInfo.valueClass === 'dust' ? 'bg-amber-500/20 text-amber-200 border-amber-500/40' : 'bg-slate-800/80 text-slate-400 border-slate-700'}`}>{balInfo.valueLabel}</span>}
+              {balInfo.valueLabel && <button type="button" onClick={() => onFilterByStatus?.(valFilterKey)} title={`Filter by ${balInfo.valueLabel}`} className={`px-1 py-0.2 text-[9px] font-bold uppercase rounded border shrink-0 cursor-pointer ${balInfo.valueClass === 'funded' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : balInfo.valueClass === 'dust' ? 'bg-amber-500/20 text-amber-200 border-amber-500/40' : 'bg-slate-800/80 text-slate-400 border-slate-700'}`}>{balInfo.valueLabel}</button>}
               {tonSchemeBadge && <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 shrink-0">{tonSchemeBadge}</span>}
               {needsBackupBadge && <span title="Secret stored locally without a backup export" className="px-1.5 py-0.2 text-[9px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/50 shrink-0">Not backed up</span>}
               {row.verifiedRestore && <span title="Restore verified by user" className="inline-flex items-center gap-0.5 px-1 py-0.2 text-[9px] font-mono uppercase rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shrink-0"><ShieldCheck className="w-2.5 h-2.5" /><span>Verified</span></span>}
@@ -176,13 +180,13 @@ export const WalletTableRow = ({
             ) : (
               <span className="font-mono text-[11px] text-slate-300 tabular-nums truncate">{balInfo.statusLabel}</span>
             )}
-            <span className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 ${balInfo.checkState === 'fresh' ? 'bg-sky-950/70 text-sky-300 border-sky-500/40' : balInfo.checkState === 'stale' ? 'bg-amber-950/70 text-amber-300 border-amber-500/40' : balInfo.checkState === 'error' ? 'bg-rose-950/70 text-rose-300 border-rose-500/40' : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
+            <button type="button" onClick={() => onFilterByStatus?.(checkFilterKey)} title={`Filter by ${balInfo.checkLabel}`} className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 cursor-pointer ${balInfo.checkState === 'fresh' ? 'bg-sky-950/70 text-sky-300 border-sky-500/40' : balInfo.checkState === 'stale' ? 'bg-amber-950/70 text-amber-300 border-amber-500/40' : balInfo.checkState === 'error' ? 'bg-rose-950/70 text-rose-300 border-rose-500/40' : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
               {balInfo.checkLabel}
-            </span>
+            </button>
             {balInfo.valueLabel && (
-              <span className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 ${balInfo.valueClass === 'funded' ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40' : balInfo.valueClass === 'dust' ? 'bg-amber-950/70 text-amber-200 border-amber-500/40' : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
+              <button type="button" onClick={() => onFilterByStatus?.(valFilterKey)} title={`Filter by ${balInfo.valueLabel}`} className={`px-1 py-0.2 text-[9px] font-mono font-semibold rounded border shrink-0 cursor-pointer ${balInfo.valueClass === 'funded' ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/40' : balInfo.valueClass === 'dust' ? 'bg-amber-950/70 text-amber-200 border-amber-500/40' : 'bg-slate-900 text-slate-400 border-slate-700'}`}>
                 {balInfo.valueLabel}
-              </span>
+              </button>
             )}
             {activeBalance?.syncFailed && (
               <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-950/80 text-amber-300 border border-amber-500/50 shrink-0" title="Balance checked locally, but PATCH /api/addresses failed to sync">

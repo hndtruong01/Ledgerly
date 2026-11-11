@@ -11,7 +11,7 @@ const WalletsPage = (): React.ReactElement => {
             HD Wallet Directory &amp; Ephemeral Vault
           </h1>
           <p className="text-sm text-slate-400 max-w-2xl">
-            Manage multi-chain wallets, balances, and watchlists. Public metadata syncs to MongoDB; raw seed phrases and private keys stay encrypted locally behind a 15-second reveal gate.
+            Manage multi-chain wallets, balances, and named lists across MongoDB and Google Sheets. Public metadata and secrets sync to your configured store and load in memory for authenticated sessions.
           </p>
         </div>
 

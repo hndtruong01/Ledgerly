@@ -67,7 +67,6 @@ export const PerChainValueTable = ({
 
   const stateCounts = useMemo(() => {
     void tick
-    if (rows.length === 0) return null
     return computeSheetCheckScopeCounts({ rows, resolvedBalances, customChains, freshHours, dustUsd })
   }, [rows, resolvedBalances, customChains, freshHours, dustUsd, tick])
 

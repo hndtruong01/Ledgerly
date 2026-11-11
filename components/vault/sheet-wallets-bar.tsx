@@ -1,26 +1,37 @@
-// components/vault/sheet-wallets-bar.tsx — Wallets table toolbar extension for Sheet mode: storage switcher, Sync from Sheet, Migrate to Sheet, Check balances (Sheet), and per-chain value table
+// components/vault/sheet-wallets-bar.tsx — Unified Check balances panel and Per-Chain Value Table with clickable state filter badges
 'use client'
 
-import { useEffect, useState } from 'react'
-import { ExternalLink, FileSpreadsheet, Loader2, RefreshCw, UploadCloud } from 'lucide-react'
+import { useCallback, useRef, useState } from 'react'
 import { PerChainValueTable } from '@/components/vault/per-chain-value-table'
-import { SheetBalanceFlowControls } from '@/components/vault/sheet-balance-flow-controls'
-import { SheetRoutingToggle } from '@/components/vault/sheet-routing-toggle'
 import type { BalanceFilterStatus } from '@/components/vault/wallet-balance-types'
-import type { SheetBalanceFlowProgress, SheetCheckItem } from '@/lib/sheets/balance-flow'
-import {
-  checkSheetPingStatus,
-  getInMemorySheetSyncState,
-  loadWalletsFromSheet,
-  type SheetSyncState,
-} from '@/lib/sheets/wallets-sync'
+import { WalletsCheckBalancesPanel } from '@/components/vault/wallets-check-balances-panel'
+import type { ManagedCheckProgress } from '@/lib/addresses/paged-check-runner'
+import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
+import { defaultFetchSheetPrices, runSheetBalanceFlowLoop, type SheetBalanceFlowProgress, type SheetCheckItem, type SheetCheckScopeMode } from '@/lib/sheets/balance-flow'
+import { getBalanceFreshnessHours } from '@/lib/sheets/balance-state'
+import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 import type { ChainConfig, RowBalanceState, UnifiedWalletRow } from '@/types/wallet'
 
 export interface SheetWalletsBarProps {
-  onWalletsLoaded: () => void
-  onOpenMigrate: () => void
   targetChain?: string
-  customRpcUrl?: string
+  customRpcUrl: string
+  onCustomRpcUrlChange: (url: string) => void
+  pauseBetweenBatchesSec: number
+  onPauseBetweenBatchesChange: (sec: number) => void
+  hourlyQuotaLeft: number
+  onQuotaConfigChange: () => void
+  cooldownSec: number
+  trackedCount: number
+  selectedCount: number
+  isLocalRunning: boolean
+  isLocalPaused: boolean
+  localSummary: ManagedCheckProgress | null
+  onRunWatchlist: () => void
+  onRunAllVisible: () => void
+  onRunSelected: () => void
+  onPauseLocal: () => void
+  onResumeLocal: () => void
+  onCancelLocal: () => void
   rows?: readonly UnifiedWalletRow[]
   resolvedBalances?: Readonly<Record<string, RowBalanceState>>
   customChains?: readonly ChainConfig[]
@@ -31,114 +42,67 @@ export interface SheetWalletsBarProps {
 }
 
 export const SheetWalletsBar = ({
-  onWalletsLoaded,
-  onOpenMigrate,
-  targetChain,
-  customRpcUrl,
-  rows = [],
-  resolvedBalances = {},
-  customChains = [],
-  statusFilter,
-  onStatusFilterChange,
-  onSheetBalanceChecked,
-  onSheetBalanceLoopCompleted,
+  targetChain, customRpcUrl, onCustomRpcUrlChange, pauseBetweenBatchesSec, onPauseBetweenBatchesChange,
+  hourlyQuotaLeft, onQuotaConfigChange, cooldownSec, trackedCount, selectedCount,
+  isLocalRunning, isLocalPaused, localSummary, onRunWatchlist, onRunAllVisible, onRunSelected, onPauseLocal, onResumeLocal, onCancelLocal,
+  rows = [], resolvedBalances = {}, customChains = [], statusFilter, onStatusFilterChange, onSheetBalanceChecked, onSheetBalanceLoopCompleted,
 }: SheetWalletsBarProps): React.ReactElement => {
-  const [syncState, setSyncState] = useState<SheetSyncState>(() => getInMemorySheetSyncState())
-  const [isSyncing, setIsSyncing] = useState<boolean>(false)
-  const [statusText, setStatusText] = useState<string>('Checking…')
-  const [overviewUrl, setOverviewUrl] = useState<string | null>(null)
+  const storeCustomChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
+  const [isSheetRunning, setIsSheetRunning] = useState<boolean>(false), [isSheetPaused, setIsSheetPaused] = useState<boolean>(false)
+  const [sheetProgress, setSheetProgress] = useState<SheetBalanceFlowProgress | null>(null)
+  const cancelRef = useRef<boolean>(false), pausedRef = useRef<boolean>(false), runIdRef = useRef<number>(0)
 
-  useEffect(() => {
-    void checkSheetPingStatus().then((res) => {
-      setStatusText(res.status)
-      if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
-    })
-  }, [])
+  const checkSingleAddress = useCallback(async (item: SheetCheckItem, chain: string): Promise<RowBalanceState> => {
+    const trimmedCustomRpc = customRpcUrl.trim() || undefined, effectiveRpcUrls = trimmedCustomRpc ? { ...rpcUrls, [chain]: trimmedCustomRpc } : rpcUrls
+    const state = await fetchAddressBalanceQueued({ address: item.address, chain, customChains: storeCustomChains, tokens, rpcUrls: effectiveRpcUrls, customRpcUrl: trimmedCustomRpc, bypassCache: true })
+    onSheetBalanceChecked?.(item, chain, state)
+    return state
+  }, [storeCustomChains, tokens, rpcUrls, customRpcUrl, onSheetBalanceChecked])
 
-  const handleSyncFromSheet = async (): Promise<void> => {
-    if (isSyncing) return
-    setIsSyncing(true)
+  const handleRunSheetScope = async (mode: SheetCheckScopeMode, includeRunResults: boolean, allowedMineAddresses: ReadonlySet<string>): Promise<void> => {
+    if (isSheetRunning) return
+    const runId = ++runIdRef.current
+    cancelRef.current = false; pausedRef.current = false; setIsSheetPaused(false); setIsSheetRunning(true)
     try {
-      const res = await loadWalletsFromSheet()
-      setSyncState(res.state)
-      setStatusText(res.state.lastStatus ?? 'OK')
-      if (res.state.overviewUrl) setOverviewUrl(res.state.overviewUrl)
-      onWalletsLoaded()
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Sync failed'
-      setStatusText(`Error: ${msg}`)
+      const finalProgress = await runSheetBalanceFlowLoop({
+        batchSize: 50, pauseBetweenBatchesSec, mode, olderThanHours: getBalanceFreshnessHours(),
+        includeRunResults, allowedMineAddresses,
+        ...(targetChain && targetChain !== 'all' ? { targetChain } : {}),
+        shouldCancel: () => cancelRef.current || runIdRef.current !== runId,
+        isPaused: () => pausedRef.current && !cancelRef.current && runIdRef.current === runId,
+        checkSingleAddress, fetchCurrentPrices: defaultFetchSheetPrices,
+        onProgress: (snap) => { if (runIdRef.current === runId) setSheetProgress({ ...snap }) },
+      })
+      if (runIdRef.current === runId) { setSheetProgress({ ...finalProgress }); onSheetBalanceLoopCompleted?.(finalProgress) }
     } finally {
-      setIsSyncing(false)
+      if (runIdRef.current === runId) { pausedRef.current = false; setIsSheetRunning(false); setIsSheetPaused(false) }
     }
   }
 
   return (
-    <div className="border-b border-slate-800 bg-slate-950/60">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <SheetRoutingToggle compact />
-          <button
-            type="button"
-            disabled={isSyncing}
-            onClick={() => void handleSyncFromSheet()}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-sky-500/40 bg-sky-950/40 text-sky-300 hover:bg-sky-900/50 hover:text-sky-100 cursor-pointer disabled:opacity-50 font-mono"
-            title="Load sheetListIndex and sheetList per date in 500-item chunks into memory"
-          >
-            {isSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            <span>Sync from Sheet</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenMigrate}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-emerald-500/40 bg-emerald-950/40 text-emerald-300 hover:bg-emerald-900/50 hover:text-emerald-100 cursor-pointer font-mono"
-            title="Migrate MongoDB wallets to Google Sheets in batches of 200"
-          >
-            <UploadCloud className="w-3.5 h-3.5" />
-            <span>Migrate to Sheet</span>
-          </button>
-          <SheetBalanceFlowControls
-            targetChain={targetChain}
-            customRpcUrl={customRpcUrl}
-            rows={rows}
-            resolvedBalances={resolvedBalances}
-            onBalanceChecked={onSheetBalanceChecked}
-            onLoopCompleted={onSheetBalanceLoopCompleted}
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Sheet: <strong className={statusText.includes('Online') || statusText.includes('OK') ? 'text-emerald-300' : 'text-slate-300'}>{statusText}</strong></span>
-            {syncState.totalItems > 0 && <span className="text-slate-500">({syncState.totalItems} cached)</span>}
-          </span>
-          {overviewUrl && (
-            <a
-              href={overviewUrl}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="inline-flex items-center gap-1 text-sky-400 hover:text-sky-200 hover:underline"
-              title="Open Google Sheet overview"
-            >
-              <span>Overview</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          )}
-        </div>
-      </div>
-
-      {rows.length > 0 && (
-        <div className="px-4 pb-3">
-          <PerChainValueTable
-            rows={rows}
-            resolvedBalances={resolvedBalances}
-            customChains={customChains}
-            statusFilter={statusFilter}
-            onStatusFilterChange={onStatusFilterChange}
-            compact
-          />
-        </div>
-      )}
+    <div className="border-b border-slate-800 bg-slate-950/60 px-4 py-3 space-y-2.5">
+      <WalletsCheckBalancesPanel
+        rows={rows} resolvedBalances={resolvedBalances} targetChain={targetChain} trackedCount={trackedCount} selectedCount={selectedCount}
+        pauseBetweenBatchesSec={pauseBetweenBatchesSec} onPauseBetweenBatchesChange={onPauseBetweenBatchesChange}
+        customRpcUrl={customRpcUrl} onCustomRpcUrlChange={onCustomRpcUrlChange}
+        hourlyQuotaLeft={hourlyQuotaLeft} onQuotaConfigChange={onQuotaConfigChange} cooldownSec={cooldownSec}
+        isLocalRunning={isLocalRunning} isLocalPaused={isLocalPaused} localSummary={localSummary}
+        onRunWatchlist={onRunWatchlist} onRunAllVisible={onRunAllVisible} onRunSelected={onRunSelected}
+        onPauseLocal={onPauseLocal} onResumeLocal={onResumeLocal} onCancelLocal={onCancelLocal}
+        isSheetRunning={isSheetRunning} isSheetPaused={isSheetPaused} sheetProgress={sheetProgress}
+        onRunSheetScope={(m, inc, set) => void handleRunSheetScope(m, inc, set)}
+        onPauseSheet={() => { pausedRef.current = true; setIsSheetPaused(true); setSheetProgress((p) => (p ? { ...p, isPaused: true, statusText: 'Paused' } : null)) }}
+        onResumeSheet={() => { pausedRef.current = false; setIsSheetPaused(false); setSheetProgress((p) => (p ? { ...p, isPaused: false, statusText: 'Resuming...' } : null)) }}
+        onCancelSheet={() => { cancelRef.current = true; pausedRef.current = false; setIsSheetPaused(false); setSheetProgress((p) => (p ? { ...p, cancelled: true, isPaused: false, statusText: 'Cancelled' } : null)) }}
+      />
+      <PerChainValueTable
+        rows={rows}
+        resolvedBalances={resolvedBalances}
+        customChains={customChains}
+        statusFilter={statusFilter}
+        onStatusFilterChange={onStatusFilterChange}
+        compact
+      />
     </div>
   )
 }
