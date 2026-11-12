@@ -22,9 +22,9 @@ import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from 
 export type VanityMatchSyncStatus = MatchSyncStatus | 'Not saved, retry'
 
 export interface VanityMatchEntry {
-  id: string; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
+  id: string; address: string; privateKey?: `0x${string}`; matchedPattern: string; matchedLabel?: string
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: VanityMatchSyncStatus
-  runId?: string
+  secretType?: 'key' | 'seed'; seedPhrase?: string; derivationPath?: string; accountIndex?: number; runId?: string
 }
 
 interface VanityResultsListProps {

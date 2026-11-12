@@ -5,8 +5,6 @@
 - Transaction signing or sending.
 - Live buy/sell signals. Markets = backtesting, descriptive, "not financial advice".
 - Mining integration.
-- Quick Use position picker takes characters only from the user's own wallets, never a pasted third-party address.
-- feasibility blocks Start above 9 fixed positions.
 
 ## 2. Structure
 app/            pages + api routes (addresses, secrets, vanity, auth, settings, alerts, portfolio, address-book)
@@ -48,12 +46,17 @@ types -> lib -> store -> components -> app. Imports flow one way only.
 - Sync merge never turns a doc into watch-only because a field is missing.
 - Vanity seed mode (12-word BIP39, BIP44 index 0 by default, optional scan 0 to 9), saved with secretType seed, derivation path and index per the storage routing rule.
 
-## 7. Code Standards
+## 7. Vanity
+- Quick Use position picker takes characters only from the user's own wallets, never a pasted third-party address.
+- Feasibility blocks Start above 9 fixed positions.
+- seeds and keys from Vanity seed mode never appear in logs, URLs or error messages, and every match is re-derived with an independent library before display.
+
+## 8. Code Standards
 - No type casts, no any, no ts-ignore.
 - Before finishing, any task that touches shared code runs: bun run typecheck, lint, build.
 - UI never adds re-renders to the search/worker loop. UI numbers update at most 4 times/s.
 
-## 8. Agent Conduct
+## 9. Agent Conduct
 - Read RULES.md first.
 - Read-only tasks change nothing. Say if any file was edited.
 - Never summarize evidence. Paste literal output, with "; echo EXIT:$?".

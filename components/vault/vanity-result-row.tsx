@@ -89,7 +89,7 @@ export const VanityResultTableRow = ({
     { id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', disabled: isGeneratorRunning, onSelect: () => onCheckAllChains(item) },
     { id: 'copy-addr', label: copiedAddr ? 'Copied address' : 'Copy address', icon: copiedAddr ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: () => void handleCopyAddress() },
     { id: 'explorer', label: `Open in ${entry.name} Explorer`, icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky', href: getExplorerAddressUrl(rowChain, item.address) },
-    { id: 'reveal', label: isRevealed ? 'Hide Private Key' : 'Reveal Private Key (15s)', icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.id) },
+    { id: 'reveal', label: isRevealed ? (item.secretType === 'seed' ? 'Hide Seed Phrase' : 'Hide Private Key') : (item.secretType === 'seed' ? 'Reveal Seed Phrase (15s)' : 'Reveal Private Key (15s)'), icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.id) },
   ]
 
   const rowBgClass = isFunded
@@ -221,8 +221,8 @@ export const VanityResultTableRow = ({
       </td>
       <td className="hidden xl:table-cell h-14 py-1.5 px-2.5 font-mono text-xs align-middle whitespace-nowrap">
         <CompactSecretView
-          secret={item.privateKey}
-          secretType="key"
+          secret={item.secretType === 'seed' ? (item.seedPhrase ?? '') : (item.privateKey ?? '')}
+          secretType={item.secretType ?? 'key'}
           isRevealed={isRevealed}
           onToggleReveal={() => onToggleReveal(item.id)}
           onHide={onHideReveal}

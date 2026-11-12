@@ -1,8 +1,10 @@
 // lib/vanity-match-saver.ts — Helper to batch save discovered vanity matches into storage backend and MongoDB write-through
 import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { getStorageBackend, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/storage-backend'
-import { writeThroughSaveVanityMatch } from '@/lib/vanity-sync'
-import type { VanityMatchEntry, VanityMatchSyncStatus } from '@/components/vault/vanity-results-list'
+import { writeThroughSaveVanityMatch, type VanityMatchEntry } from '@/lib/vanity-sync'
+import type { MatchSyncStatus } from '@/lib/autostart-manager'
+
+export type VanityMatchSyncStatus = MatchSyncStatus | 'Not saved, retry'
 
 export interface SaveVanityMatchesParams {
   itemsToSave: VanityMatchEntry[]
@@ -29,16 +31,24 @@ export const executeSaveVanityMatches = async (
 
   for (let i = 0; i < itemsToSave.length; i += 1) {
     const item = itemsToSave[i]
-    if (!item.privateKey?.trim()) { pendingMap[item.id] = 'Not saved, retry'; continue }
+    const isSeed = item.secretType === 'seed'
+    const secret = isSeed ? (item.seedPhrase?.trim() ?? '') : (item.privateKey?.trim() ?? '')
+    if (!secret) { pendingMap[item.id] = 'Not saved, retry'; continue }
     pendingMap[item.id] = 'Pending'
     const itemPrefix = item.matchedLabel?.trim() || cleanPrefix
     const canonicalLabel = formatCanonicalWalletLabel(itemPrefix, batchId, i + 1)
     const resolvedRunId = item.runId ?? activeRunId ?? undefined
+    const derivationPath = isSeed
+      ? (item.derivationPath ?? `m/44'/60'/0'/0/${item.accountIndex ?? 0}`)
+      : 'vanity/secp256k1'
     bulkItems.push({
       id: item.id, label: canonicalLabel, chain, family: 'evm', address: item.address, batchId,
       ...(resolvedRunId ? { runId: resolvedRunId } : {}), ...(listIds.length > 0 ? { listIds } : {}),
-      tracked: shouldTrack, isInternalBatch: shouldTrack, type: 'key', secretType: 'key', secret: item.privateKey.trim(),
-      derivationPath: 'vanity/secp256k1',
+      tracked: shouldTrack, isInternalBatch: shouldTrack,
+      type: isSeed ? 'seed' : 'key',
+      secretType: isSeed ? 'seed' : 'key',
+      secret,
+      derivationPath,
     })
   }
   onUpdateMatchStatuses?.(pendingMap)

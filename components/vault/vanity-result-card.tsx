@@ -70,8 +70,7 @@ export const VanityResultCard = ({
   const menuItems: PortalAddressMenuItem[] = [
     { id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', disabled: isGeneratorRunning, onSelect: () => onCheckAllChains(item) },
     { id: 'copy-addr', label: copiedAddr ? 'Copied address' : 'Copy address', icon: copiedAddr ? <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />, onSelect: () => void handleCopyAddress() },
-    { id: 'explorer', label: `Open in ${entry.name} Explorer`, icon: <ExternalLink className="w-3.5 h-3.5 text-sky-400 shrink-0" />, tone: 'sky', href: getExplorerAddressUrl(rowChain, item.address) },
-    { id: 'reveal', label: isRevealed ? 'Hide Private Key' : 'Reveal Private Key (15s)', icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.id) },
+    { id: 'reveal', label: isRevealed ? (item.secretType === 'seed' ? 'Hide Seed Phrase' : 'Hide Private Key') : (item.secretType === 'seed' ? 'Reveal Seed Phrase (15s)' : 'Reveal Private Key (15s)'), icon: isRevealed ? <EyeOff className="w-3.5 h-3.5 shrink-0" /> : <Eye className="w-3.5 h-3.5 shrink-0" />, tone: 'amber', onSelect: () => onToggleReveal(item.id) },
   ]
 
   const borderClass = isFunded
@@ -120,7 +119,7 @@ export const VanityResultCard = ({
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <CompactSecretView secret={item.privateKey} secretType="key" isRevealed={isRevealed} onToggleReveal={() => onToggleReveal(item.id)} onHide={onHideReveal} />
+          <CompactSecretView secret={item.secretType === 'seed' ? (item.seedPhrase ?? '') : (item.privateKey ?? '')} secretType={item.secretType ?? 'key'} isRevealed={isRevealed} onToggleReveal={() => onToggleReveal(item.id)} onHide={onHideReveal} />
           <PortalAddressMenu ariaLabel={`Actions for vanity match ${item.address}`} items={menuItems} menuWidth={204} />
         </div>
       </div>

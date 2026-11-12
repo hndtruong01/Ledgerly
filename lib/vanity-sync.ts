@@ -18,8 +18,9 @@ import {
 } from '@/lib/vanity-presets'
 
 export interface VanityMatchEntry {
-  id: string; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
+  id: string; address: string; privateKey?: `0x${string}`; matchedPattern: string; matchedLabel?: string
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: MatchSyncStatus
+  secretType?: 'key' | 'seed'; seedPhrase?: string; derivationPath?: string; accountIndex?: number; runId?: string
 }
 
 const mergeById = <T extends { id: string }>(remote: T[], local: T[], cap: number): T[] => {
