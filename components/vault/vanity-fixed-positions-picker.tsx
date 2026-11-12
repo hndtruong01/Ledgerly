@@ -29,12 +29,12 @@ export const VanityFixedPositionsPicker = ({
   const [slotChar, setSlotChar] = useState<string>('')
 
   const validation = useMemo(() => validateFixedPositions(positions, caseSensitive), [positions, caseSensitive])
-  const expectedSeconds = validation.valid ? validation.oddsOneIn / Math.max(1, effectiveSpeed) : 0
+  const expectedSeconds = validation.oddsOneIn > 0 ? validation.oddsOneIn / Math.max(1, effectiveSpeed) : 0
   const isOver24h = expectedSeconds > CONFIRM_EXPECTED_SECONDS
-  const isOver30d = expectedSeconds > MAX_ALLOWED_EXPECTED_SECONDS
+  const isOver30d = expectedSeconds > MAX_ALLOWED_EXPECTED_SECONDS || validation.count > 9
 
   const handleSelectSlot = (slotIdx: number): void => {
-    if (disabled || isOver30d) return
+    if (disabled) return
     setSelectedSlot(slotIdx)
     setSlotChar(positions[slotIdx] ?? '')
   }
@@ -178,7 +178,7 @@ export const VanityFixedPositionsPicker = ({
       {isOver30d && (
         <div className="flex items-center gap-1.5 text-[11px] text-rose-400 bg-rose-950/40 p-1.5 rounded border border-rose-800">
           <Ban className="w-3.5 h-3.5 shrink-0" />
-          <span>Difficulty exceeds 30-day limit. Please remove one or more fixed positions.</span>
+          <span>{validation.error ?? 'Difficulty exceeds 30-day limit. Please remove one or more fixed positions.'}</span>
         </div>
       )}
       {isOver24h && !isOver30d && (

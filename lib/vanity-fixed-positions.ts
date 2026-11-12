@@ -103,6 +103,20 @@ export const validateFixedPositions = (
   const effHex = count + alphaCount * 0.25
   const oddsOneIn = prob > 0 ? Math.max(1, Math.round(1 / prob)) : Number.POSITIVE_INFINITY
 
+  if (count > 9) {
+    return {
+      valid: false,
+      positions: normalized,
+      count,
+      alphaCount,
+      effectiveHexChars: effHex,
+      probability: prob,
+      oddsOneIn,
+      error: `Feasibility blocks Start above 9 fixed positions (selected ${count}, max 9).`,
+      warning: null,
+    }
+  }
+
   let warning: string | null = null
   if (count >= 8) {
     warning = `Setting ${count} fixed positions requires ${oddsOneIn.toLocaleString()} average attempts.`

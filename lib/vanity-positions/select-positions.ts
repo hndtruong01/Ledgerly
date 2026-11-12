@@ -116,6 +116,37 @@ export const selectSmartSlots = (
   return selectedSlots.sort((a, b) => a - b)
 }
 
+export const buildPositionsResultFromSlots = (
+  chosenSlots: readonly number[],
+  sourceAddress: string,
+  context?: PositionalContext
+): SelectPositionsResult => {
+  const body = normalizeAddressBody(sourceAddress)
+  const isCaseSensitive = Boolean(context?.caseSensitive)
+  const positions: FixedPositionMap = {}
+  for (const slot of chosenSlots) {
+    const rawChar = body[slot]
+    if (typeof rawChar === 'string') {
+      positions[slot] = isCaseSensitive ? rawChar : rawChar.toLowerCase()
+    }
+  }
+  const pattern = toFixedPositionsPattern(positions)
+  const smartScore = computeSelectionSmartScore(positions, context)
+  const feas = feasibility(
+    positions,
+    isCaseSensitive,
+    context?.speed ?? 100_000,
+    context?.attemptsCap ?? 10_000_000
+  )
+  return {
+    positions,
+    pattern,
+    smartScore,
+    feasibility: feas,
+    slots: [...chosenSlots],
+  }
+}
+
 export const selectPositions = (
   strategy: PositionStrategy,
   n: number,
@@ -146,29 +177,5 @@ export const selectPositions = (
     chosenSlots = selectSmartSlots(safeCount, body, context)
   }
 
-  const isCaseSensitive = Boolean(context?.caseSensitive)
-  const positions: FixedPositionMap = {}
-  for (const slot of chosenSlots) {
-    const rawChar = body[slot]
-    if (typeof rawChar === 'string') {
-      positions[slot] = isCaseSensitive ? rawChar : rawChar.toLowerCase()
-    }
-  }
-
-  const pattern = toFixedPositionsPattern(positions)
-  const smartScore = computeSelectionSmartScore(positions, context)
-  const feas = feasibility(
-    positions,
-    isCaseSensitive,
-    context?.speed ?? 100_000,
-    context?.attemptsCap ?? 10_000_000
-  )
-
-  return {
-    positions,
-    pattern,
-    smartScore,
-    feasibility: feas,
-    slots: chosenSlots,
-  }
+  return buildPositionsResultFromSlots(chosenSlots, body, context)
 }
