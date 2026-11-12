@@ -2,10 +2,11 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ShieldCheck } from 'lucide-react'
+import { LayoutGrid, List, ShieldCheck } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popover'
+import { VanityResultCard } from '@/components/vault/vanity-result-card'
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { VanityResultsToolbar } from '@/components/vault/vanity-results-toolbar'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
@@ -40,6 +41,7 @@ const VANITY_MATCH_SORT_COLS: readonly VanityMatchSortCol[] = ['address', 'attem
 export const VanityResultsList = ({ results, isGeneratorRunning = false, activeRunId, sortParam, onSortParamChange, onUpdateMatchStatuses, onClearResults }: VanityResultsListProps): React.ReactElement | null => {
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
   const updateAddressBalance = useWalletStore((s) => s.updateAddressBalance)
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards')
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()), [revealedId, setRevealedId] = useState<string | null>(null)
   const [checkAllItem, setCheckAllItem] = useState<VanityMatchEntry | null>(null), [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
   const [chain, setChain] = useState<string>('ethereum'), [includeTokens, setIncludeTokens] = useState<boolean>(false)
@@ -161,44 +163,66 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
         maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w, listId) => void handleSaveSelected(w, listId)}
         onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
       />
-      <div
-        onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-        style={{ maxHeight: `${VIEWPORT_HEIGHT_PX}px` }}
-        className="w-full overflow-auto bg-slate-950 [color-scheme:dark]"
-      >
-        <table className="w-full table-auto text-left border-collapse bg-slate-950">
-          <thead style={stickyHeaderStyle} className="sticky top-0 z-20 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
-            <tr>
-              <th style={stickyHeaderStyle} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5 sm:px-3 w-9">
-                <input type="checkbox" aria-label="Select all rows" checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} title="Select all rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
-              </th>
-              <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Matched Address & Rule" activeSort={activeSort} onToggleSort={toggleSort} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5 sm:px-3" />
-              <SortableColumnHeader style={stickyHeaderStyle} column="balance" label="Balance" activeSort={activeSort} onToggleSort={toggleSort} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5" />
-              <SortableColumnHeader style={stickyHeaderStyle} column="attempts" label="Attempts" activeSort={activeSort} onToggleSort={toggleSort} className="hidden xl:table-cell sticky top-0 z-20 bg-slate-950 py-2 px-2 text-[11px] text-slate-500" />
-              <SortableColumnHeader style={stickyHeaderStyle} column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="hidden xl:table-cell sticky top-0 z-20 bg-slate-950 py-2 px-2 text-[11px] text-slate-500" />
-              <th style={stickyHeaderStyle} className="hidden xl:table-cell sticky top-0 z-20 bg-slate-950 py-2 px-2.5 text-[11px] text-slate-500">Private Key</th>
-              <th style={stickyHeaderStyle} className="sticky top-0 right-0 z-30 bg-slate-950 py-2 px-2.5 sm:px-3 text-right whitespace-nowrap border-l border-slate-800/80">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-800/80 bg-slate-950">
-            {topSpacerPx > 0 && <tr aria-hidden="true"><td colSpan={7} style={{ height: `${topSpacerPx}px` }} /></tr>}
-            {virtualizedRows.map((item) => (
-              <VanityResultTableRow
-                key={`${item.address}-${item.id || item.attempts}`} item={item} defaultChain={chain} evmChains={evmChains} selected={selectedIds.has(item.id)} isRevealed={revealedId === item.id}
-                balance={resolvedBalances[rowKeyFor(item.address)]} chainBalancesMap={resolvedBalances} isGeneratorRunning={isGeneratorRunning} remainingChecks={remainingChecks}
-                onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })}
-                onToggleReveal={(id) => setRevealedId((prev) => (prev === id ? null : id))} onHideReveal={() => setRevealedId(null)}
-                onCheckRow={(m, targetChain) => void handleCheckRow(m, targetChain)} onCheckAllChains={(m) => setCheckAllItem(m)}
-                onRetrySave={(m) => void saveMatchesToDatabase([m], false)}
-              />
-            ))}
-            {bottomSpacerPx > 0 && <tr aria-hidden="true"><td colSpan={7} style={{ height: `${bottomSpacerPx}px` }} /></tr>}
-          </tbody>
-        </table>
+      <div className="px-3.5 py-2 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-slate-400">Render discovered vanity results in clean cards or compact table rows</span>
+        <div role="group" aria-label="Results layout view" className="inline-flex rounded-md border border-slate-800 bg-slate-950 p-0.5 gap-0.5">
+          <button type="button" onClick={() => setViewMode('cards')} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium cursor-pointer ${viewMode === 'cards' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}><LayoutGrid className="w-3.5 h-3.5" /><span>Cards</span></button>
+          <button type="button" onClick={() => setViewMode('table')} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium cursor-pointer ${viewMode === 'table' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}><List className="w-3.5 h-3.5" /><span>Table</span></button>
+        </div>
       </div>
+      {viewMode === 'cards' ? (
+        <div style={{ maxHeight: `${VIEWPORT_HEIGHT_PX}px` }} className="w-full overflow-auto p-3.5 space-y-3 bg-slate-950 [color-scheme:dark]">
+          {sortedResults.slice(0, 50).map((item) => (
+            <VanityResultCard
+              key={`${item.address}-${item.id || item.attempts}`} item={item} defaultChain={chain} evmChains={evmChains} selected={selectedIds.has(item.id)} isRevealed={revealedId === item.id}
+              balance={resolvedBalances[rowKeyFor(item.address)]} chainBalancesMap={resolvedBalances} isGeneratorRunning={isGeneratorRunning}
+              onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })}
+              onToggleReveal={(id) => setRevealedId((prev) => (prev === id ? null : id))} onHideReveal={() => setRevealedId(null)}
+              onCheckRow={(m, targetChain) => void handleCheckRow(m, targetChain)} onCheckAllChains={(m) => setCheckAllItem(m)}
+              onRetrySave={(m) => void saveMatchesToDatabase([m], false)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div
+          onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+          style={{ maxHeight: `${VIEWPORT_HEIGHT_PX}px` }}
+          className="w-full overflow-auto bg-slate-950 [color-scheme:dark]"
+        >
+          <table className="w-full table-auto text-left border-collapse bg-slate-950">
+            <thead style={stickyHeaderStyle} className="sticky top-0 z-20 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
+              <tr>
+                <th style={stickyHeaderStyle} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5 sm:px-3 w-9">
+                  <input type="checkbox" aria-label="Select all rows" checked={allSelected} onChange={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} title="Select all rows" className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+                </th>
+                <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Matched Address & Rule" activeSort={activeSort} onToggleSort={toggleSort} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5 sm:px-3" />
+                <SortableColumnHeader style={stickyHeaderStyle} column="balance" label="Balance" activeSort={activeSort} onToggleSort={toggleSort} className="sticky top-0 z-20 bg-slate-950 py-2 px-2.5" />
+                <SortableColumnHeader style={stickyHeaderStyle} column="attempts" label="Attempts" activeSort={activeSort} onToggleSort={toggleSort} className="hidden xl:table-cell sticky top-0 z-20 bg-slate-950 py-2 px-2 text-[11px] text-slate-500" />
+                <SortableColumnHeader style={stickyHeaderStyle} column="time" label="Time" activeSort={activeSort} onToggleSort={toggleSort} className="hidden xl:table-cell sticky top-0 z-20 bg-slate-950 py-2 px-2 text-[11px] text-slate-500" />
+                <th style={stickyHeaderStyle} className="hidden xl:table-cell sticky top-0 z-20 bg-slate-950 py-2 px-2.5 text-[11px] text-slate-500">Private Key</th>
+                <th style={stickyHeaderStyle} className="sticky top-0 right-0 z-30 bg-slate-950 py-2 px-2.5 sm:px-3 text-right whitespace-nowrap border-l border-slate-800/80">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80 bg-slate-950">
+              {topSpacerPx > 0 && <tr aria-hidden="true"><td colSpan={7} style={{ height: `${topSpacerPx}px` }} /></tr>}
+              {virtualizedRows.map((item) => (
+                <VanityResultTableRow
+                  key={`${item.address}-${item.id || item.attempts}`} item={item} defaultChain={chain} evmChains={evmChains} selected={selectedIds.has(item.id)} isRevealed={revealedId === item.id}
+                  balance={resolvedBalances[rowKeyFor(item.address)]} chainBalancesMap={resolvedBalances} isGeneratorRunning={isGeneratorRunning} remainingChecks={remainingChecks}
+                  onToggleSelect={(id) => setSelectedIds((p) => { const n = new Set(p); if (n.has(id)) n.delete(id); else n.add(id); return n })}
+                  onToggleReveal={(id) => setRevealedId((prev) => (prev === id ? null : id))} onHideReveal={() => setRevealedId(null)}
+                  onCheckRow={(m, targetChain) => void handleCheckRow(m, targetChain)} onCheckAllChains={(m) => setCheckAllItem(m)}
+                  onRetrySave={(m) => void saveMatchesToDatabase([m], false)}
+                />
+              ))}
+              {bottomSpacerPx > 0 && <tr aria-hidden="true"><td colSpan={7} style={{ height: `${bottomSpacerPx}px` }} /></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div className="px-4 py-2.5 bg-slate-950 border-t border-slate-800 rounded-b-lg flex flex-wrap items-center justify-between gap-2 text-xs text-sky-300/90">
         <span className="inline-flex items-center gap-2"><ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" /><span>Balance checks query public addresses only via the hardened RPC queue.</span></span>
-        <span className="font-mono text-[11px] text-slate-400 tabular-nums">Virtualized DOM: {virtualizedRows.length}/{sortedResults.length.toLocaleString()} rows mounted</span>
+        <span className="font-mono text-[11px] text-slate-400 tabular-nums">Showing {viewMode === 'cards' ? Math.min(50, sortedResults.length) : virtualizedRows.length}/{sortedResults.length.toLocaleString()} results</span>
       </div>
     </section>
   )

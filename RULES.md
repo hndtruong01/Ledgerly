@@ -5,6 +5,8 @@
 - Transaction signing or sending.
 - Live buy/sell signals. Markets = backtesting, descriptive, "not financial advice".
 - Mining integration.
+- Quick Use position picker takes characters only from the user's own wallets, never a pasted third-party address.
+- feasibility blocks Start above 9 fixed positions.
 
 ## 2. Structure
 app/            pages + api routes (addresses, secrets, vanity, auth, settings, alerts, portfolio, address-book)
@@ -44,6 +46,7 @@ types -> lib -> store -> components -> app. Imports flow one way only.
 - PATCH updates existing docs only. It never inserts.
 - Auto-save writes anything only when the live toggle is ON, read at every write. Otherwise status is "Not saved".
 - Sync merge never turns a doc into watch-only because a field is missing.
+- Vanity seed mode (12-word BIP39, BIP44 index 0 by default, optional scan 0 to 9), saved with secretType seed, derivation path and index per the storage routing rule.
 
 ## 7. Code Standards
 - No type casts, no any, no ts-ignore.

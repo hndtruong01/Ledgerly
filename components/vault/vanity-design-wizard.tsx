@@ -2,15 +2,16 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
-import { AlertTriangle, Award, Ban, BookOpen, CheckCircle2, Compass, Flame, FlipHorizontal, Hash, Play, Plus, Sliders, Sparkles, Square } from 'lucide-react'
+import { AlertTriangle, Award, Ban, BookOpen, CheckCircle2, Compass, Flame, FlipHorizontal, Hash, Loader2, Play, Plus, RefreshCw, Sliders, Sparkles, Square, Wallet } from 'lucide-react'
 import { Eip8117Address } from '@/components/ui/eip8117-address'
 import { VanityOddsModeToggle, VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
+import { classifyWalletBalance, fetchAddressBalanceQueued, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { buildLeadingZeroGasContext } from '@/lib/eip8117'
 import { CONFIRM_EXPECTED_SECONDS, formatDurationEta, MAX_ALLOWED_EXPECTED_SECONDS, type VanityPatternInput, type VanitySearchConfigValidation } from '@/lib/vanity'
 import { analyzeWordToHex, type HexPlacementMode } from '@/lib/vanity-presets'
 import { buildWalletAddressProfile } from '@/lib/wallet-analytics'
-import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 export type DesignGoalId = 'leading-zeros' | 'word' | 'number-pattern' | 'symmetric' | 'custom'
 
@@ -38,6 +39,8 @@ export const VanityDesignWizard = ({
   isRunning, onApplyPatterns, onAddGoalPattern, onStart, onStop, onSwitchToSearch, latestMatch, matchCount,
 }: VanityDesignWizardProps): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), tracked = useWalletStore(selectTrackedAddresses)
+  const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
+  const [latestBalances, setLatestBalances] = useState<Record<string, RowBalanceState>>({})
   const [goal, setGoal] = useState<DesignGoalId>('leading-zeros'), [zeroCount, setZeroCount] = useState<number>(4)
   const [wordText, setWordText] = useState<string>('cafe'), [wordMode, setWordMode] = useState<HexPlacementMode>('prefix')
   const [numSubMode, setNumSubMode] = useState<'char-count' | 'fixed-positions'>('char-count'), [favDigit, setFavDigit] = useState<string>('7')
@@ -91,6 +94,27 @@ export const VanityDesignWizard = ({
 
   const latestMatchProfile = useMemo(() => (!latestMatch ? null : buildWalletAddressProfile({ id: latestMatch.id, label: latestMatch.matchedLabel ?? `Vanity ${latestMatch.matchedPattern}`, address: latestMatch.address, chain: 'ethereum', chainFamily: 'evm', source: 'vault' })), [latestMatch])
   const rankInSaved = useMemo(() => (!latestMatchProfile ? 1 : 1 + savedStats.scores.filter((s) => s > latestMatchProfile.specialnessScore).length), [latestMatchProfile, savedStats.scores])
+  const latestBal = latestMatch ? latestBalances[latestMatch.address.toLowerCase()] : undefined
+  const isCheckingLatest = Boolean(latestBal?.isRefreshing)
+  const latestBalInfo = classifyWalletBalance(latestBal, 'evm', 'ethereum', customChains)
+
+  const handleCheckLatestBalance = async (): Promise<void> => {
+    if (!latestMatch || isRunning || isCheckingLatest) return
+    const key = latestMatch.address.toLowerCase()
+    setLatestBalances((p) => ({
+      ...p,
+      [key]: {
+        eth: p[key]?.eth ?? null, usdt: p[key]?.usdt ?? null, usdc: p[key]?.usdc ?? null,
+        status: p[key]?.status ?? 'Not checked', isRefreshing: true,
+        errorTooltip: 'Checking balance…', updatedAt: p[key]?.updatedAt ?? null,
+        isStale: Boolean(p[key]?.eth), endpointUsed: null, blockNumber: null,
+      },
+    }))
+    const res = await fetchAddressBalanceQueued({
+      address: latestMatch.address, chain: 'ethereum', customChains, tokens, rpcUrls, prevBalance: latestBal, bypassCache: true,
+    })
+    setLatestBalances((p) => ({ ...p, [key]: res }))
+  }
 
   return (
     <section className="rounded-lg border border-sky-500/30 bg-slate-900/75 p-5 space-y-4">
@@ -214,7 +238,7 @@ export const VanityDesignWizard = ({
           <span className="text-[11px] font-mono text-slate-400">Saved cohort: {savedStats.count} wallets (Avg score: {savedStats.avgScore}/100 · Best: {savedStats.maxScore}/100)</span>
         </div>
         {latestMatch && latestMatchProfile ? (
-          <div className="p-3 rounded border border-emerald-500/40 bg-emerald-950/20 space-y-2 text-xs">
+          <div className="p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-950/20 space-y-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 font-mono"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><Eip8117Address address={latestMatch.address} className="text-emerald-200 font-bold" /><span className="text-slate-400">({matchCount} found)</span></div>
               <div className="flex items-center gap-2 font-mono">
@@ -228,6 +252,27 @@ export const VanityDesignWizard = ({
                 {latestMatchProfile.traits.map((t) => (<span key={t.id} title={t.description} className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-900 border border-slate-700 text-sky-200"><Sparkles className="w-2.5 h-2.5 inline mr-1 text-amber-400" />{t.label} (~1 in {t.probabilityOneIn.toLocaleString()})</span>))}
               </div>
             )}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-500/30 font-mono tabular-nums">
+              <div className="flex flex-wrap items-center gap-2">
+                <Wallet className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span className="text-slate-300">Wallet Balance:</span>
+                {isCheckingLatest ? (
+                  <span className="inline-flex items-center gap-1.5 text-sky-200"><Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin" /><span>Checking ETH balance…</span></span>
+                ) : (
+                  <>
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${latestBalInfo.dotColorClass}`} />
+                    <span className="font-semibold text-slate-100">{latestBalInfo.mainAmountText ?? latestBalInfo.statusLabel}</span>
+                    {latestBalInfo.checkState !== 'not-checked' && <span className="px-1.5 py-0.5 text-[10px] rounded border border-sky-500/40 bg-sky-950/70 text-sky-300">{latestBalInfo.checkLabel}</span>}
+                    {latestBalInfo.valueLabel && <span className="px-1.5 py-0.5 text-[10px] rounded border border-slate-700 bg-slate-900 text-slate-300">{latestBalInfo.valueLabel}</span>}
+                    {latestBalInfo.checkedTimeShort && <span className="text-slate-400">· Checked {latestBalInfo.checkedTimeShort}</span>}
+                  </>
+                )}
+              </div>
+              <button type="button" disabled={isRunning || isCheckingLatest} aria-busy={isCheckingLatest} onClick={() => void handleCheckLatestBalance()} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-sky-400 text-slate-950 font-semibold hover:bg-sky-300 disabled:opacity-40 cursor-pointer">
+                <RefreshCw className={`w-3.5 h-3.5 ${isCheckingLatest ? 'animate-spin' : ''}`} />
+                <span>{isCheckingLatest ? 'Checking…' : 'Check Balance'}</span>
+              </button>
+            </div>
           </div>
         ) : (
           <p className="text-xs text-slate-400 font-mono">Run the generator above — as soon as a match is found, its Analytics Specialness Score (0–100), detected traits (including EIP-8117 leading zeros and checksum uniformity), and ranking against your {savedStats.count} saved wallets appear here immediately.</p>

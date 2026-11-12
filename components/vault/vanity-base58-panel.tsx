@@ -2,7 +2,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, BookOpen, Check, Gauge, Play, ShieldCheck, Square } from 'lucide-react'
+import { AlertCircle, BookOpen, Check, Gauge, Loader2, Play, RefreshCw, ShieldCheck, Square, Wallet } from 'lucide-react'
 import {
   BASE58_ALPHABET, BASE58_CHAIN_SPECS, BASE58_DICTIONARY_WORDS, deriveBase58CandidateFromBytes, matchBase58Address,
   validateBase58Pattern, verifyBase58MatchByRederivation, type Base58PlacementMode, type Base58VanityChain, type Base58VerifiedMatch,
@@ -10,10 +10,13 @@ import {
 import { getStorageBackend } from '@/lib/storage-backend'
 import { formatDurationEta } from '@/lib/vanity-rules'
 import { VanityBase58DictionaryBrowser } from '@/components/vault/vanity-base58-dictionary-browser'
+import { classifyWalletBalance, fetchAddressBalanceQueued, type RowBalanceState } from '@/components/vault/wallet-balance-types'
+import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 
 const isBase58Chain = (v: string): v is Base58VanityChain => v === 'bitcoin-p2pkh' || v === 'bitcoin-p2sh' || v === 'solana' || v === 'tron'
 const isBase58Mode = (v: string): v is Base58PlacementMode => v === 'prefix' || v === 'suffix' || v === 'contains'
 export const VanityBase58Panel = (): React.ReactElement => {
+  const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
   const [chain, setChain] = useState<Base58VanityChain>('solana'), [mode, setMode] = useState<Base58PlacementMode>('prefix')
   const [pattern, setPattern] = useState<string>('ace'), [caseSensitive, setCaseSensitive] = useState<boolean>(true)
   const [confirmedOver24h, setConfirmedOver24h] = useState<boolean>(false)
@@ -22,6 +25,7 @@ export const VanityBase58Panel = (): React.ReactElement => {
   const [isRunning, setIsRunning] = useState<boolean>(false)
   const [attempts, setAttempts] = useState<number>(0), [elapsedMs, setElapsedMs] = useState<number>(0)
   const [matches, setMatches] = useState<Base58VerifiedMatch[]>([]), [savedIds, setSavedIds] = useState<Record<string, boolean>>({}), [failedIds, setFailedIds] = useState<Record<string, boolean>>({})
+  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
   const [showWords, setShowWords] = useState<boolean>(false)
   const runningRef = useRef<boolean>(false), timerRef = useRef<number | null>(null)
 
@@ -90,6 +94,23 @@ export const VanityBase58Panel = (): React.ReactElement => {
     } catch {
       setFailedIds((prev) => ({ ...prev, [m.id]: true }))
     }
+  }
+
+  const handleCheckMatchBalance = async (m: Base58VerifiedMatch): Promise<void> => {
+    const mSpec = BASE58_CHAIN_SPECS[m.chain]
+    setBalances((p) => ({
+      ...p,
+      [m.id]: {
+        eth: p[m.id]?.eth ?? null, usdt: p[m.id]?.usdt ?? null, usdc: p[m.id]?.usdc ?? null,
+        status: p[m.id]?.status ?? 'Not checked', isRefreshing: true,
+        errorTooltip: 'Checking balance…', updatedAt: p[m.id]?.updatedAt ?? null,
+        isStale: Boolean(p[m.id]?.eth), endpointUsed: null, blockNumber: null,
+      },
+    }))
+    const res = await fetchAddressBalanceQueued({
+      address: m.address, chain: mSpec.walletChain, customChains, tokens, rpcUrls, prevBalance: balances[m.id], bypassCache: true,
+    })
+    setBalances((p) => ({ ...p, [m.id]: res }))
   }
 
   const startDisabled = !validation.valid || validation.exceeds30d || (validation.exceeds24h && !confirmedOver24h)
@@ -166,18 +187,47 @@ export const VanityBase58Panel = (): React.ReactElement => {
       )}
 
       {matches.length > 0 && (
-        <div className="space-y-2 pt-2 border-t border-slate-800">
+        <div className="space-y-2.5 pt-2 border-t border-slate-800">
           <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /><span>Verified Base58 Matches ({matches.length})</span></h4>
           {matches.map((m) => {
             const [s, e] = m.highlightRange
+            const mSpec = BASE58_CHAIN_SPECS[m.chain]
+            const mFamily = m.chain === 'solana' ? 'solana' : m.chain === 'tron' ? 'tron' : 'bitcoin'
+            const bal = balances[m.id]
+            const isChecking = Boolean(bal?.isRefreshing)
+            const balInfo = classifyWalletBalance(bal, mFamily, mSpec.walletChain)
+            const displayBalance = balInfo.mainAmountText ?? balInfo.statusLabel
             return (
-              <div key={m.id} className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded border border-slate-800 bg-slate-950 text-xs font-mono">
-                <div className="space-y-0.5 break-all">
-                  <div><span className="text-slate-400">{m.address.slice(0, s)}</span><span className="text-emerald-300 font-bold bg-emerald-950/60 px-0.5 rounded">{m.address.slice(s, e)}</span><span className="text-slate-400">{m.address.slice(e)}</span></div>
-                  <div className="text-[10px] text-slate-500">Verified by private-key re-derivation · {m.attempts.toLocaleString()} attempts · {(m.elapsedMs / 1000).toFixed(2)}s</div>
+              <article key={m.id} className="p-3.5 rounded-lg border border-slate-800 bg-slate-950 space-y-2.5 text-xs font-mono">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5 break-all">
+                    <div><span className="text-slate-400">{m.address.slice(0, s)}</span><span className="text-emerald-300 font-bold bg-emerald-950/60 px-0.5 rounded">{m.address.slice(s, e)}</span><span className="text-slate-400">{m.address.slice(e)}</span></div>
+                    <div className="text-[10px] text-slate-500">Verified by private-key re-derivation · {m.attempts.toLocaleString()} attempts · {(m.elapsedMs / 1000).toFixed(2)}s</div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" disabled={isRunning || isChecking} aria-busy={isChecking} onClick={() => void handleCheckMatchBalance(m)} className="inline-flex items-center gap-1.5 px-3 py-1 rounded border border-sky-500/50 bg-sky-950/60 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 cursor-pointer">
+                      <RefreshCw className={`w-3 h-3 text-sky-400 ${isChecking ? 'animate-spin' : ''}`} />
+                      <span>{isChecking ? 'Checking…' : 'Check Balance'}</span>
+                    </button>
+                    <button type="button" disabled={Boolean(savedIds[m.id])} onClick={() => void handleSaveMatch(m)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border disabled:opacity-50 cursor-pointer ${failedIds[m.id] ? 'border-rose-600/60 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50' : 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-900/40'}`}><Check className="w-3 h-3" /><span>{savedIds[m.id] ? 'Saved to Wallets' : failedIds[m.id] ? 'Not saved, retry' : 'Save Wallet'}</span></button>
+                  </div>
                 </div>
-                <button type="button" disabled={Boolean(savedIds[m.id])} onClick={() => void handleSaveMatch(m)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border disabled:opacity-50 cursor-pointer ${failedIds[m.id] ? 'border-rose-600/60 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50' : 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-900/40'}`}><Check className="w-3 h-3" /><span>{savedIds[m.id] ? 'Saved to Wallets' : failedIds[m.id] ? 'Not saved, retry' : 'Save Wallet'}</span></button>
-              </div>
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 text-[11px] tabular-nums">
+                  <Wallet className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span className="text-slate-400">Wallet Balance:</span>
+                  {isChecking ? (
+                    <span className="inline-flex items-center gap-1.5 text-sky-200"><Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin" /><span>Checking {mSpec.label} balance…</span></span>
+                  ) : (
+                    <>
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${balInfo.dotColorClass}`} />
+                      <span className="font-semibold text-slate-200">{displayBalance}</span>
+                      {balInfo.checkState !== 'not-checked' && <span className="px-1.5 py-0.5 text-[10px] rounded border border-sky-500/40 bg-sky-950/70 text-sky-300">{balInfo.checkLabel}</span>}
+                      {balInfo.valueLabel && <span className="px-1.5 py-0.5 text-[10px] rounded border border-slate-700 bg-slate-900 text-slate-300">{balInfo.valueLabel}</span>}
+                      {balInfo.checkedTimeShort && <span className="text-slate-400">· Checked {balInfo.checkedTimeShort}</span>}
+                    </>
+                  )}
+                </div>
+              </article>
             )
           })}
         </div>

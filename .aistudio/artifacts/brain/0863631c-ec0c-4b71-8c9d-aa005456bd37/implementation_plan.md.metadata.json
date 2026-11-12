@@ -1,6 +1,0 @@
-{
-  "summary":  "Implementation plan for the dedicated Wallet Address & Character Analytics tab in the Wallets page, covering scope filtering (All Wallets, Watchlist, Batch, Selected subset), universal shared vs. 1-of-1 unique character and substring (n-gram) intersection matrices, repeating digits & sequential runs, palindromes & mirror ends, hex/leet dictionary word detection, leading zero calldata gas-efficiency metrics, digit-to-letter composition ratios, Shannon entropy scoring, and a 40-position EVM hex character heatmap.",
-  "updatedAt":  "2026-11-01T07:18:22.486978643Z",
-  "requestFeedback":  true,
-  "userFacing":  true
-}
