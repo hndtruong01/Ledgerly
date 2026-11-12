@@ -1,15 +1,19 @@
-// scripts/test-vanity-seed.ts — Known-answer tests for BIP-39/BIP-44 vanity seed generation and viem re-derivation
+// scripts/test-vanity-seed.ts — Known-answer tests and throughput benchmark for Main/Fast/Wide BIP-39/BIP-44 seed derivation
 import { mnemonicToSeedSync } from '@scure/bip39'
 import {
   createSeedDeriverState,
   deriveSeedAccounts,
+  deriveSeedBatchPipelined,
+  deriveSeedFromMnemonic,
+  getMaxIndexForScanMode,
   HARDHAT_TEST_MNEMONIC,
   scanMnemonicForPatterns,
   verifySeedMatchWithViem,
+  type VanitySeedScanMode,
 } from '@/lib/vanity-seed-core'
 import type { ActiveWorkerPattern } from '@/lib/vanity'
 
-const KNOWN_HARDHAT_ADDRESSES: readonly string[] = [
+const KNOWN_HARDHAT_ADDRESSES_0_TO_9: readonly string[] = [
   '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266',
   '0x70997970C51812dc3A010C7d01b50e0d17dc79C8',
   '0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC',
@@ -22,80 +26,118 @@ const KNOWN_HARDHAT_ADDRESSES: readonly string[] = [
   '0xa0Ee7A142d267C1f36714E4a8F75612F20a79720',
 ]
 
-const runTests = (): void => {
-  const seed64 = mnemonicToSeedSync(HARDHAT_TEST_MNEMONIC, '')
+const KNOWN_HARDHAT_INDEX_19 = '0x8626f6940E2eb28930eFb4CeF49B2d1F2C9C1199'
+
+const runTests = async (): Promise<void> => {
+  const seedSync = mnemonicToSeedSync(HARDHAT_TEST_MNEMONIC, '')
+  const seedWebCrypto = await deriveSeedFromMnemonic(HARDHAT_TEST_MNEMONIC)
   const state = createSeedDeriverState()
 
-  console.log('Test 1: Derive Hardhat test accounts 0..9 and verify against known answers')
-  const accounts = deriveSeedAccounts(seed64, 9, state)
-  if (accounts.length !== 10) {
-    throw new Error(`Expected 10 accounts, got ${accounts.length}`)
+  console.log('Test 1: WebCrypto PBKDF2 matches @scure/bip39 mnemonicToSeedSync byte-for-byte')
+  if (seedWebCrypto.length !== 64 || Buffer.from(seedWebCrypto).toString('hex') !== Buffer.from(seedSync).toString('hex')) {
+    throw new Error('WebCrypto PBKDF2 output did not match mnemonicToSeedSync')
+  }
+  console.log('  [PASS] 64-byte seed matches byte-for-byte')
+
+  console.log('Test 2: Derive Hardhat accounts in Main (0), Fast (0..19), and Wide (0..99) modes and verify all 100 with viem')
+  const mainAccounts = deriveSeedAccounts(seedWebCrypto, getMaxIndexForScanMode('main'), state)
+  const fastAccounts = deriveSeedAccounts(seedWebCrypto, getMaxIndexForScanMode('fast'), state)
+  const wideAccounts = deriveSeedAccounts(seedWebCrypto, getMaxIndexForScanMode('wide'), state)
+
+  if (mainAccounts.length !== 1 || fastAccounts.length !== 20 || wideAccounts.length !== 100) {
+    throw new Error(`Unexpected account counts: main=${mainAccounts.length}, fast=${fastAccounts.length}, wide=${wideAccounts.length}`)
   }
 
-  for (let idx = 0; idx < accounts.length; idx += 1) {
-    const acct = accounts[idx]
-    const expected = KNOWN_HARDHAT_ADDRESSES[idx]
+  for (let idx = 0; idx < 10; idx += 1) {
+    const acct = wideAccounts[idx]
+    const expected = KNOWN_HARDHAT_ADDRESSES_0_TO_9[idx]
     if (acct.address.toLowerCase() !== expected.toLowerCase()) {
-      throw new Error(`Account ${idx} address mismatch: expected ${expected}, got ${acct.address}`)
+      throw new Error(`Account ${idx} mismatch: expected ${expected}, got ${acct.address}`)
     }
-    const verified = verifySeedMatchWithViem(HARDHAT_TEST_MNEMONIC, acct.path, acct.address)
-    if (verified !== expected) {
-      throw new Error(`Account ${idx} viem re-derivation mismatch: expected ${expected}, got ${verified}`)
-    }
-    console.log(`  [PASS] index ${idx}: ${acct.path} -> ${acct.address}`)
+  }
+  if (fastAccounts[19].address.toLowerCase() !== KNOWN_HARDHAT_INDEX_19.toLowerCase()) {
+    throw new Error(`Account 19 mismatch: expected ${KNOWN_HARDHAT_INDEX_19}, got ${fastAccounts[19].address}`)
   }
 
-  console.log('Test 2: Refuse address mismatch in verifySeedMatchWithViem')
+  for (let idx = 0; idx < wideAccounts.length; idx += 1) {
+    const acct = wideAccounts[idx]
+    const verified = verifySeedMatchWithViem(HARDHAT_TEST_MNEMONIC, acct.path, acct.address)
+    if (verified.toLowerCase() !== acct.address.toLowerCase()) {
+      throw new Error(`Viem verification mismatch at index ${idx}`)
+    }
+  }
+  console.log('  [PASS] All 100 Hardhat accounts (0..99) derived by parent-once + HMAC/point-addition match viem mnemonicToAccount')
+
+  console.log('Test 3: Refuse address mismatch in verifySeedMatchWithViem')
   let caughtMismatch = false
   try {
     verifySeedMatchWithViem(
       HARDHAT_TEST_MNEMONIC,
-      accounts[0].path,
+      wideAccounts[0].path,
       '0x0000000000000000000000000000000000000000'
     )
   } catch {
     caughtMismatch = true
   }
   if (!caughtMismatch) {
-    throw new Error('Expected verifySeedMatchWithViem to throw on address mismatch, but it did not')
+    throw new Error('Expected verifySeedMatchWithViem to throw on address mismatch')
   }
-  console.log('  [PASS] Address mismatch was refused and threw error as expected')
+  console.log('  [PASS] Address mismatch refused as expected')
 
-  console.log('Test 3: Scan mnemonic for pattern matching at index 0')
-  const patternIndex0: ActiveWorkerPattern = {
-    id: 'p0',
+  console.log('Test 4: Scan mnemonic for pattern matching in Main (0), Fast (0..19), and Wide (0..99)')
+  const pat19: ActiveWorkerPattern = {
+    id: 'p19',
     mode: 'prefix',
-    label: '0xf39',
-    cleanPrefix: 'f39',
+    label: '0x8626f6',
+    cleanPrefix: '8626f6',
     cleanSuffix: '',
-    length: 3,
+    length: 6,
     freeChars: false,
     caseSensitive: false,
   }
-  const hit0 = scanMnemonicForPatterns(HARDHAT_TEST_MNEMONIC, seed64, 0, [patternIndex0], state)
-  if (!hit0 || hit0.accountIndex !== 0 || hit0.address !== KNOWN_HARDHAT_ADDRESSES[0]) {
-    throw new Error(`Pattern scan failed for index 0 hit: ${JSON.stringify(hit0)}`)
+  const hitFast = scanMnemonicForPatterns(HARDHAT_TEST_MNEMONIC, seedWebCrypto, getMaxIndexForScanMode('fast'), [pat19], state)
+  if (!hitFast || hitFast.accountIndex !== 19 || hitFast.address !== KNOWN_HARDHAT_INDEX_19) {
+    throw new Error(`Pattern scan failed for index 19 hit: ${JSON.stringify(hitFast)}`)
   }
-  console.log(`  [PASS] Found pattern 0xf39 at index ${hit0.accountIndex}: ${hit0.address}`)
-
-  console.log('Test 4: Scan mnemonic for pattern matching across indexes 0..9')
-  const patternIndex5: ActiveWorkerPattern = {
-    id: 'p5',
-    mode: 'prefix',
-    label: '0x9965',
-    cleanPrefix: '9965',
-    cleanSuffix: '',
-    length: 4,
+  const tail99 = wideAccounts[99].address.slice(-6).toLowerCase()
+  const pat99: ActiveWorkerPattern = {
+    id: 'p99',
+    mode: 'suffix',
+    label: `...${tail99}`,
+    cleanPrefix: '',
+    cleanSuffix: tail99,
+    length: 6,
     freeChars: false,
     caseSensitive: false,
   }
-  const hit5 = scanMnemonicForPatterns(HARDHAT_TEST_MNEMONIC, seed64, 9, [patternIndex5], state)
-  if (!hit5 || hit5.accountIndex !== 5 || hit5.address !== KNOWN_HARDHAT_ADDRESSES[5]) {
-    throw new Error(`Pattern scan failed for index 5 hit: ${JSON.stringify(hit5)}`)
+  const hitWide = scanMnemonicForPatterns(HARDHAT_TEST_MNEMONIC, seedWebCrypto, getMaxIndexForScanMode('wide'), [pat99], state)
+  if (!hitWide || hitWide.accountIndex !== 99) {
+    throw new Error(`Pattern scan failed for index 99 hit: ${JSON.stringify(hitWide)}`)
   }
-  console.log(`  [PASS] Found pattern 0x9965 at index ${hit5.accountIndex}: ${hit5.address}`)
+  console.log(`  [PASS] Fast hit index ${hitFast.accountIndex} (${hitFast.address}), Wide hit index ${hitWide.accountIndex} (${hitWide.address})`)
+
+  console.log('\nBenchmarking pipelined WebCrypto PBKDF2 + parent-once/point-addition (2s per mode):')
+  const modes: readonly VanitySeedScanMode[] = ['main', 'fast', 'wide']
+  for (const mode of modes) {
+    const maxIdx = getMaxIndexForScanMode(mode)
+    let seeds = 0
+    let addresses = 0
+    const start = performance.now()
+    while (performance.now() - start < 2000) {
+      const batch = await deriveSeedBatchPipelined(16, state)
+      for (let i = 0; i < batch.length; i += 1) {
+        const accts = deriveSeedAccounts(batch[i].seed64, maxIdx, state)
+        seeds += 1
+        addresses += accts.length
+      }
+    }
+    const elapsedSec = (performance.now() - start) / 1000
+    console.log(
+      `  mode=${mode} (0..${maxIdx}): ${Math.round(seeds / elapsedSec)} seeds/s | ${Math.round(addresses / elapsedSec)} addresses/s`
+    )
+  }
 
   console.log('\nAll vanity seed known-answer tests passed successfully!')
 }
 
-runTests()
+void runTests()

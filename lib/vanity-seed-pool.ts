@@ -1,11 +1,7 @@
 // lib/vanity-seed-pool.ts — Multi-worker pool coordinator and speed benchmark for vanity seed generation
 import type { ActiveWorkerPattern } from '@/lib/vanity'
-import type { Bip44DerivationPath } from '@/lib/vanity-seed-core'
-import type {
-  VanitySeedScanMode,
-  VanitySeedWorkerCommand,
-  VanitySeedWorkerEvent,
-} from '@/lib/vanity-seed-worker'
+import { getAddressesPerSeedForScanMode, type Bip44DerivationPath } from '@/lib/vanity-seed-core'
+import type { VanitySeedScanMode, VanitySeedWorkerCommand, VanitySeedWorkerEvent } from '@/lib/vanity-seed-worker'
 import type { VanityStopReason } from '@/lib/vanity-rules'
 
 export interface VanitySeedMatchHit {
@@ -29,7 +25,7 @@ export interface CreateVanitySeedWorkerPoolOptions {
   maxRunSeconds?: number
   maxAttempts?: number
   spawnWorker: () => Worker
-  onProgress: (totalAttempts: number, attemptsPerSecond: number, elapsedMs: number) => void
+  onProgress: (totalAttempts: number, attemptsPerSecond: number, elapsedMs: number, seedsPerSecond: number) => void
   onFound: (hit: VanitySeedMatchHit) => void
   onStopped: (totalAttempts: number, elapsedMs: number, reason: VanityStopReason) => void
   onError: (message: string) => void
@@ -39,24 +35,29 @@ export interface VanitySeedWorkerPoolHandle {
   stop: () => void
 }
 
-export const createVanitySeedWorkerPool = (
-  options: CreateVanitySeedWorkerPoolOptions
-): VanitySeedWorkerPoolHandle => {
+export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOptions): VanitySeedWorkerPoolHandle => {
   const { patterns, workerCount, scanMode, targetMatches, maxRunSeconds, maxAttempts, spawnWorker, onProgress, onFound, onStopped, onError } = options
 
   const workers: Worker[] = []
   const workerAttempts = new Map<number, number>()
+  const workerSeeds = new Map<number, number>()
   let isStopped = false
   let matchCount = 0
   const startTimeMs = performance.now()
   let maxTimeTimer: ReturnType<typeof setTimeout> | null = null
 
-  const calculateTotals = (): { totalAttempts: number; rate: number; elapsed: number } => {
-    let sum = 0
-    workerAttempts.forEach((cnt) => { sum += cnt })
+  const calculateTotals = (): { totalAttempts: number; rate: number; seedsRate: number; elapsed: number } => {
+    let sumAttempts = 0
+    let sumSeeds = 0
+    workerAttempts.forEach((cnt) => { sumAttempts += cnt })
+    workerSeeds.forEach((cnt) => { sumSeeds += cnt })
     const elapsed = Math.max(1, Math.round(performance.now() - startTimeMs))
-    const rate = Math.round((sum / elapsed) * 1000)
-    return { totalAttempts: sum, rate, elapsed }
+    return {
+      totalAttempts: sumAttempts,
+      rate: Math.round((sumAttempts / elapsed) * 1000),
+      seedsRate: Math.round((sumSeeds / elapsed) * 1000),
+      elapsed,
+    }
   }
 
   const stopAll = (reason: VanityStopReason): void => {
@@ -79,26 +80,26 @@ export const createVanitySeedWorkerPool = (
   for (let idx = 0; idx < workerCount; idx += 1) {
     const workerIndex = idx
     workerAttempts.set(workerIndex, 0)
+    workerSeeds.set(workerIndex, 0)
     const worker = spawnWorker()
     workers.push(worker)
 
     worker.onmessage = (e: MessageEvent<VanitySeedWorkerEvent>): void => {
       if (isStopped) return
       const ev = e.data
-
       if (ev.type === 'progress') {
         workerAttempts.set(workerIndex, ev.attempts)
-        const { totalAttempts, rate, elapsed } = calculateTotals()
-        onProgress(totalAttempts, rate, elapsed)
-
+        workerSeeds.set(workerIndex, ev.seeds)
+        const { totalAttempts, rate, seedsRate, elapsed } = calculateTotals()
+        onProgress(totalAttempts, rate, elapsed, seedsRate)
         if (typeof maxAttempts === 'number' && maxAttempts > 0 && totalAttempts >= maxAttempts) {
           stopAll('Attempts limit reached')
         }
         return
       }
-
       if (ev.type === 'found') {
         workerAttempts.set(workerIndex, ev.attempts)
+        workerSeeds.set(workerIndex, ev.seeds)
         matchCount += 1
         onFound({
           address: ev.address,
@@ -117,7 +118,6 @@ export const createVanitySeedWorkerPool = (
         }
         return
       }
-
       if (ev.type === 'error') {
         stopAll('User stop')
         onError(ev.message)
@@ -134,9 +134,7 @@ export const createVanitySeedWorkerPool = (
     worker.postMessage(startCmd)
   }
 
-  return {
-    stop: () => stopAll('User stop'),
-  }
+  return { stop: () => stopAll('User stop') }
 }
 
 export interface RunVanitySeedBenchmarkOptions {
@@ -144,14 +142,15 @@ export interface RunVanitySeedBenchmarkOptions {
   scanMode: VanitySeedScanMode
   durationMs?: number
   spawnWorker: () => Worker
-  onUpdate: (speed: number) => void
-  onComplete: (finalSpeed: number) => void
+  onUpdate: (addressesPerSec: number, seedsPerSec: number) => void
+  onComplete: (finalAddressesPerSec: number, finalSeedsPerSec: number) => void
 }
 
 export const runVanitySeedBenchmark = (
   options: RunVanitySeedBenchmarkOptions
 ): { cancel: () => void } => {
   const { workerCount, scanMode, durationMs = 3000, spawnWorker, onUpdate, onComplete } = options
+  const addrsPerSeed = getAddressesPerSeedForScanMode(scanMode)
   const dummyPattern: ActiveWorkerPattern = {
     id: 'bench-dummy',
     mode: 'prefix',
@@ -169,23 +168,18 @@ export const runVanitySeedBenchmark = (
     scanMode,
     targetMatches: 999999,
     spawnWorker,
-    onProgress: (_total, rate) => {
-      onUpdate(rate)
+    onProgress: (_total, rate, _elapsed, seedsRate) => {
+      onUpdate(rate, seedsRate > 0 ? seedsRate : Math.round(rate / addrsPerSeed))
     },
     onFound: () => {},
     onStopped: (total, elapsed) => {
       const finalRate = elapsed > 0 ? Math.round((total / elapsed) * 1000) : 0
-      onComplete(finalRate)
+      onComplete(finalRate, Math.round(finalRate / addrsPerSeed))
     },
-    onError: () => {
-      onComplete(0)
-    },
+    onError: () => onComplete(0, 0),
   })
 
-  const timer = setTimeout(() => {
-    pool.stop()
-  }, durationMs)
-
+  const timer = setTimeout(() => pool.stop(), durationMs)
   return {
     cancel: () => {
       clearTimeout(timer)

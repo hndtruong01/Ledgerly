@@ -28,18 +28,18 @@ import { addPatternToVanityList, compileVanityConfig, CONFIRM_EXPECTED_SECONDS, 
 import { runVanityBenchmark } from '@/lib/vanity-pool'
 import { runVanitySeedBenchmark } from '@/lib/vanity-seed-pool'
 import { startVanityPool } from '@/lib/vanity-runner'
-import type { VanitySeedScanMode } from '@/lib/vanity-seed-worker'
+import { getAddressesPerSeedForScanMode, type VanitySeedScanMode } from '@/lib/vanity-seed-core'
 import { clearInProgressVanityRun, loadVanityHistory, loadVanityPresets, saveInProgressVanityRun, saveVanityHistory, saveVanityPresets, type SavedVanityPreset, type VanityRunHistoryEntry, type VanitySyncStatus } from '@/lib/vanity-presets'
 import { hydrateAndSyncVanityPersistence, writeThroughClearRuns, writeThroughClearVanityMatches, writeThroughCreatePreset, writeThroughDeletePreset, writeThroughDeleteRun, writeThroughRecordRun, writeThroughRenamePreset } from '@/lib/vanity-sync'
 
 type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
 export type VanitySectionTab = 'search' | 'quick-start' | 'presets-history' | 'diagnostics'
-const DEFAULT_BASELINE_SPEED = 45000, DEFAULT_SEED_BASELINE_INDEX0 = 500, DEFAULT_SEED_BASELINE_SCAN = 4000, UI_NUMBER_INTERVAL_MS = 250
+const DEFAULT_BASELINE_SPEED = 45000, DEFAULT_SEED_BASELINE_MAIN = 400, UI_NUMBER_INTERVAL_MS = 250
 
 export const VanityPanel = (): React.ReactElement => {
   const [activeTab, setActiveTab] = useState<VanitySectionTab>('search'), [chainMode, setChainMode] = useState<'evm' | 'base58'>('evm'), [funnelNotice, setFunnelNotice] = useState<string | null>(null)
   const [patterns, setPatterns] = useState<VanityPatternInput[]>([{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }])
-  const [generationMode, setGenerationMode] = useState<VanitySecretGenerationMode>('raw-key'), [seedScanMode, setSeedScanMode] = useState<VanitySeedScanMode>('index0')
+  const [generationMode, setGenerationMode] = useState<VanitySecretGenerationMode>('raw-key'), [seedScanMode, setSeedScanMode] = useState<VanitySeedScanMode>('main')
   const [workerCount, setWorkerCount] = useState<number>(4), [stopMode, setStopMode] = useState<VanityStopMode>('matches')
   const [targetMatches, setTargetMatches] = useState<number>(5), [targetSeconds, setTargetSeconds] = useState<number>(30), [maxRunMinutes, setMaxRunMinutes] = useState<number>(10), [maxAttemptsCap, setMaxAttemptsCap] = useState<number>(50_000_000)
   const [confirmedOver24h, setConfirmedOver24h] = useState<boolean>(false), [presets, setPresets] = useState<SavedVanityPreset[]>([]), [history, setHistory] = useState<VanityRunHistoryEntry[]>([])
@@ -112,7 +112,7 @@ export const VanityPanel = (): React.ReactElement => {
   useEffect(() => () => handleStopAll(), [handleStopAll])
 
   const validation = useMemo(() => compileVanityConfig({ patterns }), [patterns])
-  const baselineSeedSpeed = (seedScanMode === 'scan0to9' ? DEFAULT_SEED_BASELINE_SCAN : DEFAULT_SEED_BASELINE_INDEX0) * workerCount
+  const baselineSeedSpeed = DEFAULT_SEED_BASELINE_MAIN * getAddressesPerSeedForScanMode(seedScanMode) * workerCount
   const measuredModeSpeed = measuredSpeed > 0 ? measuredSpeed : (generationMode === 'seed-12' ? baselineSeedSpeed : DEFAULT_BASELINE_SPEED * workerCount)
   const expectedAttempts = validation.combinedExpectedAttempts, effectiveSpeed = attemptsPerSecond > 0 ? attemptsPerSecond : measuredModeSpeed
   const meanSeconds = expectedAttempts / Math.max(1, measuredModeSpeed), medianSeconds = meanSeconds * 0.693
@@ -253,7 +253,7 @@ export const VanityPanel = (): React.ReactElement => {
         chainMode === 'base58' ? <VanityBase58Panel /> : (
           <div className="space-y-5">
             <section className="p-3.5 sm:p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">
-              <VanitySeedControls generationMode={generationMode} onChangeGenerationMode={(m) => { setMeasuredSpeed(0); setIsBenchmarking(true); setGenerationMode(m) }} seedScanMode={seedScanMode} onChangeSeedScanMode={(s) => { setMeasuredSpeed(0); setIsBenchmarking(true); setSeedScanMode(s) }} disabled={status === 'running'} />
+              <VanitySeedControls generationMode={generationMode} onChangeGenerationMode={(m) => { setMeasuredSpeed(0); setIsBenchmarking(true); setGenerationMode(m) }} seedScanMode={seedScanMode} onChangeSeedScanMode={(s) => { setMeasuredSpeed(0); setIsBenchmarking(true); setSeedScanMode(s) }} addressesPerSecond={effectiveSpeed} disabled={status === 'running'} />
               <VanityPatternList patterns={patterns} onChangePattern={(idx, next) => applyPatternsChange((p) => p.map((item, i) => i === idx ? next : item))} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) applyPatternsChange((p) => [...p, { id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => { if (patterns.length > 1) applyPatternsChange((p) => p.filter((_, i) => i !== idx)) }} onStartWithPatterns={(nextPats) => handleStart(confirmedOver24h, nextPats)} onResetNewPattern={handleResetToNewPattern} onStartCurrent={() => handleStart(false)} workerCount={workerCount} onChangeWorkerCount={(c) => { setIsBenchmarking(true); setWorkerCount(c) }} validation={validation} effectiveSpeed={measuredModeSpeed} confirmedOver9={confirmedOver24h} onChangeConfirmedOver9={setConfirmedOver24h} patternStats={patternStats} disabled={false} />
               <VanitySafeguardsBar stopMode={stopMode} onChangeStopMode={setStopMode} targetMatches={targetMatches} onChangeTargetMatches={setTargetMatches} targetSeconds={targetSeconds} onChangeTargetSeconds={setTargetSeconds} maxRunMinutes={maxRunMinutes} onChangeMaxRunMinutes={setMaxRunMinutes} maxAttemptsCap={maxAttemptsCap} onChangeMaxAttemptsCap={setMaxAttemptsCap} meanSeconds={meanSeconds} medianSeconds={medianSeconds} confirmedOver24h={confirmedOver24h} onChangeConfirmedOver24h={setConfirmedOver24h} measuredSpeed={measuredModeSpeed} isBenchmarking={isBenchmarking} onRunBenchmark={handleRunBenchmark} isRunning={status === 'running'} elapsedMs={elapsedMs} attempts={attempts} />
               {(errorMessage || !validation.valid) && <div className="flex items-center gap-2 p-3 text-xs text-rose-400 bg-rose-950/20 border border-rose-800/60 rounded-md"><AlertCircle className="w-4 h-4 shrink-0" /><span>{errorMessage ?? validation.error}</span></div>}
