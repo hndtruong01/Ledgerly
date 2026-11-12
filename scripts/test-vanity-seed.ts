@@ -1,4 +1,4 @@
-// scripts/test-vanity-seed.ts — Known-answer tests and throughput benchmark for Main/Fast/Wide BIP-39/BIP-44 seed derivation
+// scripts/test-vanity-seed.ts — Known-answer tests and throughput benchmark for Main/Fast/Wide BIP-39/BIP-44 seed derivation and stage diagnostics
 import { mnemonicToSeedSync } from '@scure/bip39'
 import {
   createSeedDeriverState,
@@ -11,6 +11,7 @@ import {
   verifySeedMatchWithViem,
   type VanitySeedScanMode,
 } from '@/lib/vanity-seed-core'
+import { runSeedStageBenchmarkAsync } from '@/lib/vanity-seed-stage-bench'
 import type { ActiveWorkerPattern } from '@/lib/vanity'
 
 const KNOWN_HARDHAT_ADDRESSES_0_TO_9: readonly string[] = [
@@ -116,14 +117,21 @@ const runTests = async (): Promise<void> => {
   }
   console.log(`  [PASS] Fast hit index ${hitFast.accountIndex} (${hitFast.address}), Wide hit index ${hitWide.accountIndex} (${hitWide.address})`)
 
-  console.log('\nBenchmarking pipelined WebCrypto PBKDF2 + parent-once/point-addition (2s per mode):')
+  console.log('Test 5: Seed stage benchmark reports all 6 stages, seeds/s, and addresses/s without exposing mnemonics')
+  const stageReport = await runSeedStageBenchmarkAsync(500, 'fast', [pat19])
+  if (stageReport.stages.length !== 6 || stageReport.seedsPerSecond <= 0 || stageReport.addressesPerSecond <= 0) {
+    throw new Error(`Unexpected stage report: ${JSON.stringify(stageReport)}`)
+  }
+  console.log(`  [PASS] Stage report: ${stageReport.seedsPerSecond} seeds/s | ${stageReport.addressesPerSecond} addr/s across ${stageReport.stages.length} stages`)
+
+  console.log('\nBenchmarking pipelined WebCrypto PBKDF2 + parent-once/point-addition (1s per mode):')
   const modes: readonly VanitySeedScanMode[] = ['main', 'fast', 'wide']
   for (const mode of modes) {
     const maxIdx = getMaxIndexForScanMode(mode)
     let seeds = 0
     let addresses = 0
     const start = performance.now()
-    while (performance.now() - start < 2000) {
+    while (performance.now() - start < 1000) {
       const batch = await deriveSeedBatchPipelined(16, state)
       for (let i = 0; i < batch.length; i += 1) {
         const accts = deriveSeedAccounts(batch[i].seed64, maxIdx, state)

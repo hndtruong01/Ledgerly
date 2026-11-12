@@ -20,6 +20,14 @@ import { verifySeedMatchWithViem } from '@/lib/vanity-seed-core'
 import type { VanitySeedScanMode } from '@/lib/vanity-seed-worker'
 import type { VanityMatchEntry } from '@/lib/vanity-sync'
 
+export interface VanityRunnerProgressStats {
+  totalNearMisses: number
+  perPatternStats: VanityPerPatternCounters
+  bestMatch: VanityCandidateSample | null
+  perWorkerSpeeds?: number[]
+  totalSeedsSpeed?: number
+}
+
 export interface StartVanityPoolOptions {
   generationMode: 'raw-key' | 'seed-12'
   seedScanMode: VanitySeedScanMode
@@ -33,8 +41,8 @@ export interface StartVanityPoolOptions {
   spawnWorker: () => Worker
   spawnSeedWorker: () => Worker
   runId: string
-  onProgress: (total: number, rate: number, elapsed: number, stats?: { totalNearMisses: number; perPatternStats: VanityPerPatternCounters; bestMatch: VanityCandidateSample | null }) => void
-  onSample?: (sample: VanityCandidateSample, workerSpeed: number, stats: { totalNearMisses: number; perPatternStats: VanityPerPatternCounters; bestMatch: VanityCandidateSample | null }) => void
+  onProgress: (total: number, rate: number, elapsed: number, stats?: VanityRunnerProgressStats) => void
+  onSample?: (sample: VanityCandidateSample, workerSpeed: number, stats: VanityRunnerProgressStats) => void
   onMatch: (entry: VanityMatchEntry) => void
   onStopped: (total: number, elapsed: number, reason: VanityStopReason) => void
   onError: (message: string) => void
@@ -70,7 +78,22 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
       maxRunSeconds: maxRunMinutes * 60,
       maxAttempts: maxAttemptsCap,
       spawnWorker: spawnSeedWorker,
-      onProgress: (total, rate, elapsed) => onProgress(total, rate, elapsed),
+      onProgress: (total, rate, elapsed, seedsRate, stats) =>
+        onProgress(total, rate, elapsed, {
+          totalNearMisses: stats.totalNearMisses,
+          perPatternStats: stats.perPatternStats,
+          bestMatch: stats.bestMatch,
+          perWorkerSpeeds: stats.perWorkerSpeeds,
+          totalSeedsSpeed: seedsRate,
+        }),
+      onSample: (sample, workerSpeed, stats) =>
+        onSample?.(sample, workerSpeed, {
+          totalNearMisses: stats.totalNearMisses,
+          perPatternStats: stats.perPatternStats,
+          bestMatch: stats.bestMatch,
+          perWorkerSpeeds: stats.perWorkerSpeeds,
+          totalSeedsSpeed: stats.totalSeedsSpeed,
+        }),
       onFound: (hit) => {
         let verified: string
         try {

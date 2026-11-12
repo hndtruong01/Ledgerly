@@ -1,8 +1,17 @@
 // lib/vanity-seed-pool.ts — Multi-worker pool coordinator and speed benchmark for vanity seed generation
-import type { ActiveWorkerPattern } from '@/lib/vanity'
+import type { ActiveWorkerPattern, VanityCandidateSample, VanityPerPatternCounters } from '@/lib/vanity'
+import type { VanityPoolStatsSnapshot } from '@/lib/vanity-pool'
 import { getAddressesPerSeedForScanMode, type Bip44DerivationPath } from '@/lib/vanity-seed-core'
 import type { VanitySeedScanMode, VanitySeedWorkerCommand, VanitySeedWorkerEvent } from '@/lib/vanity-seed-worker'
 import type { VanityStopReason } from '@/lib/vanity-rules'
+
+const POOL_SAMPLE_INTERVAL_MS = 100
+
+export interface VanitySeedPoolStatsSnapshot extends VanityPoolStatsSnapshot {
+  totalSeeds: number
+  totalSeedsSpeed: number
+  perWorkerSeedSpeeds: number[]
+}
 
 export interface VanitySeedMatchHit {
   address: string
@@ -25,7 +34,8 @@ export interface CreateVanitySeedWorkerPoolOptions {
   maxRunSeconds?: number
   maxAttempts?: number
   spawnWorker: () => Worker
-  onProgress: (totalAttempts: number, attemptsPerSecond: number, elapsedMs: number, seedsPerSecond: number) => void
+  onProgress: (totalAttempts: number, attemptsPerSecond: number, elapsedMs: number, seedsPerSecond: number, stats: VanitySeedPoolStatsSnapshot) => void
+  onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number, stats: VanitySeedPoolStatsSnapshot) => void
   onFound: (hit: VanitySeedMatchHit) => void
   onStopped: (totalAttempts: number, elapsedMs: number, reason: VanityStopReason) => void
   onError: (message: string) => void
@@ -36,27 +46,49 @@ export interface VanitySeedWorkerPoolHandle {
 }
 
 export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOptions): VanitySeedWorkerPoolHandle => {
-  const { patterns, workerCount, scanMode, targetMatches, maxRunSeconds, maxAttempts, spawnWorker, onProgress, onFound, onStopped, onError } = options
+  const { patterns, workerCount, scanMode, targetMatches, maxRunSeconds, maxAttempts, spawnWorker, onProgress, onSample, onFound, onStopped, onError } = options
 
+  const count = Math.max(1, workerCount)
   const workers: Worker[] = []
-  const workerAttempts = new Map<number, number>()
-  const workerSeeds = new Map<number, number>()
+  const attemptsByWorker = new Array<number>(count).fill(0)
+  const seedsByWorker = new Array<number>(count).fill(0)
+  const speedByWorker = new Array<number>(count).fill(0)
+  const seedSpeedByWorker = new Array<number>(count).fill(0)
+  const nearMissByWorker = new Array<number>(count).fill(0)
+  const patternStatsByWorker: VanityPerPatternCounters[] = Array.from({ length: count }, () => ({}))
+  let globalBestMatch: VanityCandidateSample | null = null
+  let lastPoolSampleMs = 0
   let isStopped = false
   let matchCount = 0
   const startTimeMs = performance.now()
   let maxTimeTimer: ReturnType<typeof setTimeout> | null = null
 
-  const calculateTotals = (): { totalAttempts: number; rate: number; seedsRate: number; elapsed: number } => {
-    let sumAttempts = 0
-    let sumSeeds = 0
-    workerAttempts.forEach((cnt) => { sumAttempts += cnt })
-    workerSeeds.forEach((cnt) => { sumSeeds += cnt })
-    const elapsed = Math.max(1, Math.round(performance.now() - startTimeMs))
+  const updateBestMatch = (candidate: VanityCandidateSample | null | undefined): void => {
+    if (candidate && (!globalBestMatch || candidate.matchedPrefixLen > globalBestMatch.matchedPrefixLen)) {
+      globalBestMatch = { ...candidate }
+    }
+  }
+
+  const getStatsSnapshot = (): VanitySeedPoolStatsSnapshot => {
+    const totalAttempts = attemptsByWorker.reduce((s, n) => s + n, 0)
+    const totalSeeds = seedsByWorker.reduce((s, n) => s + n, 0)
+    const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
+    const totalSpeed = speedByWorker.reduce((s, n) => s + n, 0) || Math.round((totalAttempts / elapsedMs) * 1000)
+    const totalSeedsSpeed = seedSpeedByWorker.reduce((s, n) => s + n, 0) || Math.round((totalSeeds / elapsedMs) * 1000)
+    const mergedPatternStats: VanityPerPatternCounters = {}
+    for (const pat of patterns) mergedPatternStats[pat.id] = { tested: 0, hits: 0 }
+    for (const wStats of patternStatsByWorker) {
+      for (const [patId, entry] of Object.entries(wStats)) {
+        if (!mergedPatternStats[patId]) mergedPatternStats[patId] = { tested: 0, hits: 0 }
+        mergedPatternStats[patId].tested += entry.tested
+        mergedPatternStats[patId].hits += entry.hits
+      }
+    }
     return {
-      totalAttempts: sumAttempts,
-      rate: Math.round((sumAttempts / elapsed) * 1000),
-      seedsRate: Math.round((sumSeeds / elapsed) * 1000),
-      elapsed,
+      totalAttempts, totalSpeed, totalSeeds, totalSeedsSpeed,
+      perWorkerAttempts: [...attemptsByWorker], perWorkerSpeeds: [...speedByWorker], perWorkerSeedSpeeds: [...seedSpeedByWorker],
+      perPatternStats: mergedPatternStats, totalNearMisses: nearMissByWorker.reduce((s, n) => s + n, 0),
+      bestMatch: globalBestMatch ? { ...globalBestMatch } : null, elapsedMs,
     }
   }
 
@@ -64,74 +96,64 @@ export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOp
     if (isStopped) return
     isStopped = true
     if (maxTimeTimer) clearTimeout(maxTimeTimer)
-    const { totalAttempts, elapsed } = calculateTotals()
+    const snap = getStatsSnapshot()
     const stopCmd: VanitySeedWorkerCommand = { type: 'stop' }
-    for (const w of workers) {
-      w.postMessage(stopCmd)
-      w.terminate()
-    }
-    onStopped(totalAttempts, elapsed, reason)
+    for (const w of workers) { w.postMessage(stopCmd); w.terminate() }
+    onStopped(snap.totalAttempts, snap.elapsedMs, reason)
   }
 
   if (typeof maxRunSeconds === 'number' && maxRunSeconds > 0) {
     maxTimeTimer = setTimeout(() => stopAll('Time limit reached'), maxRunSeconds * 1000)
   }
 
-  for (let idx = 0; idx < workerCount; idx += 1) {
-    const workerIndex = idx
-    workerAttempts.set(workerIndex, 0)
-    workerSeeds.set(workerIndex, 0)
+  for (let idx = 0; idx < count; idx += 1) {
     const worker = spawnWorker()
     workers.push(worker)
-
     worker.onmessage = (e: MessageEvent<VanitySeedWorkerEvent>): void => {
       if (isStopped) return
       const ev = e.data
       if (ev.type === 'progress') {
-        workerAttempts.set(workerIndex, ev.attempts)
-        workerSeeds.set(workerIndex, ev.seeds)
-        const { totalAttempts, rate, seedsRate, elapsed } = calculateTotals()
-        onProgress(totalAttempts, rate, elapsed, seedsRate)
-        if (typeof maxAttempts === 'number' && maxAttempts > 0 && totalAttempts >= maxAttempts) {
-          stopAll('Attempts limit reached')
+        attemptsByWorker[idx] = ev.attempts; seedsByWorker[idx] = ev.seeds
+        speedByWorker[idx] = ev.attemptsPerSecond; seedSpeedByWorker[idx] = ev.seedsPerSecond
+        nearMissByWorker[idx] = ev.nearMissCount; patternStatsByWorker[idx] = ev.patternStats
+        updateBestMatch(ev.bestMatch)
+        const snap = getStatsSnapshot()
+        onProgress(snap.totalAttempts, snap.totalSpeed, snap.elapsedMs, snap.totalSeedsSpeed, snap)
+        if (typeof maxAttempts === 'number' && maxAttempts > 0 && snap.totalAttempts >= maxAttempts) stopAll('Attempts limit reached')
+        return
+      }
+      if (ev.type === 'sample') {
+        speedByWorker[idx] = ev.workerAttemptsPerSec; seedSpeedByWorker[idx] = ev.workerSeedsPerSec
+        nearMissByWorker[idx] = ev.nearMissCount; patternStatsByWorker[idx] = ev.patternStats
+        updateBestMatch(ev.bestMatch)
+        const now = performance.now()
+        if (now - lastPoolSampleMs >= POOL_SAMPLE_INTERVAL_MS) {
+          lastPoolSampleMs = now
+          const snap = getStatsSnapshot()
+          onSample?.(ev.sample, snap.totalSpeed, snap)
         }
         return
       }
       if (ev.type === 'found') {
-        workerAttempts.set(workerIndex, ev.attempts)
-        workerSeeds.set(workerIndex, ev.seeds)
+        attemptsByWorker[idx] = ev.attempts; seedsByWorker[idx] = ev.seeds
+        nearMissByWorker[idx] = ev.nearMissCount; patternStatsByWorker[idx] = ev.patternStats
+        updateBestMatch(ev.bestMatch)
         matchCount += 1
         onFound({
-          address: ev.address,
-          mnemonic: ev.mnemonic,
-          derivationPath: ev.derivationPath,
-          accountIndex: ev.accountIndex,
-          matchedPattern: ev.matchedPattern,
-          matchedLabel: ev.matchedLabel,
-          matchedPatternIds: ev.matchedPatternIds,
-          highlightRanges: ev.highlightRanges,
-          attempts: ev.attempts,
-          elapsedMs: ev.elapsedMs,
+          address: ev.address, mnemonic: ev.mnemonic, derivationPath: ev.derivationPath, accountIndex: ev.accountIndex,
+          matchedPattern: ev.matchedPattern, matchedLabel: ev.matchedLabel, matchedPatternIds: ev.matchedPatternIds,
+          highlightRanges: ev.highlightRanges, attempts: ev.attempts, elapsedMs: ev.elapsedMs,
         })
-        if (targetMatches > 0 && matchCount >= targetMatches) {
-          stopAll('Target matches reached')
-        }
+        if (targetMatches > 0 && matchCount >= targetMatches) stopAll('Target matches reached')
         return
       }
-      if (ev.type === 'error') {
-        stopAll('User stop')
-        onError(ev.message)
-      }
+      if (ev.type === 'error') { stopAll('User stop'); onError(ev.message) }
     }
-
     worker.onerror = (err): void => {
       if (isStopped) return
-      stopAll('User stop')
-      onError(err.message || 'Worker thread error')
+      stopAll('User stop'); onError(err.message || 'Worker thread error')
     }
-
-    const startCmd: VanitySeedWorkerCommand = { type: 'start', patterns, scanMode }
-    worker.postMessage(startCmd)
+    worker.postMessage({ type: 'start', patterns, scanMode } satisfies VanitySeedWorkerCommand)
   }
 
   return { stop: () => stopAll('User stop') }
@@ -146,31 +168,15 @@ export interface RunVanitySeedBenchmarkOptions {
   onComplete: (finalAddressesPerSec: number, finalSeedsPerSec: number) => void
 }
 
-export const runVanitySeedBenchmark = (
-  options: RunVanitySeedBenchmarkOptions
-): { cancel: () => void } => {
+export const runVanitySeedBenchmark = (options: RunVanitySeedBenchmarkOptions): { cancel: () => void } => {
   const { workerCount, scanMode, durationMs = 3000, spawnWorker, onUpdate, onComplete } = options
   const addrsPerSeed = getAddressesPerSeedForScanMode(scanMode)
   const dummyPattern: ActiveWorkerPattern = {
-    id: 'bench-dummy',
-    mode: 'prefix',
-    label: 'bench',
-    cleanPrefix: 'deadbeef12345678',
-    cleanSuffix: '',
-    length: 16,
-    freeChars: false,
-    caseSensitive: false,
+    id: 'bench-dummy', mode: 'prefix', label: 'bench', cleanPrefix: 'deadbeef12345678', cleanSuffix: '', length: 16, freeChars: false, caseSensitive: false,
   }
-
   const pool = createVanitySeedWorkerPool({
-    patterns: [dummyPattern],
-    workerCount,
-    scanMode,
-    targetMatches: 999999,
-    spawnWorker,
-    onProgress: (_total, rate, _elapsed, seedsRate) => {
-      onUpdate(rate, seedsRate > 0 ? seedsRate : Math.round(rate / addrsPerSeed))
-    },
+    patterns: [dummyPattern], workerCount, scanMode, targetMatches: 999999, spawnWorker,
+    onProgress: (_total, rate, _elapsed, seedsRate) => onUpdate(rate, seedsRate > 0 ? seedsRate : Math.round(rate / addrsPerSeed)),
     onFound: () => {},
     onStopped: (total, elapsed) => {
       const finalRate = elapsed > 0 ? Math.round((total / elapsed) * 1000) : 0
@@ -178,12 +184,6 @@ export const runVanitySeedBenchmark = (
     },
     onError: () => onComplete(0, 0),
   })
-
   const timer = setTimeout(() => pool.stop(), durationMs)
-  return {
-    cancel: () => {
-      clearTimeout(timer)
-      pool.stop()
-    },
-  }
+  return { cancel: () => { clearTimeout(timer); pool.stop() } }
 }

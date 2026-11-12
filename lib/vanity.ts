@@ -59,6 +59,12 @@ export interface VanityCandidateSample {
   targetLen: number
   isNearMiss: boolean
   highlightRange?: [number, number]
+  highlightRanges?: Array<[number, number]>
+  matchedPatternId?: string
+  matchedPatternLabel?: string
+  matchedPatternIndex?: number
+  accountIndex?: number
+  attempts?: number
 }
 
 export type ActiveWorkerPattern = Pick<
