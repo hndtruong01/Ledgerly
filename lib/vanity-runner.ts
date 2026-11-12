@@ -1,7 +1,7 @@
 // lib/vanity-runner.ts — Unified dispatcher to run raw-key or seed-12 vanity worker pools
 import {
   createVanityWorkerPool,
-  type CreateVanityWorkerPoolOptions,
+  type VanityPoolStatsSnapshot,
 } from '@/lib/vanity-pool'
 import {
   createVanitySeedWorkerPool,
@@ -9,6 +9,7 @@ import {
 } from '@/lib/vanity-seed-pool'
 import {
   verifyAndFormatMatch,
+  type ActiveWorkerPattern,
   type CompiledVanityPattern,
   type VanityCandidateSample,
   type VanityPerPatternCounters,
@@ -101,8 +102,9 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
     return createVanitySeedWorkerPool(seedOptions)
   }
 
-  const rawOptions: CreateVanityWorkerPoolOptions = {
-    patterns,
+  const activeWorkerPatterns: ActiveWorkerPattern[] = patterns
+  return createVanityWorkerPool({
+    patterns: activeWorkerPatterns,
     workerCount,
     stopMode,
     targetMatches,
@@ -112,7 +114,16 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
     spawnWorker,
     onProgress,
     onSample,
-    onFound: (address, privateKey, matchedPattern, highlightRanges, attempts, elapsed, stats, matchedLabel) => {
+    onFound: (
+      address: string,
+      privateKey: `0x${string}`,
+      matchedPattern: string,
+      highlightRanges: Array<[number, number]>,
+      attempts: number,
+      elapsed: number,
+      _stats?: VanityPoolStatsSnapshot,
+      matchedLabel?: string
+    ) => {
       let verified: string
       try {
         verified = verifyAndFormatMatch(privateKey, address, patterns)
@@ -137,6 +148,5 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
     },
     onStopped,
     onError,
-  }
-  return createVanityWorkerPool(rawOptions)
+  })
 }

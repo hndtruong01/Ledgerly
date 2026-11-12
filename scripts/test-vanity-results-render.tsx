@@ -140,8 +140,9 @@ function main(): void {
   for (let i = 0; i < renderedRows.length; i += 1) {
     const row = renderedRows[i]
     assert(!row.html.includes('Full Key'), `Row ${i + 1} must not contain redundant "Full Key" button`)
-    const privHead4 = TEST_RESULTS[i].privateKey.slice(2, 6)
-    const privTail4 = TEST_RESULTS[i].privateKey.slice(-4)
+    const itemKey = TEST_RESULTS[i].privateKey ?? ''
+    const privHead4 = itemKey.slice(2, 6)
+    const privTail4 = itemKey.slice(-4)
     assert(row.html.includes(privHead4) && row.html.includes(privTail4), `Row ${i + 1} secret must be shortened head...tail`)
   }
   console.log('[PASS] Check 4: "Full Key" button verified removed; private key is shortened head...tail in place')
