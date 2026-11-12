@@ -108,9 +108,10 @@ export const VanityPanel = (): React.ReactElement => {
   useEffect(() => () => handleStopAll(), [handleStopAll])
 
   const validation = useMemo(() => compileVanityConfig({ patterns }), [patterns])
-  const expectedAttempts = validation.combinedExpectedAttempts, effectiveSpeed = attemptsPerSecond > 0 ? attemptsPerSecond : measuredSpeed > 0 ? measuredSpeed : DEFAULT_BASELINE_SPEED * workerCount
-  const meanSeconds = expectedAttempts / Math.max(1, effectiveSpeed), medianSeconds = meanSeconds * 0.693
-  const exceeds24h = meanSeconds > CONFIRM_EXPECTED_SECONDS, exceeds30d = meanSeconds > MAX_ALLOWED_EXPECTED_SECONDS, startBlocked = exceeds30d || (exceeds24h && !confirmedOver24h)
+  const measuredModeSpeed = measuredSpeed > 0 ? measuredSpeed : DEFAULT_BASELINE_SPEED * workerCount
+  const expectedAttempts = validation.combinedExpectedAttempts, effectiveSpeed = attemptsPerSecond > 0 ? attemptsPerSecond : measuredModeSpeed
+  const meanSeconds = expectedAttempts / Math.max(1, measuredModeSpeed), medianSeconds = meanSeconds * 0.693
+  const over9Pos = validation.maxHexChars > 9, exceeds24h = meanSeconds > CONFIRM_EXPECTED_SECONDS || over9Pos, exceeds30d = meanSeconds > MAX_ALLOWED_EXPECTED_SECONDS && !over9Pos, startBlocked = (exceeds30d && !confirmedOver24h) || (exceeds24h && !confirmedOver24h)
   const probReadout = useMemo(() => formatProbabilityReadout(attempts, expectedAttempts), [attempts, expectedAttempts]), expectedMatches = attempts / Math.max(1, expectedAttempts)
   const shareState = useMemo(() => ({ patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, autoSaveMatches, sort: sortParam, histSort: histSortParam }), [patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, autoSaveMatches, sortParam, histSortParam])
 
@@ -121,10 +122,10 @@ export const VanityPanel = (): React.ReactElement => {
 
   const handleStart = (bypassConfirm: boolean = false, overridePatterns?: VanityPatternInput[]): void => {
     const activePatterns = overridePatterns ?? patterns, activeValidation = overridePatterns ? compileVanityConfig({ patterns: overridePatterns }) : validation
-    const activeExpected = activeValidation.combinedExpectedAttempts, activeMeanSec = activeExpected / Math.max(1, effectiveSpeed)
-    const activeExceeds24h = activeMeanSec > CONFIRM_EXPECTED_SECONDS, activeExceeds30d = activeMeanSec > MAX_ALLOWED_EXPECTED_SECONDS, activeBlocked = activeExceeds30d || (activeExceeds24h && !confirmedOver24h)
+    const activeExpected = activeValidation.combinedExpectedAttempts, activeMeanSec = activeExpected / Math.max(1, measuredModeSpeed)
+    const activeOver9 = activeValidation.maxHexChars > 9, activeExceeds24h = activeMeanSec > CONFIRM_EXPECTED_SECONDS || activeOver9, activeExceeds30d = activeMeanSec > MAX_ALLOWED_EXPECTED_SECONDS && !activeOver9, activeBlocked = (activeExceeds30d || activeExceeds24h) && !confirmedOver24h
     if (overridePatterns) applyPatternsChange(overridePatterns)
-    if (!activeValidation.valid || activeExceeds30d || (!bypassConfirm && activeBlocked)) return
+    if (!activeValidation.valid || (activeOver9 && !confirmedOver24h) || (!bypassConfirm && activeBlocked)) return
     if (bypassConfirm && activeExceeds24h) setConfirmedOver24h(true)
     bufferCapRef.current = readRollingBufferCap()
     handleStopAll(); seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; patternStatsRef.current = {}; latestNumbersRef.current = { total: 0, rate: 0, elapsed: 0 }; lastProgressFlushMsRef.current = 0; lastRafFlushMsRef.current = 0; autoSaveQueueRef.current.resetRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
@@ -145,9 +146,8 @@ export const VanityPanel = (): React.ReactElement => {
         const nowMs = performance.now()
         if (nowMs - lastProgressFlushMsRef.current >= UI_NUMBER_INTERVAL_MS) {
           lastProgressFlushMsRef.current = nowMs
-          setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed); if (rate > 0) setMeasuredSpeed(rate)
-          setNearMissCount(nearMissRef.current); setPatternStats({ ...patternStatsRef.current })
-          if (bestMatchRef.current) setBestMatch({ ...bestMatchRef.current })
+          setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed)
+          setNearMissCount(nearMissRef.current); if (bestMatchRef.current) setBestMatch({ ...bestMatchRef.current })
         }
       },
       onSample: (sample, wSpeed, stats) => {
@@ -157,7 +157,7 @@ export const VanityPanel = (): React.ReactElement => {
         if (rafIdRef.current === null) {
           rafIdRef.current = window.requestAnimationFrame((now) => {
             rafIdRef.current = null; if (now - lastRafFlushMsRef.current < UI_NUMBER_INTERVAL_MS) return; lastRafFlushMsRef.current = now
-            setLogLines([...ringBufferRef.current]); setBestMatch(bestMatchRef.current ? { ...bestMatchRef.current } : null); setWorkerSpeed(workerSpeedRef.current); setNearMissCount(nearMissRef.current); setPatternStats({ ...patternStatsRef.current })
+            setLogLines([...ringBufferRef.current]); setBestMatch(bestMatchRef.current ? { ...bestMatchRef.current } : null); setWorkerSpeed(workerSpeedRef.current); setNearMissCount(nearMissRef.current)
           })
         }
       },
@@ -264,8 +264,8 @@ export const VanityPanel = (): React.ReactElement => {
         chainMode === 'base58' ? <VanityBase58Panel /> : (
           <div className="space-y-5">
             <section className="p-3.5 sm:p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">
-              <VanityPatternList patterns={patterns} onChangePattern={(idx, next) => applyPatternsChange((p) => p.map((item, i) => i === idx ? next : item))} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) applyPatternsChange((p) => [...p, { id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => { if (patterns.length > 1) applyPatternsChange((p) => p.filter((_, i) => i !== idx)) }} onStartWithPatterns={(nextPats) => handleStart(true, nextPats)} onResetNewPattern={handleResetToNewPattern} onStartCurrent={() => handleStart(false)} workerCount={workerCount} onChangeWorkerCount={(c) => { setIsBenchmarking(true); setWorkerCount(c) }} validation={validation} effectiveSpeed={effectiveSpeed} patternStats={patternStats} disabled={false} />
-              <VanitySafeguardsBar stopMode={stopMode} onChangeStopMode={setStopMode} targetMatches={targetMatches} onChangeTargetMatches={setTargetMatches} targetSeconds={targetSeconds} onChangeTargetSeconds={setTargetSeconds} maxRunMinutes={maxRunMinutes} onChangeMaxRunMinutes={setMaxRunMinutes} maxAttemptsCap={maxAttemptsCap} onChangeMaxAttemptsCap={setMaxAttemptsCap} meanSeconds={meanSeconds} medianSeconds={medianSeconds} confirmedOver24h={confirmedOver24h} onChangeConfirmedOver24h={setConfirmedOver24h} measuredSpeed={effectiveSpeed} isBenchmarking={isBenchmarking} onRunBenchmark={handleRunBenchmark} isRunning={status === 'running'} elapsedMs={elapsedMs} attempts={attempts} />
+              <VanityPatternList patterns={patterns} onChangePattern={(idx, next) => applyPatternsChange((p) => p.map((item, i) => i === idx ? next : item))} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) applyPatternsChange((p) => [...p, { id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => { if (patterns.length > 1) applyPatternsChange((p) => p.filter((_, i) => i !== idx)) }} onStartWithPatterns={(nextPats) => handleStart(confirmedOver24h, nextPats)} onResetNewPattern={handleResetToNewPattern} onStartCurrent={() => handleStart(false)} workerCount={workerCount} onChangeWorkerCount={(c) => { setIsBenchmarking(true); setWorkerCount(c) }} validation={validation} effectiveSpeed={measuredModeSpeed} confirmedOver9={confirmedOver24h} onChangeConfirmedOver9={setConfirmedOver24h} patternStats={patternStats} disabled={false} />
+              <VanitySafeguardsBar stopMode={stopMode} onChangeStopMode={setStopMode} targetMatches={targetMatches} onChangeTargetMatches={setTargetMatches} targetSeconds={targetSeconds} onChangeTargetSeconds={setTargetSeconds} maxRunMinutes={maxRunMinutes} onChangeMaxRunMinutes={setMaxRunMinutes} maxAttemptsCap={maxAttemptsCap} onChangeMaxAttemptsCap={setMaxAttemptsCap} meanSeconds={meanSeconds} medianSeconds={medianSeconds} confirmedOver24h={confirmedOver24h} onChangeConfirmedOver24h={setConfirmedOver24h} measuredSpeed={measuredModeSpeed} isBenchmarking={isBenchmarking} onRunBenchmark={handleRunBenchmark} isRunning={status === 'running'} elapsedMs={elapsedMs} attempts={attempts} />
               {(errorMessage || !validation.valid) && <div className="flex items-center gap-2 p-3 text-xs text-rose-400 bg-rose-950/20 border border-rose-800/60 rounded-md"><AlertCircle className="w-4 h-4 shrink-0" /><span>{errorMessage ?? validation.error}</span></div>}
               <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800">
                 <button type="button" disabled={!validation.valid || startBlocked} onClick={() => handleStart(false)} className="w-full sm:w-auto justify-center inline-flex items-center gap-2 px-4 py-2.5 sm:py-2 text-xs font-semibold text-slate-950 bg-sky-400 rounded-lg hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>{status === 'running' ? 'Restart with Pattern & Auto-Save' : 'Start & Auto-Save to DB'}</span></button>

@@ -97,7 +97,7 @@ export const compileVanityConfig = (params: {
         }
       }
       if (val.warning) nearImpossibleWarnings.push(`Pattern #${i + 1}: ${val.warning}`)
-      if (val.effectiveHexChars > maxHexChars) maxHexChars = val.effectiveHexChars
+      if (Math.max(val.effectiveHexChars, val.totalLen) > maxHexChars) maxHexChars = Math.max(val.effectiveHexChars, val.totalLen)
       compiled.push({
         id: pat.id || `pat-${i}`, mode,
         label: `Multi-Substring AND (${val.substrings.join(' & ')})`,
@@ -188,30 +188,21 @@ export const compileVanityConfig = (params: {
     let prob = 0, effHex = 0, alpha = 0, label = '', cleanP = p, cleanS = s, len = repLen
     if (mode === 'prefix') {
       if (!p) continue
-      alpha = caseSensitive ? countAlpha(p) : 0
-      effHex = p.length + alpha * 0.25
-      prob = Math.pow(16, -p.length) * Math.pow(2, -alpha)
-      label = `Prefix 0x${p}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
+      len = p.length; alpha = caseSensitive ? countAlpha(p) : 0; effHex = p.length + alpha * 0.25
+      prob = Math.pow(16, -p.length) * Math.pow(2, -alpha); label = `Prefix 0x${p}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
     } else if (mode === 'suffix') {
       const tok = s || p
       if (!tok) continue
-      cleanS = tok; cleanP = ''
-      alpha = caseSensitive ? countAlpha(tok) : 0
-      effHex = tok.length + alpha * 0.25
-      prob = Math.pow(16, -tok.length) * Math.pow(2, -alpha)
-      label = `Suffix …${tok}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
+      cleanS = tok; cleanP = ''; len = tok.length; alpha = caseSensitive ? countAlpha(tok) : 0; effHex = tok.length + alpha * 0.25
+      prob = Math.pow(16, -tok.length) * Math.pow(2, -alpha); label = `Suffix …${tok}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
     } else if (mode === 'both') {
       if (!p || !s) continue
-      alpha = caseSensitive ? countAlpha(p) + countAlpha(s) : 0
-      effHex = p.length + s.length + alpha * 0.25
-      prob = Math.pow(16, -(p.length + s.length)) * Math.pow(2, -alpha)
-      label = `Both 0x${p}…${s}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
+      len = p.length + s.length; alpha = caseSensitive ? countAlpha(p) + countAlpha(s) : 0; effHex = len + alpha * 0.25
+      prob = Math.pow(16, -len) * Math.pow(2, -alpha); label = `Both 0x${p}…${s}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
     } else if (mode === 'contains') {
       const tok = p || s
       if (!tok) continue
-      cleanP = tok; cleanS = ''
-      alpha = caseSensitive ? countAlpha(tok) : 0
-      effHex = tok.length + alpha * 0.25
+      cleanP = tok; cleanS = ''; len = tok.length; alpha = caseSensitive ? countAlpha(tok) : 0; effHex = tok.length + alpha * 0.25
       prob = Math.min(1, Math.max(1, 40 - tok.length + 1) * Math.pow(16, -tok.length) * Math.pow(2, -alpha))
       label = `Contains "${tok}"${caseSensitive && alpha ? ' (EIP-55)' : ''}`
     } else if (mode === 'repeat-start' || mode === 'repeat-anywhere') {
@@ -231,13 +222,12 @@ export const compileVanityConfig = (params: {
       } else {
         if (!p) continue
         cleanS = mode === 'mirror' ? p.split('').reverse().join('') : p
-        alpha = caseSensitive ? countAlpha(p) * 2 : 0
-        effHex = p.length * 2 + alpha * 0.25
+        alpha = caseSensitive ? countAlpha(p) * 2 : 0; effHex = p.length * 2 + alpha * 0.25
         prob = Math.pow(16, -(p.length * 2)) * Math.pow(2, -alpha)
         label = `${mode === 'mirror' ? 'Mirror' : 'Same ends'} 0x${p}…${cleanS}${caseSensitive && alpha ? ' (EIP-55)' : ''}`
       }
     }
-    if (effHex > maxHexChars) maxHexChars = effHex
+    if (Math.max(effHex, len) > maxHexChars) maxHexChars = Math.max(effHex, len)
     const oddsOneIn = Math.max(1, Math.round(1 / prob))
     compiled.push({
       id: pat.id || `pat-${i}`, mode, label, ...(customLabel ? { customLabel } : {}),

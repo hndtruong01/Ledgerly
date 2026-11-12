@@ -2,13 +2,13 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { AlertCircle, Ban, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import {
   validateFixedPositions,
   type FixedPositionMap,
 } from '@/lib/vanity-fixed-positions'
-import { CONFIRM_EXPECTED_SECONDS, formatDurationEta, MAX_ALLOWED_EXPECTED_SECONDS } from '@/lib/vanity-rules'
+import { CONFIRM_EXPECTED_SECONDS, formatDurationEta } from '@/lib/vanity-rules'
 
 interface VanityFixedPositionsPickerProps {
   positions: FixedPositionMap
@@ -31,7 +31,6 @@ export const VanityFixedPositionsPicker = ({
   const validation = useMemo(() => validateFixedPositions(positions, caseSensitive), [positions, caseSensitive])
   const expectedSeconds = validation.oddsOneIn > 0 ? validation.oddsOneIn / Math.max(1, effectiveSpeed) : 0
   const isOver24h = expectedSeconds > CONFIRM_EXPECTED_SECONDS
-  const isOver30d = expectedSeconds > MAX_ALLOWED_EXPECTED_SECONDS || validation.count > 9
 
   const handleSelectSlot = (slotIdx: number): void => {
     if (disabled) return
@@ -174,19 +173,6 @@ export const VanityFixedPositionsPicker = ({
           </strong>
         </div>
       </div>
-
-      {isOver30d && (
-        <div className="flex items-center gap-1.5 text-[11px] text-rose-400 bg-rose-950/40 p-1.5 rounded border border-rose-800">
-          <Ban className="w-3.5 h-3.5 shrink-0" />
-          <span>{validation.error ?? 'Difficulty exceeds 30-day limit. Please remove one or more fixed positions.'}</span>
-        </div>
-      )}
-      {isOver24h && !isOver30d && (
-        <div className="flex items-center gap-1.5 text-[11px] text-amber-300 bg-amber-950/40 p-1.5 rounded border border-amber-800">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-          <span>Search expected to take &gt; 24 hours. Confirmation required to start.</span>
-        </div>
-      )}
     </div>
   )
 }

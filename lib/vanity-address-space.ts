@@ -17,31 +17,24 @@ export interface VanityAddressSpaceInfo {
   shortLabel: string
 }
 
+export type FeasibilityComparisonLabel = 'Feasible' | 'Hard' | 'Unrealistic'
+
 interface MagnitudeComparisonBand {
   minExp: number
   maxExp: number
-  comparison: string
+  comparison: FeasibilityComparisonLabel
 }
 
 export const MAGNITUDE_COMPARISON_BANDS: readonly MagnitudeComparisonBand[] = [
-  { minExp: 46, maxExp: 48, comparison: "comparable to all water molecules in Earth's oceans (~4.7 × 10^46) — trillions of times more than grains of sand on Earth" },
-  { minExp: 43, maxExp: 45, comparison: 'thousand times more than grains of sand on Earth squared (~10^44) — trillions of galaxies worth of addresses' },
-  { minExp: 40, maxExp: 42, comparison: 'ten quadrillion times more than all stars in the observable universe (~2 × 10^24) and grains of sand on Earth' },
-  { minExp: 36, maxExp: 39, comparison: 'millions of times more than all bacterial cells on Earth (~10^30) and vastly more than grains of sand on Earth' },
-  { minExp: 30, maxExp: 35, comparison: 'more than all microbial cells on Earth (~10^30) — over a trillion per grain of sand on Earth' },
-  { minExp: 25, maxExp: 29, comparison: 'more than all stars in the observable universe (~2 × 10^24) — millions per grain of sand on Earth' },
-  { minExp: 21, maxExp: 24, comparison: 'thousand times more than grains of sand on Earth (~7.5 × 10^18)' },
-  { minExp: 18, maxExp: 20, comparison: 'comparable to all grains of sand on all beaches and deserts on Earth (~7.5 × 10^18)' },
-  { minExp: 14, maxExp: 17, comparison: 'comparable to all ants on Earth (~2 × 10^16) or synapses in the human brain (~10^15)' },
-  { minExp: 10, maxExp: 13, comparison: 'more than all galaxies in the universe (~2 × 10^12) or trees on Earth (~3 × 10^12)' },
-  { minExp: 6, maxExp: 9, comparison: 'comparable to the human population of Earth (~8 × 10^9) or seconds in a human lifetime' },
-  { minExp: 0, maxExp: 5, comparison: 'a small handful of addresses across the entire 2^160 EVM address space' },
+  { minExp: 40, maxExp: 48, comparison: 'Feasible' },
+  { minExp: 38, maxExp: 39, comparison: 'Hard' },
+  { minExp: 0, maxExp: 37, comparison: 'Unrealistic' },
 ]
 
-export const pickMagnitudeComparison = (exponent: number): string => {
+export const pickMagnitudeComparison = (exponent: number): FeasibilityComparisonLabel => {
   const clamped = Math.max(0, Math.min(48, Math.floor(exponent)))
   const matched = MAGNITUDE_COMPARISON_BANDS.find((b) => clamped >= b.minExp && clamped <= b.maxExp)
-  return matched ? matched.comparison : MAGNITUDE_COMPARISON_BANDS[0].comparison
+  return matched ? matched.comparison : 'Unrealistic'
 }
 
 export const computeEvmAddressSpaceCount = (params: {
@@ -61,8 +54,8 @@ export const computeEvmAddressSpaceCount = (params: {
       scientificNotation: '0',
       mantissa: 0,
       exponent: 0,
-      magnitudeComparison: 'no matching addresses exist for an invalid pattern',
-      summaryLabel: '0 addresses exist with this trait',
+      magnitudeComparison: 'Unrealistic',
+      summaryLabel: '0 addresses exist with this trait — Unrealistic',
       shortLabel: '0 addresses in 2^160',
     }
   }

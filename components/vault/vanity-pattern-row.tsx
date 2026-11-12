@@ -1,14 +1,16 @@
-// components/vault/vanity-pattern-row.tsx — Single vanity pattern row with labeled repeated-run character field, plain-language odds + ETA, and Hits flash
+// components/vault/vanity-pattern-row.tsx — Single vanity pattern row with shared feasibility bar, plain-language odds + ETA, and Hits flash
 'use client'
 
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Ban, Play, Tag, Trash2 } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { VanityCharCountRow } from '@/components/vault/vanity-char-count-row'
+import { VanityFeasibilityBar } from '@/components/vault/vanity-feasibility-bar'
 import { VanityFixedPositionsPicker } from '@/components/vault/vanity-fixed-positions-picker'
 import { VanityMultiAndRow } from '@/components/vault/vanity-multi-and-row'
 import { parseFixedPositionsSpec, serializeFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
 import { validateStrictHexInput } from '@/lib/vanity-hex-words'
+import { computePatternPositionCount, feasibilityForPattern } from '@/lib/vanity-positions'
 import {
   formatDurationEta, MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERN_LABEL_LENGTH,
   type CompiledVanityPattern, type VanityPatternCounter, type VanityPatternInput, type VanityPatternMode,
@@ -35,20 +37,29 @@ const isVanityPatternMode = (v: string): v is VanityPatternMode =>
 interface VanityPatternRowProps {
   index: number; pattern: VanityPatternInput; compiled?: CompiledVanityPattern; pStat: VanityPatternCounter
   canRemove: boolean; disabled: boolean; effectiveSpeed: number
+  confirmedOver9?: boolean; onChangeConfirmedOver9?: (confirmed: boolean) => void
   onChangePattern: (index: number, next: VanityPatternInput) => void
   onRemovePattern: (index: number) => void
   onStartWithPattern: (pat: VanityPatternInput) => void
   onStartCurrent: () => void
 }
 
-export const VanityPatternRow = ({
+const VanityPatternRowInner = ({
   index, pattern, compiled, pStat, canRemove, disabled, effectiveSpeed,
+  confirmedOver9 = false, onChangeConfirmedOver9,
   onChangePattern, onRemovePattern, onStartWithPattern, onStartCurrent,
 }: VanityPatternRowProps): React.ReactElement => {
   const mode: VanityPatternMode = pattern.mode ?? 'prefix'
   const isRepeat = mode === 'repeat-start' || mode === 'repeat-anywhere'
   const isMirrorOrSame = mode === 'mirror' || mode === 'same-ends'
   const isSpecialMode = mode === 'char-count' || mode === 'palindrome-anywhere' || mode === 'fixed-positions' || mode === 'multi-substring-and'
+  const isFeasibilityRow =
+    mode === 'fixed-positions' ||
+    mode === 'prefix' ||
+    mode === 'suffix' ||
+    mode === 'both' ||
+    mode === 'contains' ||
+    mode === 'multi-substring-and'
 
   const prevHitsRef = useRef<number>(pStat.hits)
   const [hitsFlashing, setHitsFlashing] = useState<boolean>(false)
@@ -108,16 +119,25 @@ export const VanityPatternRow = ({
   const repeatCharValue = pattern.freeChars ? '' : pattern.prefix.slice(0, 1)
   const parsedFixedPos = pattern.fixedPositions ?? parseFixedPositionsSpec(pattern.prefix)
 
+  const positionCount = useMemo(() => computePatternPositionCount(pattern, compiled), [pattern, compiled])
+  const rowFeasibility = useMemo(
+    () =>
+      compiled && !rowInvalidErr && isFeasibilityRow
+        ? feasibilityForPattern({
+            probability: compiled.probability,
+            positionCount,
+            speed: effectiveSpeed,
+            confirmed: confirmedOver9,
+          })
+        : null,
+    [compiled, rowInvalidErr, isFeasibilityRow, positionCount, effectiveSpeed, confirmedOver9]
+  )
+
   return (
     <div className="p-2.5 rounded-md border border-slate-800 bg-slate-950/80 space-y-1.5">
       <div className="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
         <div className="md:col-span-2">
-          <select
-            disabled={disabled}
-            value={mode}
-            onChange={(e) => handleModeChange(e.target.value)}
-            className="w-full px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
-          >
+          <select disabled={disabled} value={mode} onChange={(e) => handleModeChange(e.target.value)} className="w-full px-2 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
             {MODE_OPTIONS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>
         </div>
@@ -133,24 +153,14 @@ export const VanityPatternRow = ({
             />
           )}
           {mode === 'multi-substring-and' && (
-            <VanityMultiAndRow
-              pattern={pattern}
-              effectiveSpeed={effectiveSpeed}
-              disabled={disabled}
-              onChange={(next) => onChangePattern(index, clearAuto(next))}
-            />
+            <VanityMultiAndRow pattern={pattern} effectiveSpeed={effectiveSpeed} disabled={disabled} onChange={(next) => onChangePattern(index, clearAuto(next))} />
           )}
           {mode === 'char-count' && <VanityCharCountRow pattern={pattern} effectiveSpeed={effectiveSpeed} disabled={disabled} onChange={(next) => onChangePattern(index, clearAuto(next))} />}
           {mode === 'palindrome-anywhere' && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
               <span>Odd length L:</span>
               <NumberStepperInput ariaLabel="Palindrome odd length" min={3} max={39} step={2} disabled={disabled} value={pattern.length ?? 7} onChange={(val) => onChangePattern(index, clearAuto({ ...pattern, length: val, prefix: String(val) }))} compact className="w-24" />
-              <select
-                disabled={disabled}
-                value={pattern.palindromeLengthMode ?? 'min'}
-                onChange={(e) => onChangePattern(index, clearAuto({ ...pattern, palindromeLengthMode: e.target.value === 'exact' ? 'exact' : 'min' }))}
-                className="px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
-              >
+              <select disabled={disabled} value={pattern.palindromeLengthMode ?? 'min'} onChange={(e) => onChangePattern(index, clearAuto({ ...pattern, palindromeLengthMode: e.target.value === 'exact' ? 'exact' : 'min' }))} className="px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100">
                 <option value="min">At least ≥ L</option><option value="exact">Exact length L</option>
               </select>
             </div>
@@ -169,19 +179,7 @@ export const VanityPatternRow = ({
               </label>
               <label className="inline-flex items-center gap-1.5">
                 <span>Character:</span>
-                <input
-                  type="text"
-                  maxLength={1}
-                  disabled={disabled}
-                  aria-label="Repeated hex character"
-                  value={repeatCharValue}
-                  onChange={(e) => {
-                    const nextCh = normalizeHex(e.target.value).slice(0, 1)
-                    onChangePattern(index, clearAuto({ ...pattern, prefix: nextCh, freeChars: nextCh.length === 0 }))
-                  }}
-                  placeholder="Any"
-                  className={`w-12 px-2 py-1 text-xs font-mono text-center bg-slate-900 border rounded text-slate-100 ${!pCheck.valid ? 'border-rose-500' : 'border-slate-800'}`}
-                />
+                <input type="text" maxLength={1} disabled={disabled} aria-label="Repeated hex character" value={repeatCharValue} onChange={(e) => { const nextCh = normalizeHex(e.target.value).slice(0, 1); onChangePattern(index, clearAuto({ ...pattern, prefix: nextCh, freeChars: nextCh.length === 0 })) }} placeholder="Any" className={`w-12 px-2 py-1 text-xs font-mono text-center bg-slate-900 border rounded text-slate-100 ${!pCheck.valid ? 'border-rose-500' : 'border-slate-800'}`} />
               </label>
             </div>
           )}
@@ -198,29 +196,10 @@ export const VanityPatternRow = ({
         <div className="md:col-span-4 flex flex-wrap items-center justify-between gap-1.5">
           <div className="flex items-center gap-1 text-[11px] text-slate-300" title="Goals override the global match count, the run stops when every goal is met, patterns without a goal don't count.">
             <span>Pattern goal</span>
-            <input
-              type="number"
-              min={0}
-              max={1000}
-              disabled={disabled}
-              value={pattern.targetMatches ?? ''}
-              onChange={(e) => {
-                const val = e.target.value === '' ? undefined : Math.max(0, Number.parseInt(e.target.value, 10))
-                onChangePattern(index, { ...pattern, targetMatches: val })
-              }}
-              placeholder="No goal"
-              className="w-16 px-1.5 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 text-center"
-              title="Goals override the global match count, the run stops when every goal is met, patterns without a goal don't count."
-            />
+            <input type="number" min={0} max={1000} disabled={disabled} value={pattern.targetMatches ?? ''} onChange={(e) => { const val = e.target.value === '' ? undefined : Math.max(0, Number.parseInt(e.target.value, 10)); onChangePattern(index, { ...pattern, targetMatches: val }) }} placeholder="No goal" className="w-16 px-1.5 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 text-center" />
           </div>
 
-          <span
-            className={`px-2 py-0.5 rounded border text-[11px] font-mono tabular-nums text-slate-300 motion-safe:transition-[transform,opacity] motion-safe:duration-300 motion-reduce:transition-none ${
-              hitsFlashing
-                ? 'motion-safe:scale-110 opacity-100 border-emerald-400 bg-emerald-950/70'
-                : 'scale-100 opacity-95 border-slate-800 bg-slate-900'
-            }`}
-          >
+          <span className={`px-2 py-0.5 rounded border text-[11px] font-mono tabular-nums text-slate-300 motion-safe:transition-[transform,opacity] motion-safe:duration-300 motion-reduce:transition-none ${hitsFlashing ? 'motion-safe:scale-110 opacity-100 border-emerald-400 bg-emerald-950/70' : 'scale-100 opacity-95 border-slate-800 bg-slate-900'}`}>
             {targetCount > 0 ? (
               <span className={isTargetMet ? 'text-emerald-400 font-bold' : 'text-sky-300'}>
                 {pattern.prefix || pattern.label || `Pat #${index + 1}`}: {pStat.hits}/{targetCount} {isTargetMet && '✓'}
@@ -231,7 +210,7 @@ export const VanityPatternRow = ({
           </span>
 
           <div className="inline-flex items-center gap-1">
-            <button type="button" disabled={!compiled || Boolean(rowInvalidErr)} onClick={() => onStartWithPattern(pattern)} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-30 rounded cursor-pointer">
+            <button type="button" disabled={!compiled || Boolean(rowInvalidErr) || Boolean(rowFeasibility?.blocked)} onClick={() => onStartWithPattern(pattern)} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-30 rounded cursor-pointer">
               <Play className="w-3 h-3" /><span>Start</span>
             </button>
             <button type="button" disabled={disabled || !canRemove} onClick={() => onRemovePattern(index)} className="p-1 text-slate-400 hover:text-rose-400 disabled:opacity-30 cursor-pointer" aria-label={`Remove pattern ${index + 1}`}>
@@ -241,7 +220,17 @@ export const VanityPatternRow = ({
         </div>
       </div>
 
-      {compiled && !rowInvalidErr && mode !== 'char-count' && mode !== 'fixed-positions' && mode !== 'multi-substring-and' && (
+      {rowFeasibility && (
+        <VanityFeasibilityBar
+          feasibility={rowFeasibility}
+          speed={effectiveSpeed}
+          confirmed={confirmedOver9}
+          onChangeConfirmed={onChangeConfirmedOver9}
+          disabled={disabled}
+        />
+      )}
+
+      {compiled && !rowInvalidErr && !isFeasibilityRow && mode !== 'char-count' && (
         <div className="pt-1 border-t border-slate-800/70 text-[11px] font-mono text-slate-300 flex flex-wrap items-center justify-between gap-2">
           <span className="text-slate-400">{compiled.label}</span>
           <span>
@@ -258,3 +247,5 @@ export const VanityPatternRow = ({
     </div>
   )
 }
+
+export const VanityPatternRow = React.memo(VanityPatternRowInner)

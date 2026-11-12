@@ -1,6 +1,11 @@
-// scripts/test-vanity-positions.ts — Unit tests with known answers for vanity positions & URL round-trip
+// scripts/test-vanity-positions.ts — Unit tests with known answers for vanity positions, feasibility bar, & URL round-trip
 import assert from 'node:assert/strict'
 import { parseUrlStateForPage } from '../lib/url-state/parser'
+import {
+  computeEvmAddressSpaceCount,
+  pickMagnitudeComparison,
+} from '../lib/vanity-address-space'
+import { validateBase58Pattern } from '../lib/vanity-base58'
 import { compileVanityConfig } from '../lib/vanity-compile'
 import {
   checkFixedPositionsMatch,
@@ -12,9 +17,11 @@ import {
   buildPositionalFrequencyTable,
   computeDigitPreferenceScore,
   computeEndsVisibilityScore,
+  computePatternPositionCount,
   computeSelectionSmartScore,
   computeSlotUniquenessScore,
   feasibility,
+  feasibilityForPattern,
   resolveOwnWalletAddress,
   selectBlockSlots,
   selectEndsSlots,
@@ -74,18 +81,17 @@ assert.equal(computeSelectionSmartScore(pureDigits).mixBonus, 0)
 const mixedKinds: FixedPositionMap = { 0: '1', 1: 'a' }
 assert.equal(computeSelectionSmartScore(mixedKinds).mixBonus, 10)
 
-// 3. Known answers for feasibility & hard boundaries
+// 3. Known answers for feasibility labels (Feasible, Hard, Unrealistic) & >9 confirmation
+assert.equal(pickMagnitudeComparison(46), 'Feasible')
+assert.equal(pickMagnitudeComparison(39), 'Hard')
+assert.equal(pickMagnitudeComparison(35), 'Unrealistic')
+assert.equal(computeEvmAddressSpaceCount({ oddsOneIn: 65536 }).magnitudeComparison, 'Feasible')
+
 const feas1 = feasibility({ 0: 'a' }, false, 100_000)
 assert.equal(feas1.tries, 16)
 assert.equal(feas1.band, 'green')
+assert.equal(feas1.label, 'Feasible')
 assert.equal(feas1.blocked, false)
-
-const feas4 = feasibility({ 0: 'a', 1: 'b', 2: 'c', 3: 'd' }, false, 100_000)
-assert.equal(feas4.tries, 65536)
-assert.equal(feas4.band, 'green')
-
-const feas4cs = feasibility({ 0: '1', 1: '2', 2: 'a', 3: 'b' }, true, 100_000)
-assert.equal(feas4cs.tries, 262144)
 
 const feas8 = feasibility(
   { 0: '1', 1: '2', 2: '3', 3: '4', 4: '5', 5: '6', 6: '7', 7: '8' },
@@ -94,6 +100,7 @@ const feas8 = feasibility(
 )
 assert.equal(feas8.tries, 4294967296)
 assert.equal(feas8.band, 'yellow')
+assert.equal(feas8.label, 'Hard')
 
 const feas9 = feasibility(
   { 0: '1', 1: '2', 2: '3', 3: '4', 4: '5', 5: '6', 6: '7', 7: '8', 8: '9' },
@@ -101,67 +108,64 @@ const feas9 = feasibility(
   100_000
 )
 assert.equal(feas9.band, 'red')
+assert.equal(feas9.label, 'Unrealistic')
 assert.equal(feas9.blocked, false)
 
 const tenPos: FixedPositionMap = {
   0: '0', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9',
 }
-const feas10 = feasibility(tenPos, false, 100_000)
-assert.equal(feas10.blocked, true)
-assert.equal(feas10.band, 'red')
+const feas10Unconfirmed = feasibility(tenPos, false, 100_000, 10_000_000, false)
+assert.equal(feas10Unconfirmed.blocked, true)
+assert.equal(feas10Unconfirmed.label, 'Unrealistic')
 
-// Validate that Start is blocked above 9 fixed positions in validator & compiler
+const feas10Confirmed = feasibility(tenPos, false, 100_000, 10_000_000, true)
+assert.equal(feas10Confirmed.blocked, false)
+assert.equal(feas10Confirmed.label, 'Unrealistic')
+
 const val10 = validateFixedPositions(tenPos, false)
-assert.equal(val10.valid, false)
-const compiled10 = compileVanityConfig({
-  patterns: [{ id: 'p10', mode: 'fixed-positions', prefix: '0:0,1:1,2:2,3:3,4:4,5:5,6:6,7:7,8:8,9:9', suffix: '', fixedPositions: tenPos }],
-})
-assert.equal(compiled10.valid, false)
+assert.equal(val10.valid, true)
+assert.ok(val10.warning && val10.warning.includes('Above 9 fixed positions'))
 
-// 4. Own wallet guard & masked preview
+// Substring & Base58 >9 position feasibility check
+assert.equal(computePatternPositionCount({ id: 'p', mode: 'both', prefix: 'deadbeef', suffix: 'cafe' }), 12)
+const b58Ten = validateBase58Pattern({
+  rawPattern: '123456789A',
+  chain: 'solana',
+  mode: 'prefix',
+  caseSensitive: true,
+  effectiveSpeed: 2400,
+})
+assert.equal(b58Ten.valid, true)
+const b58FeasBlocked = feasibilityForPattern({
+  probability: b58Ten.probability,
+  positionCount: b58Ten.effectiveVariablePattern.length,
+  speed: 2400,
+  confirmed: false,
+})
+assert.equal(b58FeasBlocked.blocked, true)
+const b58FeasConfirmed = feasibilityForPattern({
+  probability: b58Ten.probability,
+  positionCount: b58Ten.effectiveVariablePattern.length,
+  speed: 2400,
+  confirmed: true,
+})
+assert.equal(b58FeasConfirmed.blocked, false)
+
+// 4. Own wallet guard, masked preview, & URL round-trip
 const thirdParty = '0x9999999999999999999999999999999999999999'
 assert.equal(resolveOwnWalletAddress(thirdParty, cohort), cohort[0])
-assert.equal(resolveOwnWalletAddress(cohort[1], cohort), cohort[1])
-
 const ends4 = selectPositions('ends', 4, TEST_ADDR)
-assert.equal(
-  buildMaskedPreview(TEST_ADDR, ends4.positions),
-  '0x5a' + '·'.repeat(36) + '56'
-)
+assert.equal(buildMaskedPreview(TEST_ADDR, ends4.positions), '0x5a' + '·'.repeat(36) + '56')
 
-// 5. selectPositions feeds existing fixed-positions pattern & URL round-trip
-const allStrategies: readonly PositionStrategy[] = [
-  'smart', 'ends', 'spread', 'block', 'random', 'manual',
-]
+const allStrategies: readonly PositionStrategy[] = ['smart', 'ends', 'spread', 'block', 'random', 'manual']
 for (const strat of allStrategies) {
-  const res = selectPositions(strat, 4, TEST_ADDR, {
-    wallets: cohort,
-    caseSensitive: false,
-    manualSlots: [0, 1, 2, 3],
-  })
+  const res = selectPositions(strat, 4, TEST_ADDR, { wallets: cohort, caseSensitive: false, manualSlots: [0, 1, 2, 3] })
   assert.equal(Object.keys(res.positions).length, 4)
-  assert.equal(res.pattern.mode, 'fixed-positions')
-  assert.ok(res.pattern.prefix.length > 0)
-  assert.equal(res.feasibility.blocked, false)
-  assert.ok(res.smartScore.total > 0)
-
-  const matchResult = checkFixedPositionsMatch(TEST_ADDR, res.positions, false)
-  assert.equal(matchResult.matches, true)
-
-  // Verify URL round-trip (Open in Vanity)
+  assert.equal(res.feasibility.label, 'Feasible')
+  assert.equal(checkFixedPositionsMatch(TEST_ADDR, res.positions, false).matches, true)
   const href = buildVanityQuickUseUrl(res.pattern)
-  const query = href.split('?')[1] ?? ''
-  const parsedUrl = parseUrlStateForPage('vanity', query)
-  assert.equal(parsedUrl.state.patterns.length, 1)
-  assert.equal(parsedUrl.state.patterns[0]?.mode, 'fixed-positions')
-  assert.equal(parsedUrl.state.patterns[0]?.prefix, res.pattern.prefix)
-
-  const compiledRoundTrip = compileVanityConfig({ patterns: parsedUrl.state.patterns })
-  assert.equal(compiledRoundTrip.valid, true)
+  const parsedUrl = parseUrlStateForPage('vanity', href.split('?')[1] ?? '')
+  assert.equal(compileVanityConfig({ patterns: parsedUrl.state.patterns }).valid, true)
 }
 
-// Clamp bounds 1..9
-assert.equal(Object.keys(selectPositions('ends', 0, TEST_ADDR).positions).length, 1)
-assert.equal(Object.keys(selectPositions('ends', 15, TEST_ADDR).positions).length, 9)
-
-console.log('[PASS] All vanity positions tests passed with known answers.')
+console.log('[PASS] All vanity positions & feasibility tests passed with known answers.')

@@ -1,7 +1,7 @@
 // components/vault/vanity-pattern-list.tsx — Per-pattern vanity mode builder with per-pattern targets, "Show as: Odds / Absolute count / Both" toggle, and 2^160 space count
 'use client'
 
-import { useMemo, useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { AlertTriangle, ChevronDown, ChevronUp, Plus, RotateCcw } from 'lucide-react'
 import { VanityOddsModeToggle, VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { VanityPatternRow } from '@/components/vault/vanity-pattern-row'
@@ -25,13 +25,16 @@ interface VanityPatternListProps {
   onChangeWorkerCount: (count: number) => void
   validation: VanitySearchConfigValidation
   effectiveSpeed: number
+  confirmedOver9?: boolean
+  onChangeConfirmedOver9?: (confirmed: boolean) => void
   patternStats?: VanityPerPatternCounters
   disabled: boolean
 }
 
-export const VanityPatternList = ({
+const VanityPatternListInner = ({
   patterns, onChangePattern, onAddPattern, onRemovePattern, onStartWithPatterns, onResetNewPattern, onStartCurrent,
-  workerCount, onChangeWorkerCount, validation, effectiveSpeed, patternStats = {}, disabled,
+  workerCount, onChangeWorkerCount, validation, effectiveSpeed,
+  confirmedOver9 = false, onChangeConfirmedOver9, patternStats = {}, disabled,
 }: VanityPatternListProps): React.ReactElement => {
   const [isExpanded, setIsExpanded] = useState<boolean>(false)
 
@@ -48,7 +51,7 @@ export const VanityPatternList = ({
       .map((p, idx) => {
         const id = p.id || `pat-${idx}`
         const hits = patternStats[id]?.hits ?? 0
-        const target = p.targetMatches as number
+        const target = p.targetMatches ?? 0
         const label = p.prefix || p.label || `Pat #${idx + 1}`
         const met = hits >= target
         return `${label}: ${hits}/${target}${met ? ' ✓' : ''}`
@@ -102,18 +105,11 @@ export const VanityPatternList = ({
           const pStat = patternStats[patId] ?? { tested: 0, hits: 0 }
           return (
             <VanityPatternRow
-              key={patId}
-              index={index}
-              pattern={pat}
-              compiled={compiled}
-              pStat={pStat}
-              canRemove={patterns.length > 1}
-              disabled={disabled}
-              effectiveSpeed={effectiveSpeed}
-              onChangePattern={onChangePattern}
-              onRemovePattern={onRemovePattern}
-              onStartWithPattern={(p) => onStartWithPatterns([p])}
-              onStartCurrent={onStartCurrent}
+              key={patId} index={index} pattern={pat} compiled={compiled} pStat={pStat}
+              canRemove={patterns.length > 1} disabled={disabled} effectiveSpeed={effectiveSpeed}
+              confirmedOver9={confirmedOver9} onChangeConfirmedOver9={onChangeConfirmedOver9}
+              onChangePattern={onChangePattern} onRemovePattern={onRemovePattern}
+              onStartWithPattern={(p) => onStartWithPatterns([p])} onStartCurrent={onStartCurrent}
             />
           )
         })}
@@ -158,3 +154,5 @@ export const VanityPatternList = ({
     </div>
   )
 }
+
+export const VanityPatternList = React.memo(VanityPatternListInner)

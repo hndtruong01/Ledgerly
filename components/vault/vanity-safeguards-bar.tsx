@@ -200,8 +200,8 @@ export const VanitySafeguardsBar = ({
         </div>
       )}
 
-      {/* Safeguard: >24h explicit confirmation checkbox */}
-      {exceeds24h && !exceeds30d && (
+      {/* Safeguard: >24h or >9 positions explicit confirmation checkbox */}
+      {exceeds24h && (
         <label className="flex items-center gap-2.5 p-3 text-xs text-amber-200 bg-amber-950/30 border border-amber-600/50 rounded-md cursor-pointer">
           <input
             type="checkbox" disabled={isRunning} checked={confirmedOver24h}
@@ -215,11 +215,11 @@ export const VanitySafeguardsBar = ({
         </label>
       )}
 
-      {/* Safeguard: >30d hard block */}
-      {exceeds30d && (
+      {/* Safeguard: >30d notice when unconfirmed */}
+      {exceeds30d && !confirmedOver24h && (
         <div className="flex items-center gap-2.5 p-3 text-xs font-semibold text-rose-200 bg-rose-950/50 border border-rose-500/70 rounded-md">
           <Ban className="w-4 h-4 text-rose-400 shrink-0" />
-          <span>Pattern too hard for the browser, shorten it (mean {formatDurationEta(meanSeconds)} &gt; 30 days).</span>
+          <span>Pattern exceeds 30 days (mean {formatDurationEta(meanSeconds)}). Confirm above or shorten pattern to start.</span>
         </div>
       )}
     </div>

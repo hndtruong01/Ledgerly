@@ -152,10 +152,10 @@ export const validateBase58Pattern = (params: {
       effectivePattern = trimmed.slice(1)
     }
   }
-  if (effectivePattern.length > 10) {
+  if (effectivePattern.length > 12) {
     return {
       valid: false,
-      error: 'Base58 pattern length cannot exceed 10 variable characters.',
+      error: 'Base58 pattern length cannot exceed 12 variable characters.',
       invalidChars: [],
       cleanPattern: trimmed,
       effectiveVariablePattern: effectivePattern,

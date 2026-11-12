@@ -11,6 +11,7 @@ export type PositionStrategy =
   | 'manual'
 
 export type FeasibilityBand = 'green' | 'yellow' | 'red'
+export type FeasibilityLabel = 'Feasible' | 'Hard' | 'Unrealistic'
 
 export interface PositionalFrequencyTable {
   [slot: number]: { [char: string]: number }
@@ -25,6 +26,7 @@ export interface PositionalContext {
   randomFn?: () => number
   speed?: number
   attemptsCap?: number
+  confirmed?: boolean
 }
 
 export interface SmartScoreBreakdown {
@@ -41,6 +43,8 @@ export interface FeasibilityResult {
   formattedTime: string
   probability: number
   band: FeasibilityBand
+  label: FeasibilityLabel
+  positionCount: number
   blocked: boolean
   warning?: string
 }

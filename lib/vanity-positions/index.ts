@@ -1,4 +1,4 @@
-// lib/vanity-positions/index.ts — Public barrel export
+// lib/vanity-positions/index.ts — Public exports for vanity position selection and feasibility
 export * from './types'
 export * from './pattern'
 export * from './feasibility'
