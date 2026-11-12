@@ -1,4 +1,4 @@
-// components/vault/vanity-link-bar.tsx — Vanity URL state sync hook, Loaded-from-link banner, Copy Vanity Link, and Auto-Start link card
+// components/vault/vanity-link-bar.tsx — Vanity URL state sync hook, Loaded-from-link toast notification, Copy Vanity Link, and Auto-Start link card
 'use client'
 
 import { useMemo, useState } from 'react'
@@ -29,6 +29,20 @@ interface VanityLinkBarProps {
 
 const DELAY_OPTIONS = [1, 3, 5, 10, 30] as const
 
+const serializePatternsForUrl = (patterns: VanityPatternInput[]) =>
+  patterns.slice(0, 30).map((p, idx) => ({
+    id: p.id || `pat-${idx}`,
+    mode: p.mode ?? 'prefix',
+    prefix: p.prefix,
+    suffix: p.suffix,
+    ...(p.length !== undefined ? { length: p.length } : {}),
+    ...(p.charCounts ? { charCounts: p.charCounts } : {}),
+    ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
+    ...(p.freeChars ? { freeChars: true } : {}),
+    ...(p.caseSensitive ? { caseSensitive: true } : {}),
+    ...(p.label?.trim() ? { label: p.label.trim().slice(0, 30) } : {}),
+  }))
+
 export const useVanityUrlSync = (
   shareState: VanityLinkShareState,
   savedPresets: SavedVanityPreset[],
@@ -36,18 +50,7 @@ export const useVanityUrlSync = (
 ) => {
   const urlStateInput = useMemo<Partial<VanityUrlState>>(
     () => ({
-      patterns: shareState.patterns.slice(0, 30).map((p, idx) => ({
-        id: p.id || `pat-${idx}`,
-        mode: p.mode ?? 'prefix',
-        prefix: p.prefix,
-        suffix: p.suffix,
-        ...(p.length !== undefined ? { length: p.length } : {}),
-        ...(p.charCounts ? { charCounts: p.charCounts } : {}),
-        ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
-        ...(p.freeChars ? { freeChars: true } : {}),
-        ...(p.caseSensitive ? { caseSensitive: true } : {}),
-        ...(p.label?.trim() ? { label: p.label.trim().slice(0, 30) } : {}),
-      })),
+      patterns: serializePatternsForUrl(shareState.patterns),
       workers: shareState.workerCount,
       stop: shareState.stopMode,
       n: shareState.targetMatches,
@@ -67,18 +70,7 @@ export const useVanityUrlSync = (
       const matched = savedPresets.find((p) => p.name.toLowerCase() === s.preset.toLowerCase())
       if (matched) {
         onApplyParsedUrl({
-          patterns: matched.patterns.slice(0, 30).map((p, idx) => ({
-            id: p.id || `pat-${idx}`,
-            mode: p.mode ?? 'prefix',
-            prefix: p.prefix,
-            suffix: p.suffix,
-            ...(p.length !== undefined ? { length: p.length } : {}),
-            ...(p.charCounts ? { charCounts: p.charCounts } : {}),
-            ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
-            ...(p.freeChars ? { freeChars: true } : {}),
-            ...(p.caseSensitive ? { caseSensitive: true } : {}),
-            ...(p.label?.trim() ? { label: p.label.trim().slice(0, 30) } : {}),
-          })),
+          patterns: serializePatternsForUrl(matched.patterns),
           workers: matched.workerCount,
           stop: matched.stopMode,
           n: matched.targetMatches,
@@ -102,7 +94,6 @@ export const VanityLinkShareCard = ({
   autoSaveMatches?: boolean
 }): React.ReactElement => {
   const [autoDelay, setAutoDelay] = useState<number>(3)
-
   const autoStartShareUrl = useMemo(() => {
     const sep = shareUrl.includes('?') ? '&' : '?v=1&'
     const base = shareUrl.replace(/[?&](autostart|delay)=[^&]*/g, '')
@@ -113,59 +104,30 @@ export const VanityLinkShareCard = ({
     <div className="flex flex-wrap items-center justify-between gap-2.5 px-3 sm:px-4 py-2.5 rounded-lg border border-slate-800 bg-slate-950/70 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <CopyLinkButton shareUrl={shareUrl} label="Copy Vanity Link" />
-
         <div className="inline-flex items-center gap-1.5 rounded-md border border-indigo-500/40 bg-indigo-950/30 px-2 py-1">
-          <label htmlFor="vanity-autostart-delay" className="text-[11px] text-indigo-200 font-medium">
-            Auto-start delay:
-          </label>
-          <select
-            id="vanity-autostart-delay"
-            value={autoDelay}
-            onChange={(e) => setAutoDelay(Number(e.target.value))}
-            className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-sky-300 focus:outline-none cursor-pointer"
-          >
-            {DELAY_OPTIONS.map((s) => (
-              <option key={s} value={s}>
-                {s}s
-              </option>
-            ))}
+          <label htmlFor="vanity-autostart-delay" className="text-[11px] text-indigo-200 font-medium">Auto-start delay:</label>
+          <select id="vanity-autostart-delay" value={autoDelay} onChange={(e) => setAutoDelay(Number(e.target.value))} className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-sky-300 focus:outline-none cursor-pointer">
+            {DELAY_OPTIONS.map((s) => <option key={s} value={s}>{s}s</option>)}
           </select>
           <CopyLinkButton shareUrl={autoStartShareUrl} label={`Copy Auto-Start (${autoDelay}s)`} />
         </div>
       </div>
-
-      <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-        Link length: {shareUrl.length} chars
-      </span>
+      <span className="font-mono text-[11px] text-slate-400 tabular-nums">Link length: {shareUrl.length} chars</span>
     </div>
   )
 }
 
-export const VanityLinkBar = ({
-  shareState,
-  savedPresets,
-  onApplyParsedUrl,
-  mode = 'both',
-}: VanityLinkBarProps): React.ReactElement => {
-  const { loadedFromLink, appliedParts, ignoredParts, dismissBanner, shareUrl } = useVanityUrlSync(
-    shareState,
-    savedPresets,
-    onApplyParsedUrl
-  )
+export const VanityLinkBar = ({ shareState, savedPresets, onApplyParsedUrl, mode = 'both' }: VanityLinkBarProps): React.ReactElement => {
+  const { loadedFromLink, appliedParts, ignoredParts, dismissBanner, shareUrl } = useVanityUrlSync(shareState, savedPresets, onApplyParsedUrl)
 
   return (
-    <div className="space-y-3">
-      {mode !== 'controls' && (
-        <LoadedFromLinkBanner
-          visible={loadedFromLink}
-          appliedParts={appliedParts}
-          ignoredParts={ignoredParts}
-          onDismiss={dismissBanner}
-        />
+    <>
+      {mode !== 'controls' && loadedFromLink && (
+        <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-50 max-w-md shadow-2xl">
+          <LoadedFromLinkBanner visible={loadedFromLink} appliedParts={appliedParts} ignoredParts={ignoredParts} onDismiss={dismissBanner} />
+        </div>
       )}
-      {mode !== 'banner' && (
-        <VanityLinkShareCard shareUrl={shareUrl} autoSaveMatches={shareState.autoSaveMatches} />
-      )}
-    </div>
+      {mode !== 'banner' && <VanityLinkShareCard shareUrl={shareUrl} autoSaveMatches={shareState.autoSaveMatches} />}
+    </>
   )
 }

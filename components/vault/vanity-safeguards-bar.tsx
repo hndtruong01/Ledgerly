@@ -1,17 +1,12 @@
-// components/vault/vanity-safeguards-bar.tsx — Vanity stop limits under "Advanced limits" toggle, live time/attempts progress bars while running, 3s benchmark, and >24h/>30d safeguards
+// components/vault/vanity-safeguards-bar.tsx — Sticky mobile run bar with one Start/Stop button, "Apply changes" when edited during a run, merged progress bars, and Limits popover
 'use client'
 
-import React, { useState } from 'react'
-import { AlertTriangle, Ban, ChevronDown, ChevronUp, Gauge, SlidersHorizontal } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, Ban, Play, RefreshCw, SlidersHorizontal, Square } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
-import {
-  CONFIRM_EXPECTED_SECONDS,
-  formatDurationEta,
-  MAX_ALLOWED_EXPECTED_SECONDS,
-  type VanityStopMode,
-} from '@/lib/vanity'
+import { CONFIRM_EXPECTED_SECONDS, formatDurationEta, MAX_ALLOWED_EXPECTED_SECONDS, type VanityStopMode } from '@/lib/vanity'
 
-interface VanitySafeguardsBarProps {
+export interface VanitySafeguardsBarProps {
   stopMode: VanityStopMode
   onChangeStopMode: (mode: VanityStopMode) => void
   targetMatches: number
@@ -26,15 +21,20 @@ interface VanitySafeguardsBarProps {
   medianSeconds: number
   confirmedOver24h: boolean
   onChangeConfirmedOver24h: (checked: boolean) => void
-  measuredSpeed: number
-  isBenchmarking: boolean
-  onRunBenchmark: () => void
   isRunning: boolean
+  startDisabled: boolean
+  hasPendingChanges: boolean
+  onStart: () => void
+  onStop: () => void
+  onApplyChanges: () => void
+  autoSaveMatches: boolean
+  onToggleAutoSave: (checked: boolean) => void
+  probBarPct: number
   elapsedMs: number
   attempts: number
 }
 
-const MATCH_PRESETS = [{ label: '1', value: 1 }, { label: '5', value: 5 }, { label: '10', value: 10 }, { label: '25', value: 25 }, { label: '50', value: 50 }]
+const MATCH_PRESETS = [{ label: '1', value: 1 }, { label: '5', value: 5 }, { label: '10', value: 10 }, { label: '25', value: 25 }]
 const SEC_PRESETS = [{ label: '15s', value: 15 }, { label: '30s', value: 30 }, { label: '60s', value: 60 }, { label: '300s', value: 300 }]
 const MIN_PRESETS = [{ label: '5m', value: 5 }, { label: '10m', value: 10 }, { label: '30m', value: 30 }, { label: '60m', value: 60 }]
 const ATTEMPT_PRESETS = [{ label: '1M', value: 1_000_000 }, { label: '10M', value: 10_000_000 }, { label: '50M', value: 50_000_000 }, { label: '100M', value: 100_000_000 }]
@@ -46,180 +46,91 @@ export const VanitySafeguardsBar = ({
   stopMode, onChangeStopMode, targetMatches, onChangeTargetMatches, targetSeconds, onChangeTargetSeconds,
   maxRunMinutes, onChangeMaxRunMinutes, maxAttemptsCap, onChangeMaxAttemptsCap,
   meanSeconds, medianSeconds, confirmedOver24h, onChangeConfirmedOver24h,
-  measuredSpeed, isBenchmarking, onRunBenchmark, isRunning, elapsedMs, attempts,
+  isRunning, startDisabled, hasPendingChanges, onStart, onStop, onApplyChanges,
+  autoSaveMatches, onToggleAutoSave, probBarPct, elapsedMs, attempts,
 }: VanitySafeguardsBarProps): React.ReactElement => {
-  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false)
-  const exceeds24h = meanSeconds > CONFIRM_EXPECTED_SECONDS
-  const exceeds30d = meanSeconds > MAX_ALLOWED_EXPECTED_SECONDS
+  const [limitsOpen, setLimitsOpen] = useState<boolean>(false)
+  const popRef = useRef<HTMLDivElement | null>(null)
 
-  const effectiveLimitSec = stopMode === 'duration'
-    ? Math.min(targetSeconds, maxRunMinutes * 60)
-    : maxRunMinutes * 60
+  useEffect(() => {
+    if (!limitsOpen) return
+    const onOutside = (e: MouseEvent): void => {
+      if (popRef.current && e.target instanceof Node && !popRef.current.contains(e.target)) setLimitsOpen(false)
+    }
+    document.addEventListener('mousedown', onOutside)
+    return () => document.removeEventListener('mousedown', onOutside)
+  }, [limitsOpen])
+
+  const exceeds24h = meanSeconds > CONFIRM_EXPECTED_SECONDS, exceeds30d = meanSeconds > MAX_ALLOWED_EXPECTED_SECONDS
+  const effectiveLimitSec = stopMode === 'duration' ? Math.min(targetSeconds, maxRunMinutes * 60) : maxRunMinutes * 60
   const remainingSec = Math.max(0, effectiveLimitSec - Math.floor(elapsedMs / 1000))
-  const remainingAttempts = maxAttemptsCap > 0 ? Math.max(0, maxAttemptsCap - attempts) : 0
-
-  const timeProgressRatio = effectiveLimitSec > 0 ? Math.max(0, Math.min(1, elapsedMs / (effectiveLimitSec * 1000))) : 0
-  const attemptsProgressRatio = maxAttemptsCap > 0 ? Math.max(0, Math.min(1, attempts / maxAttemptsCap)) : 0
-
-  const stopSummary = stopMode === 'matches'
-    ? `After ${targetMatches} match${targetMatches === 1 ? '' : 'es'}`
-    : stopMode === 'duration'
-      ? `After ${targetSeconds}s`
-      : 'Manual stop'
+  const timeRatio = effectiveLimitSec > 0 ? Math.max(0, Math.min(1, elapsedMs / (effectiveLimitSec * 1000))) : 0
+  const attemptsRatio = maxAttemptsCap > 0 ? Math.max(0, Math.min(1, attempts / maxAttemptsCap)) : 0
+  const probRatio = Math.max(0, Math.min(1, probBarPct / 100))
+  const stopSummary = stopMode === 'matches' ? `${targetMatches} hit${targetMatches === 1 ? '' : 's'}` : stopMode === 'duration' ? `${targetSeconds}s` : 'Manual'
 
   return (
-    <div className="space-y-2.5">
-      {/* Benchmark & Mean / Median Readout + Advanced limits toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border border-slate-800 bg-slate-950/60 text-xs font-mono">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-slate-400">
-            Measured Speed: <strong className="text-sky-300">{isBenchmarking ? 'Measuring (3s)…' : `${measuredSpeed.toLocaleString()} /s`}</strong>
-          </span>
-          <span className="text-slate-400">Mean ETA: <strong className="text-emerald-300">{formatDurationEta(meanSeconds)}</strong></span>
-          <span className="text-slate-400">Median: <strong className="text-sky-300">{formatDurationEta(medianSeconds)}</strong></span>
+    <div className="space-y-2.5 sticky bottom-2 z-30 sm:static bg-slate-950/95 sm:bg-transparent backdrop-blur sm:backdrop-blur-none p-2.5 sm:p-0 rounded-lg border border-slate-800 sm:border-0 shadow-xl sm:shadow-none">
+      <div className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/80 space-y-1.5 text-[11px] font-mono tabular-nums">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+          <span>Progress · Odds <strong className="text-sky-300">{probBarPct.toFixed(1)}%</strong></span>
+          <span>Time <strong className="text-amber-300">{(elapsedMs / 1000).toFixed(1)}s/{effectiveLimitSec}s</strong> (left {formatDurationEta(remainingSec)})</span>
+          <span>Cap <strong className="text-violet-300">{attempts.toLocaleString()}/{(maxAttemptsCap / 1_000_000).toFixed(0)}M</strong></span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setAdvancedOpen((prev) => !prev)}
-            aria-expanded={advancedOpen}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-sans font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3 h-3 text-sky-400" />
-            <span>Advanced limits</span>
-            <span className="font-mono text-[10px] text-slate-400">({stopSummary} · {maxRunMinutes}m · {(maxAttemptsCap / 1_000_000).toFixed(0)}M)</span>
-            {advancedOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          </button>
-          <button
-            type="button" disabled={isRunning || isBenchmarking} onClick={onRunBenchmark}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-sky-300 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
-          >
-            <Gauge className="w-3 h-3" /><span>{isBenchmarking ? 'Running 3s test…' : '3s Benchmark'}</span>
-          </button>
+        <div className="grid grid-cols-3 gap-1.5 h-1.5">
+          <div className="bg-slate-900 rounded-full overflow-hidden border border-slate-800" title="Cumulative probability progress"><div className="h-full w-full bg-sky-400 origin-left motion-safe:transition-transform motion-safe:duration-200" style={{ transform: `scaleX(${probRatio})` }} /></div>
+          <div className="bg-slate-900 rounded-full overflow-hidden border border-slate-800" title="Time limit progress"><div className="h-full w-full bg-amber-400 origin-left motion-safe:transition-transform motion-safe:duration-200" style={{ transform: `scaleX(${timeRatio})` }} /></div>
+          <div className="bg-slate-900 rounded-full overflow-hidden border border-slate-800" title="Max attempts cap progress"><div className="h-full w-full bg-violet-400 origin-left motion-safe:transition-transform motion-safe:duration-200" style={{ transform: `scaleX(${attemptsRatio})` }} /></div>
         </div>
       </div>
 
-      {/* Live running progress bar for Time and Attempts (CSS transform & opacity only) */}
-      {isRunning && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-2.5 rounded border border-slate-800 bg-slate-950/80 text-[11px] font-mono tabular-nums">
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-slate-300">
-              <span>Time Progress ({(elapsedMs / 1000).toFixed(1)}s / {effectiveLimitSec}s)</span>
-              <span className="text-amber-300">Left: {formatDurationEta(remainingSec)}</span>
-            </div>
-            <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-              <div
-                className="h-full w-full bg-amber-400 origin-left opacity-90 motion-safe:transition-transform motion-safe:duration-200 motion-reduce:transition-none"
-                style={{ transform: `scaleX(${timeProgressRatio})` }}
-              />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-slate-300">
-              <span>Attempts Progress ({attempts.toLocaleString()} / {maxAttemptsCap.toLocaleString()})</span>
-              <span className="text-sky-300">Left: {remainingAttempts.toLocaleString()}</span>
-            </div>
-            <div className="w-full h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-              <div
-                className="h-full w-full bg-sky-400 origin-left opacity-90 motion-safe:transition-transform motion-safe:duration-200 motion-reduce:transition-none"
-                style={{ transform: `scaleX(${attemptsProgressRatio})` }}
-              />
-            </div>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {isRunning ? (
+            <button type="button" onClick={onStop} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg cursor-pointer"><Square className="w-3.5 h-3.5 fill-current" /><span>Stop Search</span></button>
+          ) : (
+            <button type="button" disabled={startDisabled} onClick={onStart} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-lg cursor-pointer"><Play className="w-3.5 h-3.5 fill-current" /><span>Start Search</span></button>
+          )}
+          {isRunning && hasPendingChanges && (
+            <button type="button" disabled={startDisabled} onClick={onApplyChanges} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded-lg cursor-pointer"><RefreshCw className="w-3.5 h-3.5" /><span>Apply changes</span></button>
+          )}
+          <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-emerald-700/50 bg-emerald-950/30 text-xs text-emerald-300 cursor-pointer select-none">
+            <input type="checkbox" checked={autoSaveMatches} onChange={(e) => onToggleAutoSave(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-emerald-400 cursor-pointer" /><span>Auto-save matches</span>
+          </label>
         </div>
-      )}
 
-      {/* Collapsible Stop Mode, Target, Max Time & Max Attempts */}
-      {advancedOpen && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-3.5 rounded-md border border-slate-800 bg-slate-950/70">
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-slate-300">Stop Mode</label>
-            <select
-              disabled={isRunning || isBenchmarking} value={stopMode}
-              onChange={(e) => onChangeStopMode(parseStopModeValue(e.target.value))}
-              className="w-full h-10 sm:h-9 px-2.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100"
-            >
-              <option value="matches">After N matches</option>
-              <option value="duration">After T seconds</option>
-              <option value="manual">Until I press Stop (or limit)</option>
-            </select>
-          </div>
-
-          {stopMode === 'matches' && (
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-slate-300">Target (1–50 matches)</label>
-              <NumberStepperInput
-                ariaLabel="Target matches" min={1} max={50} step={1} disabled={isRunning || isBenchmarking}
-                value={targetMatches} onChange={onChangeTargetMatches} presets={MATCH_PRESETS}
-              />
-            </div>
-          )}
-          {stopMode === 'duration' && (
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-slate-300">Target (1–600s)</label>
-              <NumberStepperInput
-                ariaLabel="Target seconds" min={1} max={600} step={10} disabled={isRunning || isBenchmarking}
-                value={targetSeconds} onChange={onChangeTargetSeconds} presets={SEC_PRESETS}
-              />
-            </div>
-          )}
-          {stopMode === 'manual' && (
-            <div className="space-y-1.5">
-              <span className="block text-xs font-medium text-slate-300">Target</span>
-              <div className="h-10 sm:h-9 flex items-center px-2.5 text-xs font-mono text-slate-400 bg-slate-900/60 border border-slate-800 rounded-md">
-                Manual stop (capped by Max Time &amp; Attempts)
+        <div ref={popRef} className="relative">
+          <button type="button" onClick={() => setLimitsOpen((o) => !o)} aria-expanded={limitsOpen} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-lg hover:bg-slate-800 cursor-pointer">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" /><span>Limits</span><span className="font-mono text-[11px] text-slate-400">({stopSummary} · {maxRunMinutes}m · {(maxAttemptsCap / 1_000_000).toFixed(0)}M)</span>
+          </button>
+          {limitsOpen && (
+            <div className="absolute right-0 bottom-full mb-2 w-80 z-50 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-3.5 space-y-3 text-xs">
+              <div className="font-semibold text-slate-100 border-b border-slate-800 pb-1.5">Search Stop Limits</div>
+              <div className="space-y-1">
+                <label className="block text-[11px] text-slate-300">Stop Mode</label>
+                <select value={stopMode} onChange={(e) => onChangeStopMode(parseStopModeValue(e.target.value))} className="w-full px-2 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
+                  <option value="matches">After N matches</option><option value="duration">After T seconds</option><option value="manual">Manual stop (or cap)</option>
+                </select>
               </div>
+              {stopMode === 'matches' && <div className="space-y-1"><label className="block text-[11px] text-slate-300">Target Matches (1–50)</label><NumberStepperInput ariaLabel="Target matches" min={1} max={50} step={1} value={targetMatches} onChange={onChangeTargetMatches} presets={MATCH_PRESETS} compact /></div>}
+              {stopMode === 'duration' && <div className="space-y-1"><label className="block text-[11px] text-slate-300">Target Seconds (1–600s)</label><NumberStepperInput ariaLabel="Target seconds" min={1} max={600} step={10} value={targetSeconds} onChange={onChangeTargetSeconds} presets={SEC_PRESETS} compact /></div>}
+              <div className="space-y-1"><label className="block text-[11px] text-slate-300">Max Time (1–1440m)</label><NumberStepperInput ariaLabel="Max run minutes" min={1} max={1440} step={5} value={maxRunMinutes} onChange={onChangeMaxRunMinutes} presets={MIN_PRESETS} compact /></div>
+              <div className="space-y-1"><label className="block text-[11px] text-slate-300">Max Attempts</label><NumberStepperInput ariaLabel="Max attempts limit" min={10000} max={1_000_000_000} step={1_000_000} value={maxAttemptsCap} onChange={onChangeMaxAttemptsCap} presets={ATTEMPT_PRESETS} compact /></div>
             </div>
           )}
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <label className="font-medium text-slate-300">Max Time (1–1440m)</label>
-              <span className="font-mono text-[11px] text-amber-300 tabular-nums">
-                Left: {formatDurationEta(remainingSec)}
-              </span>
-            </div>
-            <NumberStepperInput
-              ariaLabel="Max run minutes" min={1} max={1440} step={5} disabled={isRunning || isBenchmarking}
-              value={maxRunMinutes} onChange={onChangeMaxRunMinutes} presets={MIN_PRESETS}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <label className="font-medium text-slate-300">Max Attempts</label>
-              <span className="font-mono text-[11px] text-amber-300 tabular-nums">
-                Left: {remainingAttempts.toLocaleString()}
-              </span>
-            </div>
-            <NumberStepperInput
-              ariaLabel="Max attempts limit" min={10000} max={1_000_000_000} step={1_000_000} disabled={isRunning || isBenchmarking}
-              value={maxAttemptsCap} onChange={onChangeMaxAttemptsCap} presets={ATTEMPT_PRESETS}
-            />
-          </div>
         </div>
-      )}
+      </div>
 
-      {/* Safeguard: >24h or >9 positions explicit confirmation checkbox */}
       {exceeds24h && (
-        <label className="flex items-center gap-2.5 p-3 text-xs text-amber-200 bg-amber-950/30 border border-amber-600/50 rounded-md cursor-pointer">
-          <input
-            type="checkbox" disabled={isRunning} checked={confirmedOver24h}
-            onChange={(e) => onChangeConfirmedOver24h(e.target.checked)}
-            className="rounded border-amber-500 bg-slate-950 text-amber-400"
-          />
+        <label className="flex items-center gap-2 p-2.5 text-xs text-amber-200 bg-amber-950/30 border border-amber-600/50 rounded-md cursor-pointer">
+          <input type="checkbox" checked={confirmedOver24h} onChange={(e) => onChangeConfirmedOver24h(e.target.checked)} className="rounded border-amber-500 bg-slate-950 text-amber-400" />
           <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>
-            Mean expected time ({formatDurationEta(meanSeconds)}) exceeds 24 hours (median {formatDurationEta(medianSeconds)}). Check to confirm before starting.
-          </span>
+          <span>Expected time ({formatDurationEta(meanSeconds)} mean, {formatDurationEta(medianSeconds)} med) exceeds 24h. Confirm to start.</span>
         </label>
       )}
-
-      {/* Safeguard: >30d notice when unconfirmed */}
       {exceeds30d && !confirmedOver24h && (
-        <div className="flex items-center gap-2.5 p-3 text-xs font-semibold text-rose-200 bg-rose-950/50 border border-rose-500/70 rounded-md">
-          <Ban className="w-4 h-4 text-rose-400 shrink-0" />
-          <span>Pattern exceeds 30 days (mean {formatDurationEta(meanSeconds)}). Confirm above or shorten pattern to start.</span>
+        <div className="flex items-center gap-2 p-2.5 text-xs font-semibold text-rose-200 bg-rose-950/50 border border-rose-500/70 rounded-md">
+          <Ban className="w-4 h-4 text-rose-400 shrink-0" /><span>Pattern exceeds 30 days ({formatDurationEta(meanSeconds)}). Confirm above or shorten pattern.</span>
         </div>
       )}
     </div>

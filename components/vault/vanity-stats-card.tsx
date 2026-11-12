@@ -1,8 +1,8 @@
-// components/vault/vanity-stats-card.tsx — Readout card for Vanity probability bar, matches flash, speed, and ETA
+// components/vault/vanity-stats-card.tsx — Single horizontal Stat Strip replacing multi-box probability cards and ETA lines
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
-import { VanityOddsModeToggle, VanityOddsReadout } from '@/components/vault/vanity-odds-display'
+import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import { formatDurationEta } from '@/lib/vanity'
 
 export interface VanityStatsCardProps {
@@ -23,7 +23,6 @@ export interface VanityStatsCardProps {
 
 export const VanityStatsCard = ({
   probText,
-  probBarPct,
   expectedAttempts,
   expectedMatches,
   meanSeconds,
@@ -53,46 +52,73 @@ export const VanityStatsCard = ({
     return undefined
   }, [matchCount])
 
-  const clampedScale = Math.max(0, Math.min(1, probBarPct / 100))
-
   return (
-    <section className="p-5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-3">
+    <section
+      aria-label="Search statistics strip"
+      className="px-3.5 py-2.5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-2"
+    >
       {autoSavePaused && (
-        <div className="px-3 py-1.5 rounded bg-amber-950/60 border border-amber-500/50 text-xs text-amber-200">
-          Auto-save paused: Reached maximum 50 auto-saves for this run.
+        <div className="px-2.5 py-1 rounded bg-amber-950/60 border border-amber-500/50 text-xs text-amber-200">
+          Auto-save paused: Reached low-specialness auto-save threshold for this run.
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 font-mono">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span>Cumulative Probability: {probText} (</span>
-          <VanityOddsReadout oddsOneIn={expectedAttempts} />
-          <span>) · Expected: {expectedMatches.toFixed(3)}</span>
+
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 font-mono tabular-nums text-xs text-slate-300">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-slate-400">Odds:</span>
+          <VanityOddsReadout compact oddsOneIn={expectedAttempts} />
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span>
+            <span className="text-slate-400">Prob: </span>
+            <strong className="text-emerald-300">{probText}</strong>
+          </span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span>
+            <span className="text-slate-400">ETA: </span>
+            <strong className="text-emerald-300">{formatDurationEta(meanSeconds)}</strong>
+            <span className="text-slate-500"> (med {formatDurationEta(medianSeconds)})</span>
+          </span>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <VanityOddsModeToggle compact />
-          <span>Mean: {formatDurationEta(meanSeconds)} · Median: {formatDurationEta(medianSeconds)}</span>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`px-1.5 py-0.5 rounded transition-colors ${
+              matchFlash ? 'bg-emerald-950/80 text-emerald-200' : ''
+            }`}
+          >
+            <span className="text-slate-400">Matches: </span>
+            <strong className="text-emerald-400">{matchCount}</strong>
+            <span className="text-slate-500"> (exp {expectedMatches.toFixed(2)})</span>
+          </span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span>
+            <span className="text-slate-400">Tries: </span>
+            <strong className="text-slate-100">{attempts.toLocaleString()}</strong>
+          </span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span>
+            <span className="text-slate-400">Speed: </span>
+            <strong className="text-sky-300">
+              {attemptsPerSecond > 0
+                ? `${attemptsPerSecond.toLocaleString()}/s`
+                : `~${effectiveSpeed.toLocaleString()}/s`}
+            </strong>
+          </span>
+          <span className="text-slate-600" aria-hidden="true">·</span>
+          <span>
+            <span className="text-slate-400">Time: </span>
+            <strong className="text-amber-300">{(elapsedMs / 1000).toFixed(1)}s</strong>
+          </span>
+          {stopReason && (
+            <>
+              <span className="text-slate-600" aria-hidden="true">·</span>
+              <span>
+                <span className="text-slate-400">Stop: </span>
+                <strong className="text-slate-200">{stopReason}</strong>
+              </span>
+            </>
+          )}
         </div>
-      </div>
-      <div className="w-full h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
-        <div
-          className="h-full w-full bg-sky-400 origin-left opacity-95 motion-safe:transition-transform motion-safe:duration-200 motion-reduce:transition-none"
-          style={{ transform: `scaleX(${clampedScale})` }}
-        />
-      </div>
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 pt-1 font-mono tabular-nums text-xs">
-        <div
-          className={`rounded px-1.5 py-0.5 -mx-1.5 motion-safe:transition-[transform,opacity] motion-safe:duration-300 motion-reduce:transition-none ${
-            matchFlash ? 'motion-safe:scale-105 opacity-100 bg-emerald-950/60' : 'scale-100 opacity-95'
-          }`}
-        >
-          <span className="text-slate-400 block">Matches Found</span>
-          <strong className="text-sm text-emerald-400">{matchCount}</strong>
-        </div>
-        <div><span className="text-slate-400 block">Expected Matches</span><strong className="text-sm text-violet-300">{expectedMatches.toFixed(3)}</strong></div>
-        <div><span className="text-slate-400 block">Attempts</span><strong className="text-sm text-slate-100">{attempts.toLocaleString()}</strong></div>
-        <div><span className="text-slate-400 block">Speed</span><strong className="text-sm text-sky-300">{attemptsPerSecond > 0 ? `${attemptsPerSecond.toLocaleString()} /s` : `~${effectiveSpeed.toLocaleString()} /s`}</strong></div>
-        <div><span className="text-slate-400 block">Stop Reason</span><strong className="text-sm text-slate-100">{stopReason ?? '—'}</strong></div>
-        <div><span className="text-slate-400 block">Elapsed Time</span><strong className="text-sm text-amber-300">{(elapsedMs / 1000).toFixed(2)}s</strong></div>
       </div>
     </section>
   )
