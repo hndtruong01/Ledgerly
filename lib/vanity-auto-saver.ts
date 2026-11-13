@@ -17,10 +17,16 @@ export const autoSaveSingleVanityMatch = async (
   const secret = isSeed ? (matchEntry.seedPhrase?.trim() ?? '') : (matchEntry.privateKey?.trim() ?? '')
   if (!secret) return false
 
+  const sourceSummary = matchEntry.sourceAddress
+    ? `${matchEntry.sourceAddress.slice(0, 6)}…${matchEntry.sourceAddress.slice(-4)} · ${matchEntry.patternKind ?? 'vanity'}`
+    : ''
   const walletLabel = matchEntry.matchedLabel?.trim()
     ? `${matchEntry.matchedLabel.trim()}`
-    : `${labelPrefix}-${matchEntry.matchedPattern}`
+    : sourceSummary
+      ? `${labelPrefix}-${sourceSummary}`
+      : `${labelPrefix}-${matchEntry.matchedPattern}`
 
+  const resolvedBatchId = matchEntry.batchTag?.trim() || runId
   const derivationPath = isSeed
     ? (matchEntry.derivationPath ?? `m/44'/60'/0'/0/${matchEntry.accountIndex ?? 0}`)
     : 'vanity/secp256k1'
@@ -31,7 +37,7 @@ export const autoSaveSingleVanityMatch = async (
     chain: 'ethereum',
     family: 'evm',
     address: matchEntry.address,
-    batchId: runId,
+    batchId: resolvedBatchId,
     runId,
     tracked: false,
     type: isSeed ? 'seed' : 'key',

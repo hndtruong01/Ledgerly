@@ -142,17 +142,16 @@ export const VanityResultTableRow = ({
             {item.syncStatus === 'Not saved' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-slate-800/80 text-slate-400 border border-slate-700/60 shrink-0">Not saved</span>}
           </div>
 
-          {/* Line 2: Trait chip, score badge, and type badge */}
           <div className="flex items-center gap-1.5 min-w-0 leading-4 overflow-hidden whitespace-nowrap">
             <span className="px-1.5 py-0.2 rounded bg-emerald-950/60 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 truncate max-w-[200px]">
               {item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern}
             </span>
-            <span
-              title={profile.traitProbabilityReadout}
-              className="px-1.5 py-0.2 rounded bg-sky-950/80 border border-sky-500/40 text-[10px] font-mono font-semibold text-sky-200 shrink-0"
-            >
-              Score {profile.specialnessScore}/100
-            </span>
+            {(item.sourceAddress || item.patternKind) && (
+              <span className="px-1.5 py-0.2 rounded bg-violet-950/70 border border-violet-500/40 text-[10px] font-mono text-violet-200 shrink-0">
+                {[item.sourceAddress ? `0x${item.sourceAddress.replace(/^0x/i, '').slice(0, 4)}…${item.sourceAddress.slice(-4)}` : null, item.patternKind].filter(Boolean).join(' · ')}
+              </span>
+            )}
+            <span title={profile.traitProbabilityReadout} className="px-1.5 py-0.2 rounded bg-sky-950/80 border border-sky-500/40 text-[10px] font-mono font-semibold text-sky-200 shrink-0">Score {profile.specialnessScore}/100</span>
             <ActivityTypeBadge chain={rowChain} address={item.address} compact />
           </div>
         </div>

@@ -16,6 +16,7 @@ export type { VanitySeedScanMode }
 
 export type VanitySeedWorkerCommand =
   | { type: 'start'; patterns: ActiveWorkerPattern[]; scanMode: VanitySeedScanMode }
+  | { type: 'update-patterns'; patterns: ActiveWorkerPattern[] }
   | { type: 'stop' }
 
 export type VanitySeedWorkerEvent =
@@ -173,28 +174,16 @@ const runBatch = async (genId: number): Promise<void> => {
 
 globalThis.onmessage = (e: MessageEvent<VanitySeedWorkerCommand>): void => {
   const cmd = e.data
+  if (cmd.type === 'update-patterns') { activePatterns = cmd.patterns; return }
   if (cmd.type === 'stop') {
-    isRunning = false
-    runGenerationId += 1
-    state = null
-    const elapsedMs = startTimeMs ? Math.round(performance.now() - startTimeMs) : 0
-    emit({ type: 'stopped', attempts: totalAttempts, seeds: totalSeeds, elapsedMs })
+    isRunning = false; runGenerationId += 1; state = null
+    emit({ type: 'stopped', attempts: totalAttempts, seeds: totalSeeds, elapsedMs: startTimeMs ? Math.round(performance.now() - startTimeMs) : 0 })
     return
   }
   if (cmd.type === 'start') {
-    runGenerationId += 1
-    activePatterns = cmd.patterns
-    scanMaxIndex = getMaxIndexForScanMode(cmd.scanMode)
-    totalAttempts = 0
-    totalSeeds = 0
-    nearMissCount = 0
-    bestMatchOverall = null
-    patternStats = createPatternCounters(cmd.patterns)
-    startTimeMs = performance.now()
-    lastSampleReportMs = 0
-    lastProgressReportMs = startTimeMs
-    state = createSeedDeriverState()
-    isRunning = true
+    runGenerationId += 1; activePatterns = cmd.patterns; scanMaxIndex = getMaxIndexForScanMode(cmd.scanMode)
+    totalAttempts = 0; totalSeeds = 0; nearMissCount = 0; bestMatchOverall = null; patternStats = createPatternCounters(cmd.patterns)
+    startTimeMs = performance.now(); lastSampleReportMs = 0; lastProgressReportMs = startTimeMs; state = createSeedDeriverState(); isRunning = true
     void runBatch(runGenerationId)
   }
 }

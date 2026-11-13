@@ -66,6 +66,9 @@ export interface VanityPatternInput {
   palindromeLengthMode?: VanityPalindromeLengthMode
   substrings?: string[]
   fixedPositions?: FixedPositionMap
+  sourceAddress?: string
+  patternKind?: string
+  batchTag?: string
 }
 
 export interface CompiledVanityPattern {
@@ -90,6 +93,9 @@ export interface CompiledVanityPattern {
   substrings?: string[]
   fixedPositions?: FixedPositionMap
   warning?: string | null
+  sourceAddress?: string
+  patternKind?: string
+  batchTag?: string
 }
 
 export interface VanityPatternCounter { tested: number; hits: number }
@@ -102,6 +108,9 @@ export interface VanityPatternMatchResult {
   matchedLabels: string[]
   matchedCustomLabels?: string[]
   highlightRanges: Array<[number, number]>
+  sourceAddress?: string
+  patternKind?: string
+  batchTag?: string
 }
 
 export interface VanitySearchConfigValidation {

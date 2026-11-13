@@ -23,6 +23,7 @@ export type VanityMatchSyncStatus = MatchSyncStatus | 'Not saved, retry'
 
 export interface VanityMatchEntry {
   id: string; address: string; privateKey?: `0x${string}`; matchedPattern: string; matchedLabel?: string
+  sourceAddress?: string; patternKind?: string; batchTag?: string
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: VanityMatchSyncStatus
   secretType?: 'key' | 'seed'; seedPhrase?: string; derivationPath?: string; accountIndex?: number; runId?: string
 }
@@ -46,11 +47,14 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const [checkAllItem, setCheckAllItem] = useState<VanityMatchEntry | null>(null), [labelPrefix, setLabelPrefix] = useState<string>('Vanity-')
   const [chain, setChain] = useState<string>('ethereum'), [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all'), [typeTick, setTypeTick] = useState<number>(0)
+  const [sourceFilter, setSourceFilter] = useState<string>('all'), [kindFilter, setKindFilter] = useState<string>('all')
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
   const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining()), [statusNote, setStatusNote] = useState<string | null>(null)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [scrollTop, setScrollTop] = useState<number>(0)
   const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
   const failedMatches = useMemo(() => results.filter((r) => r.syncStatus === 'Not saved, retry' || r.syncStatus === 'Local only'), [results])
+  const sourceOptions = useMemo(() => Array.from(new Set(results.map((r) => r.sourceAddress).filter((x): x is string => Boolean(x)))), [results])
+  const kindOptions = useMemo(() => Array.from(new Set(results.map((r) => r.patternKind).filter((x): x is string => Boolean(x)))), [results])
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
 
   const rowKeyFor = useCallback((addr: string, chainKey: string = chain): string => `${chainKey.toLowerCase()}:${addr.toLowerCase()}`, [chain])
@@ -66,8 +70,13 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
 
   const filteredResults = useMemo(() => {
     void typeTick
-    return typeFilter === 'all' ? results : results.filter((r) => matchesAddressTypeFilter(r.address, chain, typeFilter))
-  }, [results, typeFilter, chain, typeTick])
+    return results.filter((r) => {
+      if (typeFilter !== 'all' && !matchesAddressTypeFilter(r.address, chain, typeFilter)) return false
+      if (sourceFilter !== 'all' && (r.sourceAddress ?? '').toLowerCase() !== sourceFilter.toLowerCase()) return false
+      if (kindFilter !== 'all' && (r.patternKind ?? '') !== kindFilter) return false
+      return true
+    })
+  }, [results, typeFilter, sourceFilter, kindFilter, chain, typeTick])
 
   const matchColumns = useMemo<ReadonlyArray<SortableColumnDef<VanityMatchEntry, VanityMatchSortCol>>>(() => [
     { key: 'address', kind: 'address', defaultDirection: 'asc', getValue: (r) => r.address },
@@ -87,8 +96,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const visibleRowCount = Math.ceil(VIEWPORT_HEIGHT_PX / ROW_HEIGHT_PX) + OVERSCAN_ROWS * 2
   const endIndex = Math.min(sortedResults.length, startIndex + visibleRowCount)
   const virtualizedRows = useMemo(() => sortedResults.slice(startIndex, endIndex), [sortedResults, startIndex, endIndex])
-  const topSpacerPx = startIndex * ROW_HEIGHT_PX
-  const bottomSpacerPx = Math.max(0, (sortedResults.length - endIndex) * ROW_HEIGHT_PX)
+  const topSpacerPx = startIndex * ROW_HEIGHT_PX, bottomSpacerPx = Math.max(0, (sortedResults.length - endIndex) * ROW_HEIGHT_PX)
 
   const executeCheckAddress = useCallback(async (item: VanityMatchEntry, bypassCache: boolean, targetChain?: string): Promise<void> => {
     const checkChain = normalizeChainSlug(targetChain ?? chain), rk = rowKeyFor(item.address, checkChain)
@@ -128,10 +136,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
     const res = await executeSaveVanityMatches({
       itemsToSave, chain, labelPrefix, activeRunId, addToWatchlist, listId, setBulkProgress, onUpdateMatchStatuses,
     })
-    if (res.statusNote) {
-      setStatusNote(res.statusNote)
-      setTimeout(() => setStatusNote(null), 4000)
-    }
+    if (res.statusNote) { setStatusNote(res.statusNote); setTimeout(() => setStatusNote(null), 4000) }
   }
 
   const handleSaveSelected = async (addToWatchlist: boolean, listId?: string): Promise<void> => {
@@ -154,14 +159,10 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
       )}
       {checkAllItem && <CheckAllChainsPopover address={checkAllItem.address} label={`Vanity ${checkAllItem.matchedPattern}`} onClose={() => setCheckAllItem(null)} onCompleted={() => setRemainingChecks(getHourlyChecksRemaining())} />}
       <VanityResultsToolbar
-        sortedCount={sortedResults.length} totalCount={results.length} remainingChecks={remainingChecks} statusNote={statusNote}
-        labelPrefix={labelPrefix} onLabelPrefixChange={setLabelPrefix} chain={chain} onChainChange={setChain} evmChains={evmChains}
-        typeFilter={typeFilter} onTypeFilterChange={setTypeFilter} allSelected={allSelected} selectedCount={selectedIds.size}
-        onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))}
-        isCheckingTypes={isCheckingTypes} virtualizedRowsCount={virtualizedRows.length} onCheckPageTypes={() => void handleCheckPageTypes()}
-        includeTokens={includeTokens} onIncludeTokensChange={setIncludeTokens} isGeneratorRunning={isGeneratorRunning} isCheckingBatch={isCheckingBatch}
-        maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w, listId) => void handleSaveSelected(w, listId)}
-        onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
+        sortedCount={sortedResults.length} totalCount={results.length} remainingChecks={remainingChecks} statusNote={statusNote} labelPrefix={labelPrefix} onLabelPrefixChange={setLabelPrefix} chain={chain} onChainChange={setChain} evmChains={evmChains} typeFilter={typeFilter} onTypeFilterChange={setTypeFilter}
+        sourceFilter={sourceFilter} onSourceFilterChange={setSourceFilter} sourceOptions={sourceOptions} kindFilter={kindFilter} onKindFilterChange={setKindFilter} kindOptions={kindOptions} allSelected={allSelected} selectedCount={selectedIds.size}
+        onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} isCheckingTypes={isCheckingTypes} virtualizedRowsCount={virtualizedRows.length} onCheckPageTypes={() => void handleCheckPageTypes()} includeTokens={includeTokens} onIncludeTokensChange={setIncludeTokens}
+        isGeneratorRunning={isGeneratorRunning} isCheckingBatch={isCheckingBatch} maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w, listId) => void handleSaveSelected(w, listId)} onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
       />
       <div className="px-3.5 py-2 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-slate-400">Render discovered vanity results in clean cards or compact table rows</span>
@@ -184,11 +185,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
           ))}
         </div>
       ) : (
-        <div
-          onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-          style={{ maxHeight: `${VIEWPORT_HEIGHT_PX}px` }}
-          className="w-full overflow-auto bg-slate-950 [color-scheme:dark]"
-        >
+        <div onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)} style={{ maxHeight: `${VIEWPORT_HEIGHT_PX}px` }} className="w-full overflow-auto bg-slate-950 [color-scheme:dark]">
           <table className="w-full table-auto text-left border-collapse bg-slate-950">
             <thead style={stickyHeaderStyle} className="sticky top-0 z-20 bg-slate-950 border-b border-slate-700 text-xs font-medium text-slate-400">
               <tr>

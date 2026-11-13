@@ -15,20 +15,11 @@ import { buildWalletAddressProfile } from '@/lib/wallet-analytics'
 import type { ChainConfig } from '@/types/wallet'
 
 export interface VanityResultCardProps {
-  item: VanityMatchEntry
-  defaultChain: string
-  evmChains: ChainConfig[]
-  selected: boolean
-  isRevealed: boolean
-  balance?: RowBalanceState
-  chainBalancesMap?: Record<string, RowBalanceState>
-  isGeneratorRunning: boolean
-  onToggleSelect: (id: string) => void
-  onToggleReveal: (id: string) => void
-  onHideReveal: () => void
+  item: VanityMatchEntry; defaultChain: string; evmChains: ChainConfig[]; selected: boolean; isRevealed: boolean
+  balance?: RowBalanceState; chainBalancesMap?: Record<string, RowBalanceState>; isGeneratorRunning: boolean
+  onToggleSelect: (id: string) => void; onToggleReveal: (id: string) => void; onHideReveal: () => void
   onCheckRow: (item: VanityMatchEntry, targetChain?: string) => void
-  onCheckAllChains: (item: VanityMatchEntry) => void
-  onRetrySave?: (item: VanityMatchEntry) => void
+  onCheckAllChains: (item: VanityMatchEntry) => void; onRetrySave?: (item: VanityMatchEntry) => void
 }
 
 export const VanityResultCard = ({
@@ -110,6 +101,11 @@ export const VanityResultCard = ({
               <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30 text-emerald-300">
                 {item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern}
               </span>
+              {(item.sourceAddress || item.patternKind) && (
+                <span className="px-1.5 py-0.5 rounded bg-violet-950/70 border border-violet-500/40 text-violet-200">
+                  {[item.sourceAddress ? `0x${item.sourceAddress.replace(/^0x/i, '').slice(0, 4)}…${item.sourceAddress.slice(-4)}` : null, item.patternKind].filter(Boolean).join(' · ')}
+                </span>
+              )}
               <span title={profile.traitProbabilityReadout} className="px-1.5 py-0.5 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 font-semibold">
                 Score {profile.specialnessScore}/100
               </span>

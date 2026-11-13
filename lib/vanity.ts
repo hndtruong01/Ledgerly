@@ -69,10 +69,13 @@ export interface VanityCandidateSample {
 
 export type ActiveWorkerPattern = Pick<
   CompiledVanityPattern,
-  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode' | 'targetMatches' | 'fixedPositions' | 'substrings'
+  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode' | 'targetMatches' | 'fixedPositions' | 'substrings' | 'sourceAddress' | 'patternKind' | 'batchTag'
 >
 
-export type VanityWorkerCommand = { type: 'start'; patterns: ActiveWorkerPattern[] } | { type: 'stop' }
+export type VanityWorkerCommand =
+  | { type: 'start'; patterns: ActiveWorkerPattern[] }
+  | { type: 'update-patterns'; patterns: ActiveWorkerPattern[] }
+  | { type: 'stop' }
 
 export type VanityWorkerEvent =
   | { type: 'progress'; attempts: number; attemptsPerSecond: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }

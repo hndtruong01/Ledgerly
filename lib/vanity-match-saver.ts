@@ -23,7 +23,7 @@ export const executeSaveVanityMatches = async (
   const { itemsToSave, chain, labelPrefix, activeRunId, addToWatchlist, listId, setBulkProgress, onUpdateMatchStatuses } = params
   if (itemsToSave.length === 0) return { statusNote: '' }
   const cleanPrefix = labelPrefix.trim().replace(/[-_\s]+$/, '') || 'Vanity'
-  const batchId = createBatchId()
+  const fallbackBatchId = createBatchId()
   const listIds = listId ? [listId] : addToWatchlist ? ['watchlist'] : []
   const shouldTrack = addToWatchlist || listId === 'watchlist'
   const pendingMap: Record<string, VanityMatchSyncStatus> = {}
@@ -35,14 +35,18 @@ export const executeSaveVanityMatches = async (
     const secret = isSeed ? (item.seedPhrase?.trim() ?? '') : (item.privateKey?.trim() ?? '')
     if (!secret) { pendingMap[item.id] = 'Not saved, retry'; continue }
     pendingMap[item.id] = 'Pending'
-    const itemPrefix = item.matchedLabel?.trim() || cleanPrefix
-    const canonicalLabel = formatCanonicalWalletLabel(itemPrefix, batchId, i + 1)
+    const srcTag = item.sourceAddress
+      ? `${item.sourceAddress.slice(0, 6)}…${item.sourceAddress.slice(-4)} · ${item.patternKind ?? 'vanity'}`
+      : ''
+    const itemPrefix = item.matchedLabel?.trim() || (srcTag ? `${cleanPrefix} ${srcTag}` : cleanPrefix)
+    const itemBatchId = item.batchTag?.trim() || fallbackBatchId
+    const canonicalLabel = formatCanonicalWalletLabel(itemPrefix, itemBatchId, i + 1)
     const resolvedRunId = item.runId ?? activeRunId ?? undefined
     const derivationPath = isSeed
       ? (item.derivationPath ?? `m/44'/60'/0'/0/${item.accountIndex ?? 0}`)
       : 'vanity/secp256k1'
     bulkItems.push({
-      id: item.id, label: canonicalLabel, chain, family: 'evm', address: item.address, batchId,
+      id: item.id, label: canonicalLabel, chain, family: 'evm', address: item.address, batchId: itemBatchId,
       ...(resolvedRunId ? { runId: resolvedRunId } : {}), ...(listIds.length > 0 ? { listIds } : {}),
       tracked: shouldTrack, isInternalBatch: shouldTrack,
       type: isSeed ? 'seed' : 'key',

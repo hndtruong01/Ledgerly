@@ -99,6 +99,11 @@ const runBatch = (): void => {
 globalThis.onmessage = (e: MessageEvent<VanityWorkerCommand>): void => {
   const cmd = e.data
 
+  if (cmd.type === 'update-patterns') {
+    activePatterns = cmd.patterns
+    return
+  }
+
   if (cmd.type === 'stop') {
     isRunning = false
     if (loopTimer) {

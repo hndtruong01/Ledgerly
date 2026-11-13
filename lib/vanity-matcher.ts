@@ -9,7 +9,7 @@ export { scoreCandidatePrefix } from '@/lib/vanity-prefix-scorer'
 
 export type MatchablePattern = Pick<
   CompiledVanityPattern,
-  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode' | 'fixedPositions' | 'substrings'
+  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode' | 'fixedPositions' | 'substrings' | 'sourceAddress' | 'patternKind' | 'batchTag'
 >
 
 const isRun = (body: string, start: number, len: number, fixedCh: string): boolean => {
@@ -120,6 +120,9 @@ export const matchAddressAgainstRules = (
   const addrBodyLower = addrBodyOrFull.startsWith('0x') || addrBodyOrFull.startsWith('0X') ? addrBodyOrFull.slice(2).toLowerCase() : addrBodyOrFull
   let cachedEip55: string | null = null
   let hasCustomLabel = false
+  let firstSourceAddress: string | undefined
+  let firstPatternKind: string | undefined
+  let firstBatchTag: string | undefined
   const matchedPatternIds: string[] = []
   const matchedLabels: string[] = []
   const matchedCustomLabels: string[] = []
@@ -144,6 +147,9 @@ export const matchAddressAgainstRules = (
     if (counters) counters[patId].hits += 1
     matchedPatternIds.push(patId)
     matchedLabels.push(confirmedHit.label)
+    if (!firstSourceAddress && pat.sourceAddress) firstSourceAddress = pat.sourceAddress
+    if (!firstPatternKind) firstPatternKind = pat.patternKind ?? pat.mode
+    if (!firstBatchTag && pat.batchTag) firstBatchTag = pat.batchTag
     const cleanCustom = pat.customLabel?.trim()
     if (cleanCustom) {
       hasCustomLabel = true
@@ -162,5 +168,8 @@ export const matchAddressAgainstRules = (
     matchedLabels,
     matchedCustomLabels,
     highlightRanges,
+    ...(firstSourceAddress ? { sourceAddress: firstSourceAddress } : {}),
+    ...(firstPatternKind ? { patternKind: firstPatternKind } : {}),
+    ...(firstBatchTag ? { batchTag: firstBatchTag } : {}),
   }
 }

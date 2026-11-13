@@ -1,0 +1,24 @@
+// lib/vanity-plan/index.ts — Public exports for Vanity Address Plan builder, feasibility, and types
+export {
+  ALL_VANITY_PLAN_KINDS,
+  buildPlan,
+  createDefaultAddressPlanConfig,
+  DEFAULT_ENABLED_PLAN_KINDS,
+  formatPlanBatchTag,
+  formatPlanPatternLabel,
+  formatShortPlanAddress,
+  MAX_PLAN_ADDRESSES,
+  MAX_PLAN_PATTERNS,
+  normalizeAddressPlanConfig,
+} from './build-plan'
+export type {
+  AddressPlanItemConfig,
+  BuildPlanOptions,
+  PlannedVanityPattern,
+  TypesPerAddressEntry,
+  TypesPerAddressMap,
+  VanityPlanBuildResult,
+  VanityPlanCombinedEstimate,
+  VanityPlanKind,
+  VanityPlanRunMode,
+} from './types'

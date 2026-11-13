@@ -48,6 +48,7 @@ types -> lib -> store -> components -> app. Imports flow one way only.
 
 ## 7. Vanity
 - Quick Use position picker takes characters only from the user's own wallets, never a pasted third-party address.
+- The Address plan takes characters only from the user's own wallets, never pasted third-party addresses; plans are capped at 30 patterns and each pattern obeys the 9-position feasibility block.
 - Feasibility blocks Start above 9 fixed positions.
 - seeds and keys from Vanity seed mode never appear in logs, URLs or error messages, and every match is re-derived with an independent library before display.
 

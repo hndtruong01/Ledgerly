@@ -61,6 +61,11 @@ export const compileVanityConfig = (params: {
     const freeChars = Boolean(pat.freeChars)
     const targetMatches = typeof pat.targetMatches === 'number' && pat.targetMatches > 0 ? pat.targetMatches : undefined
     const customLabel = typeof pat.label === 'string' && pat.label.trim() ? pat.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : undefined
+    const srcMeta = {
+      ...(pat.sourceAddress ? { sourceAddress: pat.sourceAddress } : {}),
+      ...(pat.patternKind ? { patternKind: pat.patternKind } : {}),
+      ...(pat.batchTag ? { batchTag: pat.batchTag } : {}),
+    }
 
     if (mode === 'fixed-positions') {
       const posMap = pat.fixedPositions ?? parseFixedPositionsSpec(pat.prefix)
@@ -82,7 +87,7 @@ export const compileVanityConfig = (params: {
         freeChars: false, caseSensitive, alphaCount: val.alphaCount, effectiveHexChars: val.effectiveHexChars,
         probability: val.probability, oddsOneIn: val.oddsOneIn,
         matchingSpaceCount: computeEvmAddressSpaceCount({ probability: val.probability, oddsOneIn: val.oddsOneIn }),
-        fixedPositions: val.positions, ...(targetMatches ? { targetMatches } : {}), warning: val.warning,
+        fixedPositions: val.positions, ...(targetMatches ? { targetMatches } : {}), warning: val.warning, ...srcMeta,
       })
       continue
     }
@@ -106,7 +111,7 @@ export const compileVanityConfig = (params: {
         freeChars: false, caseSensitive, alphaCount: val.alphaCount, effectiveHexChars: val.effectiveHexChars,
         probability: val.probability, oddsOneIn: val.oddsOneIn,
         matchingSpaceCount: computeEvmAddressSpaceCount({ probability: val.probability, oddsOneIn: val.oddsOneIn }),
-        substrings: val.substrings, ...(targetMatches ? { targetMatches } : {}), warning: val.warning,
+        substrings: val.substrings, ...(targetMatches ? { targetMatches } : {}), warning: val.warning, ...srcMeta,
       })
       continue
     }
@@ -132,7 +137,7 @@ export const compileVanityConfig = (params: {
         freeChars: false, caseSensitive, alphaCount: rawTargets.reduce((acc, t) => acc + (/[a-fA-F]/.test(t.char) ? t.count : 0), 0),
         effectiveHexChars: val.effectiveHexChars, probability: val.probability, oddsOneIn: val.oddsOneIn,
         matchingSpaceCount: computeEvmAddressSpaceCount({ probability: val.probability, oddsOneIn: val.oddsOneIn }),
-        charCounts: rawTargets, charCountComparator: comparator, ...(targetMatches ? { targetMatches } : {}), warning: val.warning,
+        charCounts: rawTargets, charCountComparator: comparator, ...(targetMatches ? { targetMatches } : {}), warning: val.warning, ...srcMeta,
       })
       continue
     }
@@ -167,7 +172,7 @@ export const compileVanityConfig = (params: {
         freeChars: true, caseSensitive, alphaCount: 0, effectiveHexChars: effHex,
         probability: prob, oddsOneIn,
         matchingSpaceCount: computeEvmAddressSpaceCount({ probability: prob, oddsOneIn }),
-        palindromeLengthMode: lengthMode, ...(targetMatches ? { targetMatches } : {}), warning: pVal.warning,
+        palindromeLengthMode: lengthMode, ...(targetMatches ? { targetMatches } : {}), warning: pVal.warning, ...srcMeta,
       })
       continue
     }
@@ -235,7 +240,7 @@ export const compileVanityConfig = (params: {
       freeChars, caseSensitive, alphaCount: alpha, effectiveHexChars: effHex,
       probability: prob, oddsOneIn,
       matchingSpaceCount: computeEvmAddressSpaceCount({ probability: prob, oddsOneIn }),
-      ...(targetMatches ? { targetMatches } : {}),
+      ...(targetMatches ? { targetMatches } : {}), ...srcMeta,
     })
   }
 
