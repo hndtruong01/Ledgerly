@@ -35,6 +35,13 @@ export const validateSheetProxyPayload = (
       return { valid: false, error: 'runId is required for listByRun' }
     }
   }
+  if (action === 'saveProgress') {
+    const hasShards = Array.isArray(restPayload.shards) && restPayload.shards.length > 0
+    const hasCursor = typeof restPayload.cursor === 'string' && /^\d+$/.test(restPayload.cursor.trim())
+    if (!hasShards && !hasCursor) {
+      return { valid: false, error: 'saveProgress requires shards array or numeric cursor string' }
+    }
+  }
   return { valid: true }
 }
 
@@ -52,10 +59,13 @@ export const sanitizeSheetProxyResponse = (
   action: SheetStoreAction,
   body: Record<string, unknown>,
 ): Record<string, unknown> => {
-  if (action !== 'listByRun' && action !== 'listRuns' && action !== 'list') return body
+  if (action !== 'listByRun' && action !== 'listRuns' && action !== 'list' && action !== 'loadProgress') return body
   const next: Record<string, unknown> = { ...body }
   if (Array.isArray(body.items)) {
     next.items = body.items.map(stripSecretsFromItem)
+  }
+  if (Array.isArray(body.shards)) {
+    next.shards = body.shards.map(stripSecretsFromItem)
   }
   return next
 }

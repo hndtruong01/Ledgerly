@@ -1,4 +1,4 @@
-// lib/wordlist-sequential/index.ts — Public exports for BIP-39 sequential mixed-radix enumeration and worker sharding
+// lib/wordlist-sequential/index.ts — Public exports for BIP-39 Sequential & Permuted enumeration, Feistel network, and sharding
 export {
   computeChecksumWordFromIndices,
   cursorToMnemonic,
@@ -10,16 +10,40 @@ export {
   wordsToCursor,
 } from './cursor'
 export {
+  computeHalfBlockBits,
+  feistelPermute,
+  feistelUnpermute,
+} from './feistel'
+export {
+  buildShardId,
   clampCursorToSpace,
-  computeBlockEndCursor,
+  computeAllWorkerShardsForDate,
+  computeDateWorkerShard,
+  computeDaySlotFromDateKey,
   computeMinimumShardResumeCursor,
   computeWorkerShardRanges,
   parseNonNegativeBigInt,
+  shardCursorToVisit,
+  shardVisitToCursor,
+  TOTAL_DAY_SLOTS,
+  toUtcDateKey,
 } from './shard'
 export type {
+  DateWorkerShardRange,
+  DeterministicMode,
   SequentialProgressCheckpoint,
   SequentialShardCheckpoint,
   SequentialShardRange,
   SequentialWordCount,
-  WordlistGeneratorMode,
+  ShardCheckpoint,
+  WordlistOrderingMode,
+  WordlistStreamPhase,
 } from './types'
+export {
+  cursorToVisitIndex,
+  getKnownWeakCount,
+  getKnownWeakCursors,
+  isKnownWeakCursor,
+  type PermutedStreamOptions,
+  visitIndexToCursor,
+} from './weak-patterns'

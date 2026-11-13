@@ -1,15 +1,14 @@
 // components/vault/batch-worker-handler.ts — Event dispatcher and memory/specialness auto-save handlers for BatchGeneratorSection
 import type { AutoSaveQueueManager } from '@/lib/autostart-manager'
 import { retainRollingBufferWithPinned } from '@/lib/batch-export'
-import type { BatchRunMode, BatchSecretType, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
+import type { BatchRunMode, BatchThrottle, GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import type { BitcoinAddressType } from '@/lib/btc'
 import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { computeAddressSpecialnessScore, readStorageManagementConfig } from '@/lib/storage-management'
 import type { WordlistUrlState } from '@/lib/url-state'
-import { saveWordlistWallets } from '@/store/wordlist-save'
-import type { ChainFamily, MnemonicWordCount } from '@/types/wallet'
-
 import { WORDLIST_RUNS_STORAGE_KEY, type WordlistBatchRunSummary } from '@/lib/wordlist-run-recorder'
+import { saveWordlistWallets } from '@/store/wordlist-save'
+import type { ChainFamily } from '@/types/wallet'
 
 export type { WordlistBatchRunSummary }
 
@@ -94,19 +93,40 @@ export const processBatchProgressItems = (params: ProcessBatchProgressItemsParam
       items: tagged, trigger: 'auto', getAutoSaveToggle, autoSaveQueue,
       chainFamily, addressType, labelPrefix, batchId, runId, onBulkProgress: onSaveProgress,
     }).then((res) => {
-      const savedSet = new Set(res.savedIndices)
-      const failedSet = new Set(res.failedIndices)
+      const savedSet = new Set(res.savedIndices), failedSet = new Set(res.failedIndices)
       if (res.savedIndices.length > 0) onItemsSaved(res.savedIndices)
       onUpdateResults((prev) =>
-        prev.map((r) =>
-          savedSet.has(r.index)
-            ? { ...r, syncStatus: 'Saved' }
-            : failedSet.has(r.index)
-              ? { ...r, syncStatus: 'Not saved, retry' }
-              : r,
-        ),
+        prev.map((r) => (savedSet.has(r.index) ? { ...r, syncStatus: 'Saved' } : failedSet.has(r.index) ? { ...r, syncStatus: 'Not saved, retry' } : r)),
       )
     })
   }
   return false
+}
+
+export interface SaveUnsavedWordlistResultsParams {
+  results: GeneratedWalletResult[]
+  ackedIndices: ReadonlySet<number>
+  chainFamily: ChainFamily
+  addressType: BitcoinAddressType
+  labelPrefix: string
+  batchId: string
+  runId: string
+  onBulkProgress: (prog: BulkSaveProgress | null) => void
+  onUpdateResults: (updater: (prev: GeneratedWalletResult[]) => GeneratedWalletResult[]) => void
+  onItemsSaved: (indices: number[]) => void
+}
+
+export const saveUnsavedWordlistResults = async (params: SaveUnsavedWordlistResultsParams): Promise<void> => {
+  const unsaved = params.results.filter((r) => r.syncStatus !== 'Saved' && !params.ackedIndices.has(r.index))
+  if (unsaved.length === 0) return
+  const res = await saveWordlistWallets({
+    items: unsaved, trigger: 'manual', getAutoSaveToggle: () => true,
+    chainFamily: params.chainFamily, addressType: params.addressType, labelPrefix: params.labelPrefix,
+    batchId: params.batchId, runId: params.runId, onBulkProgress: params.onBulkProgress,
+  })
+  const savedSet = new Set(res.savedIndices), failedSet = new Set(res.failedIndices)
+  params.onUpdateResults((prev) =>
+    prev.map((r) => (savedSet.has(r.index) ? { ...r, syncStatus: 'Saved' } : failedSet.has(r.index) ? { ...r, syncStatus: 'Not saved, retry' } : r)),
+  )
+  params.onItemsSaved(res.savedIndices)
 }
