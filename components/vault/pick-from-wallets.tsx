@@ -9,6 +9,7 @@ import {
   buildUnifiedRows,
   hasPositiveBalance,
   persistedSnapshotToRowBalance,
+  type RowBalanceState,
   type UnifiedWalletRow,
 } from '@/components/vault/wallet-balance-types'
 import {
@@ -34,6 +35,7 @@ export interface PickFromWalletsProps {
   value?: string
   onSelect: (wallet: PickableWalletOption) => void
   evmOnly?: boolean
+  ownWalletsOnly?: boolean
   chainFilter?: string
   disabled?: boolean
   buttonLabel?: string
@@ -44,11 +46,11 @@ export interface PickFromWalletsProps {
 const checkRowIsFunded = (row: UnifiedWalletRow): boolean => {
   const cached = getCachedWalletBalance(row.chain, row.address)
   if (cached) {
-    const state = {
+    const state: RowBalanceState = {
       eth: cached.entry.eth,
       usdt: cached.entry.usdt,
       usdc: cached.entry.usdc,
-      status: 'OK' as const,
+      status: 'OK',
       errorTooltip: '',
       updatedAt: cached.entry.updatedAt,
       isStale: !cached.isFresh,
@@ -70,13 +72,14 @@ const checkRowIsFunded = (row: UnifiedWalletRow): boolean => {
 
 export const buildPickableWalletOptions = (
   rows: UnifiedWalletRow[],
-  options?: { evmOnly?: boolean; chainFilter?: string }
+  options?: { evmOnly?: boolean; ownWalletsOnly?: boolean; chainFilter?: string }
 ): PickableWalletOption[] => {
   const seen = new Set<string>()
   const out: PickableWalletOption[] = []
   const targetChain = options?.chainFilter?.trim().toLowerCase()
 
   for (const row of rows) {
+    if (options?.ownWalletsOnly && (row.walletType === 'watch' || row.isTracked)) continue
     if (options?.evmOnly && row.chainFamily !== 'evm') continue
     if (targetChain && targetChain !== 'all') {
       const matchesChain =
@@ -130,6 +133,7 @@ export const PickFromWallets = ({
   value = '',
   onSelect,
   evmOnly = false,
+  ownWalletsOnly = false,
   chainFilter,
   disabled = false,
   buttonLabel = 'Pick from Wallets',
@@ -148,13 +152,13 @@ export const PickFromWallets = ({
   const searchInputRef = useRef<HTMLInputElement | null>(null)
 
   const unifiedRows = useMemo(
-    () => buildUnifiedRows(wallets, trackedAddresses),
-    [wallets, trackedAddresses]
+    () => buildUnifiedRows(wallets, ownWalletsOnly ? [] : trackedAddresses),
+    [wallets, trackedAddresses, ownWalletsOnly]
   )
 
   const allOptions = useMemo(
-    () => buildPickableWalletOptions(unifiedRows, { evmOnly, chainFilter }),
-    [unifiedRows, evmOnly, chainFilter]
+    () => buildPickableWalletOptions(unifiedRows, { evmOnly, ownWalletsOnly, chainFilter }),
+    [unifiedRows, evmOnly, ownWalletsOnly, chainFilter]
   )
 
   const filteredOptions = useMemo(
@@ -195,8 +199,8 @@ export const PickFromWallets = ({
 
     const handleScrollOrResize = (): void => updatePosition()
     const handleOutside = (e: MouseEvent): void => {
-      const target = e.target as Node
-      if (anchorRef.current?.contains(target) || popoverRef.current?.contains(target)) return
+      const target = e.target
+      if (target instanceof Node && (anchorRef.current?.contains(target) || popoverRef.current?.contains(target))) return
       setOpen(false)
     }
     const handleKeyDown = (e: KeyboardEvent): void => {

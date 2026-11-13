@@ -1,13 +1,13 @@
-// components/vault/batch-target-matcher.tsx — Pick saved/watch addresses for Wordlist batch generator and fire visual + sound alert on match
+// components/vault/batch-target-matcher.tsx — Collapsible own-wallets-only match alert selector for Wordlist generator
 'use client'
 
 import { useMemo, useState } from 'react'
-import { BellRing, CheckSquare, Plus, Square, Trash2, Volume2, VolumeX } from 'lucide-react'
+import { BellRing, CheckSquare, ChevronDown, ChevronRight, Square, Trash2, Volume2, VolumeX } from 'lucide-react'
 import { BatchTargetAlert } from '@/components/vault/batch-target-alert'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
 import type { GeneratedWalletResult } from '@/lib/batch-generator-worker'
 import { getStorageBackend } from '@/lib/storage-backend'
-import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
+import { selectWallets, useWalletStore } from '@/store/wallets'
 
 export const playMatchAlertTone = (): void => {
   try {
@@ -27,10 +27,14 @@ export const playMatchAlertTone = (): void => {
 }
 
 interface BatchTargetMatcherProps {
-  selectedAddresses: string[]; onChangeSelectedAddresses: (next: string[]) => void
-  stopOnMatch: boolean; onChangeStopOnMatch: (next: boolean) => void
-  soundAlert: boolean; onChangeSoundAlert: (next: boolean) => void
-  matchedItems: GeneratedWalletResult[]; onDismissMatches: () => void
+  selectedAddresses: string[]
+  onChangeSelectedAddresses: (next: string[]) => void
+  stopOnMatch: boolean
+  onChangeStopOnMatch: (next: boolean) => void
+  soundAlert: boolean
+  onChangeSoundAlert: (next: boolean) => void
+  matchedItems: GeneratedWalletResult[]
+  onDismissMatches: () => void
   disabled: boolean
 }
 
@@ -39,10 +43,7 @@ export const BatchTargetMatcher = ({
   soundAlert, onChangeSoundAlert, matchedItems, onDismissMatches, disabled,
 }: BatchTargetMatcherProps): React.ReactElement => {
   const wallets = useWalletStore(selectWallets)
-  const trackedAddresses = useWalletStore(selectTrackedAddresses)
-
-  const [customInput, setCustomInput] = useState<string>('')
-  const [customAddresses, setCustomAddresses] = useState<string[]>([])
+  const [expanded, setExpanded] = useState<boolean>(false)
   const [savedIndices, setSavedIndices] = useState<Set<number>>(new Set())
   const [failedIndices, setFailedIndices] = useState<Set<number>>(new Set())
 
@@ -52,48 +53,16 @@ export const BatchTargetMatcher = ({
       const lower = w.address.trim().toLowerCase()
       if (lower) map.set(lower, { address: w.address.trim(), label: w.label, isWatch: false })
     }
-    for (const t of trackedAddresses) {
-      const lower = t.address.trim().toLowerCase()
-      if (lower && !map.has(lower)) map.set(lower, { address: t.address.trim(), label: t.label, isWatch: true })
-    }
-    for (const c of customAddresses) {
-      const lower = c.trim().toLowerCase()
-      if (lower && !map.has(lower)) map.set(lower, { address: c.trim(), label: 'Custom Target', isWatch: true })
-    }
     return Array.from(map.values())
-  }, [wallets, trackedAddresses, customAddresses])
+  }, [wallets])
 
   const selectedSet = useMemo(() => new Set(selectedAddresses.map((a) => a.toLowerCase())), [selectedAddresses])
 
   const toggleAddress = (addr: string): void => {
     const lower = addr.toLowerCase()
-    onChangeSelectedAddresses(selectedSet.has(lower) ? selectedAddresses.filter((a) => a.toLowerCase() !== lower) : [...selectedAddresses, lower])
-  }
-
-  const customInputError = useMemo((): string | null => {
-    const trimmed = customInput.trim()
-    if (!trimmed) return null
-    const tokens = trimmed.split(/[\s,;]+/).filter(Boolean)
-    for (const tok of tokens) {
-      const body = tok.startsWith('0x') || tok.startsWith('0X') ? tok.slice(2) : tok
-      const bad = Array.from(new Set(body.split('').filter((c) => !/^[0-9a-fA-F]$/.test(c))))
-      if (bad.length > 0) return `Rejected non-hex character(s) ${bad.map((c) => `"${c}"`).join(', ')} in "${tok}". Only 0–9 and a–f are allowed.`
-      if (body.length > 40) return `Address "${tok}" exceeds 40 hex characters.`
-    }
-    return null
-  }, [customInput])
-
-  const handleAddCustom = (): void => {
-    if (customInputError) return
-    const tokens = customInput
-      .split(/[\s,;]+/)
-      .map((s) => s.trim())
-      .map((s) => (s.startsWith('0x') || s.startsWith('0X') ? s : s.length === 40 ? `0x${s}` : s))
-      .filter((s) => /^0x[a-fA-F0-9]{40}$/.test(s))
-    if (tokens.length === 0) return
-    setCustomAddresses(Array.from(new Set([...customAddresses, ...tokens])))
-    onChangeSelectedAddresses(Array.from(new Set([...selectedAddresses.map((a) => a.toLowerCase()), ...tokens.map((t) => t.toLowerCase())])))
-    setCustomInput('')
+    onChangeSelectedAddresses(
+      selectedSet.has(lower) ? selectedAddresses.filter((a) => a.toLowerCase() !== lower) : [...selectedAddresses, lower],
+    )
   }
 
   const handleSaveMatch = async (m: GeneratedWalletResult, labelBase: string): Promise<void> => {
@@ -113,64 +82,60 @@ export const BatchTargetMatcher = ({
 
   return (
     <div className="space-y-3">
-      <BatchTargetAlert
-        matchedItems={matchedItems}
-        savedDirectory={savedDirectory}
-        savedIndices={savedIndices}
-        failedIndices={failedIndices}
-        onDismiss={onDismissMatches}
-        onSaveMatch={handleSaveMatch}
-      />
+      <BatchTargetAlert matchedItems={matchedItems} savedDirectory={savedDirectory} savedIndices={savedIndices} failedIndices={failedIndices} onDismiss={onDismissMatches} onSaveMatch={handleSaveMatch} />
 
-      <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+      <div className="rounded-lg border border-slate-800 bg-slate-950/70">
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded((prev) => !prev)} className="w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-900/50 transition-colors cursor-pointer rounded-lg">
+          <span className="inline-flex items-center gap-2 min-w-0">
+            {expanded ? <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />}
             <BellRing className="w-4 h-4 text-sky-400 shrink-0" />
-            <span className="text-xs font-semibold text-slate-200">Watch My Addresses for Match Alert</span>
-            <span className="px-2 py-0.5 text-[11px] font-mono rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">{selectedAddresses.length} watching</span>
-          </div>
+            <span className="text-xs font-semibold text-slate-200 truncate">Match Alert (Own Wallets)</span>
+            <span className="px-2 py-0.5 text-[11px] font-mono rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">{selectedAddresses.length} watching</span>
+          </span>
+          <span className="text-[11px] text-slate-400 font-mono shrink-0">{expanded ? 'Collapse' : 'Configure'}</span>
+        </button>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <button type="button" disabled={disabled || savedDirectory.length === 0} onClick={() => onChangeSelectedAddresses(savedDirectory.map((d) => d.address.toLowerCase()))} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 disabled:opacity-40 cursor-pointer">
-              <CheckSquare className="w-3.5 h-3.5 text-sky-400" /><span>Select All ({savedDirectory.length})</span>
-            </button>
-            <button type="button" disabled={disabled || selectedAddresses.length === 0} onClick={() => onChangeSelectedAddresses([])} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 disabled:opacity-40 cursor-pointer">
-              <Trash2 className="w-3.5 h-3.5" /><span>Clear</span>
-            </button>
-            <button type="button" disabled={disabled} onClick={() => onChangeStopOnMatch(!stopOnMatch)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer ${stopOnMatch ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 font-semibold' : 'bg-slate-900 border-slate-800 text-slate-400'}`}>
-              <span>Stop on Match: {stopOnMatch ? 'ON' : 'OFF'}</span>
-            </button>
-            <button type="button" onClick={() => onChangeSoundAlert(!soundAlert)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer ${soundAlert ? 'bg-sky-500/20 border-sky-500/50 text-sky-300 font-semibold' : 'bg-slate-900 border-slate-800 text-slate-400'}`}>
-              {soundAlert ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}<span>Sound: {soundAlert ? 'ON' : 'OFF'}</span>
-            </button>
-          </div>
-        </div>
-
-        {savedDirectory.length === 0 ? (
-          <p className="text-xs text-slate-500">No saved wallets or watch addresses yet. Paste one or more 0x addresses below to watch during batch generation.</p>
-        ) : (
-          <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-1">
-            {savedDirectory.map((item) => {
-              const checked = selectedSet.has(item.address.toLowerCase())
-              return (
-                <button key={item.address.toLowerCase()} type="button" disabled={disabled} onClick={() => toggleAddress(item.address)} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-mono border transition-colors cursor-pointer ${checked ? 'bg-sky-950/80 border-sky-500/60 text-sky-200' : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'}`}>
-                  {checked ? <CheckSquare className="w-3 h-3 text-sky-400 shrink-0" /> : <Square className="w-3 h-3 text-slate-600 shrink-0" />}
-                  <span className="font-sans font-medium truncate max-w-[120px]">{item.label}</span>
-                  <span className="text-[11px] opacity-80">{item.address.slice(0, 6)}...{item.address.slice(-4)}</span>
+        {expanded && (
+          <div className="px-4 pb-4 pt-2 border-t border-slate-800/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <PickFromWallets
+                evmOnly ownWalletsOnly disabled={disabled} buttonLabel="Pick from Wallets" placeholder="Search own wallets…"
+                onSelect={(w) => { const lower = w.address.toLowerCase(); if (!selectedSet.has(lower)) onChangeSelectedAddresses([...selectedAddresses, lower]) }}
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" disabled={disabled || savedDirectory.length === 0} onClick={() => onChangeSelectedAddresses(savedDirectory.map((d) => d.address.toLowerCase()))} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-800 disabled:opacity-40 cursor-pointer">
+                  <CheckSquare className="w-3.5 h-3.5 text-sky-400" /><span>Select All ({savedDirectory.length})</span>
                 </button>
-              )
-            })}
+                <button type="button" disabled={disabled || selectedAddresses.length === 0} onClick={() => onChangeSelectedAddresses([])} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 disabled:opacity-40 cursor-pointer">
+                  <Trash2 className="w-3.5 h-3.5" /><span>Clear</span>
+                </button>
+                <button type="button" disabled={disabled} onClick={() => onChangeStopOnMatch(!stopOnMatch)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer ${stopOnMatch ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 font-semibold' : 'bg-slate-900 border-slate-800 text-slate-400'}`}>
+                  <span>Stop on Match: {stopOnMatch ? 'ON' : 'OFF'}</span>
+                </button>
+                <button type="button" onClick={() => onChangeSoundAlert(!soundAlert)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border cursor-pointer ${soundAlert ? 'bg-sky-500/20 border-sky-500/50 text-sky-300 font-semibold' : 'bg-slate-900 border-slate-800 text-slate-400'}`}>
+                  {soundAlert ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}<span>Sound: {soundAlert ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+            </div>
+
+            {savedDirectory.length === 0 ? (
+              <p className="text-xs text-slate-500">No own EVM wallets saved yet. Generate or import a wallet first to watch it for match alerts.</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-1">
+                {savedDirectory.map((item) => {
+                  const checked = selectedSet.has(item.address.toLowerCase())
+                  return (
+                    <button key={item.address.toLowerCase()} type="button" disabled={disabled} onClick={() => toggleAddress(item.address)} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-mono border transition-colors cursor-pointer ${checked ? 'bg-sky-950/80 border-sky-500/60 text-sky-200' : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200'}`}>
+                      {checked ? <CheckSquare className="w-3 h-3 text-sky-400 shrink-0" /> : <Square className="w-3 h-3 text-slate-600 shrink-0" />}
+                      <span className="font-sans font-medium truncate max-w-[120px]">{item.label}</span>
+                      <span className="text-[11px] opacity-80">{item.address.slice(0, 6)}...{item.address.slice(-4)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
-
-        <div className="flex flex-wrap gap-2">
-          <input type="text" disabled={disabled} value={customInput} onChange={(e) => setCustomInput(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddCustom() } }} aria-invalid={Boolean(customInputError)} placeholder="Add extra 0x... address(es) to watch list (0-9, a-f only)..." className={`flex-1 min-w-[200px] h-8 px-3 text-xs font-mono bg-slate-900 border rounded text-slate-100 placeholder:text-slate-600 focus:outline-none ${customInputError ? 'border-rose-500 focus:border-rose-400' : 'border-slate-800 focus:border-sky-500'}`} />
-          <PickFromWallets value={customInput} evmOnly disabled={disabled} onSelect={(w) => { const lower = w.address.toLowerCase(); if (!selectedSet.has(lower)) onChangeSelectedAddresses([...selectedAddresses, lower]) }} />
-          <button type="button" disabled={disabled || !customInput.trim() || Boolean(customInputError)} onClick={handleAddCustom} className="inline-flex items-center gap-1 px-3 h-8 text-xs font-semibold rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-40 cursor-pointer">
-            <Plus className="w-3.5 h-3.5" /><span>Add Address</span>
-          </button>
-        </div>
-        {customInputError && <p role="alert" className="text-[11px] font-mono text-rose-400">{customInputError}</p>}
       </div>
     </div>
   )

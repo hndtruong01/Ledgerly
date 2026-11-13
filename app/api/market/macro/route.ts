@@ -1,19 +1,20 @@
-// app/api/market/macro/route.ts — Server-side GET endpoint for Markets Macro Context (FRED FEDFUNDS/DFF correlations & DXY status)
-
+// app/api/market/macro/route.ts — FRED macro series (FEDFUNDS, DFF) and BTC daily return correlations endpoint
 import { NextResponse } from 'next/server'
 import { getMacroContextData } from '@/lib/macro-data'
 
 export async function GET(): Promise<NextResponse> {
   try {
     const data = await getMacroContextData()
-    return NextResponse.json({ ok: true, data })
-  } catch (err: unknown) {
+    return NextResponse.json(data)
+  } catch {
     return NextResponse.json(
       {
-        ok: false,
-        error: err instanceof Error ? err.message : 'Failed to load macro correlation data',
+        updatedAt: new Date().toISOString(),
+        disclaimer: 'historical correlation, not predictive, and can break down without warning',
+        apiTermsNote: 'Macro series temporarily unavailable.',
+        series: [],
       },
-      { status: 500 }
+      { status: 200 },
     )
   }
 }

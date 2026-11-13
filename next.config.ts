@@ -1,7 +1,7 @@
 import type {NextConfig} from 'next';
 
 const nextConfig: NextConfig = {
-  distDir: process.env.NEXT_BUILD_DIR || '.next',
+  distDir: process.env.NEXT_BUILD_DIR === '.next-verify' ? '.next-verify' : '.next',
   reactStrictMode: true,
   serverExternalPackages: ['mongodb'],
   eslint: {

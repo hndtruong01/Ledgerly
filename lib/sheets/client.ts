@@ -17,6 +17,7 @@ import {
 import type { SheetCheckScopeMode } from './balance-state'
 import { recordSheetCallActivity } from './activity-reconcile'
 import { toSheetRunPayload } from './runs-client'
+import { enqueueSheetWrite, updateSheetWriteQueueItemProgress } from './write-queue'
 
 export type { SheetCheckScopeMode }
 export {
@@ -31,8 +32,8 @@ export {
 }
 
 export const SHEET_CHUNK_SIZE = 200, SHEET_TIMEOUT_MS = 30_000, SHEET_MAX_BUSY_RETRIES = 2
-export type SheetStoreAction = 'ping' | 'upsertWallets' | 'upsertRuns' | 'listRuns' | 'listByRun' | 'listIndex' | 'list' | 'revealSecret' | 'revealSecretsBatch' | 'listForCheck' | 'updateBalances' | 'setPrices' | 'deleteWallets'
-export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = ['ping', 'upsertWallets', 'upsertRuns', 'listRuns', 'listByRun', 'listIndex', 'list', 'revealSecret', 'revealSecretsBatch', 'listForCheck', 'updateBalances', 'setPrices', 'deleteWallets']
+export type SheetStoreAction = 'ping' | 'upsertWallets' | 'upsertRuns' | 'listRuns' | 'listByRun' | 'listIndex' | 'list' | 'revealSecret' | 'revealSecretsBatch' | 'listForCheck' | 'updateBalances' | 'setPrices' | 'deleteWallets' | 'rollup'
+export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = ['ping', 'upsertWallets', 'upsertRuns', 'listRuns', 'listByRun', 'listIndex', 'list', 'revealSecret', 'revealSecretsBatch', 'listForCheck', 'updateBalances', 'setPrices', 'deleteWallets', 'rollup']
 export interface SheetWalletItem {
   id: string; walletId: string; label: string; chain: string; family: ChainFamily; address: string; type: 'watch' | 'seed' | 'key'
   secretType?: 'seed' | 'key' | 'wif'; secret?: string; addressType?: BitcoinAddressType; derivationPath?: string; batchId?: string; runId?: string
@@ -50,7 +51,7 @@ export interface SheetListResult { items: RemoteAddressDto[]; total: number }
 export interface SheetCheckItem { id: string; walletId: string; address: string; chain: string; family: ChainFamily }
 export type SheetCheckStatus = 'ok' | 'rate_limited' | 'timeout' | 'bad_rpc'
 export interface SheetBalanceUpdateItem { walletId: string; address?: string; chain?: string; balance?: string; usdt?: string; usdc?: string; symbol?: string; lastCheckedAt?: string; checkStatus?: SheetCheckStatus; error?: string }
-export interface SheetListForCheckParams { limit?: number; chain?: string; mode?: SheetCheckScopeMode; olderThanHours?: number; excludeIds?: readonly string[] }
+export interface SheetListForCheckParams { limit?: number; chain?: string; mode?: SheetCheckScopeMode; olderThanHours?: number; excludeIds?: readonly string[]; runId?: string }
 export interface SheetActionResult {
   ok: boolean; status: number; succeededCount: number; failedCount: number
   failures: Array<{ address?: string; walletId?: string; error: string }>; raw: Record<string, unknown> | null; error?: string; busy?: boolean
@@ -132,22 +133,25 @@ export const sheetSetPrices = async (items: readonly SheetPriceItem[]): Promise<
 export const sheetUpsertWallets = async (items: readonly SheetWalletItem[], onProgress?: (progress: BulkSaveProgress) => void): Promise<BulkSaveProgress> => {
   const total = items.length, state: BulkSaveProgress = { processed: 0, total, succeeded: 0, failed: 0, failures: [] }
   if (total === 0) { onProgress?.(state); return state }
-  for (let offset = 0; offset < total; offset += SHEET_CHUNK_SIZE) {
-    const chunk = items.slice(offset, offset + SHEET_CHUNK_SIZE), res = await sendSingleSheetPost({ action: 'upsertWallets', items: chunk.map(toSheetWalletPayload) })
-    if (!res.ok) {
-      state.failed += chunk.length; const msg = res.error ?? 'Sheet upsertWallets failed'
-      state.failures.push(...(res.failures.length > 0 ? res.failures : chunk.map((c) => ({ address: c.address, walletId: c.walletId || c.id, error: msg }))))
-    } else {
-      const ack = readAckSucceeded(res.raw), chunkFailed = res.failedCount
-      const chunkSucceeded = ack.hasAck ? ack.count : Math.max(0, chunk.length - chunkFailed)
-      state.succeeded += chunkSucceeded; state.failed += chunkFailed; if (res.failures.length > 0) state.failures.push(...res.failures)
-      const failedSet = new Set(res.failures.map((f) => (f.walletId ?? f.address)?.toLowerCase()).filter((a): a is string => Boolean(a)))
-      const savedKeys = chunk.filter((it) => it.type !== 'watch' && !failedSet.has((it.walletId || it.id).toLowerCase()) && !failedSet.has(it.address.toLowerCase())).flatMap((it) => [it.id, it.walletId, it.address])
-      if (savedKeys.length > 0 && chunkSucceeded > 0) markSecretsPresentInCache(savedKeys)
+  return enqueueSheetWrite(total, async () => {
+    for (let offset = 0; offset < total; offset += SHEET_CHUNK_SIZE) {
+      const chunk = items.slice(offset, offset + SHEET_CHUNK_SIZE), res = await sendSingleSheetPost({ action: 'upsertWallets', items: chunk.map(toSheetWalletPayload) })
+      if (!res.ok) {
+        state.failed += chunk.length; const msg = res.error ?? 'Sheet upsertWallets failed'
+        state.failures.push(...(res.failures.length > 0 ? res.failures : chunk.map((c) => ({ address: c.address, walletId: c.walletId || c.id, error: msg }))))
+      } else {
+        const ack = readAckSucceeded(res.raw), chunkFailed = res.failedCount
+        const chunkSucceeded = ack.hasAck ? ack.count : Math.max(0, chunk.length - chunkFailed)
+        state.succeeded += chunkSucceeded; state.failed += chunkFailed; if (res.failures.length > 0) state.failures.push(...res.failures)
+        const failedSet = new Set(res.failures.map((f) => (f.walletId ?? f.address)?.toLowerCase()).filter((a): a is string => Boolean(a)))
+        const savedKeys = chunk.filter((it) => it.type !== 'watch' && !failedSet.has((it.walletId || it.id).toLowerCase()) && !failedSet.has(it.address.toLowerCase())).flatMap((it) => [it.id, it.walletId, it.address])
+        if (savedKeys.length > 0 && chunkSucceeded > 0) markSecretsPresentInCache(savedKeys)
+      }
+      updateSheetWriteQueueItemProgress(chunk.length)
+      state.processed = Math.min(total, offset + chunk.length); onProgress?.({ ...state, failures: [...state.failures] })
     }
-    state.processed = Math.min(total, offset + chunk.length); onProgress?.({ ...state, failures: [...state.failures] })
-  }
-  return state
+    return state
+  })
 }
 
 export const sheetListIndex = async (): Promise<SheetListIndexResult> => {
@@ -186,6 +190,7 @@ export const sheetListForCheck = async (params: SheetListForCheckParams = {}): P
     ...(typeof params.limit === 'number' ? { limit: params.limit } : {}),
     ...(params.chain ? { chain: params.chain } : {}),
     ...(params.excludeIds && params.excludeIds.length > 0 ? { excludeIds: params.excludeIds } : {}),
+    ...(params.runId ? { runId: params.runId } : {}),
   }
   const res = await postSheetStoreAction('listForCheck', payload)
   if (!res.ok || !res.raw) return []

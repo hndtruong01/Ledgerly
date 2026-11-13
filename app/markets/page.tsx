@@ -1,136 +1,117 @@
-// app/markets/page.tsx — Markets hub with URL-synced tabs: Overview, Chart, Backtest, Analysis, Watchlist, and Alerts
+// app/markets/page.tsx — Markets hub with Overview, Chart, Backtest, Analysis, Watchlist, and Alerts tabs
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
-import { Activity, BarChart2, Bell, History, LineChart, Star } from 'lucide-react'
+import React, { useCallback, useEffect, useState } from 'react'
+import { BarChart2, Bell, LineChart, ListFilter, Star, TrendingUp } from 'lucide-react'
 import { MarketAlertsTab } from '@/components/markets/market-alerts-tab'
 import { MarketAnalysisTab } from '@/components/markets/market-analysis-tab'
 import { MarketOverviewTab } from '@/components/markets/market-overview-tab'
 import { MarketPairDetail } from '@/components/markets/market-pair-detail'
 import { MarketWatchlistTab } from '@/components/markets/market-watchlist-tab'
-import { fetchMarketDataClient, subscribeMarketSnapshot, type MarketApiResponse, type MarketCoinItem } from '@/lib/market-client'
-import { useMarketsUrlState, type MarketsTab } from '@/lib/url-state/markets-url'
+import {
+  fetchMarketDataClient,
+  getLatestMarketSnapshot,
+  type MarketApiResponse,
+  subscribeMarketSnapshot,
+} from '@/lib/market-client'
+import { type MarketsTab, useMarketsUrlState } from '@/lib/url-state/markets-url'
 
-const TAB_ITEMS: Array<{ id: MarketsTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: 'overview', label: 'Overview', icon: BarChart2 },
-  { id: 'chart', label: 'Chart', icon: LineChart },
-  { id: 'backtest', label: 'Backtest', icon: History },
-  { id: 'analysis', label: 'Analysis', icon: Activity },
-  { id: 'watchlist', label: 'Watchlist', icon: Star },
-  { id: 'alerts', label: 'Alerts', icon: Bell },
+const TAB_ITEMS: ReadonlyArray<{ id: MarketsTab; label: string; Icon: typeof TrendingUp }> = [
+  { id: 'overview', label: 'Overview', Icon: TrendingUp },
+  { id: 'chart', label: 'Pair Chart', Icon: LineChart },
+  { id: 'backtest', label: 'Backtest', Icon: ListFilter },
+  { id: 'analysis', label: 'Analysis', Icon: BarChart2 },
+  { id: 'watchlist', label: 'Watchlist', Icon: Star },
+  { id: 'alerts', label: 'Alerts', Icon: Bell },
 ]
 
 export default function MarketsPage(): React.ReactElement {
   const { state, setTab, setSymbol, setIntervalVal } = useMarketsUrlState()
-  const [snapshot, setSnapshot] = useState<MarketApiResponse | null>(null)
-  const [loading, setLoading] = useState<boolean>(false)
-  const [error, setError] = useState<string | null>(null)
+  const [snapshot, setSnapshot] = useState<MarketApiResponse | null>(() => getLatestMarketSnapshot())
+  const [isLoading, setIsLoading] = useState<boolean>(false)
 
-  const refreshMarket = useCallback(async (force: boolean): Promise<void> => {
-    setLoading(true)
-    setError(null)
+  const handleRefresh = useCallback(async (force = true): Promise<void> => {
+    setIsLoading(true)
     try {
-      const snap = await fetchMarketDataClient(force)
-      setSnapshot(snap)
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Market feed unavailable')
+      const next = await fetchMarketDataClient(force)
+      if (next) setSnapshot(next)
     } finally {
-      setLoading(false)
+      setIsLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    const unsub = subscribeMarketSnapshot((snap) => {
-      if (snap) setSnapshot(snap)
-    })
-    void refreshMarket(false)
+    const unsub = subscribeMarketSnapshot((next) => setSnapshot(next))
+    if (!getLatestMarketSnapshot()) {
+      void handleRefresh(false)
+    }
     return unsub
-  }, [refreshMarket])
+  }, [handleRefresh])
 
-  const coins: MarketCoinItem[] = snapshot?.coins ?? []
+  const handleOpenChartForSymbol = useCallback(
+    (sym: string): void => {
+      setSymbol(sym)
+      setTab('chart')
+    },
+    [setSymbol, setTab],
+  )
+
+  const coins = snapshot?.coins ?? []
 
   return (
-    <main className="max-w-7xl mx-auto px-3 sm:px-6 py-6 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-100 tracking-tight">Markets Hub</h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Top 20 spot pairs, candlestick technicals (TradingView Lightweight Charts™), 1h/4h/1d confluence, historical backtest, and macro correlations
+          <h1 className="text-lg font-bold text-slate-100">Markets &amp; Technical Backtesting</h1>
+          <p className="text-xs text-slate-400">
+            20-pair USDT spot allowlist, multi-timeframe confluence, and historical backtesting (descriptive only, not financial advice)
           </p>
         </div>
-      </div>
-
-      {error && (
-        <div className="p-3 rounded-lg bg-rose-950/40 border border-rose-500/30 text-xs text-rose-300">{error}</div>
-      )}
-
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-slate-800/80">
-        {TAB_ITEMS.map((tab) => {
-          const Icon = tab.icon
-          const active = state.tab === tab.id
-          return (
+        <div className="flex flex-wrap items-center gap-1 rounded-lg border border-slate-800 bg-slate-900/80 p-1">
+          {TAB_ITEMS.map(({ id, label, Icon }) => (
             <button
-              key={tab.id}
+              key={id}
               type="button"
-              onClick={() => setTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-t-lg text-xs sm:text-sm font-semibold transition-colors cursor-pointer shrink-0 ${
-                active
-                  ? 'bg-slate-900 text-sky-400 border-t border-x border-slate-800'
-                  : 'text-slate-400 hover:text-slate-200'
+              onClick={() => setTab(id)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                state.tab === id
+                  ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
+                  : 'text-slate-400 hover:text-slate-200 border border-transparent'
               }`}
             >
-              <Icon className="w-4 h-4" />
-              <span>{tab.label}</span>
+              <Icon className="w-3.5 h-3.5" />
+              <span>{label}</span>
             </button>
-          )
-        })}
+          ))}
+        </div>
       </div>
 
       {state.tab === 'overview' && (
         <MarketOverviewTab
           snapshot={snapshot}
-          isLoading={loading}
-          onRefresh={() => void refreshMarket(true)}
-          onOpenChartForSymbol={(sym) => {
-            setSymbol(sym)
-            setTab('chart')
-          }}
+          isLoading={isLoading}
+          onRefresh={() => void handleRefresh(true)}
+          onOpenChartForSymbol={handleOpenChartForSymbol}
         />
       )}
-
-      {state.tab === 'chart' && (
+      {(state.tab === 'chart' || state.tab === 'backtest') && (
         <MarketPairDetail
-          key="chart-view"
           symbol={state.symbol}
           interval={state.interval}
-          initialDetailTab="chart"
-          onSelectSymbol={(sym) => setSymbol(sym)}
-          onSelectInterval={(iv) => setIntervalVal(iv)}
+          initialDetailTab={state.tab === 'backtest' ? 'backtest' : 'chart'}
+          onSelectSymbol={setSymbol}
+          onSelectInterval={setIntervalVal}
         />
       )}
-
-      {state.tab === 'backtest' && (
-        <MarketPairDetail
-          key="backtest-view"
-          symbol={state.symbol}
-          interval={state.interval}
-          initialDetailTab="backtest"
-          onSelectSymbol={(sym) => setSymbol(sym)}
-          onSelectInterval={(iv) => setIntervalVal(iv)}
-        />
-      )}
-
       {state.tab === 'analysis' && (
         <MarketAnalysisTab
           coins={coins}
-          source={snapshot?.source ?? 'Binance'}
+          source={snapshot?.source ?? 'binance'}
           stale={Boolean(snapshot?.stale)}
         />
       )}
-
       {state.tab === 'watchlist' && <MarketWatchlistTab coins={coins} />}
-
       {state.tab === 'alerts' && <MarketAlertsTab coins={coins} />}
-    </main>
+    </div>
   )
 }

@@ -1,4 +1,4 @@
-// app/api/lists/route.ts — Persistent named wallet lists and list memberships API (GET, POST create/delete/add/move)
+// app/api/lists/route.ts — Named wallet lists and membership CRUD endpoint
 import { NextRequest, NextResponse } from 'next/server'
 import { SESSION_COOKIE_NAME, validateSessionToken } from '@/lib/auth/session'
 import {
@@ -9,63 +9,56 @@ import {
 } from '@/lib/db/lists-db'
 import { PostActionSchema } from '@/lib/validations/lists'
 
-export const dynamic = 'force-dynamic'
-
-const resolveUserId = async (request: NextRequest): Promise<string> => {
-  const token =
-    request.nextUrl.searchParams.get('session')?.trim() ||
-    request.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
-  if (token) {
-    const valid = await validateSessionToken(token)
-    if (valid?.user.id) return valid.user.id
-  }
-  return 'site-owner'
+const resolveUserId = async (req: NextRequest): Promise<string> => {
+  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
+  const sessionData = await validateSessionToken(token)
+  return sessionData?.user.id ?? 'site-owner'
 }
 
-export const GET = async (request: NextRequest): Promise<NextResponse> => {
+export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
-    const userId = await resolveUserId(request)
+    const userId = await resolveUserId(req)
     const data = await fetchUserListsAndMembers(userId)
-    return NextResponse.json({ ok: true, lists: data.lists, memberships: data.memberships }, { status: 200 })
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to load wallet lists'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ ok: true, ...data })
+  } catch {
+    return NextResponse.json({ ok: false, lists: [], memberships: [] }, { status: 500 })
   }
 }
 
-export const POST = async (request: NextRequest): Promise<NextResponse> => {
+export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
-    const raw: unknown = await request.json()
-    const parsed = PostActionSchema.safeParse(raw)
+    const userId = await resolveUserId(req)
+    const rawBody: unknown = await req.json().catch(() => null)
+    const parsed = PostActionSchema.safeParse(rawBody)
     if (!parsed.success) {
-      return NextResponse.json({ error: 'Invalid list payload', details: parsed.error.flatten() }, { status: 400 })
+      return NextResponse.json(
+        { ok: false, error: parsed.error.issues[0]?.message ?? 'Invalid list action payload' },
+        { status: 400 },
+      )
     }
-    const payload = parsed.data
-    const userId = await resolveUserId(request)
 
+    const payload = parsed.data
     if (payload.action === 'createList') {
       const list = await upsertUserWalletList(userId, {
         id: payload.id,
         name: payload.name,
         color: payload.color,
       })
-      return NextResponse.json({ ok: true, list }, { status: 200 })
+      return NextResponse.json({ ok: true, list })
     }
 
     if (payload.action === 'deleteList') {
       await deleteUserWalletList(userId, payload.listId)
-      return NextResponse.json({ ok: true, deletedId: payload.listId }, { status: 200 })
+      return NextResponse.json({ ok: true })
     }
 
-    const mode: 'add' | 'move' = payload.action === 'moveMembers' ? 'move' : 'add'
     const updatedCount = await assignUserWalletListMembers(userId, {
       listId: payload.listId,
-      mode,
+      mode: payload.action === 'moveMembers' ? 'move' : 'add',
       members: payload.members,
     })
-    return NextResponse.json({ ok: true, updatedCount, mode, listId: payload.listId }, { status: 200 })
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Failed to update wallet lists'
-    return NextResponse.json({ error: message }, { status: 500 })
+    return NextResponse.json({ ok: true, updatedCount })
+  } catch {
+    return NextResponse.json({ ok: false, error: 'List operation failed' }, { status: 500 })
   }
 }

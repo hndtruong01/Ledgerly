@@ -9,20 +9,9 @@ import type { WordlistUrlState } from '@/lib/url-state'
 import { saveWordlistWallets } from '@/store/wordlist-save'
 import type { ChainFamily, MnemonicWordCount } from '@/types/wallet'
 
-export interface WordlistBatchRunSummary {
-  id: string
-  timestamp: string
-  runMode: BatchRunMode
-  secretType: BatchSecretType
-  chainFamily?: ChainFamily
-  addressType?: BitcoinAddressType
-  generated: number
-  valid: number
-  elapsedMs: number
-  labelPrefix: string
-}
+import { WORDLIST_RUNS_STORAGE_KEY, type WordlistBatchRunSummary } from '@/lib/wordlist-run-recorder'
 
-import { WORDLIST_RUNS_STORAGE_KEY } from '@/lib/wordlist-run-recorder'
+export type { WordlistBatchRunSummary }
 
 export const appendWordlistRun = (
   prev: WordlistBatchRunSummary[],
@@ -63,14 +52,14 @@ export interface ProcessBatchProgressItemsParams {
   onIncrementDropped: (count: number) => void
   onSpecialnessPause: (count: number) => void
   onSaveProgress: (prog: BulkSaveProgress | null) => void
-  onIncrementSaved: (count: number) => void
+  onItemsSaved: (indices: number[]) => void
 }
 
 export const processBatchProgressItems = (params: ProcessBatchProgressItemsParams): boolean => {
   const {
     items, getAutoSaveToggle, targetSet, soundAlert, playTone, stopOnMatch, bufferCap, pinnedIndices,
     chainFamily, addressType, labelPrefix, batchId, runId, lowSpecCountRef, lowSpecConfirmedRef,
-    autoSaveQueue, onNewMatches, onUpdateResults, onIncrementDropped, onSpecialnessPause, onSaveProgress, onIncrementSaved,
+    autoSaveQueue, onNewMatches, onUpdateResults, onIncrementDropped, onSpecialnessPause, onSaveProgress, onItemsSaved,
   } = params
   if (items.length === 0) return false
   const isAutoNow = getAutoSaveToggle()
@@ -107,7 +96,7 @@ export const processBatchProgressItems = (params: ProcessBatchProgressItemsParam
     }).then((res) => {
       const savedSet = new Set(res.savedIndices)
       const failedSet = new Set(res.failedIndices)
-      if (res.savedNow > 0) onIncrementSaved(res.savedNow)
+      if (res.savedIndices.length > 0) onItemsSaved(res.savedIndices)
       onUpdateResults((prev) =>
         prev.map((r) =>
           savedSet.has(r.index)

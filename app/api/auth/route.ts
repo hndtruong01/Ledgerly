@@ -1,118 +1,96 @@
-// app/api/auth/route.ts — Passcode login (timingSafeEqual against SITE_PASSCODE), one-time token redemption, and session verification
+// app/api/auth/route.ts — Passcode login, one-time token redemption, and session verification endpoint
 import { NextRequest, NextResponse } from 'next/server'
-import {
-  buildSessionCookieAttributes,
-  diagnoseCookieEnvironment,
-  verifyCsrfOrigin,
-} from '@/lib/auth/cookie-policy'
+import { buildSessionCookieAttributes, verifyCsrfOrigin } from '@/lib/auth/cookie-policy'
 import { getClientIp } from '@/lib/auth/secret-auth'
 import {
   comparePasscodeTimingSafe,
   createSession,
   redeemOneTimeLoginToken,
   SESSION_COOKIE_NAME,
+  SESSION_TTL_SECONDS,
   validateSessionToken,
 } from '@/lib/auth/session'
 
-const setSessionCookie = (req: NextRequest, res: NextResponse, sessionToken: string): void => {
-  res.cookies.set(buildSessionCookieAttributes(req, sessionToken))
-}
-
-const parseAuthRequestBody = async (req: NextRequest): Promise<{ passcode?: string; token?: string }> => {
-  const raw: unknown = await req.json().catch(() => null)
-  if (typeof raw !== 'object' || raw === null) return {}
-  const passcode = 'passcode' in raw && typeof raw.passcode === 'string' ? raw.passcode : undefined
-  const token = 'token' in raw && typeof raw.token === 'string' ? raw.token : undefined
-  return { passcode, token }
-}
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
-  const token = req.nextUrl.searchParams.get('session')?.trim() || req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
-  if (!token) {
-    return NextResponse.json({ authenticated: false, error: 'Unauthorized' }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
+  try {
+    const cookieToken = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
+    const queryToken = req.nextUrl.searchParams.get('session')?.trim()
+    const rawToken = cookieToken || queryToken
+    const sessionData = await validateSessionToken(rawToken)
+    if (!sessionData) {
+      return NextResponse.json(
+        { ok: false, authenticated: false, error: 'Unauthorized' },
+        { status: 401 },
+      )
+    }
+    return NextResponse.json({
+      ok: true,
+      authenticated: true,
+      user: { id: sessionData.user.id, username: sessionData.user.username },
+    })
+  } catch {
+    return NextResponse.json(
+      { ok: false, authenticated: false, error: 'Session verification failed' },
+      { status: 500 },
+    )
   }
-  const valid = await validateSessionToken(token)
-  if (!valid) {
-    return NextResponse.json({ authenticated: false, error: 'Session expired or revoked' }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
-  }
-  return NextResponse.json(
-    { authenticated: true, sessionId: valid.session.id, expiresAt: valid.session.expiresAt.toISOString() },
-    { status: 200, headers: { 'Cache-Control': 'no-store' } }
-  )
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
-    // Enforce Origin-header CSRF protection for both AI Studio preview and production
-    const csrfCheck = verifyCsrfOrigin(req)
-    if (!csrfCheck.ok) {
-      return NextResponse.json(
-        { ok: false, error: csrfCheck.error },
-        { status: 403, headers: { 'Cache-Control': 'no-store' } }
-      )
+    const csrf = verifyCsrfOrigin(req)
+    if (!csrf.ok) {
+      return NextResponse.json({ ok: false, error: csrf.error }, { status: 403 })
     }
 
-    const diag = diagnoseCookieEnvironment(req)
-    const body = await parseAuthRequestBody(req)
-    const ip = getClientIp(req)
-    const userAgent = req.headers.get('user-agent') || 'unknown'
+    const rawBody: unknown = await req.json().catch(() => null)
+    if (!isRecord(rawBody)) {
+      return NextResponse.json({ ok: false, error: 'Invalid JSON request body' }, { status: 400 })
+    }
 
-    // 1. One-time login link token redemption
-    if (typeof body.token === 'string' && body.token.trim().length > 0) {
-      const redeemed = await redeemOneTimeLoginToken(body.token)
+    const tokenInput = typeof rawBody.token === 'string' ? rawBody.token.trim() : ''
+    const passcodeInput = typeof rawBody.passcode === 'string' ? rawBody.passcode : ''
+
+    if (tokenInput) {
+      const redeemed = await redeemOneTimeLoginToken(tokenInput)
       if (!redeemed.ok) {
-        return NextResponse.json({ ok: false, error: redeemed.error }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
+        return NextResponse.json({ ok: false, error: redeemed.error }, { status: 401 })
       }
-      const { token: sessionToken, session } = await createSession('site-owner', ip, userAgent)
-      const res = NextResponse.json(
-        {
-          ok: true,
-          sessionToken,
-          expiresAt: session.expiresAt.toISOString(),
-          ...(diag.plainHttpIframeBlocker
-            ? {
-                warning:
-                  'Preview is served over plain HTTP; browsers block SameSite=None; Secure cookies over HTTP. Open the preview/production URL directly in a top-level browser tab.',
-              }
-            : {}),
-        },
-        { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      const created = await createSession(
+        'site-owner',
+        getClientIp(req),
+        req.headers.get('user-agent') || 'unknown',
       )
-      setSessionCookie(req, res, sessionToken)
+      const res = NextResponse.json({
+        ok: true,
+        authenticated: true,
+        sessionToken: created.token,
+      })
+      res.cookies.set(buildSessionCookieAttributes(req, created.token, SESSION_TTL_SECONDS))
       return res
     }
 
-    // 2. Plain SITE_PASSCODE login via timingSafeEqual (padded to equal byte length first)
-    const configuredPasscode = process.env.SITE_PASSCODE ?? ''
-    if (!configuredPasscode) {
-      return NextResponse.json({ ok: false, error: 'SITE_PASSCODE is not configured on the server' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
+    const expectedPasscode = (process.env.SITE_PASSCODE ?? '').trim()
+    if (!expectedPasscode || !passcodeInput || !comparePasscodeTimingSafe(passcodeInput, expectedPasscode)) {
+      return NextResponse.json({ ok: false, error: 'Invalid passcode' }, { status: 401 })
     }
 
-    const submitted = typeof body.passcode === 'string' ? body.passcode : ''
-    if (!comparePasscodeTimingSafe(submitted, configuredPasscode)) {
-      return NextResponse.json({ ok: false, error: 'Invalid passcode' }, { status: 401, headers: { 'Cache-Control': 'no-store' } })
-    }
-
-    const { token: sessionToken, session } = await createSession('site-owner', ip, userAgent)
-    const res = NextResponse.json(
-      {
-        ok: true,
-        expiresAt: session.expiresAt.toISOString(),
-        ...(diag.plainHttpIframeBlocker
-          ? {
-              warning:
-                'Preview is served over plain HTTP; browsers block SameSite=None; Secure cookies over HTTP. Open the preview/production URL directly in a top-level browser tab.',
-            }
-          : {}),
-      },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    const created = await createSession(
+      'site-owner',
+      getClientIp(req),
+      req.headers.get('user-agent') || 'unknown',
     )
-    setSessionCookie(req, res, sessionToken)
+    const res = NextResponse.json({
+      ok: true,
+      authenticated: true,
+      sessionToken: created.token,
+    })
+    res.cookies.set(buildSessionCookieAttributes(req, created.token, SESSION_TTL_SECONDS))
     return res
-  } catch (err: unknown) {
-    return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : 'Authentication failed' },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } }
-    )
+  } catch {
+    return NextResponse.json({ ok: false, error: 'Authentication failed' }, { status: 500 })
   }
 }

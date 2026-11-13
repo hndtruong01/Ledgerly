@@ -1,25 +1,20 @@
-// app/not-found.tsx — Custom 404 page for Ledgerly
+// app/not-found.tsx — 404 Not Found fallback page
+import React from 'react'
 import Link from 'next/link'
 
-export default function NotFound(): React.ReactElement {
+export default function NotFoundPage(): React.ReactElement {
   return (
-    <main className="min-h-[calc(100vh-65px)] flex items-center justify-center p-6">
-      <div className="max-w-md w-full border border-slate-800 bg-slate-900/50 rounded-lg p-6 text-center space-y-4">
-        <h1 className="text-lg font-bold text-slate-100">
-          404 · Page Not Found
-        </h1>
-        <p className="text-xs text-slate-400">
-          The requested Ledgerly route does not exist.
-        </p>
-        <div>
-          <Link
-            href="/wallets"
-            className="inline-flex items-center px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md"
-          >
-            Return to Ledgerly Wallets
-          </Link>
-        </div>
-      </div>
-    </main>
+    <div className="min-h-[60vh] flex flex-col items-center justify-center text-center px-4 space-y-4">
+      <h1 className="text-2xl font-bold text-slate-100 font-mono">404 — Page Not Found</h1>
+      <p className="text-xs text-slate-400 max-w-md">
+        The requested route does not exist in Ledgerly.
+      </p>
+      <Link
+        href="/wallets"
+        className="px-4 py-2 rounded-md text-xs font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 transition-colors"
+      >
+        Go to Wallets
+      </Link>
+    </div>
   )
 }

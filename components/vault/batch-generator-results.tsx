@@ -30,11 +30,11 @@ export interface BatchGeneratorResultsProps {
   items: GeneratedWalletResult[]; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
   totalGeneratedCount?: number; isGeneratorRunning?: boolean; labelPrefix?: string; batchId?: string; runId?: string
   sortParam?: string; onSortParamChange?: (next: string) => void
-  onPinnedIndicesChange?: (pinned: ReadonlySet<number>) => void; onDeleteItem?: (index: number) => void; onClear: () => void
+  onPinnedIndicesChange?: (pinned: ReadonlySet<number>) => void; onItemsSaved?: (indices: number[]) => void; onDeleteItem?: (index: number) => void; onClear: () => void
 }
 
 export const BatchGeneratorResults = ({
-  items, chainFamily = 'evm', addressType = 'p2wpkh', totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', batchId, runId, sortParam, onSortParamChange, onPinnedIndicesChange, onDeleteItem, onClear,
+  items, chainFamily = 'evm', addressType = 'p2wpkh', totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', batchId, runId, sortParam, onSortParamChange, onPinnedIndicesChange, onItemsSaved, onDeleteItem, onClear,
 }: BatchGeneratorResultsProps): React.ReactElement => {
   const isUnlocked = useWalletStore((state) => state.isUnlocked), storedWallets = useWalletStore((state) => state.wallets)
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
@@ -171,10 +171,10 @@ export const BatchGeneratorResults = ({
 
   const persistRowsBulkToVault = useCallback(async (rows: GeneratedWalletResult[]): Promise<{ savedNow: number; skipped: number; failedCount: number }> => {
     const res = await saveWordlistWallets({ items: rows, trigger: 'manual', getAutoSaveToggle: () => true, chainFamily, selectedEvmChain: selectedChain, addressType, labelPrefix, batchId: resolvedBatchId, ...(runId ? { runId } : {}), isAlreadySaved: isRowSaved, getBalanceSnapshot: (item) => resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null, onBulkProgress: setBulkProgress })
-    if (res.savedIndices.length > 0) { setSavedIndices((prev) => { const n = new Set(prev); for (const idx of res.savedIndices) n.add(idx); return n }); setFailedIndices((prev) => { const n = new Set(prev); for (const idx of res.savedIndices) n.delete(idx); return n }) }
+    if (res.savedIndices.length > 0) { setSavedIndices((prev) => { const n = new Set(prev); for (const idx of res.savedIndices) n.add(idx); return n }); setFailedIndices((prev) => { const n = new Set(prev); for (const idx of res.savedIndices) n.delete(idx); return n }); onItemsSaved?.(res.savedIndices) }
     if (res.failedIndices.length > 0) setFailedIndices((prev) => { const n = new Set(prev); for (const idx of res.failedIndices) n.add(idx); return n })
     return { savedNow: res.savedNow, skipped: res.skipped, failedCount: res.failedIndices.length }
-  }, [isRowSaved, labelPrefix, resolvedBatchId, runId, chainFamily, addressType, selectedChain, resolvedBalances, rowKeyFor])
+  }, [isRowSaved, labelPrefix, resolvedBatchId, runId, chainFamily, addressType, selectedChain, resolvedBalances, rowKeyFor, onItemsSaved])
 
   const handleSaveSingleWallet = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
     try { const { savedNow, failedCount } = await persistRowsBulkToVault([item]); showToast(failedCount > 0 ? 'Not saved, retry — Key stays in memory only' : savedNow > 0 ? `Saved ${formatCanonicalWalletLabel(labelPrefix, resolvedBatchId, item.index)} to Wallets` : `Wallet #${item.index} is already saved`, failedCount > 0) }

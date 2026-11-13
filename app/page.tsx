@@ -1,8 +1,7 @@
-// app/page.tsx — Home dashboard computed strictly from stored local data with zero network calls or balance checks on load
+// app/page.tsx — Home page rendering HomeDashboard
+import React from 'react'
 import { HomeDashboard } from '@/components/vault/home-dashboard'
 
-const HomePage = (): React.ReactElement => {
+export default function HomePage(): React.ReactElement {
   return <HomeDashboard />
 }
-
-export default HomePage

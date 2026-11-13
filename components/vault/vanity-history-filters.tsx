@@ -17,6 +17,7 @@ export interface VanityHistoryTotals {
 }
 
 export interface VanityHistoryFiltersProps {
+  title?: string
   totalMergedCount: number
   filteredCount: number
   selectedCount: number
@@ -47,7 +48,7 @@ const STOP_REASONS: readonly ('all' | VanityStopReason)[] = [
 ]
 
 export const VanityHistoryFilters = ({
-  totalMergedCount, filteredCount, selectedCount, allSelected, isRefreshing, totals,
+  title = 'Vanity & Sheet Run History', totalMergedCount, filteredCount, selectedCount, allSelected, isRefreshing, totals,
   dateFrom, dateTo, sourceFilter, reasonFilter, matchesFilter, searchQuery,
   onChangeDateFrom, onChangeDateTo, onChangeSourceFilter, onChangeReasonFilter,
   onChangeMatchesFilter, onChangeSearchQuery, onResetFilters, onRefresh,
@@ -60,8 +61,8 @@ export const VanityHistoryFilters = ({
         <div className="flex items-center gap-2">
           <History className="w-4 h-4 text-sky-400 shrink-0" />
           <div>
-            <h2 className="text-base font-semibold text-slate-100">Vanity &amp; Sheet Run History ({totalMergedCount})</h2>
-            <p className="text-xs text-slate-400">Merged MongoDB and Google Sheet runs deduped by runId with in-memory cache. Expand any run to inspect its wallets.</p>
+            <h2 className="text-base font-semibold text-slate-100">{title} ({totalMergedCount})</h2>
+            <p className="text-xs text-slate-400">Merged MongoDB and Google Sheet runs deduped by runId. Expand any run to inspect its wallets.</p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">

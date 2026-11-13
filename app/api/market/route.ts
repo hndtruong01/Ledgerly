@@ -1,9 +1,8 @@
-// app/api/market/route.ts — Server-side market proxy to data-api.binance.vision with 10s shared cache, CoinGecko fallback, and 1h stale fallback
-
+// app/api/market/route.ts — Shared 20-pair USDT spot market snapshot endpoint with Binance + CoinGecko fallback
 import { NextResponse } from 'next/server'
-import { BINANCE_ENDPOINT_WEIGHTS, getMarketSnapshotShared, getObservedBinanceWeight, type MarketApiResponse } from '@/lib/market-proxy'
+import { BINANCE_ENDPOINT_WEIGHTS, getMarketSnapshotShared } from '@/lib/market-proxy'
 
-export async function GET(): Promise<NextResponse<MarketApiResponse>> {
+export async function GET(): Promise<NextResponse> {
   try {
     const payload = await getMarketSnapshotShared()
     return NextResponse.json(payload)
@@ -14,12 +13,12 @@ export async function GET(): Promise<NextResponse<MarketApiResponse>> {
         source: 'stale-cache',
         stale: true,
         updatedAt: new Date().toISOString(),
-        usedWeight1m: getObservedBinanceWeight(),
+        usedWeight1m: 0,
         endpointWeights: BINANCE_ENDPOINT_WEIGHTS,
         coins: [],
-        error: err instanceof Error ? err.message : 'Market data unavailable',
+        error: err instanceof Error ? err.message : 'Market data temporarily unavailable',
       },
-      { status: 502 }
+      { status: 502 },
     )
   }
 }

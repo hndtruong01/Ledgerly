@@ -1,4 +1,4 @@
-// app/api/secrets/[id]/route.ts — Single secret GET with audit log, PATCH update, rate limiting, and no-store caching
+// app/api/secrets/[id]/route.ts — Single secret reveal (GET), verified update (PATCH), and delete (DELETE)
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateSecretRoute, checkSecretRateLimit } from '@/lib/auth/secret-auth'
 import type { BitcoinAddressType } from '@/lib/btc'
@@ -6,102 +6,80 @@ import { getWalletSecretsCollection, recordSecretAudit } from '@/lib/db/secrets-
 import { verifySecretMatchesAddress } from '@/lib/derive-verify'
 import type { ChainFamily } from '@/types/wallet'
 
-interface RouteParams {
+export interface SecretRouteContext {
   params: Promise<{ id: string }>
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
-const isChainFamily = (v: unknown): v is ChainFamily => v === 'evm' || v === 'bitcoin' || v === 'solana' || v === 'tron'
-const isBtcAddrType = (v: unknown): v is BitcoinAddressType => v === 'p2wpkh' || v === 'p2tr' || v === 'p2sh-p2wpkh' || v === 'p2pkh'
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
-export async function GET(req: NextRequest, { params }: RouteParams): Promise<NextResponse> {
-  const auth = await authenticateSecretRoute(req)
-  if (!auth.success) return auth.response
+const parseChainFamily = (v: unknown): ChainFamily =>
+  v === 'bitcoin' || v === 'solana' || v === 'tron' ? v : 'evm'
 
-  const isRateOk = await checkSecretRateLimit(auth.ctx.clientIp, 30)
-  if (!isRateOk) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Cache-Control': 'no-store' } })
-  }
+const parseBtcAddressType = (v: unknown): BitcoinAddressType =>
+  v === 'p2pkh' || v === 'p2sh-p2wpkh' || v === 'p2tr' ? v : 'p2wpkh'
 
-  const { id } = await params
-  const cleanId = id?.trim()
-  if (!cleanId) {
-    return NextResponse.json({ error: 'Missing secret id' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
-  }
-
+export async function GET(req: NextRequest, context: SecretRouteContext): Promise<NextResponse> {
   try {
-    await recordSecretAudit(cleanId, auth.ctx.clientIp)
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
+    if (!(await checkSecretRateLimit(auth.ctx.clientIp, 60))) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 })
+    const cleanId = (await context.params).id.trim()
+    if (!cleanId) return NextResponse.json({ error: 'Missing walletId' }, { status: 400 })
     const col = await getWalletSecretsCollection()
-    const doc = await col.findOne(
-      { userId: auth.ctx.userId, $or: [{ walletId: cleanId }, { address: cleanId }] },
-      { projection: { _id: 0, userId: 0 } }
-    )
-
-    if (!doc) {
-      return NextResponse.json({ error: 'Secret not found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } })
-    }
-
-    return NextResponse.json(
-      { walletId: doc.walletId, type: doc.type, secret: doc.secret, createdAt: doc.createdAt },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
-    )
-  } catch (err: unknown) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Failed to retrieve secret' },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } }
-    )
+    const doc = await col.findOne({ userId: auth.ctx.userId, $or: [{ walletId: cleanId }, { address: cleanId }] })
+    if (!doc) return NextResponse.json({ error: 'Secret not found' }, { status: 404 })
+    await recordSecretAudit(cleanId, auth.ctx.clientIp)
+    return NextResponse.json({ walletId: doc.walletId, type: doc.type, secret: doc.secret, createdAt: doc.createdAt })
+  } catch {
+    return NextResponse.json({ error: 'Failed to retrieve secret' }, { status: 500 })
   }
 }
 
-export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<NextResponse> {
-  const auth = await authenticateSecretRoute(req)
-  if (!auth.success) return auth.response
-
-  const isRateOk = await checkSecretRateLimit(auth.ctx.clientIp, 30)
-  if (!isRateOk) {
-    return NextResponse.json({ error: 'Too many requests' }, { status: 429, headers: { 'Cache-Control': 'no-store' } })
-  }
-
-  const { id } = await params
-  const cleanId = id?.trim()
-  if (!cleanId) {
-    return NextResponse.json({ error: 'Missing secret id' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
-  }
-
+export async function PATCH(req: NextRequest, context: SecretRouteContext): Promise<NextResponse> {
   try {
-    const raw: unknown = await req.json()
-    if (!isRecord(raw)) {
-      return NextResponse.json({ error: 'Invalid update payload' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
+    if (!(await checkSecretRateLimit(auth.ctx.clientIp, 30))) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 })
+    const cleanId = (await context.params).id.trim()
+    const rawBody: unknown = await req.json().catch(() => null)
+    if (!cleanId || !isRecord(rawBody) || typeof rawBody.secret !== 'string' || !rawBody.secret.trim()) {
+      return NextResponse.json({ error: 'Invalid secret update payload' }, { status: 400 })
     }
-
-    const secret = typeof raw.secret === 'string' ? raw.secret.trim() : ''
-    if (!secret) {
-      return NextResponse.json({ error: 'Secret is required for update' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
-    }
-
-    const type = raw.type === 'key' || raw.type === 'wif' ? raw.type : 'seed'
-    const expectedAddress = typeof raw.expectedAddress === 'string' ? raw.expectedAddress.trim() : ''
-    const chainFamily = isChainFamily(raw.chainFamily) ? raw.chainFamily : undefined
-    const addressType = isBtcAddrType(raw.addressType) ? raw.addressType : undefined
-    const derivationPath = typeof raw.derivationPath === 'string' ? raw.derivationPath.trim() : undefined
-
+    const secret = rawBody.secret.trim()
+    const type: 'seed' | 'key' | 'wif' = rawBody.type === 'key' || rawBody.type === 'wif' ? rawBody.type : 'seed'
+    const expectedAddress = typeof rawBody.expectedAddress === 'string' ? rawBody.expectedAddress.trim() : ''
     if (expectedAddress) {
-      const verifyRes = verifySecretMatchesAddress({ secret, type, expectedAddress, chainFamily, addressType, derivationPath })
-      if (!verifyRes.matches) {
-        return NextResponse.json({ error: verifyRes.mismatchReason || 'Address derivation mismatch' }, { status: 400, headers: { 'Cache-Control': 'no-store' } })
-      }
+      const check = verifySecretMatchesAddress({
+        secret, type, expectedAddress, chainFamily: parseChainFamily(rawBody.chainFamily),
+        addressType: parseBtcAddressType(rawBody.addressType),
+        derivationPath: typeof rawBody.derivationPath === 'string' ? rawBody.derivationPath.trim() : undefined,
+      })
+      if (!check.matches) return NextResponse.json({ error: check.mismatchReason || 'Secret mismatch' }, { status: 400 })
     }
-
     const col = await getWalletSecretsCollection()
     const nowIso = new Date().toISOString()
-    const updateResult = await col.updateOne(
+    await col.updateOne(
       { walletId: cleanId, userId: auth.ctx.userId },
-      { $set: { secret, type, updatedAt: nowIso }, $setOnInsert: { createdAt: nowIso } },
-      { upsert: true }
+      { $set: { secret, type, updatedAt: nowIso }, $setOnInsert: { walletId: cleanId, userId: auth.ctx.userId, createdAt: nowIso } },
+      { upsert: true },
     )
+    return NextResponse.json({ ok: true })
+  } catch {
+    return NextResponse.json({ error: 'Failed to update secret' }, { status: 500 })
+  }
+}
 
-    return NextResponse.json({ success: true, walletId: cleanId, updated: Boolean(updateResult.acknowledged) }, { headers: { 'Cache-Control': 'no-store' } })
-  } catch (err: unknown) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Secret update failed' }, { status: 500, headers: { 'Cache-Control': 'no-store' } })
+export async function DELETE(req: NextRequest, context: SecretRouteContext): Promise<NextResponse> {
+  try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
+    const cleanId = (await context.params).id.trim()
+    if (!cleanId) return NextResponse.json({ error: 'Missing walletId' }, { status: 400 })
+    const col = await getWalletSecretsCollection()
+    await col.deleteMany({ userId: auth.ctx.userId, $or: [{ walletId: cleanId }, { address: cleanId }] })
+    return NextResponse.json({ ok: true })
+  } catch {
+    return NextResponse.json({ error: 'Failed to delete secret' }, { status: 500 })
   }
 }

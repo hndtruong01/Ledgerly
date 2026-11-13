@@ -51,6 +51,9 @@ types -> lib -> store -> components -> app. Imports flow one way only.
 - Feasibility blocks Start above 9 fixed positions.
 - seeds and keys from Vanity seed mode never appear in logs, URLs or error messages, and every match is re-derived with an independent library before display.
 
+### Wordlist
+- Wordlist match alert list comes only from the user's own wallets (never free-text input or imported external addresses).
+
 ## 8. Code Standards
 - No type casts, no any, no ts-ignore.
 - Before finishing, any task that touches shared code runs: bun run typecheck, lint, build.

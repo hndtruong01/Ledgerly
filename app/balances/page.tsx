@@ -1,8 +1,6 @@
-// app/balances/page.tsx — Redirects /balances to /wallets
+// app/balances/page.tsx — Legacy /balances route redirecting to /wallets
 import { redirect } from 'next/navigation'
 
-const BalancesPage = (): never => {
+export default function BalancesRedirectPage(): never {
   redirect('/wallets')
 }
-
-export default BalancesPage

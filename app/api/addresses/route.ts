@@ -1,289 +1,116 @@
-// app/api/addresses/route.ts — Public CRUD API for wallet_addresses collection with family-based uniqueness and multi-chain merging
+// app/api/addresses/route.ts — Public wallet address CRUD endpoint enforcing writeWalletAddressRecord and watch-only non-overwrite rules
 import { NextRequest, NextResponse } from 'next/server'
-import { createAddressSchema, hasForbiddenSecretField, mergeAddressListIds, mergePersistedBalanceSnapshot, mergeSeenInEntries, toPublicDto, updateAddressSchema } from '@/lib/address-api-schema'
+import {
+  createAddressSchema, hasForbiddenSecretField, mergeAddressListIds, mergeAddressTags,
+  mergePersistedBalanceSnapshot, mergeSeenInEntries, toPublicDto, updateAddressSchema,
+} from '@/lib/address-api-schema'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
-import { filterActiveMongoAddressDocs, getDeletedWalletKeySets, isDeletedOrNonMongoTarget, recordDeletedWalletIds } from '@/lib/db/deleted-wallets'
+import { filterActiveMongoAddressDocs, recordDeletedWalletIds } from '@/lib/db/deleted-wallets'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord, type WalletWriteActionType } from '@/lib/db/wallet-addresses-write-guard'
-import { getAllEvmChainSlugs, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
-import { inferChainFamily } from '@/lib/wallet-store-helpers'
-import type { ChainFamily } from '@/types/wallet'
+import { mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps } from '@/lib/wallet-family-migration'
+import { createWalletEntityId, inferChainFamily, migrateWalletChainSlug } from '@/lib/wallet-store-helpers'
 
-const isWalletWriteActionType = (val: unknown): val is WalletWriteActionType =>
-  val === 'manual-save' || val === 'auto-save-on-match' || val === 'metadata-update'
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
-const extractWriteOptions = (
-  raw: unknown,
-  defaultActionType: WalletWriteActionType,
-): {
-  actionType: WalletWriteActionType
-  autoSaveEnabled?: boolean
-  payload: unknown
-  error?: string
-} => {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { actionType: defaultActionType, payload: raw }
-  }
-  let actionType: WalletWriteActionType = defaultActionType
-  if ('actionType' in raw && raw.actionType !== undefined) {
-    if (!isWalletWriteActionType(raw.actionType)) {
-      return { actionType: defaultActionType, payload: raw, error: 'Invalid actionType' }
-    }
-    actionType = raw.actionType
-  }
-  let autoSaveEnabled: boolean | undefined
-  if ('autoSaveEnabled' in raw && raw.autoSaveEnabled !== undefined) {
-    if (typeof raw.autoSaveEnabled !== 'boolean') {
-      return { actionType: defaultActionType, payload: raw, error: 'Invalid autoSaveEnabled flag' }
-    }
-    autoSaveEnabled = raw.autoSaveEnabled
-  }
-  const payload: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(raw)) {
-    if (key !== 'actionType' && key !== 'autoSaveEnabled') {
-      payload[key] = value
-    }
-  }
-  return { actionType, autoSaveEnabled, payload }
-}
-
-const resolveWalletType = (
-  existingType: 'watch' | 'seed' | 'key' | undefined,
-  incomingType: 'watch' | 'seed' | 'key' | undefined,
-): 'watch' | 'seed' | 'key' | undefined => {
-  if (existingType === 'key' || existingType === 'seed') {
-    return incomingType === 'key' || incomingType === 'seed' ? incomingType : existingType
-  }
-  return incomingType ?? existingType
-}
-
-export async function GET(): Promise<NextResponse> {
+export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const col = await getWalletAddressesCollection()
-    const docs = await col.find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray()
-    const { activeDocs, deletedIds, migratedIds } = await filterActiveMongoAddressDocs(docs)
+    const rawDocs = await col.find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray()
+    const { activeDocs, deletedIds, migratedIds } = await filterActiveMongoAddressDocs(rawDocs)
     return NextResponse.json({ addresses: activeDocs.map(toPublicDto), deletedIds, migratedIds })
-  } catch (err: unknown) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Database query failed' }, { status: 500 })
+  } catch {
+    return NextResponse.json({ error: 'Failed to load addresses' }, { status: 500 })
   }
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const auth = await authenticateSecretRoute(req)
-  if (!auth.success) return auth.response
-
   try {
-    const rawBody: unknown = await req.json()
-    if (hasForbiddenSecretField(rawBody)) return NextResponse.json({ error: 'Security Violation: Secrets and keys are never accepted.' }, { status: 400 })
-    const { actionType, autoSaveEnabled, payload, error: writeOptError } = extractWriteOptions(rawBody, 'manual-save')
-    if (writeOptError) return NextResponse.json({ error: writeOptError }, { status: 400 })
-    const parsed = createAddressSchema.safeParse(payload)
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid input payload' }, { status: 400 })
-
-    const [col, deletedSets] = await Promise.all([getWalletAddressesCollection(), getDeletedWalletKeySets()])
-    const userId = auth.ctx.userId
-    const chainClean = parsed.data.chain.trim().toLowerCase()
-    const addressTrimmed = parsed.data.address.trim()
-    const family: ChainFamily = parsed.data.chainFamily ?? inferChainFamily({ chain: chainClean, address: addressTrimmed })
-    const addressLower = family === 'evm' ? addressTrimmed.toLowerCase() : addressTrimmed
-    if (isDeletedOrNonMongoTarget(deletedSets, { id: parsed.data.id, address: addressLower })) {
-      return NextResponse.json({ skippedDeleted: true, address: null }, { status: 200 })
-    }
-    const duplicate = await col.findOne({
-      $or: [
-        ...(parsed.data.id?.trim() ? [{ id: parsed.data.id.trim() }] : []),
-        { userId, family, address: addressTrimmed },
-        { chainFamily: family, addressLower },
-        { chain: chainClean, addressLower },
-      ],
-    })
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
+    const rawBody: unknown = await req.json().catch(() => null)
+    if (!isRecord(rawBody) || hasForbiddenSecretField(rawBody)) return NextResponse.json({ error: 'Invalid address payload' }, { status: 400 })
+    const actionType: WalletWriteActionType = rawBody.actionType === 'auto-save-on-match' || rawBody.actionType === 'metadata-update' ? rawBody.actionType : 'manual-save'
+    const { actionType: _a, autoSaveEnabled, ...schemaInput } = rawBody
+    const parsed = createAddressSchema.safeParse(schemaInput)
+    if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Validation failed' }, { status: 400 })
+    const d = parsed.data
+    const chain = migrateWalletChainSlug({ chain: d.chain, chainFamily: d.chainFamily, address: d.address })
+    const family = inferChainFamily({ chain, chainFamily: d.chainFamily, address: d.address })
+    const addressLower = d.address.trim().toLowerCase()
     const nowIso = new Date().toISOString()
-
-    if (duplicate) {
-      const mergedChains = mergeChainsList(duplicate.chains, parsed.data.chains, chainClean)
-      const mergedBalances = mergeBalancesMaps(duplicate.balances, parsed.data.balances, duplicate.balance, duplicate.chain, parsed.data.balance, chainClean)
-      const mergedChainTypes = mergeChainTypesMaps(duplicate.chainTypes, parsed.data.chainTypes)
-      const mergedTags = mergeTags(duplicate.tags, parsed.data.tags)
-      const mergedListIds = mergeAddressListIds(duplicate.listIds, parsed.data.listIds)
-      const mergedNote = mergeNotes(duplicate.note, parsed.data.note)
-      const mergedSeenIn = parsed.data.seenIn ? mergeSeenInEntries(duplicate.seenIn, parsed.data.seenIn) : duplicate.seenIn
-      const resolvedType = resolveWalletType(duplicate.type, parsed.data.type)
-      const updates: Partial<WalletAddressDocument> = {
-        userId, family, chains: mergedChains, chainFamily: family, address: addressTrimmed, addressLower,
-        balances: mergedBalances, updatedAt: nowIso,
-        ...(resolvedType ? { type: resolvedType } : {}),
-        ...(parsed.data.batchId ? { batchId: parsed.data.batchId.trim() } : {}),
-        ...(parsed.data.runId ? { runId: parsed.data.runId.trim() } : {}),
-        ...(parsed.data.contractType ? { contractType: parsed.data.contractType } : {}),
-        ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),
-        ...(mergedTags.length ? { tags: mergedTags } : {}),
-        ...(mergedListIds.length ? { listIds: mergedListIds } : {}),
-        ...(mergedNote ? { note: mergedNote } : {}),
-        ...(mergedSeenIn?.length ? { seenIn: mergedSeenIn } : {}),
-        ...(parsed.data.balance ? { balance: parsed.data.balance } : {}),
-      }
-      await writeWalletAddressRecord(col, { actionType, autoSaveEnabled, execute: (c) => c.updateOne({ id: duplicate.id }, { $set: updates }) })
-      const updated = await col.findOne({ id: duplicate.id }, { projection: { _id: 0 } })
-      return NextResponse.json({ address: toPublicDto(updated ?? { ...duplicate, ...updates }) }, { status: 200 })
-    }
-
-    const initialChains = parsed.data.chains?.length ? parsed.data.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
+    const col = await getWalletAddressesCollection()
+    const ex = await col.findOne({ addressLower }, { projection: { _id: 0 } })
+    if (ex && d.type === 'watch' && (ex.type === 'key' || ex.type === 'seed')) return NextResponse.json({ address: toPublicDto(ex) })
     const doc: WalletAddressDocument = {
-      id: parsed.data.id?.trim() || crypto.randomUUID(),
-      userId,
-      family,
-      label: parsed.data.label.trim(),
-      chain: chainClean,
-      ...(parsed.data.batchId ? { batchId: parsed.data.batchId.trim() } : {}),
-      ...(parsed.data.runId ? { runId: parsed.data.runId.trim() } : {}),
-      chains: initialChains,
-      chainFamily: family,
-      address: addressTrimmed,
-      addressLower,
-      ...(parsed.data.type ? { type: parsed.data.type } : {}),
-      tracked: parsed.data.tracked,
-      ...(parsed.data.trackedAt !== undefined ? { trackedAt: parsed.data.trackedAt } : {}),
-      createdAt: nowIso,
-      updatedAt: nowIso,
-      ...(parsed.data.isInternalBatch !== undefined ? { isInternalBatch: parsed.data.isInternalBatch } : {}),
-      ...(parsed.data.isVaultRecovery !== undefined ? { isVaultRecovery: parsed.data.isVaultRecovery } : {}),
-      ...(parsed.data.tags ? { tags: mergeTags([], parsed.data.tags) } : {}),
-      ...(parsed.data.listIds ? { listIds: mergeAddressListIds([], parsed.data.listIds) } : {}),
-      ...(parsed.data.note ? { note: parsed.data.note.trim() } : {}),
-      ...(parsed.data.contractType ? { contractType: parsed.data.contractType } : {}),
-      ...(parsed.data.chainTypes ? { chainTypes: parsed.data.chainTypes } : {}),
-      ...(parsed.data.seenIn ? { seenIn: mergeSeenInEntries([], parsed.data.seenIn) } : {}),
-      ...(parsed.data.balance ? { balance: parsed.data.balance, balances: { [chainClean]: parsed.data.balance } } : {}),
-      ...(parsed.data.balances ? { balances: parsed.data.balances } : {}),
+      id: ex?.id ?? d.id ?? createWalletEntityId('wal'), userId: auth.ctx.userId, family, chainFamily: family,
+      ...(d.batchId || ex?.batchId ? { batchId: d.batchId ?? ex?.batchId } : {}),
+      ...(d.runId || ex?.runId ? { runId: d.runId ?? ex?.runId } : {}),
+      label: d.label.trim(), chain, chains: mergeChainsList(ex?.chains, d.chains, chain),
+      address: d.address.trim(), addressLower, type: d.type && d.type !== 'watch' ? d.type : ex?.type ?? d.type ?? 'watch',
+      tracked: d.tracked ?? ex?.tracked ?? false, trackedAt: d.trackedAt !== undefined ? d.trackedAt : ex?.trackedAt ?? null,
+      createdAt: ex?.createdAt ?? nowIso, updatedAt: nowIso,
+      tags: mergeAddressTags(ex?.tags, d.tags), listIds: mergeAddressListIds(ex?.listIds, d.listIds),
+      ...(d.note ?? ex?.note ? { note: d.note ?? ex?.note } : {}), ...(d.contractType ?? ex?.contractType ? { contractType: d.contractType ?? ex?.contractType } : {}),
+      chainTypes: mergeChainTypesMaps(ex?.chainTypes, d.chainTypes, ex?.contractType, ex?.chain, d.contractType, chain),
+      seenIn: mergeSeenInEntries(ex?.seenIn, d.seenIn),
+      balance: d.balance ? mergePersistedBalanceSnapshot(ex?.balance, d.balance) : ex?.balance ?? null,
+      balances: mergeBalancesMaps(ex?.balances, d.balances, ex?.balance, ex?.chain, d.balance, chain),
+      ...(d.isInternalBatch !== undefined ? { isInternalBatch: d.isInternalBatch } : {}), ...(d.isVaultRecovery !== undefined ? { isVaultRecovery: d.isVaultRecovery } : {}),
     }
-    await writeWalletAddressRecord(col, {
-      actionType,
-      autoSaveEnabled,
-      execute: (c) => c.insertOne(doc),
-    })
-    return NextResponse.json({ address: toPublicDto(doc) }, { status: 201 })
+    await writeWalletAddressRecord(col, { actionType, autoSaveEnabled: Boolean(autoSaveEnabled), execute: (c) => c.updateOne({ addressLower }, { $set: doc }, { upsert: true }) })
+    return NextResponse.json({ address: toPublicDto(doc) })
   } catch (err: unknown) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Create address failed' }, { status: 500 })
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Failed to save address' }, { status: 400 })
   }
 }
 
 export async function PATCH(req: NextRequest): Promise<NextResponse> {
-  const auth = await authenticateSecretRoute(req)
-  if (!auth.success) return auth.response
-
   try {
-    const rawBody: unknown = await req.json()
-    if (hasForbiddenSecretField(rawBody)) return NextResponse.json({ error: 'Security Violation: Secrets are never accepted.' }, { status: 400 })
-    const { actionType, autoSaveEnabled, payload, error: writeOptError } = extractWriteOptions(rawBody, 'metadata-update')
-    if (writeOptError) return NextResponse.json({ error: writeOptError }, { status: 400 })
-    const parsed = updateAddressSchema.safeParse(payload)
-    if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid update payload' }, { status: 400 })
-
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
+    const rawBody: unknown = await req.json().catch(() => null)
+    if (!isRecord(rawBody) || hasForbiddenSecretField(rawBody)) return NextResponse.json({ error: 'Invalid PATCH payload' }, { status: 400 })
+    const parsed = updateAddressSchema.safeParse(rawBody)
+    if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid PATCH fields' }, { status: 400 })
+    const d = parsed.data
     const col = await getWalletAddressesCollection()
-    const userId = auth.ctx.userId
-    const reqChain = parsed.data.chain?.trim().toLowerCase()
-    const addressTrimmed = parsed.data.address?.trim()
-    const lookupFamily: ChainFamily =
-      parsed.data.chainFamily ??
-      (addressTrimmed ? inferChainFamily({ chain: reqChain ?? 'ethereum', address: addressTrimmed }) : 'evm')
-    const lookupAddressLower = addressTrimmed ? (lookupFamily === 'evm' ? addressTrimmed.toLowerCase() : addressTrimmed) : undefined
-    const nowIso = new Date().toISOString()
-
-    let existing = parsed.data.id ? await col.findOne({ id: parsed.data.id.trim() }) : null
-    if (!existing && addressTrimmed && lookupAddressLower) {
-      existing = await col.findOne({
-        $or: [
-          { userId, family: lookupFamily, address: addressTrimmed },
-          { chainFamily: lookupFamily, addressLower: lookupAddressLower },
-          ...(reqChain ? [{ chain: reqChain, addressLower: lookupAddressLower }] : []),
-        ],
-      })
+    const filter = d.id?.trim() ? { $or: [{ id: d.id.trim() }, ...(d.address ? [{ addressLower: d.address.trim().toLowerCase() }] : [])] } : { addressLower: (d.address ?? '').trim().toLowerCase() }
+    const ex = await col.findOne(filter, { projection: { _id: 0 } })
+    if (!ex) return NextResponse.json({ error: 'Wallet record not found for PATCH' }, { status: 404 })
+    const targetChain = d.chain ? migrateWalletChainSlug({ chain: d.chain, address: ex.address }) : ex.chain
+    const nextType = d.type === 'watch' && (ex.type === 'key' || ex.type === 'seed') ? ex.type : d.type ?? ex.type
+    const updated: WalletAddressDocument = {
+      ...ex, ...(d.label !== undefined ? { label: d.label.trim() } : {}), ...(d.runId !== undefined ? { runId: d.runId.trim() } : {}),
+      ...(nextType ? { type: nextType } : {}), ...(d.tracked !== undefined ? { tracked: d.tracked } : {}), ...(d.trackedAt !== undefined ? { trackedAt: d.trackedAt } : {}),
+      tags: d.replaceTags ? (d.tags ?? []) : mergeAddressTags(ex.tags, d.tags), listIds: d.replaceListIds ? (d.listIds ?? []) : mergeAddressListIds(ex.listIds, d.listIds),
+      ...(d.note !== undefined ? { note: d.note } : {}), ...(d.contractType !== undefined ? { contractType: d.contractType } : {}),
+      chainTypes: mergeChainTypesMaps(ex.chainTypes, d.chainTypes, ex.contractType, ex.chain, d.contractType, targetChain),
+      seenIn: mergeSeenInEntries(ex.seenIn, d.seenIn), balance: d.balance ? mergePersistedBalanceSnapshot(ex.balance, d.balance) : ex.balance,
+      balances: mergeBalancesMaps(ex.balances, d.balances, ex.balance, ex.chain, d.balance, targetChain), updatedAt: new Date().toISOString(),
     }
-
-    if (!existing) {
-      return NextResponse.json({ error: 'Address not found' }, { status: 404 })
-    }
-
-    const chainClean = reqChain ?? existing.chain.trim().toLowerCase()
-    const canonicalAddress = addressTrimmed ?? existing.address.trim()
-    const family: ChainFamily =
-      parsed.data.chainFamily ??
-      existing.family ??
-      existing.chainFamily ??
-      inferChainFamily({ chain: chainClean, address: canonicalAddress })
-    const addressLower = family === 'evm' ? canonicalAddress.toLowerCase() : canonicalAddress
-
-    const mergedSingleBalance =
-      parsed.data.balance !== undefined
-        ? mergePersistedBalanceSnapshot(existing.balance, parsed.data.balance)
-        : undefined
-    const mergedChains = mergeChainsList(existing.chains, parsed.data.chains, chainClean)
-    const mergedBalances = mergeBalancesMaps(existing.balances, parsed.data.balances, existing.balance, existing.chain, mergedSingleBalance, chainClean)
-    const mergedChainTypes = mergeChainTypesMaps(existing.chainTypes, parsed.data.chainTypes)
-    const resolvedTags = parsed.data.tags !== undefined
-      ? (parsed.data.replaceTags ? mergeTags([], parsed.data.tags) : mergeTags(existing.tags, parsed.data.tags))
-      : undefined
-    const resolvedListIds = parsed.data.listIds !== undefined
-      ? (parsed.data.replaceListIds ? mergeAddressListIds([], parsed.data.listIds) : mergeAddressListIds(existing.listIds, parsed.data.listIds))
-      : undefined
-    const resolvedType = resolveWalletType(existing.type, parsed.data.type)
-    const updateFields: Partial<WalletAddressDocument> = {
-      userId,
-      family,
-      chains: mergedChains,
-      chainFamily: family,
-      address: canonicalAddress,
-      addressLower,
-      balances: mergedBalances,
-      updatedAt: nowIso,
-      ...(parsed.data.batchId !== undefined ? { batchId: parsed.data.batchId.trim() } : {}),
-      ...(parsed.data.runId !== undefined ? { runId: parsed.data.runId.trim() } : {}),
-      ...(parsed.data.label !== undefined ? { label: parsed.data.label.trim() } : {}),
-      ...(resolvedType ? { type: resolvedType } : {}),
-      ...(parsed.data.tracked !== undefined ? { tracked: parsed.data.tracked } : {}),
-      ...(parsed.data.trackedAt !== undefined ? { trackedAt: parsed.data.trackedAt } : {}),
-      ...(parsed.data.isInternalBatch !== undefined ? { isInternalBatch: parsed.data.isInternalBatch } : {}),
-      ...(parsed.data.isVaultRecovery !== undefined ? { isVaultRecovery: parsed.data.isVaultRecovery } : {}),
-      ...(resolvedTags !== undefined ? { tags: resolvedTags } : {}),
-      ...(resolvedListIds !== undefined ? { listIds: resolvedListIds } : {}),
-      ...(parsed.data.note !== undefined ? { note: parsed.data.note.trim() } : {}),
-      ...(parsed.data.contractType !== undefined ? { contractType: parsed.data.contractType } : {}),
-      ...(mergedChainTypes ? { chainTypes: mergedChainTypes } : {}),
-      ...(parsed.data.seenIn !== undefined ? { seenIn: mergeSeenInEntries(existing.seenIn, parsed.data.seenIn) } : {}),
-      ...(mergedSingleBalance !== undefined ? { balance: mergedSingleBalance } : {}),
-    }
-
-    const updated = await writeWalletAddressRecord(col, {
-      actionType,
-      autoSaveEnabled,
-      execute: (c) => c.findOneAndUpdate({ id: existing.id }, { $set: updateFields }, { returnDocument: 'after', projection: { _id: 0 } }),
-    })
-    if (!updated) return NextResponse.json({ error: 'Address not found' }, { status: 404 })
+    await writeWalletAddressRecord(col, { actionType: 'metadata-update', execute: (c) => c.updateOne({ id: ex.id }, { $set: updated }, { upsert: false }) })
     return NextResponse.json({ address: toPublicDto(updated) })
-  } catch (err: unknown) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Update failed' }, { status: 500 })
+  } catch {
+    return NextResponse.json({ error: 'PATCH address failed' }, { status: 500 })
   }
 }
 
 export async function DELETE(req: NextRequest): Promise<NextResponse> {
   try {
-    const params = new URL(req.url).searchParams
-    const id = params.get('id')?.trim()
-    const addr = params.get('address')?.trim()
-    if (!id && !addr) return NextResponse.json({ error: 'Missing id or address query parameter' }, { status: 400 })
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
+    const id = req.nextUrl.searchParams.get('id')?.trim() ?? ''
+    const address = req.nextUrl.searchParams.get('address')?.trim() ?? ''
+    if (!id && !address) return NextResponse.json({ error: 'Missing id or address' }, { status: 400 })
     const col = await getWalletAddressesCollection()
-    const orClauses: Array<Record<string, unknown>> = []
-    if (id) orClauses.push({ id })
-    if (addr) {
-      orClauses.push({ address: addr })
-      orClauses.push({ addressLower: addr.toLowerCase() })
-    }
-    const [result] = await Promise.all([
-      col.deleteMany({ $or: orClauses }),
-      recordDeletedWalletIds({ ids: id ? [id] : [], addresses: addr ? [addr] : [] }),
-    ])
-    return NextResponse.json({ success: true, id, deletedCount: result.deletedCount })
-  } catch (err: unknown) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Delete failed' }, { status: 500 })
+    const doc = await col.findOne(id ? { id } : { addressLower: address.toLowerCase() })
+    await recordDeletedWalletIds({ ids: [id, doc?.id ?? ''].filter(Boolean), addresses: [address, doc?.address ?? ''].filter(Boolean), reason: 'deleted' })
+    await col.deleteMany({ $or: [...(id ? [{ id }] : []), ...(address ? [{ addressLower: address.toLowerCase() }] : [])] })
+    return NextResponse.json({ ok: true })
+  } catch {
+    return NextResponse.json({ error: 'Failed to delete address' }, { status: 500 })
   }
 }

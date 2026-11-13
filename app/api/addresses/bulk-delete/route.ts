@@ -1,75 +1,60 @@
-// app/api/addresses/bulk-delete/route.ts — Chunked bulk delete endpoint (max 500 IDs per request) for wallet_addresses, wallet_secrets, and deleted_wallet_ids
+// app/api/addresses/bulk-delete/route.ts — Chunked bulk delete endpoint recording tombstones in deleted_wallet_ids and purging wallet_secrets
 import { NextRequest, NextResponse } from 'next/server'
-import { z } from 'zod'
-import { recordDeletedWalletIds } from '@/lib/db/deleted-wallets'
+import { recordDeletedWalletIds, type DeletedWalletReason } from '@/lib/db/deleted-wallets'
 import { getWalletAddressesCollection } from '@/lib/db/mongo'
 import { getWalletSecretsCollection } from '@/lib/db/secrets-db'
 
-const MAX_BULK_DELETE_IDS = 500
-
-const bulkDeletePayloadSchema = z.object({
-  ids: z.array(z.string().trim().min(1).max(160)).max(MAX_BULK_DELETE_IDS).optional(),
-  addresses: z.array(z.string().trim().min(1).max(160)).max(MAX_BULK_DELETE_IDS).optional(),
-  reason: z.enum(['deleted', 'migrated_to_sheet']).optional(),
-}).refine((d) => (d.ids?.length ?? 0) > 0 || (d.addresses?.length ?? 0) > 0, {
-  message: 'Invalid bulk delete payload (1..500 IDs or addresses required)',
-})
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
-    const raw: unknown = await req.json()
-    const parsed = bulkDeletePayloadSchema.safeParse(raw)
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: parsed.error.issues[0]?.message ?? 'Invalid bulk delete payload (1..500 IDs required)' },
-        { status: 400 }
-      )
+    const rawBody: unknown = await req.json().catch(() => null)
+    if (!isRecord(rawBody)) {
+      return NextResponse.json({ error: 'Invalid bulk-delete payload' }, { status: 400 })
     }
 
-    const ids = Array.from(new Set(parsed.data.ids ?? []))
-    const rawAddresses = Array.from(new Set(parsed.data.addresses ?? []))
-    const lowerAddresses = Array.from(new Set(rawAddresses.map((a) => a.toLowerCase())))
-    const allAddressVariants = Array.from(new Set([...rawAddresses, ...lowerAddresses]))
+    const ids: string[] = Array.isArray(rawBody.ids)
+      ? rawBody.ids.filter((i): i is string => typeof i === 'string').map((i) => i.trim()).filter(Boolean)
+      : []
+    const addresses: string[] = Array.isArray(rawBody.addresses)
+      ? rawBody.addresses.filter((a): a is string => typeof a === 'string').map((a) => a.trim()).filter(Boolean)
+      : []
+    const addressLowers = addresses.map((a) => a.toLowerCase())
+    const reason: DeletedWalletReason = rawBody.reason === 'migrated_to_sheet' ? 'migrated_to_sheet' : 'deleted'
 
-    const [addrCol, secCol] = await Promise.all([
+    if (ids.length === 0 && addresses.length === 0) {
+      return NextResponse.json({ ok: true, deletedCount: 0 })
+    }
+
+    await recordDeletedWalletIds({ ids, addresses: addressLowers, reason })
+
+    const [addrCol, secretsCol] = await Promise.all([
       getWalletAddressesCollection(),
       getWalletSecretsCollection(),
     ])
 
-    const addrOrClauses: Array<Record<string, unknown>> = []
-    const secOrClauses: Array<Record<string, unknown>> = []
-
-    if (ids.length > 0) {
-      addrOrClauses.push({ id: { $in: ids } })
-      secOrClauses.push({ walletId: { $in: ids } })
-    }
-    if (allAddressVariants.length > 0) {
-      addrOrClauses.push({ address: { $in: allAddressVariants } })
-      addrOrClauses.push({ addressLower: { $in: lowerAddresses } })
-      secOrClauses.push({ address: { $in: allAddressVariants } })
-    }
-
-    const [addrRes, secRes] = await Promise.all([
-      addrOrClauses.length > 0 ? addrCol.deleteMany({ $or: addrOrClauses }) : Promise.resolve({ deletedCount: 0 }),
-      secOrClauses.length > 0 ? secCol.deleteMany({ $or: secOrClauses }) : Promise.resolve({ deletedCount: 0 }),
-      recordDeletedWalletIds({
-        ids,
-        addresses: lowerAddresses,
-        reason: parsed.data.reason ?? 'deleted',
+    const [addrDeleteRes] = await Promise.all([
+      addrCol.deleteMany({
+        $or: [
+          ...(ids.length > 0 ? [{ id: { $in: ids } }] : []),
+          ...(addressLowers.length > 0 ? [{ addressLower: { $in: addressLowers } }] : []),
+          ...(addresses.length > 0 ? [{ address: { $in: addresses } }] : []),
+        ],
+      }),
+      secretsCol.deleteMany({
+        $or: [
+          ...(ids.length > 0 ? [{ walletId: { $in: ids } }] : []),
+          ...(addresses.length > 0 ? [{ address: { $in: addresses } }] : []),
+        ],
       }),
     ])
 
     return NextResponse.json({
       ok: true,
-      requestedCount: Math.max(ids.length, rawAddresses.length),
-      deletedCount: addrRes.deletedCount ?? 0,
-      deletedSecretsCount: secRes.deletedCount ?? 0,
-      deletedIds: ids,
+      deletedCount: addrDeleteRes.deletedCount ?? 0,
     })
-  } catch (err: unknown) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Chunked bulk delete failed' },
-      { status: 500 }
-    )
+  } catch {
+    return NextResponse.json({ error: 'Bulk delete failed' }, { status: 500 })
   }
 }

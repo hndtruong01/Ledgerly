@@ -1,180 +1,91 @@
-// app/api/addresses/bulk/route.ts — Bulk upsert endpoint (max 500 items/request) by (userId, family, address) with batched bulkWrite and partial failure report
+// app/api/addresses/bulk/route.ts — Bulk public wallet address upsert endpoint enforcing writeWalletAddressRecord and watch-only non-overwrite rules
 import { NextRequest, NextResponse } from 'next/server'
-import type { AnyBulkWriteOperation } from 'mongodb'
-import { createAddressSchema, hasForbiddenSecretField, mergeAddressListIds } from '@/lib/address-api-schema'
+import {
+  createAddressSchema, hasForbiddenSecretField, mergeAddressListIds, mergeAddressTags, mergeSeenInEntries,
+} from '@/lib/address-api-schema'
+import { MAX_BULK_ITEMS } from '@/lib/addresses/constants'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getDeletedWalletKeySets, isDeletedOrNonMongoTarget } from '@/lib/db/deleted-wallets'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord, type WalletWriteActionType } from '@/lib/db/wallet-addresses-write-guard'
-import { getAllEvmChainSlugs, mergeTags } from '@/lib/wallet-family-migration'
-import { MAX_BULK_ITEMS } from '@/lib/addresses/constants'
-import { inferChainFamily } from '@/lib/wallet-store-helpers'
-import type { ChainFamily } from '@/types/wallet'
+import { mergeChainsList, mergeChainTypesMaps } from '@/lib/wallet-family-migration'
+import { createWalletEntityId, inferChainFamily, migrateWalletChainSlug } from '@/lib/wallet-store-helpers'
 
-const isWalletWriteActionType = (val: unknown): val is WalletWriteActionType =>
-  val === 'manual-save' || val === 'auto-save-on-match' || val === 'metadata-update'
-
-const getAddressHint = (val: unknown): string | undefined =>
-  typeof val === 'object' && val !== null && 'address' in val && typeof val.address === 'string'
-    ? val.address
-    : undefined
-
-const parseBulkRequestBody = (
-  raw: unknown,
-): {
-  items: unknown[]
-  actionType: WalletWriteActionType
-  autoSaveEnabled?: boolean
-  error?: string
-} => {
-  if (Array.isArray(raw)) {
-    return { items: raw, actionType: 'manual-save' }
-  }
-  if (typeof raw !== 'object' || raw === null) {
-    return { items: [], actionType: 'manual-save', error: 'Invalid bulk addresses payload' }
-  }
-  let actionType: WalletWriteActionType = 'manual-save'
-  if ('actionType' in raw && raw.actionType !== undefined) {
-    if (!isWalletWriteActionType(raw.actionType)) {
-      return { items: [], actionType: 'manual-save', error: 'Invalid actionType' }
-    }
-    actionType = raw.actionType
-  }
-  let autoSaveEnabled: boolean | undefined
-  if ('autoSaveEnabled' in raw && raw.autoSaveEnabled !== undefined) {
-    if (typeof raw.autoSaveEnabled !== 'boolean') {
-      return { items: [], actionType: 'manual-save', error: 'Invalid autoSaveEnabled flag' }
-    }
-    autoSaveEnabled = raw.autoSaveEnabled
-  }
-  const items: unknown[] = 'items' in raw && Array.isArray(raw.items) ? raw.items : []
-  return { items, actionType, autoSaveEnabled }
-}
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const auth = await authenticateSecretRoute(req)
-  if (!auth.success) return auth.response
-
   try {
-    const raw: unknown = await req.json()
-    const { items, actionType, autoSaveEnabled, error: bodyError } = parseBulkRequestBody(raw)
-    if (bodyError) {
-      return NextResponse.json({ error: bodyError }, { status: 400 })
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
+    const rawBody: unknown = await req.json().catch(() => null)
+    if (!isRecord(rawBody) || !Array.isArray(rawBody.items)) {
+      return NextResponse.json({ error: 'items array is required' }, { status: 400 })
     }
-
-    if (items.length === 0) {
-      return NextResponse.json({ error: 'Items array must not be empty' }, { status: 400 })
+    if (rawBody.items.length === 0 || rawBody.items.length > MAX_BULK_ITEMS) {
+      return NextResponse.json({ error: `Items count must be between 1 and ${MAX_BULK_ITEMS}` }, { status: 400 })
     }
-    if (items.length > MAX_BULK_ITEMS) {
-      return NextResponse.json({ error: `Bulk limit exceeded: maximum ${MAX_BULK_ITEMS} items per request` }, { status: 400 })
+    const actionType: WalletWriteActionType =
+      rawBody.actionType === 'auto-save-on-match' || rawBody.actionType === 'metadata-update' ? rawBody.actionType : 'manual-save'
+    const autoSaveEnabled = Boolean(rawBody.autoSaveEnabled)
+    if (actionType === 'auto-save-on-match' && !autoSaveEnabled) {
+      return NextResponse.json({ error: 'Auto-save is OFF' }, { status: 400 })
     }
-
     const [col, deletedSets] = await Promise.all([getWalletAddressesCollection(), getDeletedWalletKeySets()])
-    const userId = auth.ctx.userId
-    const upsertedIds: string[] = []
-    const failures: Array<{ index: number; address?: string; error: string }> = []
-    const bulkOps: Array<AnyBulkWriteOperation<WalletAddressDocument>> = []
-    const nowIso = new Date().toISOString()
+    const existingDocs = await col.find({}, { projection: { _id: 0 } }).toArray()
+    const byAddressLower = new Map<string, WalletAddressDocument>()
+    for (const d of existingDocs) byAddressLower.set(d.addressLower || d.address.toLowerCase(), d)
 
-    for (let i = 0; i < items.length; i += 1) {
-      const rawItem = items[i]
-      if (hasForbiddenSecretField(rawItem)) {
-        failures.push({ index: i, error: 'Security Violation: Secrets are forbidden on /api/addresses/bulk' })
+    const nowIso = new Date().toISOString()
+    const ops: Array<{ updateOne: { filter: { addressLower: string }; update: { $set: WalletAddressDocument }; upsert: boolean } }> = []
+    const failures: Array<{ address?: string; error: string }> = []
+    let succeededCount = 0
+
+    for (const rawItem of rawBody.items) {
+      if (!isRecord(rawItem) || hasForbiddenSecretField(rawItem)) {
+        failures.push({ error: 'Forbidden or malformed address item' })
         continue
       }
       const parsed = createAddressSchema.safeParse(rawItem)
       if (!parsed.success) {
-        failures.push({ index: i, address: getAddressHint(rawItem), error: parsed.error.issues[0]?.message ?? 'Invalid address item' })
+        failures.push({ ...(typeof rawItem.address === 'string' ? { address: rawItem.address } : {}), error: parsed.error.issues[0]?.message ?? 'Invalid address item' })
         continue
       }
       const d = parsed.data
-      const chainClean = d.chain.trim().toLowerCase()
-      const addressTrimmed = d.address.trim()
-      const family: ChainFamily = d.chainFamily ?? inferChainFamily({ chain: chainClean, address: addressTrimmed })
-      const canonicalAddr = family === 'evm' ? addressTrimmed.toLowerCase() : addressTrimmed
-      const batchId = d.batchId?.trim()
-      const runId = d.runId?.trim()
-      const docId = d.id?.trim() || crypto.randomUUID()
-      if (isDeletedOrNonMongoTarget(deletedSets, { id: docId, address: canonicalAddr })) {
+      const addrLower = d.address.trim().toLowerCase()
+      const ex = byAddressLower.get(addrLower)
+      if (isDeletedOrNonMongoTarget(deletedSets, { id: d.id, address: addrLower }) || (ex && d.type === 'watch' && (ex.type === 'key' || ex.type === 'seed'))) {
+        succeededCount += 1
         continue
       }
-      const initialChains = d.chains?.length ? d.chains : family === 'evm' ? getAllEvmChainSlugs() : [chainClean]
-      const tracked = d.tracked ?? false
-      const resolvedTrackedAt = tracked ? (d.trackedAt ?? nowIso) : null
-      const cleanListIds = d.listIds ? mergeAddressListIds([], d.listIds) : []
-
-      // Promote watch -> key/seed via $set; place watch in $setOnInsert so an existing key/seed is never overwritten
-      const setFields: Partial<WalletAddressDocument> = {
-        userId,
-        family,
-        chainFamily: family,
-        label: d.label.trim(),
-        chain: chainClean,
-        chains: initialChains,
-        address: addressTrimmed,
-        addressLower: canonicalAddr,
-        tracked,
-        ...(resolvedTrackedAt ? { trackedAt: resolvedTrackedAt } : {}),
-        updatedAt: nowIso,
-        ...(batchId ? { batchId } : {}),
-        ...(runId ? { runId } : {}),
-        ...(d.type === 'key' || d.type === 'seed' ? { type: d.type } : {}),
-        ...(d.tags ? { tags: mergeTags([], d.tags) } : {}),
-        ...(d.note ? { note: d.note.trim() } : {}),
-        ...(d.contractType ? { contractType: d.contractType } : {}),
-        ...(d.chainTypes ? { chainTypes: d.chainTypes } : {}),
-        ...(d.seenIn?.length ? { seenIn: d.seenIn } : {}),
+      const chain = migrateWalletChainSlug({ chain: d.chain, chainFamily: d.chainFamily, address: d.address })
+      const family = inferChainFamily({ chain, chainFamily: d.chainFamily, address: d.address })
+      const doc: WalletAddressDocument = {
+        id: ex?.id ?? d.id ?? createWalletEntityId('wal'), userId: auth.ctx.userId, family, chainFamily: family,
+        ...(d.batchId || ex?.batchId ? { batchId: d.batchId ?? ex?.batchId } : {}),
+        ...(d.runId || ex?.runId ? { runId: d.runId ?? ex?.runId } : {}),
+        label: d.label.trim(), chain, chains: mergeChainsList(ex?.chains, d.chains, chain),
+        address: d.address.trim(), addressLower: addrLower,
+        type: d.type && d.type !== 'watch' ? d.type : ex?.type ?? d.type ?? 'watch',
+        tracked: d.tracked ?? ex?.tracked ?? false, trackedAt: d.trackedAt !== undefined ? d.trackedAt : ex?.trackedAt ?? null,
+        createdAt: ex?.createdAt ?? nowIso, updatedAt: nowIso,
+        tags: mergeAddressTags(ex?.tags, d.tags), listIds: mergeAddressListIds(ex?.listIds, d.listIds),
+        ...(d.note ?? ex?.note ? { note: d.note ?? ex?.note } : {}),
+        ...(d.contractType ?? ex?.contractType ? { contractType: d.contractType ?? ex?.contractType } : {}),
+        chainTypes: mergeChainTypesMaps(ex?.chainTypes, d.chainTypes, ex?.contractType, ex?.chain, d.contractType, chain),
+        seenIn: mergeSeenInEntries(ex?.seenIn, d.seenIn),
+        ...(ex?.balance ? { balance: ex.balance } : {}), ...(ex?.balances ? { balances: ex.balances } : {}),
         ...(d.isInternalBatch !== undefined ? { isInternalBatch: d.isInternalBatch } : {}),
         ...(d.isVaultRecovery !== undefined ? { isVaultRecovery: d.isVaultRecovery } : {}),
       }
-
-      const setOnInsertFields: Partial<WalletAddressDocument> = {
-        id: docId,
-        createdAt: nowIso,
-        ...(d.type === 'watch' || !d.type ? { type: 'watch' } : {}),
-      }
-
-      bulkOps.push({
-        updateOne: {
-          filter: { chainFamily: family, addressLower: canonicalAddr },
-          update: {
-            $set: setFields,
-            $setOnInsert: setOnInsertFields,
-            ...(cleanListIds.length > 0 ? { $addToSet: { listIds: { $each: cleanListIds } } } : {}),
-          },
-          upsert: true,
-        },
-      })
-      upsertedIds.push(docId)
+      ops.push({ updateOne: { filter: { addressLower: addrLower }, update: { $set: doc }, upsert: true } })
+      succeededCount += 1
     }
 
-    if (bulkOps.length > 0) {
-      await writeWalletAddressRecord(col, {
-        actionType,
-        autoSaveEnabled,
-        execute: async (c) => {
-          if (typeof c.bulkWrite === 'function') {
-            return c.bulkWrite(bulkOps, { ordered: false })
-          }
-          for (const op of bulkOps) {
-            if ('updateOne' in op && op.updateOne) {
-              await c.updateOne(op.updateOne.filter, op.updateOne.update, { upsert: op.updateOne.upsert })
-            }
-          }
-          return undefined
-        },
-      })
+    if (ops.length > 0) {
+      await writeWalletAddressRecord(col, { actionType, autoSaveEnabled, execute: (c) => c.bulkWrite(ops, { ordered: false }) })
     }
-
-    return NextResponse.json({
-      ok: failures.length === 0,
-      total: items.length,
-      succeededCount: upsertedIds.length,
-      failedCount: failures.length,
-      upsertedIds,
-      failures,
-    })
+    return NextResponse.json({ ok: failures.length === 0, succeededCount, failedCount: failures.length, failures })
   } catch (err: unknown) {
-    return NextResponse.json({ error: err instanceof Error ? err.message : 'Bulk address upsert failed' }, { status: 500 })
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Bulk address write failed' }, { status: 400 })
   }
 }

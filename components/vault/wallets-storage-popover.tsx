@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Database, ExternalLink, FileSpreadsheet, Loader2, RefreshCw, UploadCloud } from 'lucide-react'
 import { SheetActivityAndReconcileSection, SheetErrorToastHost } from '@/components/vault/sheet-activity-reconcile-panel'
 import { SheetRoutingToggle } from '@/components/vault/sheet-routing-toggle'
+import { SheetSelfTestPanel } from '@/components/vault/sheet-self-test-panel'
 import { getFailedSheetActivityCount, subscribeSheetActivity } from '@/lib/sheets/activity-reconcile'
 import {
   checkSheetPingStatus,
@@ -122,6 +123,7 @@ export const WalletsStoragePopover = ({
           </div>
 
           <SheetActivityAndReconcileSection />
+          <SheetSelfTestPanel />
 
           {primaryUrl && (
             <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">

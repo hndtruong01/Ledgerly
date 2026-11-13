@@ -30,21 +30,24 @@ const HIST_COLUMNS: ReadonlyArray<SortableColumnDef<MergedVanityRunEntry, RunHis
 
 interface VanityHistoryTabProps {
   history: VanityRunHistoryEntry[]
+  title?: string
+  defaultSourceFilter?: RunSourceFilter
+  sheetRefreshKey?: number
   sortParam?: string
   onSortParamChange?: (next: string) => void
-  onRerunEntry: (entry: VanityRunHistoryEntry) => void
-  onSaveEntryAsPreset: (entry: VanityRunHistoryEntry) => void
+  onRerunEntry?: (entry: VanityRunHistoryEntry) => void
+  onSaveEntryAsPreset?: (entry: VanityRunHistoryEntry) => void
   onDeleteEntry: (id: string) => void
   onClearHistory: () => void
 }
 
 export const VanityHistoryTab = ({
-  history, sortParam, onSortParamChange, onRerunEntry, onSaveEntryAsPreset, onDeleteEntry, onClearHistory,
+  history, title, defaultSourceFilter = 'all', sheetRefreshKey = 0, sortParam, onSortParamChange, onRerunEntry, onSaveEntryAsPreset, onDeleteEntry, onClearHistory,
 }: VanityHistoryTabProps): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), trackedAddresses = useWalletStore(selectTrackedAddresses)
   const [sheetRuns, setSheetRuns] = useState<SheetRunPayload[]>(() => getInMemorySheetRuns()), [isRefreshing, setIsRefreshing] = useState<boolean>(false)
   const [dateFrom, setDateFrom] = useState<string>(''), [dateTo, setDateTo] = useState<string>('')
-  const [sourceFilter, setSourceFilter] = useState<RunSourceFilter>('all'), [reasonFilter, setReasonFilter] = useState<'all' | VanityStopReason>('all')
+  const [sourceFilter, setSourceFilter] = useState<RunSourceFilter>(defaultSourceFilter), [reasonFilter, setReasonFilter] = useState<'all' | VanityStopReason>('all')
   const [matchesFilter, setMatchesFilter] = useState<RunMatchesFilter>('all'), [searchQuery, setSearchQuery] = useState<string>('')
   const [page, setPage] = useState<number>(1), [expandedRunIds, setExpandedRunIds] = useState<Set<string>>(new Set())
   const [savedNoticeId, setSavedNoticeId] = useState<string | null>(null), [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -52,7 +55,7 @@ export const VanityHistoryTab = ({
   const refreshSheetRuns = useCallback(async (force: boolean): Promise<void> => {
     setIsRefreshing(true); try { setSheetRuns(await loadRunsFromSheetCached(force)) } finally { setIsRefreshing(false) }
   }, [])
-  useEffect(() => { void refreshSheetRuns(false) }, [refreshSheetRuns])
+  useEffect(() => { void refreshSheetRuns(sheetRefreshKey > 0) }, [refreshSheetRuns, sheetRefreshKey])
 
   const localSavedByRunId = useMemo(() => {
     const counts = new Map<string, Set<string>>(), out = new Map<string, number>()
@@ -95,12 +98,12 @@ export const VanityHistoryTab = ({
   return (
     <section className="p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">
       <VanityHistoryFilters
-        totalMergedCount={mergedRuns.length} filteredCount={sortedRows.length} selectedCount={selectedIds.size} allSelected={allSelected}
+        title={title} totalMergedCount={mergedRuns.length} filteredCount={sortedRows.length} selectedCount={selectedIds.size} allSelected={allSelected}
         isRefreshing={isRefreshing} totals={totals} dateFrom={dateFrom} dateTo={dateTo} sourceFilter={sourceFilter} reasonFilter={reasonFilter}
         matchesFilter={matchesFilter} searchQuery={searchQuery} onChangeDateFrom={(v) => { setDateFrom(v); setPage(1) }} onChangeDateTo={(v) => { setDateTo(v); setPage(1) }}
         onChangeSourceFilter={(v) => { setSourceFilter(v); setPage(1) }} onChangeReasonFilter={(v) => { setReasonFilter(v); setPage(1) }}
         onChangeMatchesFilter={(v) => { setMatchesFilter(v); setPage(1) }} onChangeSearchQuery={(v) => { setSearchQuery(v); setPage(1) }}
-        onResetFilters={() => { setDateFrom(''); setDateTo(''); setSourceFilter('all'); setReasonFilter('all'); setMatchesFilter('all'); setSearchQuery(''); setPage(1) }}
+        onResetFilters={() => { setDateFrom(''); setDateTo(''); setSourceFilter(defaultSourceFilter); setReasonFilter('all'); setMatchesFilter('all'); setSearchQuery(''); setPage(1) }}
         onRefresh={() => void refreshSheetRuns(true)} onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedRows.map((r) => r.id)))}
         onDeleteSelected={() => { for (const id of selectedIds) onDeleteEntry(id); setSelectedIds(new Set()) }} onClearAll={() => { setSelectedIds(new Set()); onClearHistory() }}
       />
@@ -142,7 +145,7 @@ export const VanityHistoryTab = ({
                       <td className="py-2.5 px-2.5 text-sky-300 tabular-nums">{entry.speed.toLocaleString()} /s</td>
                       <td className="py-2.5 px-2.5"><span className={`px-2 py-0.5 rounded border text-[11px] ${entry.interrupted ? 'bg-rose-950/60 border-rose-700/60 text-rose-300' : 'bg-slate-950 border-slate-800 text-amber-300'}`}>{entry.stopReason}</span></td>
                       <td className="py-2.5 px-2.5"><span className={entry.matchCount > 0 && entry.savedCount === 0 ? 'text-amber-300 font-semibold' : 'text-emerald-300 font-semibold'}>{entry.matchCount} found, {entry.savedCount} saved</span></td>
-                      <td className="py-2.5 px-2.5 text-right whitespace-nowrap"><div className="inline-flex items-center justify-end gap-1.5 font-sans"><button type="button" onClick={() => onRerunEntry(entry)} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer"><RotateCcw className="w-3 h-3" /><span>Re-run</span></button><button type="button" onClick={() => { onSaveEntryAsPreset(entry); setSavedNoticeId(entry.id); setTimeout(() => setSavedNoticeId(null), 1800) }} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-sky-300 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer"><BookmarkPlus className="w-3 h-3" /><span>{savedNoticeId === entry.id ? 'Saved!' : 'Save as preset'}</span></button><button type="button" onClick={() => onDeleteEntry(entry.id)} className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer" title="Delete run"><Trash2 className="w-3.5 h-3.5" /></button></div></td>
+                      <td className="py-2.5 px-2.5 text-right whitespace-nowrap"><div className="inline-flex items-center justify-end gap-1.5 font-sans">{onRerunEntry && <button type="button" onClick={() => onRerunEntry(entry)} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer"><RotateCcw className="w-3 h-3" /><span>Re-run</span></button>}{onSaveEntryAsPreset && <button type="button" onClick={() => { onSaveEntryAsPreset(entry); setSavedNoticeId(entry.id); setTimeout(() => setSavedNoticeId(null), 1800) }} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-sky-300 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer"><BookmarkPlus className="w-3 h-3" /><span>{savedNoticeId === entry.id ? 'Saved!' : 'Save as preset'}</span></button>}<button type="button" onClick={() => onDeleteEntry(entry.id)} className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer" title="Delete run"><Trash2 className="w-3.5 h-3.5" /></button></div></td>
                     </tr>
                     {isExpanded && <tr><td colSpan={12} className="p-0"><VanityHistoryExpandedRow run={entry} /></td></tr>}
                   </Fragment>
