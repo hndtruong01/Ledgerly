@@ -4,11 +4,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePathname } from 'next/navigation'
-import { Check, ChevronDown, ListFilter, RefreshCw, Search, Wallet as WalletIcon, X } from 'lucide-react'
+import { ChevronDown, ListFilter, RefreshCw, Search, Wallet as WalletIcon, X } from 'lucide-react'
+import { PickFromWalletsOptionRow } from '@/components/vault/pick-from-wallets-row'
+import { PickFromWalletsSourceBar } from '@/components/vault/pick-from-wallets-source-bar'
 import { usePickableWallets } from '@/hooks/use-pickable-wallets'
 import { ALL_WALLETS_LIST_ID } from '@/lib/named-lists-definitions'
 import { buildPickableWalletOptions, filterPickableWallets, type PickableWalletOption } from '@/lib/pickable-wallets'
 import { computePortalMenuPosition, isAnchorOutOfView, type ComputedPortalMenuPosition } from '@/lib/portal-menu-position'
+import type { AddressPlanSourceFilter } from '@/lib/vanity-plan/address-input'
 
 export { buildPickableWalletOptions, filterPickableWallets, type PickableWalletOption }
 
@@ -20,6 +23,7 @@ export interface PickFromWalletsProps {
   maxSelect?: number
   evmOnly?: boolean
   ownWalletsOnly?: boolean
+  showSourceFilter?: boolean
   chainFilter?: string
   disabled?: boolean
   buttonLabel?: string
@@ -31,16 +35,17 @@ const MENU_WIDTH = 340, MENU_MAX_HEIGHT = 360, MAX_RENDERED_ITEMS = 150
 
 export const PickFromWallets = ({
   value = '', onSelect, multiSelect = false, selectedAddresses = [], maxSelect = 10,
-  evmOnly = false, ownWalletsOnly = false, chainFilter, disabled = false,
+  evmOnly = false, ownWalletsOnly = false, showSourceFilter = false, chainFilter, disabled = false,
   buttonLabel = 'Pick from Wallets', placeholder = 'Search label, 0x address, Funded, Watch…', className,
 }: PickFromWalletsProps): React.ReactElement => {
   const pathname = usePathname()
   const [open, setOpen] = useState<boolean>(false), [query, setQuery] = useState<string>(''), [listFilter, setListFilter] = useState<string>(ALL_WALLETS_LIST_ID)
+  const [sourceFilter, setSourceFilter] = useState<AddressPlanSourceFilter>('all')
   const [coords, setCoords] = useState<ComputedPortalMenuPosition | null>(null)
   const anchorRef = useRef<HTMLButtonElement | null>(null), popoverRef = useRef<HTMLDivElement | null>(null), searchInputRef = useRef<HTMLInputElement | null>(null)
 
-  const { allOptions, totalBeforeListCount, namedLists, listCounts, addressBookSet, isLoading, refresh } = usePickableWallets({
-    evmOnly, ownWalletsOnly, chainFilter, listFilter, open,
+  const { allOptions, totalBeforeListCount, sourceCounts, namedLists, listCounts, addressBookSet, isLoading, refresh } = usePickableWallets({
+    evmOnly, ownWalletsOnly, chainFilter, listFilter, sourceFilter: showSourceFilter ? sourceFilter : 'all', open,
   })
   const filteredOptions = useMemo(() => filterPickableWallets(allOptions, query, listFilter, addressBookSet), [allOptions, query, listFilter, addressBookSet])
   const visibleOptions = useMemo(() => filteredOptions.slice(0, MAX_RENDERED_ITEMS), [filteredOptions])
@@ -131,12 +136,15 @@ export const PickFromWallets = ({
                 ))}
               </select>
             </div>
+            {showSourceFilter && (
+              <PickFromWalletsSourceBar sourceFilter={sourceFilter} counts={sourceCounts} onChange={setSourceFilter} />
+            )}
           </div>
 
           <div role="listbox" aria-multiselectable={multiSelect} className="overflow-y-auto divide-y divide-slate-800/70 max-h-[240px]">
             {visibleOptions.length === 0 ? (
               <div className="p-4 text-center text-slate-400 font-mono text-[11px] space-y-2">
-                {isLoading && totalBeforeListCount === 0 ? (
+                {isLoading && sourceCounts.total === 0 ? (
                   <p>Fetching wallets &amp; lists from database &amp; Sheet…</p>
                 ) : listFilter !== ALL_WALLETS_LIST_ID && totalBeforeListCount > 0 ? (
                   <>
@@ -145,7 +153,11 @@ export const PickFromWallets = ({
                       Show all ({totalBeforeListCount})
                     </button>
                   </>
-                ) : totalBeforeListCount === 0 ? (
+                ) : sourceFilter !== 'all' && sourceCounts.total > 0 ? (
+                  <button type="button" onClick={() => setSourceFilter('all')} className="px-2 py-1 rounded bg-slate-800 text-sky-300 hover:bg-slate-700 cursor-pointer">
+                    No wallets in {sourceFilter === 'sheet' ? 'Sheet' : 'MongoDB'} — show All ({sourceCounts.total})
+                  </button>
+                ) : sourceCounts.total === 0 ? (
                   <p>No saved wallets found in MongoDB or Sheet.</p>
                 ) : (
                   <p>No saved wallets match your search.</p>
@@ -157,27 +169,13 @@ export const PickFromWallets = ({
                 const isSelected = multiSelect ? selectedSet.has(lower) : value.trim().toLowerCase() === lower
                 const capReached = multiSelect && !isSelected && selectedSet.size >= maxSelect
                 return (
-                  <button
-                    key={item.rowKey} type="button" role="option" aria-selected={isSelected} disabled={capReached}
-                    onClick={() => { if (!capReached) { onSelect(item); if (!multiSelect) setOpen(false) } }}
-                    className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:opacity-40 ${
-                      isSelected ? 'bg-sky-950/60 text-sky-200' : 'hover:bg-slate-900 text-slate-200'
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-semibold text-slate-100 truncate max-w-[145px]">{item.label}</span>
-                        <span className="px-1 py-0.2 text-[9px] font-mono uppercase rounded bg-slate-900 text-slate-400 border border-slate-800 shrink-0">{item.chain}</span>
-                        {item.storageOrigin === 'sheet' && <span className="px-1 py-0.2 text-[9px] font-mono uppercase rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 shrink-0">Sheet</span>}
-                        {item.isFunded && <span className="px-1.5 py-0.2 text-[9px] font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">Funded</span>}
-                        {item.isWatch && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold uppercase rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 shrink-0">Watch</span>}
-                      </div>
-                      <div className="font-mono text-[11px] text-slate-400 truncate" title={item.address}>
-                        {item.address.length > 20 ? `${item.address.slice(0, 10)}…${item.address.slice(-8)}` : item.address}
-                      </div>
-                    </div>
-                    {isSelected && <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
-                  </button>
+                  <PickFromWalletsOptionRow
+                    key={item.rowKey}
+                    item={item}
+                    isSelected={isSelected}
+                    capReached={capReached}
+                    onSelect={() => { if (!capReached) { onSelect(item); if (!multiSelect) setOpen(false) } }}
+                  />
                 )
               })
             )}

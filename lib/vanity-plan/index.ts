@@ -22,3 +22,13 @@ export type {
   VanityPlanKind,
   VanityPlanRunMode,
 } from './types'
+export {
+  applyAddressesToPlanState,
+  computePickableSourceCounts,
+  filterPickableBySource,
+  isValidEvmAddressInput,
+  parsePastedEvmAddresses,
+  type AddressPlanSourceCounts,
+  type AddressPlanSourceFilter,
+  type ParsedPasteAddressesResult,
+} from './address-input'

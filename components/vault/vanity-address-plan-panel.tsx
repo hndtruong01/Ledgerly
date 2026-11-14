@@ -5,8 +5,10 @@ import React, { useMemo, useState } from 'react'
 import { CheckCircle2, Layers, Play, Sparkles } from 'lucide-react'
 import { PickFromWallets, type PickableWalletOption } from '@/components/vault/pick-from-wallets'
 import { VanityAddressPlanCard } from '@/components/vault/vanity-address-plan-card'
+import { VanityAddressPlanPasteInput } from '@/components/vault/vanity-address-plan-paste-input'
+import { usePickableWallets } from '@/hooks/use-pickable-wallets'
 import {
-  buildPlan, createDefaultAddressPlanConfig, MAX_PLAN_ADDRESSES, MAX_PLAN_PATTERNS,
+  applyAddressesToPlanState, buildPlan, createDefaultAddressPlanConfig, MAX_PLAN_ADDRESSES, MAX_PLAN_PATTERNS,
   type AddressPlanItemConfig, type VanityPlanRunMode,
 } from '@/lib/vanity-plan'
 import type { VanityPatternInput } from '@/lib/vanity-rules'
@@ -30,6 +32,12 @@ export const VanityAddressPlanPanel = ({
   const [addresses, setAddresses] = useState<string[]>([])
   const [configs, setConfigs] = useState<Record<string, AddressPlanItemConfig>>({})
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null)
+  const { allOptions: knownOwnWallets, sourceCounts } = usePickableWallets({ evmOnly: true, ownWalletsOnly: true, open: false })
+
+  const knownLabelByAddr = useMemo(
+    () => new Map(knownOwnWallets.map((w) => [w.address.trim().toLowerCase(), w.label])),
+    [knownOwnWallets],
+  )
 
   const planResult = useMemo(
     () => buildPlan(addresses, configs, { speed: effectiveSpeed, attemptsCap, allWallets: addresses }),
@@ -43,6 +51,16 @@ export const VanityAddressPlanPanel = ({
       return prev.length >= MAX_PLAN_ADDRESSES ? prev : [...prev, clean]
     })
     setConfigs((prev) => (prev[lower] ? prev : { ...prev, [lower]: createDefaultAddressPlanConfig(picked.label) }))
+  }
+
+  const handleAddPastedAddresses = (validAddresses: readonly string[]): void => {
+    if (validAddresses.length === 0) return
+    const next = applyAddressesToPlanState({
+      addressesToAdd: validAddresses, prevAddresses: addresses, prevConfigs: configs,
+      maxAddresses: MAX_PLAN_ADDRESSES, knownLabels: knownLabelByAddr,
+    })
+    setAddresses(next.nextAddresses)
+    setConfigs(next.nextConfigs)
   }
 
   const handleApplyToRows = (): void => {
@@ -60,23 +78,29 @@ export const VanityAddressPlanPanel = ({
 
   return (
     <div className="p-3.5 rounded-lg border border-sky-500/30 bg-slate-950/70 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
           <h3 className="text-xs font-semibold text-slate-100">Address plan</h3>
-          <span className="text-[11px] text-slate-400">
-            Own wallets only ({addresses.length}/{MAX_PLAN_ADDRESSES}) · Capped at {MAX_PLAN_PATTERNS} easiest patterns · 9-position max
+          <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+            MongoDB ({sourceCounts.mongodb}) · Sheet ({sourceCounts.sheet}) · Pasted 0x · {addresses.length}/{MAX_PLAN_ADDRESSES} selected · {MAX_PLAN_PATTERNS} pattern cap · 9-pos limit
           </span>
         </div>
-        <PickFromWallets
-          ownWalletsOnly evmOnly multiSelect maxSelect={MAX_PLAN_ADDRESSES}
-          selectedAddresses={addresses} disabled={disabled} buttonLabel="Pick from Wallets" onSelect={handlePickWallet}
-        />
+        <div className="flex flex-wrap items-start gap-2">
+          <PickFromWallets
+            ownWalletsOnly evmOnly showSourceFilter multiSelect maxSelect={MAX_PLAN_ADDRESSES}
+            selectedAddresses={addresses} disabled={disabled} buttonLabel="Pick from Wallets" onSelect={handlePickWallet}
+          />
+          <VanityAddressPlanPasteInput
+            selectedAddresses={addresses} maxAddresses={MAX_PLAN_ADDRESSES}
+            disabled={disabled} onAddAddresses={handleAddPastedAddresses}
+          />
+        </div>
       </div>
 
       {addresses.length === 0 ? (
         <p className="text-xs text-slate-400 font-mono py-1">
-          Select up to {MAX_PLAN_ADDRESSES} of your own wallets via Pick from Wallets to build a multi-address vanity plan.
+          Pick wallets from MongoDB or Sheet via Pick from Wallets, or paste 0x address(es) to build up to {MAX_PLAN_ADDRESSES} targets.
         </p>
       ) : (
         <div className="space-y-2">

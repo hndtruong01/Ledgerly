@@ -18,6 +18,7 @@ import {
 } from '@/lib/pickable-wallets'
 import { subscribeSecretsStatus } from '@/lib/secret-status-client'
 import { getInMemorySheetWallets } from '@/lib/sheets/wallets-sync'
+import { computePickableSourceCounts, filterPickableBySource, type AddressPlanSourceCounts, type AddressPlanSourceFilter } from '@/lib/vanity-plan/address-input'
 import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 export interface UsePickableWalletsParams {
@@ -25,12 +26,14 @@ export interface UsePickableWalletsParams {
   ownWalletsOnly?: boolean
   chainFilter?: string
   listFilter?: string
+  sourceFilter?: AddressPlanSourceFilter
   open?: boolean
 }
 
 export interface UsePickableWalletsResult {
   allOptions: PickableWalletOption[]
   totalBeforeListCount: number
+  sourceCounts: AddressPlanSourceCounts
   namedLists: NamedListDefinition[]
   listCounts: Record<string, number>
   addressBookSet: ReadonlySet<string>
@@ -39,7 +42,7 @@ export interface UsePickableWalletsResult {
 }
 
 export const usePickableWallets = ({
-  evmOnly = false, ownWalletsOnly = false, chainFilter, listFilter = ALL_WALLETS_LIST_ID, open = false,
+  evmOnly = false, ownWalletsOnly = false, chainFilter, listFilter = ALL_WALLETS_LIST_ID, sourceFilter = 'all', open = false,
 }: UsePickableWalletsParams): UsePickableWalletsResult => {
   const wallets = useWalletStore(selectWallets)
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
@@ -119,19 +122,30 @@ export const usePickableWallets = ({
     })
   }, [unifiedRows, evmOnly, ownWalletsOnly, chainFilter, listsTick])
 
+  const sourceCounts = useMemo(
+    () => computePickableSourceCounts(baseOptions),
+    [baseOptions],
+  )
+
+  const sourceFilteredOptions = useMemo(
+    () => filterPickableBySource(baseOptions, sourceFilter),
+    [baseOptions, sourceFilter],
+  )
+
   const listCounts = useMemo(
-    () => computePickableListCounts(baseOptions, namedLists, addressBookSet),
-    [baseOptions, namedLists, addressBookSet],
+    () => computePickableListCounts(sourceFilteredOptions, namedLists, addressBookSet),
+    [sourceFilteredOptions, namedLists, addressBookSet],
   )
 
   const allOptions = useMemo(
-    () => filterPickableWallets(baseOptions, '', listFilter, addressBookSet),
-    [baseOptions, listFilter, addressBookSet],
+    () => filterPickableWallets(sourceFilteredOptions, '', listFilter, addressBookSet),
+    [sourceFilteredOptions, listFilter, addressBookSet],
   )
 
   return {
     allOptions,
-    totalBeforeListCount: baseOptions.length,
+    totalBeforeListCount: sourceFilteredOptions.length,
+    sourceCounts,
     namedLists,
     listCounts,
     addressBookSet,
