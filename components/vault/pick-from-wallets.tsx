@@ -40,7 +40,7 @@ export const PickFromWallets = ({
   const anchorRef = useRef<HTMLButtonElement | null>(null), popoverRef = useRef<HTMLDivElement | null>(null), searchInputRef = useRef<HTMLInputElement | null>(null)
 
   const { allOptions, totalBeforeListCount, namedLists, listCounts, addressBookSet, isLoading, refresh } = usePickableWallets({
-    evmOnly, ownWalletsOnly, chainFilter, listFilter,
+    evmOnly, ownWalletsOnly, chainFilter, listFilter, open,
   })
   const filteredOptions = useMemo(() => filterPickableWallets(allOptions, query, listFilter, addressBookSet), [allOptions, query, listFilter, addressBookSet])
   const visibleOptions = useMemo(() => filteredOptions.slice(0, MAX_RENDERED_ITEMS), [filteredOptions])

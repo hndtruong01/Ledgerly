@@ -1,90 +1,78 @@
 // lib/named-lists.ts — Named Lists (Watchlist, Address Book, custom lists) with MongoDB persistence for Sheet and MongoDB wallets
 import { type AddressBookEntry, readAddressBookEntries, saveLocalAddressBook } from '@/lib/address-book'
 import {
-  ALL_WALLETS_LIST_ID,
-  ADDRESS_BOOK_LIST_ID,
-  BUILT_IN_NAMED_LISTS,
-  type NamedListDefinition,
-  type NamedListTargetItem,
-  ServerListsResponseSchema,
-  WATCHLIST_LIST_ID,
+  ALL_WALLETS_LIST_ID, ADDRESS_BOOK_LIST_ID, BUILT_IN_NAMED_LISTS, type NamedListDefinition,
+  type NamedListTargetItem, ServerListsResponseSchema, WATCHLIST_LIST_ID,
 } from '@/lib/named-lists-definitions'
 import { getNamedListColorClasses, NAMED_LIST_COLOR_PALETTE } from '@/lib/named-lists-colors'
-import {
-  loadCustomListsFromStorage,
-  loadLocalMembersMap,
-  makeMemberKey,
-  persistLocalMembersMap,
-  saveCustomListsToStorage,
-} from '@/lib/named-lists-storage'
+import { loadCustomListsFromStorage, loadLocalMembersMap, makeMemberKey, persistLocalMembersMap, saveCustomListsToStorage } from '@/lib/named-lists-storage'
 import { useWalletStore } from '@/store/wallets'
 import type { NamedListColor, UnifiedWalletRow } from '@/types/wallet'
 
 export {
-  ALL_WALLETS_LIST_ID,
-  ADDRESS_BOOK_LIST_ID,
-  BUILT_IN_NAMED_LISTS,
-  WATCHLIST_LIST_ID,
-  type NamedListDefinition,
-  type NamedListTargetItem,
-  NAMED_LIST_COLOR_PALETTE,
-  getNamedListColorClasses,
+  ALL_WALLETS_LIST_ID, ADDRESS_BOOK_LIST_ID, BUILT_IN_NAMED_LISTS, WATCHLIST_LIST_ID,
+  type NamedListDefinition, type NamedListTargetItem, NAMED_LIST_COLOR_PALETTE, getNamedListColorClasses,
 }
 
 let memoryLists: NamedListDefinition[] | null = null
 let memberListsByKey: Map<string, Set<string>> = new Map()
+let serverMemberListsByKey: Map<string, Set<string>> = new Map()
 let hydratedOnce = false
+let inFlightHydration: Promise<void> | null = null
 const listeners = new Set<() => void>()
 const notify = (): void => { for (const fn of listeners) fn() }
+const addMembershipKey = (map: Map<string, Set<string>>, rawKey: string, listId: string): void => {
+  const k = rawKey.trim().toLowerCase()
+  if (!k || !listId) return
+  const next = map.get(k) ?? new Set<string>()
+  next.add(listId); map.set(k, next)
+}
 
 export const getCustomNamedLists = (): NamedListDefinition[] => {
   if (typeof window === 'undefined') return []
   if (memoryLists) return memoryLists
-  memberListsByKey = loadLocalMembersMap()
-  memoryLists = loadCustomListsFromStorage()
+  memberListsByKey = loadLocalMembersMap(); memoryLists = loadCustomListsFromStorage()
   return memoryLists
 }
 
 const saveCustomNamedListsLocal = (lists: NamedListDefinition[]): void => {
   const customOnly = lists.filter((l) => !l.builtIn)
-  memoryLists = customOnly
-  saveCustomListsToStorage(customOnly)
+  memoryLists = customOnly; saveCustomListsToStorage(customOnly)
 }
 
 export const getNamedLists = (): NamedListDefinition[] => [...BUILT_IN_NAMED_LISTS, ...getCustomNamedLists()]
+export const subscribeNamedLists = (fn: () => void): (() => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }
 
-export const subscribeNamedLists = (fn: () => void): (() => void) => {
-  listeners.add(fn)
-  return () => { listeners.delete(fn) }
-}
-
-export const hydrateNamedListsFromServer = async (force: boolean = false): Promise<void> => {
-  if (typeof window === 'undefined' || (hydratedOnce && !force)) return
-  hydratedOnce = true
+const fetchAndStoreServerLists = async (): Promise<void> => {
   try {
     const res = await fetch('/api/lists', { method: 'GET', credentials: 'same-origin', cache: 'no-store' })
     if (!res.ok) return
     const parsed = ServerListsResponseSchema.safeParse(await res.json())
     if (!parsed.success) return
-    const localLists = getCustomNamedLists()
     const mergedMap = new Map<string, NamedListDefinition>()
-    for (const l of localLists) mergedMap.set(l.id, l)
-    for (const s of parsed.data.lists ?? []) {
-      mergedMap.set(s.id, { id: s.id, name: s.name, color: s.color, builtIn: false, createdAt: s.createdAt })
-    }
+    for (const l of getCustomNamedLists()) mergedMap.set(l.id, l)
+    for (const s of parsed.data.lists ?? []) mergedMap.set(s.id, { id: s.id, name: s.name, color: s.color, builtIn: false, createdAt: s.createdAt })
     saveCustomNamedListsLocal(Array.from(mergedMap.values()))
-
     const nextMembers = new Map<string, Set<string>>()
     for (const m of parsed.data.memberships ?? []) {
-      const k1 = m.memberKey.toLowerCase(), k2 = m.addressLower.toLowerCase()
-      nextMembers.set(k1, new Set([...(nextMembers.get(k1) ?? []), m.listId]))
-      nextMembers.set(k2, new Set([...(nextMembers.get(k2) ?? []), m.listId]))
-      if (m.walletId) nextMembers.set(`id:${m.walletId}`, new Set([...(nextMembers.get(`id:${m.walletId}`) ?? []), m.listId]))
+      const addrLower = (m.addressLower ?? m.address ?? '').trim().toLowerCase(), chainLower = (m.chain ?? '').trim().toLowerCase()
+      const mk = (m.memberKey ?? (chainLower && addrLower ? `${chainLower}:${addrLower}` : '')).trim().toLowerCase()
+      addMembershipKey(nextMembers, mk, m.listId); addMembershipKey(nextMembers, addrLower, m.listId)
+      if (m.walletId) addMembershipKey(nextMembers, `id:${m.walletId}`, m.listId)
     }
-    memberListsByKey = nextMembers
-    persistLocalMembersMap(memberListsByKey)
-    notify()
+    serverMemberListsByKey = nextMembers; memberListsByKey = nextMembers; hydratedOnce = true
+    persistLocalMembersMap(memberListsByKey); notify()
   } catch {}
+}
+
+export const hydrateNamedListsFromServer = async (force: boolean = false): Promise<void> => {
+  if (typeof window === 'undefined' || (!force && hydratedOnce)) return
+  if (inFlightHydration && !force) return inFlightHydration
+  const task: Promise<void> = fetchAndStoreServerLists().finally(() => {
+    if (inFlightHydration === task) inFlightHydration = null
+  })
+  inFlightHydration = task
+  return task
 }
 
 export const createNamedList = (name: string, color?: NamedListColor): NamedListDefinition | null => {
@@ -119,12 +107,30 @@ export const deleteNamedList = (id: string): void => {
   }).catch(() => {})
 }
 
+export const getServerMemberListIdsForRow = (
+  row: Pick<UnifiedWalletRow, 'walletId' | 'trackedId' | 'address' | 'chain' | 'chains'>,
+): string[] => {
+  const matched = new Set<string>()
+  const addrLower = row.address.trim().toLowerCase()
+  const keys = [
+    makeMemberKey(row.chain, row.address),
+    ...(row.chains ?? []).map((c) => makeMemberKey(c, row.address)),
+    addrLower,
+    ...(row.walletId ? [`id:${row.walletId.toLowerCase()}`] : []),
+    ...(row.trackedId ? [`id:${row.trackedId.toLowerCase()}`] : []),
+  ]
+  for (const key of keys) {
+    for (const id of serverMemberListsByKey.get(key) ?? []) matched.add(id)
+  }
+  return Array.from(matched)
+}
+
 export const getMemberListIdsForRow = (row: Pick<UnifiedWalletRow, 'walletId' | 'address' | 'chain' | 'listIds'>): string[] => {
   const combined = new Set<string>(row.listIds ?? [])
   const mk = makeMemberKey(row.chain, row.address), addrLower = row.address.trim().toLowerCase()
   for (const id of memberListsByKey.get(mk) ?? []) combined.add(id)
   for (const id of memberListsByKey.get(addrLower) ?? []) combined.add(id)
-  if (row.walletId) for (const id of memberListsByKey.get(`id:${row.walletId}`) ?? []) combined.add(id)
+  if (row.walletId) for (const id of memberListsByKey.get(`id:${row.walletId.toLowerCase()}`) ?? []) combined.add(id)
   return Array.from(combined)
 }
 
@@ -139,19 +145,10 @@ const applyListMembershipChange = async (params: { listId: string; mode: 'add' |
   const { listId, mode, items } = params
   if (items.length === 0) return { updatedCount: 0 }
   if (listId === ADDRESS_BOOK_LIST_ID) {
-    const existing = readAddressBookEntries()
-    const seen = new Set(existing.map((e) => e.address.toLowerCase()))
+    const existing = readAddressBookEntries(), seen = new Set(existing.map((e) => e.address.toLowerCase())), nowIso = new Date().toISOString()
     const toAdd: AddressBookEntry[] = items
       .filter((it) => !seen.has(it.address.toLowerCase()))
-      .map((it) => ({
-        id: crypto.randomUUID(),
-        address: it.address,
-        label: it.label || 'Wallet',
-        group: 'Address Book',
-        note: '',
-        source: 'wallets',
-        updatedAt: new Date().toISOString(),
-      }))
+      .map((it) => ({ id: crypto.randomUUID(), address: it.address, label: it.label || 'Wallet', group: 'Address Book', note: '', source: 'wallets', updatedAt: nowIso }))
     if (toAdd.length > 0) saveLocalAddressBook([...toAdd, ...existing])
   }
   for (const item of items) {
@@ -176,13 +173,14 @@ const applyListMembershipChange = async (params: { listId: string; mode: 'add' |
   }))
   notify()
   try {
-    await fetch('/api/lists', {
+    const res = await fetch('/api/lists', {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: mode === 'move' ? 'moveMembers' : 'addMembers', listId,
         members: items.map((it) => ({ ...(it.id ? { walletId: it.id } : {}), address: it.address, chain: it.chain ?? 'ethereum' })),
       }),
     })
+    if (res.ok) await hydrateNamedListsFromServer(true)
   } catch {}
   return { updatedCount: items.length }
 }

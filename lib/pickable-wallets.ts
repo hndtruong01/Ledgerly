@@ -10,18 +10,9 @@ import { inferBitcoinAddressType, inferChainFamily, migrateWalletChainSlug, pick
 import type { PersistedBalanceSnapshot, RemoteAddressDto, TrackedAddress, UnifiedWalletRow, Wallet } from '@/types/wallet'
 
 export interface PickableWalletOption {
-  rowKey: string
-  walletId: string | null
-  address: string
-  label: string
-  chain: string
-  chainFamily: UnifiedWalletRow['chainFamily']
-  batchTag: string
-  isFunded: boolean
-  isWatch: boolean
-  isTracked: boolean
-  listIds: string[]
-  storageOrigin?: UnifiedWalletRow['storageOrigin']
+  rowKey: string; walletId: string | null; address: string; label: string; chain: string
+  chainFamily: UnifiedWalletRow['chainFamily']; batchTag: string; isFunded: boolean; isWatch: boolean
+  isTracked: boolean; listIds: string[]; serverListIds?: string[]; storageOrigin?: UnifiedWalletRow['storageOrigin']
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set()
@@ -104,6 +95,12 @@ export const buildPickableUnifiedRows = (params: {
   trackedAddresses: readonly TrackedAddress[]
 }): UnifiedWalletRow[] => {
   const mergedWallets = mergeEffectiveWalletsForList('mongodb', params.wallets, params.sheetWallets)
+  const mergedKeys = new Set(mergedWallets.map((w) => `${w.chain.toLowerCase()}:${w.address.toLowerCase()}`))
+  for (const w of params.wallets) {
+    if (isWalletMarkedDeleted({ walletId: w.id, address: w.address })) continue
+    const k = `${w.chain.toLowerCase()}:${w.address.toLowerCase()}`
+    if (!mergedKeys.has(k)) { mergedKeys.add(k); mergedWallets.push(w) }
+  }
   const migratedWallets = migrateWalletsList(mergedWallets).merged
   const migratedTracked = migrateTrackedAddressesList(params.trackedAddresses.filter((t) => !isWalletMarkedDeleted({ walletId: t.id, address: t.address }))).merged
   const trackedByKey = new Map<string, TrackedAddress>()
@@ -113,7 +110,8 @@ export const buildPickableUnifiedRows = (params: {
   for (const w of migratedWallets) {
     const fam = inferChainFamily(w), chain = migrateWalletChainSlug({ ...w, chainFamily: fam }), key = getFamilyAddressKey(fam, w.address)
     const match = trackedByKey.get(key), path = w.derivationPath || match?.derivationPath || (fam === 'bitcoin' ? "m/84'/0'/0'/0/0" : DEFAULT_DERIVATION_PATH)
-    const isExplicitWatch = path.startsWith('watch:') || path === 'watch-only', isKeyPath = w.type === 'key' || path === 'vanity/secp256k1' || path.startsWith('key/') || path.startsWith('wif/')
+    const isExplicitWatch = path.startsWith('watch:') || path === 'watch-only' || (w.storageOrigin === 'sheet' && w.hasSecret === false)
+    const isKeyPath = w.type === 'key' || path === 'vanity/secp256k1' || path.startsWith('key/') || path.startsWith('wif/')
     const walletType: 'seed' | 'key' | 'watch' = isExplicitWatch ? 'watch' : isKeyPath ? 'key' : 'seed'
     const listIds = mergeListIds(w.listIds, match?.listIds), tags = mergeTags(w.tags, match?.tags), notes = mergeNotes(w.notes, match?.note)
     const storageOrigin = resolveWalletStorageOrigin({ walletId: w.id, address: w.address, storageOrigin: w.storageOrigin })
@@ -147,7 +145,7 @@ export const buildPickableUnifiedRows = (params: {
 
 export const buildPickableWalletOptions = (
   rows: UnifiedWalletRow[],
-  options?: { evmOnly?: boolean; ownWalletsOnly?: boolean; chainFilter?: string; getMemberListIds?: (row: UnifiedWalletRow) => string[] },
+  options?: { evmOnly?: boolean; ownWalletsOnly?: boolean; chainFilter?: string; getMemberListIds?: (row: UnifiedWalletRow) => string[]; getServerMemberListIds?: (row: UnifiedWalletRow) => string[] },
 ): PickableWalletOption[] => {
   const seen = new Set<string>(), out: PickableWalletOption[] = [], targetChain = options?.chainFilter?.trim().toLowerCase()
   for (const row of rows) {
@@ -161,10 +159,11 @@ export const buildPickableWalletOptions = (
     if (seen.has(dedupKey)) continue
     seen.add(dedupKey)
     const resolvedLists = options?.getMemberListIds ? options.getMemberListIds(row) : (row.listIds ?? [])
+    const serverListIds = options?.getServerMemberListIds ? options.getServerMemberListIds(row) : []
     out.push({
       rowKey: row.rowKey, walletId: row.walletId, address: row.address, label: row.label, chain: row.chain,
       chainFamily: row.chainFamily, batchTag: row.batchTag, isFunded: checkRowIsFunded(row), isWatch: row.walletType === 'watch',
-      isTracked: row.isTracked, listIds: resolvedLists, ...(row.storageOrigin ? { storageOrigin: row.storageOrigin } : {}),
+      isTracked: row.isTracked, listIds: resolvedLists, serverListIds, ...(row.storageOrigin ? { storageOrigin: row.storageOrigin } : {}),
     })
   }
   return out.sort((a, b) => (a.isFunded !== b.isFunded ? (a.isFunded ? -1 : 1) : a.label.localeCompare(b.label)))
@@ -172,7 +171,7 @@ export const buildPickableWalletOptions = (
 
 export const optionMatchesNamedList = (opt: PickableWalletOption, listId: string, addressBookSet: ReadonlySet<string>): boolean => {
   if (!listId || listId === ALL_WALLETS_LIST_ID) return true
-  if (listId === WATCHLIST_LIST_ID) return opt.isTracked || opt.listIds.includes(WATCHLIST_LIST_ID)
+  if (listId === WATCHLIST_LIST_ID) return (opt.serverListIds ?? []).includes(WATCHLIST_LIST_ID)
   if (listId === ADDRESS_BOOK_LIST_ID) return addressBookSet.has(opt.address.trim().toLowerCase()) || opt.listIds.includes(ADDRESS_BOOK_LIST_ID)
   return opt.listIds.includes(listId)
 }

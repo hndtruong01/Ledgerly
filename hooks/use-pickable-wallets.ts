@@ -3,7 +3,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchAddressBookClient, readAddressBookEntries, subscribeAddressBook } from '@/lib/address-book'
-import { getMemberListIdsForRow, getNamedLists, hydrateNamedListsFromServer, subscribeNamedLists } from '@/lib/named-lists'
+import {
+  getMemberListIdsForRow,
+  getNamedLists,
+  getServerMemberListIdsForRow,
+  hydrateNamedListsFromServer,
+  subscribeNamedLists,
+} from '@/lib/named-lists'
 import { ALL_WALLETS_LIST_ID, type NamedListDefinition } from '@/lib/named-lists-definitions'
 import {
   buildPickableUnifiedRows, buildPickableWalletOptions, computePickableListCounts,
@@ -19,6 +25,7 @@ export interface UsePickableWalletsParams {
   ownWalletsOnly?: boolean
   chainFilter?: string
   listFilter?: string
+  open?: boolean
 }
 
 export interface UsePickableWalletsResult {
@@ -32,7 +39,7 @@ export interface UsePickableWalletsResult {
 }
 
 export const usePickableWallets = ({
-  evmOnly = false, ownWalletsOnly = false, chainFilter, listFilter = ALL_WALLETS_LIST_ID,
+  evmOnly = false, ownWalletsOnly = false, chainFilter, listFilter = ALL_WALLETS_LIST_ID, open = false,
 }: UsePickableWalletsParams): UsePickableWalletsResult => {
   const wallets = useWalletStore(selectWallets)
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
@@ -68,6 +75,12 @@ export const usePickableWallets = ({
     return () => { u1(); u2(); u3(); u4() }
   }, [isRemoteCacheFresh, syncWithMongo, wallets.length, trackedAddresses.length])
 
+  useEffect(() => {
+    if (!open) return
+    void hydrateNamedListsFromServer(true)
+    void ensureSheetWalletsLoaded(false)
+  }, [open])
+
   const refresh = useCallback(async (): Promise<void> => {
     await Promise.allSettled([
       syncWithMongo({ force: true }),
@@ -98,7 +111,11 @@ export const usePickableWallets = ({
   const baseOptions = useMemo(() => {
     void listsTick
     return buildPickableWalletOptions(unifiedRows, {
-      evmOnly, ownWalletsOnly, chainFilter, getMemberListIds: getMemberListIdsForRow,
+      evmOnly,
+      ownWalletsOnly,
+      chainFilter,
+      getMemberListIds: getMemberListIdsForRow,
+      getServerMemberListIds: getServerMemberListIdsForRow,
     })
   }, [unifiedRows, evmOnly, ownWalletsOnly, chainFilter, listsTick])
 

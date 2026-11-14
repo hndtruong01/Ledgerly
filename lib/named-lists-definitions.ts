@@ -42,9 +42,10 @@ export const ServerListsResponseSchema = z.object({
   lists: z.array(CustomListSchema).optional(),
   memberships: z.array(z.object({
     listId: z.string(),
-    memberKey: z.string(),
-    walletId: z.string().optional(),
-    addressLower: z.string(),
-    chain: z.string(),
+    memberKey: z.string().optional(),
+    walletId: z.string().nullable().optional(),
+    address: z.string().optional(),
+    addressLower: z.string().optional(),
+    chain: z.string().optional(),
   })).optional(),
 })
