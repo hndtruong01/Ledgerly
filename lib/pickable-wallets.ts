@@ -120,13 +120,13 @@ export const buildPickableUnifiedRows = (params: {
     const persistedBalances = mergeBalancesMaps(w.balances, match?.balances, w.balance, chain, match?.balance, match?.chain)
     const chainTypes = mergeChainTypesMaps(w.chainTypes, match?.chainTypes), chains = mergeChainsList(w.chains, match?.chains, chain)
     map.set(key, {
-      rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label, batchTag: w.batchTag?.trim() || extractSimpleBatchTag(w.label, false, path),
+      rowKey: key, walletId: w.id, trackedId: match?.id ?? null, label: w.label, batchId: w.batchId ?? null, batchTag: w.batchTag?.trim() || extractSimpleBatchTag(w.label, false, path),
       address: w.address, chain, chains: chains.length > 0 ? chains : [chain], chainFamily: fam,
       ...(inferBitcoinAddressType({ ...w, chain, chainFamily: fam }) ? { addressType: inferBitcoinAddressType({ ...w, chain, chainFamily: fam }) } : {}),
       ...(tags.length > 0 ? { tags } : {}), ...(listIds.length > 0 ? { listIds } : {}), ...(notes ? { notes } : {}), ...(storageOrigin ? { storageOrigin } : {}),
       derivationPath: path, walletType, secretState: isExplicitWatch ? 'watch-only' : 'stored', hasSecret: !isExplicitWatch, isSeedWallet: walletType === 'seed',
-      isTracked: Boolean(match?.tracked), trackedAt: match?.trackedAt ?? null, createdAt: w.createdAt, updatedAt: w.updatedAt ?? w.createdAt,
-      persistedBalance: pickNewerBalanceSnapshot(w.balance, match?.balance), persistedBalances, ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
+      isTracked: Boolean(match?.tracked), trackedAt: match?.trackedAt ?? null, createdAt: w.createdAt, updatedAt: w.updatedAt ?? w.createdAt, exportedAt: w.exportedAt ?? null,
+      verifiedRestore: Boolean(w.verifiedRestore), persistedBalance: pickNewerBalanceSnapshot(w.balance, match?.balance), persistedBalances, ...(Object.keys(chainTypes).length > 0 ? { chainTypes } : {}),
     })
   }
   for (const t of migratedTracked) {
@@ -134,11 +134,11 @@ export const buildPickableUnifiedRows = (params: {
     if (map.has(key)) continue
     const path = t.derivationPath ?? 'watch:Watch', storageOrigin = resolveWalletStorageOrigin({ walletId: t.id, address: t.address, storageOrigin: t.storageOrigin })
     map.set(key, {
-      rowKey: key, walletId: null, trackedId: t.id, label: t.label, batchTag: extractSimpleBatchTag(t.label, true, path),
+      rowKey: key, walletId: null, trackedId: t.id, label: t.label, batchId: t.batchId ?? null, batchTag: extractSimpleBatchTag(t.label, true, path),
       address: t.address, chain, chains: [chain], chainFamily: fam, ...(t.tags?.length ? { tags: t.tags } : {}), ...(t.listIds?.length ? { listIds: t.listIds } : {}),
       ...(t.note ? { notes: t.note } : {}), ...(storageOrigin ? { storageOrigin } : {}), derivationPath: path, walletType: 'watch',
       secretState: 'watch-only', hasSecret: false, isSeedWallet: false, isTracked: t.tracked, trackedAt: t.trackedAt ?? null,
-      createdAt: t.createdAt, updatedAt: t.updatedAt ?? t.createdAt, persistedBalance: t.balance ?? null,
+      createdAt: t.createdAt, updatedAt: t.updatedAt ?? t.createdAt, exportedAt: null, verifiedRestore: false, persistedBalance: t.balance ?? null,
       persistedBalances: mergeBalancesMaps(t.balances, undefined, t.balance, chain),
     })
   }
