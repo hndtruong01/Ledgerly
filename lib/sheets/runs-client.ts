@@ -20,9 +20,7 @@ export interface RunWalletPublicItem {
   balance?: PersistedBalanceSnapshot | null; storageOrigin: WalletStorageOrigin; createdAt: string
 }
 
-const VALID_STOP_REASONS: readonly VanityStopReason[] = [
-  'Target matches reached', 'Time limit reached', 'Attempts limit reached', 'User stop', 'Interrupted by reload',
-]
+const VALID_STOP_REASONS: readonly VanityStopReason[] = ['Target matches reached', 'Time limit reached', 'Attempts limit reached', 'User stop', 'Interrupted by reload']
 const toVanityStopReason = (raw: string): VanityStopReason => {
   const found = VALID_STOP_REASONS.find((r) => r.toLowerCase() === raw.trim().toLowerCase())
   if (found) return found
@@ -30,28 +28,20 @@ const toVanityStopReason = (raw: string): VanityStopReason => {
   if (lower.includes('match') || lower.includes('target')) return 'Target matches reached'
   if (lower.includes('time') || lower.includes('duration')) return 'Time limit reached'
   if (lower.includes('attempt')) return 'Attempts limit reached'
-  if (lower.includes('interrupt') || lower.includes('reload')) return 'Interrupted by reload'
-  return 'User stop'
+  return lower.includes('interrupt') || lower.includes('reload') ? 'Interrupted by reload' : 'User stop'
 }
 
 export const toSheetRunPayload = (item: SheetRunItem): SheetRunPayload => {
-  const runId = (item.runId ?? item.id).trim()
-  const time = (item.time ?? item.timestamp).trim() || new Date().toISOString()
+  const runId = (item.runId ?? item.id).trim(), time = (item.time ?? item.timestamp).trim() || new Date().toISOString()
   const source: 'vanity' | 'wordlist' = item.source === 'wordlist' ? 'wordlist' : 'vanity'
   const patterns = (item.patterns ?? item.patternSummary ?? item.labelPrefix ?? '').trim() || (source === 'wordlist' ? 'Wordlist' : 'Vanity')
-  const mode = item.mode.trim() || 'prefix'
-  const rawWorkers = typeof item.workers === 'number' && Number.isFinite(item.workers) ? item.workers : item.workerCount
+  const mode = item.mode.trim() || 'prefix', rawWorkers = typeof item.workers === 'number' && Number.isFinite(item.workers) ? item.workers : item.workerCount
   const workers = typeof rawWorkers === 'number' && Number.isFinite(rawWorkers) ? Math.max(1, Math.floor(rawWorkers)) : 1
   const attempts = Math.max(0, Math.floor(item.attempts || 0))
-  const durationSec = typeof item.durationSec === 'number' && Number.isFinite(item.durationSec)
-    ? Math.max(0, Number(item.durationSec.toFixed(2)))
-    : Math.max(0, Number(((item.durationMs || 0) / 1000).toFixed(2)))
-  const speed = typeof item.speed === 'number' && Number.isFinite(item.speed)
-    ? Math.max(0, Math.round(item.speed))
-    : durationSec > 0 ? Math.max(0, Math.round(attempts / durationSec)) : 0
+  const durationSec = typeof item.durationSec === 'number' && Number.isFinite(item.durationSec) ? Math.max(0, Number(item.durationSec.toFixed(2))) : Math.max(0, Number(((item.durationMs || 0) / 1000).toFixed(2)))
+  const speed = typeof item.speed === 'number' && Number.isFinite(item.speed) ? Math.max(0, Math.round(item.speed)) : durationSec > 0 ? Math.max(0, Math.round(attempts / durationSec)) : 0
   const stopReason = (item.stopReason ?? 'User stop').trim() || 'User stop'
-  const matchCount = Math.max(0, Math.floor(item.matchCount ?? item.valid ?? 0))
-  const savedCount = Math.max(0, Math.floor(item.savedCount ?? 0))
+  const matchCount = Math.max(0, Math.floor(item.matchCount ?? item.valid ?? 0)), savedCount = Math.max(0, Math.floor(item.savedCount ?? 0))
   return { runId, time, source, patterns, mode, workers, attempts, durationSec, speed, stopReason, matchCount, savedCount }
 }
 
@@ -59,23 +49,20 @@ export const toSheetRunRecord = (r: Record<string, unknown>): SheetRunPayload | 
   const runId = typeof r.runId === 'string' && r.runId.trim() ? r.runId.trim() : typeof r.id === 'string' && r.id.trim() ? r.id.trim() : ''
   if (!runId) return null
   const time = typeof r.time === 'string' && r.time.trim() ? r.time.trim() : typeof r.timestamp === 'string' && r.timestamp.trim() ? r.timestamp.trim() : new Date().toISOString()
-  const rawSource = typeof r.source === 'string' ? r.source.trim().toLowerCase() : ''
-  const source: 'vanity' | 'wordlist' = rawSource === 'wordlist' || runId.startsWith('wl-run-') ? 'wordlist' : 'vanity'
+  const rawSource = typeof r.source === 'string' ? r.source.trim().toLowerCase() : '', source: 'vanity' | 'wordlist' = rawSource === 'wordlist' || runId.startsWith('wl-run-') ? 'wordlist' : 'vanity'
   const patterns = typeof r.patterns === 'string' && r.patterns.trim() ? r.patterns.trim() : typeof r.patternSummary === 'string' && r.patternSummary.trim() ? r.patternSummary.trim() : source === 'wordlist' ? 'Wordlist' : 'Vanity'
-  const mode = typeof r.mode === 'string' && r.mode.trim() ? r.mode.trim() : 'prefix'
-  const workers = Math.max(1, Math.floor(Number(r.workers ?? r.workerCount ?? 1) || 1))
+  const mode = typeof r.mode === 'string' && r.mode.trim() ? r.mode.trim() : 'prefix', workers = Math.max(1, Math.floor(Number(r.workers ?? r.workerCount ?? 1) || 1))
   const attempts = Math.max(0, Math.floor(Number(r.attempts ?? 0) || 0))
   const durationSec = r.durationSec !== undefined ? Math.max(0, Number(Number(r.durationSec).toFixed(2)) || 0) : Math.max(0, Number(((Number(r.durationMs ?? 0) || 0) / 1000).toFixed(2)))
-  const speed = Math.max(0, Math.round(Number(r.speed ?? (durationSec > 0 ? attempts / durationSec : 0)) || 0))
-  const stopReason = typeof r.stopReason === 'string' && r.stopReason.trim() ? r.stopReason.trim() : 'User stop'
-  const matchCount = Math.max(0, Math.floor(Number(r.matchCount ?? r.valid ?? 0) || 0))
-  const savedCount = Math.max(0, Math.floor(Number(r.savedCount ?? 0) || 0))
+  const speed = Math.max(0, Math.round(Number(r.speed ?? (durationSec > 0 ? attempts / durationSec : 0)) || 0)), stopReason = typeof r.stopReason === 'string' && r.stopReason.trim() ? r.stopReason.trim() : 'User stop'
+  const matchCount = Math.max(0, Math.floor(Number(r.matchCount ?? r.valid ?? 0) || 0)), savedCount = Math.max(0, Math.floor(Number(r.savedCount ?? 0) || 0))
   return { runId, time, source, patterns, mode, workers, attempts, durationSec, speed, stopReason, matchCount, savedCount }
 }
 
+interface CachedRunWalletsEntry { items: RunWalletPublicItem[]; total: number; complete: boolean }
 const DELETED_RUNS_STORAGE_KEY = 'ledgerly.vanity.deleted_runs.v1'
 let inMemorySheetRunsCache: SheetRunPayload[] = [], hasLoadedSheetRunsOnce = false, listRunsUnsupported = false, deletedRunIdsHydrated = false
-const deletedRunIds = new Set<string>(), inMemoryRunWalletsCache = new Map<string, RunWalletPublicItem[]>()
+const deletedRunIds = new Set<string>(), inMemoryRunWalletsCache = new Map<string, CachedRunWalletsEntry>()
 const emptyRunsPage = (): { items: SheetRunPayload[]; total: number } => ({ items: [], total: 0 })
 
 const ensureDeletedRunsHydrated = (): void => {
@@ -96,6 +83,13 @@ export const markRunsDeletedInCache = (runIds: readonly string[]): void => {
   if (typeof window !== 'undefined') { try { window.localStorage.setItem(DELETED_RUNS_STORAGE_KEY, JSON.stringify(Array.from(deletedRunIds).slice(-500))) } catch { /* ignore */ } }
 }
 
+export const updateRunWalletBalanceInCache = (runId: string, walletId: string, address: string, balance: PersistedBalanceSnapshot): void => {
+  const cached = inMemoryRunWalletsCache.get(runId.trim())
+  if (!cached) return
+  const idLow = walletId.trim().toLowerCase(), addrLow = address.trim().toLowerCase()
+  cached.items = cached.items.map((it) => (it.walletId.toLowerCase() === idLow || it.address.toLowerCase() === addrLow ? { ...it, balance } : it))
+}
+
 export const getInMemorySheetRuns = (): SheetRunPayload[] => inMemorySheetRunsCache.filter((r) => !isRunDeletedInCache(r.runId))
 
 export const sheetListRuns = async (params: { date?: string; offset?: number; limit?: number; source?: 'vanity' | 'wordlist' } = {}): Promise<{ items: SheetRunPayload[]; total: number }> => {
@@ -106,10 +100,7 @@ export const sheetListRuns = async (params: { date?: string; offset?: number; li
   if (typeof params.limit === 'number') payload.limit = params.limit
   if (params.source) payload.source = params.source
   const res = await postSheetStoreAction('listRuns', payload)
-  if (!res.ok) {
-    if (res.error && res.error.toLowerCase().includes('unknown_action')) listRunsUnsupported = true
-    return emptyRunsPage()
-  }
+  if (!res.ok) { if (res.error && res.error.toLowerCase().includes('unknown_action')) listRunsUnsupported = true; return emptyRunsPage() }
   if (!res.raw) return emptyRunsPage()
   const rawList = Array.isArray(res.raw.items) ? res.raw.items : Array.isArray(res.raw.runs) ? res.raw.runs : []
   const items = rawList.filter(isRecord).map(toSheetRunRecord).filter((x): x is SheetRunPayload => x !== null && !isRunDeletedInCache(x.runId))
@@ -135,36 +126,43 @@ const derivePattern = (label: string, rawPattern?: unknown): string =>
   typeof rawPattern === 'string' && rawPattern.trim() ? rawPattern.trim() : /^Vanity-([^-]+)(?:-\d+)?$/i.exec(label.trim())?.[1] ?? label.trim()
 
 export const sheetListByRun = async (params: { runId: string; date?: string; offset?: number; limit?: number; forceRefresh?: boolean }): Promise<{ items: RunWalletPublicItem[]; total: number }> => {
-  const cleanRunId = params.runId.trim()
+  const cleanRunId = params.runId.trim(), offset = Math.max(0, params.offset ?? 0), limit = Math.max(1, params.limit ?? 200)
   if (!cleanRunId) return { items: [], total: 0 }
-  if (!params.forceRefresh && inMemoryRunWalletsCache.has(cleanRunId)) {
-    const cached = inMemoryRunWalletsCache.get(cleanRunId) ?? []
-    return { items: cached, total: cached.length }
+  if (params.forceRefresh && offset === 0) inMemoryRunWalletsCache.delete(cleanRunId)
+  const cached = !params.forceRefresh ? inMemoryRunWalletsCache.get(cleanRunId) : undefined
+  if (cached && (cached.complete || cached.items.length >= offset + limit)) {
+    return { items: cached.items.slice(offset, offset + limit), total: cached.total }
   }
-  const base = { runId: cleanRunId, offset: params.offset ?? 0, limit: params.limit ?? 200 }
+  const base = { runId: cleanRunId, offset, limit }
   let res = await postSheetStoreAction('listByRun', params.date ? { ...base, date: toHoChiMinhDateKey(params.date) } : base)
   let rawItems = res.ok && res.raw && Array.isArray(res.raw.items) ? res.raw.items : []
-  if (rawItems.length === 0 && params.date) {
+  if (rawItems.length === 0 && params.date && offset === 0) {
     res = await postSheetStoreAction('listByRun', base)
     rawItems = res.ok && res.raw && Array.isArray(res.raw.items) ? res.raw.items : []
   }
-  const items: RunWalletPublicItem[] = []
+  const pageItems: RunWalletPublicItem[] = []
   for (const raw of rawItems) {
     if (!isRecord(raw)) continue
     const dto = toRemoteAddressDto(raw)
     if (!dto) continue
     const fam = dto.chainFamily ?? 'evm', scoreInfo = computeAddressSpecialnessScore(dto.address, fam === 'evm' ? 'evm' : fam)
     const specialScore = resolveSheetSpecialScore({ address: dto.address, family: fam, specialScore: dto.specialScore })
-    items.push({
+    pageItems.push({
       id: dto.id, walletId: dto.id, label: dto.label, address: dto.address, chain: dto.chain, chainFamily: fam, type: dto.type ?? 'key',
       ...(dto.derivationPath ? { derivationPath: dto.derivationPath } : {}), runId: cleanRunId, source: dto.source ?? 'vanity',
       pattern: derivePattern(dto.label, raw.pattern ?? raw.matchedPattern), specialScore, specialTier: scoreInfo.readout,
       ...(dto.balance ? { balance: dto.balance } : {}), storageOrigin: 'sheet', createdAt: dto.createdAt,
     })
   }
-  if (items.length > 0) recordWalletOrigins(items.flatMap((i) => [i.id, i.address]), 'sheet')
-  inMemoryRunWalletsCache.set(cleanRunId, items)
-  return { items, total: res.raw && typeof res.raw.total === 'number' ? res.raw.total : items.length }
+  if (pageItems.length > 0) recordWalletOrigins(pageItems.flatMap((i) => [i.id, i.address]), 'sheet')
+  const mergedMap = new Map<string, RunWalletPublicItem>()
+  for (const prev of inMemoryRunWalletsCache.get(cleanRunId)?.items ?? []) mergedMap.set(prev.address.toLowerCase(), prev)
+  for (const next of pageItems) mergedMap.set(next.address.toLowerCase(), next)
+  const mergedItems = Array.from(mergedMap.values()), rawTotal = res.raw && typeof res.raw.total === 'number' ? res.raw.total : null
+  const total = rawTotal !== null ? Math.max(rawTotal, mergedItems.length) : mergedItems.length
+  const complete = pageItems.length < limit || pageItems.length > limit || (rawTotal !== null && mergedItems.length >= rawTotal)
+  inMemoryRunWalletsCache.set(cleanRunId, { items: mergedItems, total, complete })
+  return { items: pageItems.length > limit ? pageItems.slice(offset, offset + limit) : pageItems, total }
 }
 
 const buildFallbackPatterns = (summary: string, modeStr: string): VanityPatternInput[] => {
