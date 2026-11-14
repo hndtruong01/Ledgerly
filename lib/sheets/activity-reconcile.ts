@@ -94,7 +94,7 @@ export const recordSheetCallActivity = (params: {
   activityLog = [entry, ...activityLog].slice(0, MAX_ACTIVITY_LOG)
   notifyActivity()
 
-  if (isUnknownAction || isBusy) {
+  if ((isUnknownAction && params.action !== 'listRuns') || isBusy) {
     const kind: 'unknown_action' | 'busy' = isUnknownAction ? 'unknown_action' : 'busy'
     const toast: SheetErrorToast = {
       id: entry.id,

@@ -1,6 +1,7 @@
 // lib/vanity-sync.ts — Client write-through, one-time local import, and offline cache sync for /api/vanity/presets, /api/vanity/runs, and /api/vanity/matches
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
 import { sheetUpsertRuns } from '@/lib/sheets/client'
+import { isRunDeletedInCache, markRunsDeletedInCache } from '@/lib/sheets/runs-client'
 import { readStorageBackendMode } from '@/lib/storage-backend'
 import {
   loadVanityHistory,
@@ -87,11 +88,11 @@ export const hydrateAndSyncVanityPersistence = async (): Promise<{
     const runsData: { runs?: VanityRunHistoryEntry[] } = await runsRes.json()
     const matchesData: { matches?: VanityMatchEntry[] } = matchesRes.ok ? await matchesRes.json() : { matches: [] }
     const remotePresets = Array.isArray(presetsData.presets) ? presetsData.presets : []
-    const remoteRuns = Array.isArray(runsData.runs) ? runsData.runs : []
+    const remoteRuns = (Array.isArray(runsData.runs) ? runsData.runs : []).filter((r) => !isRunDeletedInCache(r.id))
     const remoteMatches = Array.isArray(matchesData.matches) ? matchesData.matches : []
 
     localPresets = saveVanityPresets(mergeById(remotePresets, localPresets, MAX_SAVED_PRESETS))
-    localRuns = saveVanityHistory(mergeById(remoteRuns, localRuns, MAX_HISTORY_ENTRIES))
+    localRuns = saveVanityHistory(mergeById(remoteRuns, localRuns.filter((r) => !isRunDeletedInCache(r.id)), MAX_HISTORY_ENTRIES))
 
     return { presets: localPresets, runs: localRuns, matches: remoteMatches, syncState: 'synced' }
   } catch {
@@ -153,6 +154,7 @@ export const writeThroughDeletePreset = async (id: string): Promise<boolean> => 
 }
 
 export const writeThroughRecordRun = async (run: VanityRunHistoryEntry, keepalive = false): Promise<boolean> => {
+  if (isRunDeletedInCache(run.id)) return false
   const sheetPromise = sheetUpsertRuns([{
     id: run.id, runId: run.id, source: run.source === 'wordlist' ? 'wordlist' : 'vanity', timestamp: run.timestamp, time: run.timestamp,
     patterns: run.patternSummary, patternSummary: run.patternSummary, mode: run.mode, workers: run.workerCount, workerCount: run.workerCount,
@@ -165,11 +167,16 @@ export const writeThroughRecordRun = async (run: VanityRunHistoryEntry, keepaliv
       fetch('/api/vanity/runs', { method: 'POST', credentials: 'same-origin', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(clean) }),
       sheetPromise,
     ])
+    if (isRunDeletedInCache(run.id)) {
+      await fetch(`/api/vanity/runs?id=${encodeURIComponent(run.id)}`, { method: 'DELETE', credentials: 'same-origin' }).catch(() => null)
+      return false
+    }
     return res.ok
   } catch { return false }
 }
 
 export const writeThroughDeleteRun = async (id: string): Promise<boolean> => {
+  markRunsDeletedInCache([id])
   try { return (await fetch(`/api/vanity/runs?id=${encodeURIComponent(id)}`, { method: 'DELETE', credentials: 'same-origin' })).ok } catch { return false }
 }
 

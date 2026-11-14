@@ -8,44 +8,16 @@ import { recordWalletOrigins } from './wallet-origin'
 import { toHoChiMinhDateKey } from './wallets-sync'
 
 export interface SheetRunPayload {
-  runId: string
-  time: string
-  source: 'vanity' | 'wordlist'
-  patterns: string
-  mode: string
-  workers: number
-  attempts: number
-  durationSec: number
-  speed: number
-  stopReason: string
-  matchCount: number
-  savedCount: number
+  runId: string; time: string; source: 'vanity' | 'wordlist'; patterns: string; mode: string; workers: number
+  attempts: number; durationSec: number; speed: number; stopReason: string; matchCount: number; savedCount: number
 }
-
 export interface MergedVanityRunEntry extends VanityRunHistoryEntry {
-  source: 'vanity' | 'wordlist'
-  durationSec: number
-  savedCount: number
-  origin: 'mongodb' | 'sheet' | 'both'
+  source: 'vanity' | 'wordlist'; durationSec: number; savedCount: number; origin: 'mongodb' | 'sheet' | 'both'
 }
-
 export interface RunWalletPublicItem {
-  id: string
-  walletId: string
-  label: string
-  address: string
-  chain: string
-  chainFamily: ChainFamily
-  type: 'watch' | 'seed' | 'key'
-  derivationPath?: string
-  runId: string
-  source: string
-  pattern: string
-  specialScore: number
-  specialTier: string
-  balance?: PersistedBalanceSnapshot | null
-  storageOrigin: WalletStorageOrigin
-  createdAt: string
+  id: string; walletId: string; label: string; address: string; chain: string; chainFamily: ChainFamily; type: 'watch' | 'seed' | 'key'
+  derivationPath?: string; runId: string; source: string; pattern: string; specialScore: number; specialTier: string
+  balance?: PersistedBalanceSnapshot | null; storageOrigin: WalletStorageOrigin; createdAt: string
 }
 
 const VALID_STOP_REASONS: readonly VanityStopReason[] = [
@@ -101,39 +73,62 @@ export const toSheetRunRecord = (r: Record<string, unknown>): SheetRunPayload | 
   return { runId, time, source, patterns, mode, workers, attempts, durationSec, speed, stopReason, matchCount, savedCount }
 }
 
-let inMemorySheetRunsCache: SheetRunPayload[] = []
-let hasLoadedSheetRunsOnce = false
-const inMemoryRunWalletsCache = new Map<string, RunWalletPublicItem[]>()
+const DELETED_RUNS_STORAGE_KEY = 'ledgerly.vanity.deleted_runs.v1'
+let inMemorySheetRunsCache: SheetRunPayload[] = [], hasLoadedSheetRunsOnce = false, listRunsUnsupported = false, deletedRunIdsHydrated = false
+const deletedRunIds = new Set<string>(), inMemoryRunWalletsCache = new Map<string, RunWalletPublicItem[]>()
 const emptyRunsPage = (): { items: SheetRunPayload[]; total: number } => ({ items: [], total: 0 })
 
-export const getInMemorySheetRuns = (): SheetRunPayload[] => [...inMemorySheetRunsCache]
+const ensureDeletedRunsHydrated = (): void => {
+  if (deletedRunIdsHydrated || typeof window === 'undefined') return
+  deletedRunIdsHydrated = true
+  try {
+    const raw = window.localStorage.getItem(DELETED_RUNS_STORAGE_KEY), parsed: unknown = raw ? JSON.parse(raw) : null
+    if (Array.isArray(parsed)) for (const id of parsed) if (typeof id === 'string' && id.trim()) deletedRunIds.add(id.trim())
+  } catch { /* ignore */ }
+}
+
+export const isRunDeletedInCache = (runId: string): boolean => { ensureDeletedRunsHydrated(); return deletedRunIds.has(runId.trim()) }
+
+export const markRunsDeletedInCache = (runIds: readonly string[]): void => {
+  ensureDeletedRunsHydrated()
+  for (const rawId of runIds) { const clean = rawId.trim(); if (clean) { deletedRunIds.add(clean); inMemoryRunWalletsCache.delete(clean) } }
+  inMemorySheetRunsCache = inMemorySheetRunsCache.filter((r) => !deletedRunIds.has(r.runId))
+  if (typeof window !== 'undefined') { try { window.localStorage.setItem(DELETED_RUNS_STORAGE_KEY, JSON.stringify(Array.from(deletedRunIds).slice(-500))) } catch { /* ignore */ } }
+}
+
+export const getInMemorySheetRuns = (): SheetRunPayload[] => inMemorySheetRunsCache.filter((r) => !isRunDeletedInCache(r.runId))
 
 export const sheetListRuns = async (params: { date?: string; offset?: number; limit?: number; source?: 'vanity' | 'wordlist' } = {}): Promise<{ items: SheetRunPayload[]; total: number }> => {
+  if (listRunsUnsupported) return emptyRunsPage()
   const payload: Record<string, unknown> = {}
   if (params.date) payload.date = params.date
   if (typeof params.offset === 'number') payload.offset = params.offset
   if (typeof params.limit === 'number') payload.limit = params.limit
   if (params.source) payload.source = params.source
   const res = await postSheetStoreAction('listRuns', payload)
-  if (!res.ok || !res.raw) return emptyRunsPage()
+  if (!res.ok) {
+    if (res.error && res.error.toLowerCase().includes('unknown_action')) listRunsUnsupported = true
+    return emptyRunsPage()
+  }
+  if (!res.raw) return emptyRunsPage()
   const rawList = Array.isArray(res.raw.items) ? res.raw.items : Array.isArray(res.raw.runs) ? res.raw.runs : []
-  const items = rawList.filter(isRecord).map(toSheetRunRecord).filter((x): x is SheetRunPayload => x !== null)
+  const items = rawList.filter(isRecord).map(toSheetRunRecord).filter((x): x is SheetRunPayload => x !== null && !isRunDeletedInCache(x.runId))
   return { items, total: typeof res.raw.total === 'number' ? res.raw.total : items.length }
 }
 
 export const loadRunsFromSheetCached = async (forceRefresh = false): Promise<SheetRunPayload[]> => {
-  if (hasLoadedSheetRunsOnce && !forceRefresh) return [...inMemorySheetRunsCache]
+  if (hasLoadedSheetRunsOnce && !forceRefresh) return getInMemorySheetRuns()
   const byId = new Map<string, SheetRunPayload>()
   const [directPage, indexRes] = await Promise.all([sheetListRuns({ offset: 0, limit: 200 }).catch(emptyRunsPage), sheetListIndex().catch(() => null)])
-  for (const r of directPage.items) byId.set(r.runId, r)
-  const datesWithRuns = (indexRes?.items ?? []).filter((d) => d.runs > 0).map((d) => d.date)
+  for (const r of directPage.items) if (!isRunDeletedInCache(r.runId)) byId.set(r.runId, r)
+  const datesWithRuns = listRunsUnsupported ? [] : (indexRes?.items ?? []).filter((d) => d.runs > 0).map((d) => d.date)
   if (datesWithRuns.length > 0) {
     const pages = await Promise.all(datesWithRuns.map((date) => sheetListRuns({ date, offset: 0, limit: 200 }).catch(emptyRunsPage)))
-    for (const p of pages) for (const r of p.items) byId.set(r.runId, r)
+    for (const p of pages) for (const r of p.items) if (!isRunDeletedInCache(r.runId)) byId.set(r.runId, r)
   }
   inMemorySheetRunsCache = Array.from(byId.values()).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
   hasLoadedSheetRunsOnce = true
-  return [...inMemorySheetRunsCache]
+  return getInMemorySheetRuns()
 }
 
 const derivePattern = (label: string, rawPattern?: unknown): string =>
@@ -183,10 +178,12 @@ export const mergeMongoAndSheetRuns = (
 ): MergedVanityRunEntry[] => {
   const map = new Map<string, MergedVanityRunEntry>()
   for (const m of mongoRuns) {
+    if (isRunDeletedInCache(m.id)) continue
     const source: 'vanity' | 'wordlist' = m.source === 'wordlist' || m.id.startsWith('wl-run-') || m.patternSummary.toLowerCase().startsWith('wordlist') ? 'wordlist' : 'vanity'
     map.set(m.id, { ...m, source, durationSec: Number((m.durationMs / 1000).toFixed(2)), savedCount: Math.max(m.savedCount ?? 0, localSavedByRunId.get(m.id) ?? 0), origin: 'mongodb' })
   }
   for (const s of sheetRuns) {
+    if (isRunDeletedInCache(s.runId)) continue
     const existing = map.get(s.runId), localSaved = localSavedByRunId.get(s.runId) ?? 0
     if (existing) {
       map.set(s.runId, { ...existing, attempts: Math.max(existing.attempts, s.attempts), matchCount: Math.max(existing.matchCount, s.matchCount), savedCount: Math.max(existing.savedCount, s.savedCount, localSaved), durationSec: existing.durationSec > 0 ? existing.durationSec : s.durationSec, origin: 'both' })

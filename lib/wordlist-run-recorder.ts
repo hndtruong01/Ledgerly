@@ -1,5 +1,6 @@
 // lib/wordlist-run-recorder.ts — Wordlist batch run history summary recorder (Sheet + /api/vanity/runs write-through)
 import { sheetUpsertRuns } from '@/lib/sheets/client'
+import { isRunDeletedInCache } from '@/lib/sheets/runs-client'
 import type { BatchRunMode, BatchSecretType } from '@/lib/batch-generator-worker'
 import type { BitcoinAddressType } from '@/lib/btc'
 import type { ChainFamily } from '@/types/wallet'
@@ -7,34 +8,16 @@ import type { ChainFamily } from '@/types/wallet'
 export const WORDLIST_RUNS_STORAGE_KEY = 'ledgerly.wordlist.runs.v1'
 
 export interface WordlistBatchRunSummary {
-  id: string
-  timestamp: string
-  runMode: BatchRunMode
-  secretType: BatchSecretType
-  chainFamily?: ChainFamily
-  addressType?: BitcoinAddressType
-  generated: number
-  valid: number
-  savedCount?: number
-  elapsedMs: number
-  labelPrefix: string
+  id: string; timestamp: string; runMode: BatchRunMode; secretType: BatchSecretType
+  chainFamily?: ChainFamily; addressType?: BitcoinAddressType; generated: number
+  valid: number; savedCount?: number; elapsedMs: number; labelPrefix: string
 }
 
 export interface RecordWordlistRunParams {
-  runId: string
-  timestamp?: string
-  genCount: number
-  validCount: number
-  savedCount?: number
-  elapsed: number
-  stopReason?: string
-  runMode: BatchRunMode
-  secretType: BatchSecretType
-  chainFamily: ChainFamily
-  addressType?: BitcoinAddressType
-  labelPrefix: string
-  recordHistory: boolean
-  onAddRun?: (entry: WordlistBatchRunSummary) => void
+  runId: string; timestamp?: string; genCount: number; validCount: number; savedCount?: number
+  elapsed: number; stopReason?: string; runMode: BatchRunMode; secretType: BatchSecretType
+  chainFamily: ChainFamily; addressType?: BitcoinAddressType; labelPrefix: string
+  recordHistory: boolean; onAddRun?: (entry: WordlistBatchRunSummary) => void
 }
 
 const mapWordlistStopReason = (raw: string): string => {
@@ -51,6 +34,7 @@ export const recordWordlistRunToServices = async (params: RecordWordlistRunParam
     stopReason = 'User stop', runMode, secretType, chainFamily, addressType,
     labelPrefix, recordHistory, onAddRun,
   } = params
+  if (isRunDeletedInCache(runId)) return false
   const nowIso = timestamp ?? new Date().toISOString()
   const speed = elapsed > 0 ? Math.round((genCount / elapsed) * 1000) : 0
   const patternSummary = `Wordlist (${chainFamily} · ${secretType})`
@@ -88,6 +72,10 @@ export const recordWordlistRunToServices = async (params: RecordWordlistRunParam
         }),
       }),
     ])
+    if (isRunDeletedInCache(runId)) {
+      await fetch(`/api/vanity/runs?id=${encodeURIComponent(runId)}`, { method: 'DELETE', credentials: 'same-origin' }).catch(() => null)
+      return false
+    }
     return sheetRes.ok && mongoRes.ok
   } catch {
     return false
