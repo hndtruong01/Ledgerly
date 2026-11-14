@@ -1,7 +1,7 @@
 // components/vault/batch-generator-results.tsx — Virtualized Wordlist results table with registry chains, per-row chain selector, address-type filter, and Check all chains popover
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { BatchResultRow } from '@/components/vault/batch-generator-row'
@@ -48,9 +48,8 @@ export const BatchGeneratorResults = ({
   const [checkAllItem, setCheckAllItem] = useState<GeneratedWalletResult | null>(null), [toastState, setToastState] = useState<{ text: string; isError?: boolean } | null>(null)
   const [currentPage, setCurrentPage] = useState<number>(1), [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
   const [isCheckingBalances, setIsCheckingBalances] = useState<boolean>(false), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
-  const [hourlyRemaining, setHourlyRemaining] = useState<number>(() => getHourlyChecksRemaining()), [toolbarHeight, setToolbarHeight] = useState<number>(88)
+  const [hourlyRemaining, setHourlyRemaining] = useState<number>(() => getHourlyChecksRemaining())
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
-  const toolbarRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
 
@@ -73,13 +72,6 @@ export const BatchGeneratorResults = ({
   useEffect(() => { onPinnedIndicesChange?.(selectedIndices) }, [selectedIndices, onPinnedIndicesChange])
   useEffect(() => { if (selectedIndices.size > 0) setPendingExportAction(null) }, [selectedIndices.size])
   useEffect(() => { if (!toastState) return; const timer = setTimeout(() => setToastState(null), 3000); return () => clearTimeout(timer) }, [toastState])
-
-  useEffect(() => {
-    const el = toolbarRef.current; if (!el) return
-    const updateHeight = (): void => { const h = Math.ceil(el.getBoundingClientRect().height); if (h > 0) setToolbarHeight(h) }
-    updateHeight(); if (typeof ResizeObserver === 'undefined') return
-    const obs = new ResizeObserver(() => updateHeight()); obs.observe(el); return () => obs.disconnect()
-  }, [visibleItems.length, revealedIndex, showBalance, pendingExportAction])
 
   useEffect(() => {
     if (visibleItems.length === 0) return
@@ -212,8 +204,6 @@ export const BatchGeneratorResults = ({
     )
   }
 
-  const stickyHeaderStyle = { top: `calc(3.5rem + ${toolbarHeight}px)` }
-
   return (
     <div className="space-y-3 pt-4 border-t border-slate-800 relative w-full max-w-full">
       <BulkSaveProgressBar progress={bulkProgress} label="Wordlist Bulk Save" />
@@ -231,7 +221,7 @@ export const BatchGeneratorResults = ({
       )}
       <div className="w-full max-w-full overflow-hidden border border-slate-800 rounded-lg bg-slate-950">
         <BatchGeneratorToolbar
-          toolbarRef={toolbarRef} chainFamily={chainFamily} addressType={addressType} totalCount={visibleItems.length} totalGeneratedCount={totalGeneratedCount} filteredCount={sortedItems.length}
+          chainFamily={chainFamily} addressType={addressType} totalCount={visibleItems.length} totalGeneratedCount={totalGeneratedCount} filteredCount={sortedItems.length}
           selectedCount={selectedIndices.size} unsavedSelectedCount={unsavedSelectedCount} savedRowCount={savedRowCount} showBalance={showBalance} searchQuery={searchQuery} selectedChain={selectedChain} chains={chains}
           includeTokens={includeTokens} hasActiveReveal={revealedIndex !== null} copiedId={copiedId} isUnlocked={isUnlocked} isGeneratorRunning={isGeneratorRunning}
           isCheckingBalances={isCheckingBalances} hourlyRemaining={hourlyRemaining} pendingExportAction={pendingExportAction}
@@ -246,14 +236,14 @@ export const BatchGeneratorResults = ({
         />
         <div className="w-full max-w-full overflow-x-auto">
           <table className="w-full min-w-[540px] md:min-w-0 table-auto text-left text-xs font-mono border-collapse">
-            <thead style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 text-slate-400 border-b border-slate-700">
+            <thead className="bg-slate-950 text-slate-400 border-b border-slate-700">
               <tr>
-                <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-7 sm:w-9"><input type="checkbox" aria-label="Tick rows on this page" checked={allPageSelected} onChange={toggleSelectPage} title="Select rows on this page" className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" /></th>
-                <SortableColumnHeader style={stickyHeaderStyle} column="index" label="#" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-1 sm:px-2 w-10 sm:w-14" />
-                <SortableColumnHeader style={stickyHeaderStyle} column="address" label="Address & Format" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5" />
-                {showBalance && <SortableColumnHeader style={stickyHeaderStyle} column="balance" label={`Balance (${effectiveSymbol})`} activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5" />}
-                <SortableColumnHeader style={stickyHeaderStyle} column="secret" label="Secret" activeSort={activeSort} onToggleSort={toggleSort} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5" />
-                <th style={stickyHeaderStyle} className="sticky z-10 bg-slate-950 py-2.5 px-1.5 sm:px-2.5 text-right whitespace-nowrap">Actions</th>
+                <th className="bg-slate-950 py-2.5 px-1.5 sm:px-2.5 w-7 sm:w-9"><input type="checkbox" aria-label="Tick rows on this page" checked={allPageSelected} onChange={toggleSelectPage} title="Select rows on this page" className="rounded border-slate-700 bg-slate-900 text-sky-500 cursor-pointer" /></th>
+                <SortableColumnHeader column="index" label="#" activeSort={activeSort} onToggleSort={toggleSort} className="bg-slate-950 py-2.5 px-1 sm:px-2 w-10 sm:w-14" />
+                <SortableColumnHeader column="address" label="Address & Format" activeSort={activeSort} onToggleSort={toggleSort} className="bg-slate-950 py-2.5 px-1.5 sm:px-2.5" />
+                {showBalance && <SortableColumnHeader column="balance" label={`Balance (${effectiveSymbol})`} activeSort={activeSort} onToggleSort={toggleSort} className="bg-slate-950 py-2.5 px-1.5 sm:px-2.5" />}
+                <SortableColumnHeader column="secret" label="Secret" activeSort={activeSort} onToggleSort={toggleSort} className="bg-slate-950 py-2.5 px-1.5 sm:px-2.5" />
+                <th className="bg-slate-950 py-2.5 px-1.5 sm:px-2.5 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80 bg-slate-900/40">

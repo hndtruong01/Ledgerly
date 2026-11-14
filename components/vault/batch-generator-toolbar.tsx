@@ -53,7 +53,7 @@ export const BatchGeneratorToolbar = ({
   }
 
   return (
-    <div ref={toolbarRef} className="sm:sticky sm:top-14 z-20 flex flex-col gap-2.5 p-3 bg-slate-950 border-b border-slate-700 rounded-t-lg shadow-md">
+    <div ref={toolbarRef} className="z-20 flex flex-col gap-2.5 p-3 bg-slate-950 border-b border-slate-700 rounded-t-lg shadow-md">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="font-semibold text-slate-200 font-mono tabular-nums">
