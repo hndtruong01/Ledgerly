@@ -125,13 +125,13 @@ export const loadRunsFromSheetCached = async (forceRefresh = false): Promise<She
 const derivePattern = (label: string, rawPattern?: unknown): string =>
   typeof rawPattern === 'string' && rawPattern.trim() ? rawPattern.trim() : /^Vanity-([^-]+)(?:-\d+)?$/i.exec(label.trim())?.[1] ?? label.trim()
 
-export const sheetListByRun = async (params: { runId: string; date?: string; offset?: number; limit?: number; forceRefresh?: boolean }): Promise<{ items: RunWalletPublicItem[]; total: number }> => {
+export const sheetListByRun = async (params: { runId: string; date?: string; offset?: number; limit?: number; forceRefresh?: boolean }): Promise<{ items: RunWalletPublicItem[]; total: number; complete: boolean }> => {
   const cleanRunId = params.runId.trim(), offset = Math.max(0, params.offset ?? 0), limit = Math.max(1, params.limit ?? 200)
-  if (!cleanRunId) return { items: [], total: 0 }
+  if (!cleanRunId) return { items: [], total: 0, complete: true }
   if (params.forceRefresh && offset === 0) inMemoryRunWalletsCache.delete(cleanRunId)
   const cached = !params.forceRefresh ? inMemoryRunWalletsCache.get(cleanRunId) : undefined
   if (cached && (cached.complete || cached.items.length >= offset + limit)) {
-    return { items: cached.items.slice(offset, offset + limit), total: cached.total }
+    return { items: cached.items.slice(offset, offset + limit), total: cached.total, complete: cached.complete }
   }
   const base = { runId: cleanRunId, offset, limit }
   let res = await postSheetStoreAction('listByRun', params.date ? { ...base, date: toHoChiMinhDateKey(params.date) } : base)
@@ -162,7 +162,7 @@ export const sheetListByRun = async (params: { runId: string; date?: string; off
   const total = rawTotal !== null ? Math.max(rawTotal, mergedItems.length) : mergedItems.length
   const complete = pageItems.length < limit || pageItems.length > limit || (rawTotal !== null && mergedItems.length >= rawTotal)
   inMemoryRunWalletsCache.set(cleanRunId, { items: mergedItems, total, complete })
-  return { items: pageItems.length > limit ? pageItems.slice(offset, offset + limit) : pageItems, total }
+  return { items: pageItems.length > limit ? pageItems.slice(offset, offset + limit) : pageItems, total, complete }
 }
 
 const buildFallbackPatterns = (summary: string, modeStr: string): VanityPatternInput[] => {

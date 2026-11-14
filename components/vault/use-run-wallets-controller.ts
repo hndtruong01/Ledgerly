@@ -41,7 +41,7 @@ export const useRunWalletsController = (run: MergedVanityRunEntry): RunWalletsCo
   const [addedNotice, setAddedNotice] = useState<string | null>(null), [statusNote, setStatusNote] = useState<string | null>(null)
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false)
   const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining())
-  const loadSeqRef = useRef<number>(0), sheetOffsetRef = useRef<number>(0)
+  const loadSeqRef = useRef<number>(0), sheetOffsetRef = useRef<number>(0), bgActiveRef = useRef<boolean>(false)
 
   const appendUniqueSheetItems = useCallback((incoming: readonly RunWalletPublicItem[], replace: boolean): void => {
     setSheetItems((prev) => {
@@ -53,29 +53,32 @@ export const useRunWalletsController = (run: MergedVanityRunEntry): RunWalletsCo
   }, [])
 
   const loadRunWallets = useCallback(async (forceRefresh = false): Promise<void> => {
-    const seq = loadSeqRef.current + 1; loadSeqRef.current = seq; sheetOffsetRef.current = 0
+    const seq = loadSeqRef.current + 1; loadSeqRef.current = seq; sheetOffsetRef.current = 0; bgActiveRef.current = false
     setLoading(true); setVisibleLimit(RUN_WALLETS_INITIAL_LIMIT)
     try {
       const firstPage = await sheetListByRun({ runId: run.id, date: run.timestamp, offset: 0, limit: RUN_WALLETS_INITIAL_LIMIT, forceRefresh })
       if (loadSeqRef.current !== seq) return
       appendUniqueSheetItems(firstPage.items, true); sheetOffsetRef.current = firstPage.items.length; setSheetTotal(firstPage.total)
-      const moreOnSheet = firstPage.items.length >= RUN_WALLETS_INITIAL_LIMIT && (firstPage.total === 0 || firstPage.items.length < firstPage.total)
-      setSheetHasMore(moreOnSheet); setLoading(false)
-      let currentOffset = firstPage.items.length, keepGoing = moreOnSheet
+      const hasUncachedMore = !firstPage.complete && firstPage.items.length >= RUN_WALLETS_INITIAL_LIMIT && (firstPage.total === 0 || firstPage.items.length < firstPage.total)
+      setSheetHasMore(hasUncachedMore || firstPage.items.length < firstPage.total); setLoading(false)
+      let currentOffset = firstPage.items.length, keepGoing = hasUncachedMore
+      bgActiveRef.current = keepGoing
       while (keepGoing && loadSeqRef.current === seq) {
         setLoadingMore(true)
+        await new Promise<void>((r) => { window.setTimeout(r, 40) })
+        if (loadSeqRef.current !== seq) return
         const nextPage = await sheetListByRun({ runId: run.id, date: run.timestamp, offset: currentOffset, limit: RUN_WALLETS_PAGE_LIMIT, forceRefresh: false })
         if (loadSeqRef.current !== seq) return
         if (nextPage.items.length === 0) { keepGoing = false; setSheetHasMore(false); break }
         appendUniqueSheetItems(nextPage.items, false); currentOffset += nextPage.items.length; sheetOffsetRef.current = currentOffset
-        setSheetTotal((prev) => Math.max(prev, nextPage.total, currentOffset)); setVisibleLimit((prev) => prev + RUN_WALLETS_PAGE_LIMIT)
-        keepGoing = nextPage.items.length >= RUN_WALLETS_PAGE_LIMIT && (nextPage.total === 0 || currentOffset < nextPage.total)
-        setSheetHasMore(keepGoing)
+        setSheetTotal((prev) => Math.max(prev, nextPage.total, currentOffset))
+        keepGoing = !nextPage.complete && nextPage.items.length >= RUN_WALLETS_PAGE_LIMIT && (nextPage.total === 0 || currentOffset < nextPage.total)
+        setSheetHasMore(keepGoing || currentOffset < Math.max(nextPage.total, currentOffset))
       }
-    } finally { if (loadSeqRef.current === seq) { setLoading(false); setLoadingMore(false) } }
+    } finally { if (loadSeqRef.current === seq) { bgActiveRef.current = false; setLoading(false); setLoadingMore(false) } }
   }, [run.id, run.timestamp, appendUniqueSheetItems])
 
-  useEffect(() => { void loadRunWallets(false); return () => { loadSeqRef.current += 1 } }, [loadRunWallets])
+  useEffect(() => { void loadRunWallets(false); return () => { loadSeqRef.current += 1; bgActiveRef.current = false } }, [loadRunWallets])
   useEffect(() => { const u1 = subscribeBatchSecrets(() => setSecretTick((t) => t + 1)), u2 = subscribeNamedLists(() => setListsTick((t) => t + 1)); return () => { u1(); u2() } }, [])
 
   const allMergedWallets = useMemo<RunWalletPublicItem[]>(() => {
@@ -96,18 +99,20 @@ export const useRunWalletsController = (run: MergedVanityRunEntry): RunWalletsCo
   }, [sheetItems, wallets, trackedAddresses, run.id, run.patternSummary, run.source])
 
   const loadedWallets = useMemo(() => allMergedWallets.slice(0, visibleLimit), [allMergedWallets, visibleLimit])
-  const totalAvailableCount = Math.max(allMergedWallets.length, sheetTotal), hasMorePages = visibleLimit < allMergedWallets.length || sheetHasMore
+  const totalAvailableCount = Math.max(allMergedWallets.length, sheetTotal), hasMorePages = loadedWallets.length < totalAvailableCount || sheetHasMore
 
   const loadNextPage = useCallback(async (): Promise<void> => {
-    setVisibleLimit((prev) => prev + RUN_WALLETS_PAGE_LIMIT)
-    if (!sheetHasMore || loadingMore) return
+    const nextLimit = visibleLimit + RUN_WALLETS_PAGE_LIMIT
+    setVisibleLimit(nextLimit)
+    if (sheetItems.length >= nextLimit || bgActiveRef.current || (!sheetHasMore && sheetItems.length >= sheetTotal) || loadingMore) return
     setLoadingMore(true)
     try {
       const nextPage = await sheetListByRun({ runId: run.id, date: run.timestamp, offset: sheetOffsetRef.current, limit: RUN_WALLETS_PAGE_LIMIT, forceRefresh: false })
       appendUniqueSheetItems(nextPage.items, false); sheetOffsetRef.current += nextPage.items.length
-      setSheetTotal((prev) => Math.max(prev, nextPage.total, sheetOffsetRef.current)); setSheetHasMore(nextPage.items.length >= RUN_WALLETS_PAGE_LIMIT)
+      const nextTotal = Math.max(sheetTotal, nextPage.total, sheetOffsetRef.current)
+      setSheetTotal(nextTotal); setSheetHasMore(sheetOffsetRef.current < nextTotal && (!nextPage.complete || nextPage.items.length >= RUN_WALLETS_PAGE_LIMIT))
     } finally { setLoadingMore(false) }
-  }, [sheetHasMore, loadingMore, run.id, run.timestamp, appendUniqueSheetItems])
+  }, [visibleLimit, sheetItems.length, sheetHasMore, sheetTotal, loadingMore, run.id, run.timestamp, appendUniqueSheetItems])
 
   useEffect(() => {
     if (loadedWallets.length === 0) return
@@ -152,7 +157,7 @@ export const useRunWalletsController = (run: MergedVanityRunEntry): RunWalletsCo
 
   const handleCheckSelected = useCallback(async (): Promise<void> => {
     if (isCheckingBatch) return
-    const picked = loadedWallets.filter((w) => selectedIds.has(w.id)).slice(0, MAX_RUN_WALLETS_CHECK_PER_CLICK)
+    const picked = allMergedWallets.filter((w) => selectedIds.has(w.id)).slice(0, MAX_RUN_WALLETS_CHECK_PER_CLICK)
     if (picked.length === 0) return
     const rem = getHourlyChecksRemaining()
     if (rem <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
@@ -162,20 +167,20 @@ export const useRunWalletsController = (run: MergedVanityRunEntry): RunWalletsCo
       await Promise.all(batch.map((item) => checkSingleRunWallet(item, false)))
       setStatusNote(`Checked ${batch.length} wallet(s)`); window.setTimeout(() => setStatusNote(null), 2500)
     } finally { setIsCheckingBatch(false) }
-  }, [isCheckingBatch, loadedWallets, selectedIds, checkSingleRunWallet])
+  }, [isCheckingBatch, allMergedWallets, selectedIds, checkSingleRunWallet])
 
   const allSelected = loadedWallets.length > 0 && loadedWallets.every((w) => selectedIds.has(w.id))
   const toggleSelectAll = useCallback((): void => setSelectedIds((prev) => { if (allSelected) return new Set(); const n = new Set(prev); for (const w of loadedWallets) n.add(w.id); return n }), [allSelected, loadedWallets])
   const toggleSelectRow = useCallback((id: string): void => setSelectedIds((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n }), [])
 
   const handleAddSelectedToList = useCallback(async (): Promise<void> => {
-    const chosen = loadedWallets.filter((w) => selectedIds.has(w.id))
+    const chosen = allMergedWallets.filter((w) => selectedIds.has(w.id))
     if (chosen.length === 0) return
     const res = await assignAddressesToNamedList({ listId: targetListId, items: chosen.map((w) => ({ id: w.walletId, address: w.address, chain: w.chain, chainFamily: w.chainFamily, label: w.label })) })
     setSelectedIds(new Set()); setListsTick((t) => t + 1)
     setAddedNotice(`Added ${res.updatedCount} to ${lists.find((l) => l.id === targetListId)?.name ?? targetListId} (moved to Mine)`)
     window.setTimeout(() => setAddedNotice(null), 2500)
-  }, [loadedWallets, selectedIds, targetListId, lists])
+  }, [allMergedWallets, selectedIds, targetListId, lists])
 
   return {
     loadedWallets, totalAvailableCount, hasMorePages, loading, loadingMore, isCheckingBatch, remainingChecks,
