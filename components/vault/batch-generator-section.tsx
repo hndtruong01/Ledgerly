@@ -16,11 +16,13 @@ import { useWordlistHistory } from '@/components/vault/use-wordlist-history'
 import { useWordlistShardRunner } from '@/components/vault/use-wordlist-shard-runner'
 import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
 import { WordlistControlsCard, type BatchGeneratorStatus } from '@/components/vault/wordlist-controls-card'
+import { WordlistFixedLastWordControl } from '@/components/vault/wordlist-fixed-last-word-control'
 import { WordlistGenerateHeader } from '@/components/vault/wordlist-generate-header'
 import { WordlistSequentialBar } from '@/components/vault/wordlist-sequential-bar'
 import { WordlistStatsStrip } from '@/components/vault/wordlist-stats-strip'
 import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, DEFAULT_ROLLING_BUFFER_CAP, readCurrentHeapUsageMb, readRollingBufferCap, resolveWordlistInitialConfig, writeWordlistRunConfig } from '@/lib/autostart-manager'
 import type { BatchGeneratorCommand, BatchGeneratorEvent, GeneratedWalletResult } from '@/lib/batch-generator-worker'
+import { computeFixedLastWordEntropyBits, isValidBip39EnglishWord } from '@/lib/bip39-fixed-last-word'
 import { createBatchId } from '@/lib/batch-registry'
 import type { BitcoinAddressType } from '@/lib/btc'
 import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
@@ -30,7 +32,6 @@ import { readStorageManagementConfig } from '@/lib/storage-management'
 import { parseUrlStateForPage, useUrlState, type WordlistUrlState } from '@/lib/url-state'
 import { readStoredBooleanPref, WORDLIST_SHOW_SEEDS_STORAGE_KEY, writeStoredBooleanPref } from '@/lib/wordlist-ticker'
 import type { ChainFamily } from '@/types/wallet'
-
 export type { WordlistBatchRunSummary } from '@/lib/wordlist-run-recorder'
 export { WORDLIST_RUNS_STORAGE_KEY } from '@/lib/wordlist-run-recorder'
 
@@ -39,7 +40,7 @@ export interface BatchGeneratorSectionProps { activeTab?: 'generate' | 'inspect'
 
 export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: BatchGeneratorSectionProps): React.ReactElement => {
   const initUrl = useMemo(() => parseUrlStateForPage('wordlist', '', { allowLinkAutostart: false }), []), initCfg = useMemo(() => resolveWordlistInitialConfig(''), [])
-  const { secretType, wordCount, runMode, targetQuantity, targetDuration, throttle, autoSave, labelPrefix, autoSaveRef, setSecretType, setWordCount, setRunMode, setTargetQuantity, setTargetDuration, setThrottle, setLabelPrefix, handleSetAutoSave, applyResolvedConfig } = useBatchGeneratorConfig(initCfg)
+  const { secretType, wordCount, runMode, targetQuantity, targetDuration, throttle, autoSave, labelPrefix, fixedLastWord, autoSaveRef, setSecretType, setWordCount, setRunMode, setTargetQuantity, setTargetDuration, setThrottle, setLabelPrefix, setFixedLastWord, handleSetAutoSave, applyResolvedConfig } = useBatchGeneratorConfig(initCfg)
   const setSecretTypeToSeed = useCallback((): void => setSecretType('seed'), [setSecretType])
   const { orderingMode, setOrderingMode, shardWorkerCount, setShardWorkerCount, dateKey, shardSpecs, shardCheckpoints, progressSource, activePhase, prepareRunShards, recordWorkerShardTick, flushCheckpointsNow, resetShardsToZero } = useWordlistShardRunner({ wordCount, setSecretTypeToSeed })
   const [chainFamily, setChainFamilyState] = useState<ChainFamily>('evm'), [addressType, setAddressTypeState] = useState<BitcoinAddressType>('p2wpkh')
@@ -68,7 +69,6 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
   }, [applyResolvedConfig])
   const urlStateInput = useMemo<Partial<WordlistUrlState>>(() => ({ tab: activeTab, type: secretType === 'private-key' ? 'key' : 'seed', words: wordCount, mode: toRunModeUrl(runMode), qty: Math.min(1000, Math.max(1, targetQuantity)), secs: Math.min(60, Math.max(1, targetDuration)), prefix: labelPrefix, throttle: toThrottleUrl(throttle), source: sourceMode === 'custom-pool' ? 'pool' : 'full', effects: soundAlert, history: recordHistory, autosave: autoSave, sort: sortParam }), [activeTab, secretType, wordCount, runMode, targetQuantity, targetDuration, labelPrefix, throttle, sourceMode, soundAlert, recordHistory, autoSave, sortParam])
   const { loadedFromLink, appliedParts, ignoredParts, dismissBanner, shareUrl, autostart } = useUrlState('wordlist', urlStateInput, (parsed) => { if (onTabChange && parsed.state.tab !== activeTab) onTabChange(parsed.state.tab); if (parsed.state.sort) setSortParam(parsed.state.sort) })
-
   const getAutoSaveToggle = useCallback((): boolean => autoSaveRef.current, [autoSaveRef])
   const terminateWorkersNow = useCallback((): void => {
     wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null
@@ -76,12 +76,10 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
     for (const w of workersRef.current) w.terminate()
     workersRef.current = []
   }, [])
-
   useEffect(() => {
     autoSaveRef.current = autoSave; prefixRef.current = labelPrefix; batchIdRef.current = activeBatchId; isLogPausedRef.current = isLogPaused
     chainFamilyRef.current = chainFamily; addressTypeRef.current = addressType; stopOnMatchRef.current = stopOnMatch; targetSetRef.current = new Set(selectedTargets.map((a) => a.toLowerCase()))
   }, [autoSave, autoSaveRef, labelPrefix, activeBatchId, chainFamily, addressType, isLogPaused, stopOnMatch, selectedTargets])
-
   useEffect(() => {
     const onUnload = (): void => { ringBufferRef.current = []; terminateWorkersNow() }
     window.addEventListener('pagehide', onUnload); window.addEventListener('beforeunload', onUnload)
@@ -103,9 +101,9 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
   }, [flushCheckpointsNow, recordFinishedRun, runMode, orderingMode, secretType, recordHistory])
 
   const poolAnalysis = useMemo(() => analyzeCustomWordPool(poolText), [poolText])
-  const effectiveEntropyBits = useMemo(() => orderingMode !== 'random' ? (wordCount === 24 ? 256 : 128) : secretType === 'private-key' ? RAW_PRIVATE_KEY_ENTROPY_BITS : sourceMode === 'full-bip39' ? (wordCount === 24 ? 256 : 128) : computeCustomPoolEntropyBits(poolAnalysis.distinctValidWords.length, wordCount, allowRepeats), [orderingMode, secretType, sourceMode, wordCount, poolAnalysis.distinctValidWords.length, allowRepeats])
+  const isFixedLastActive = fixedLastWord.enabled && orderingMode === 'random' && secretType === 'seed' && sourceMode === 'full-bip39' && isValidBip39EnglishWord(fixedLastWord.word)
+  const effectiveEntropyBits = useMemo(() => orderingMode !== 'random' ? (wordCount === 24 ? 256 : 128) : secretType === 'private-key' ? RAW_PRIVATE_KEY_ENTROPY_BITS : sourceMode === 'full-bip39' ? (isFixedLastActive ? computeFixedLastWordEntropyBits(wordCount) : wordCount === 24 ? 256 : 128) : computeCustomPoolEntropyBits(poolAnalysis.distinctValidWords.length, wordCount, allowRepeats), [orderingMode, secretType, sourceMode, isFixedLastActive, wordCount, poolAnalysis.distinctValidWords.length, allowRepeats])
   const canStart = orderingMode !== 'random' || secretType === 'private-key' || sourceMode === 'full-bip39' || (poolAnalysis.distinctValidWords.length >= (allowRepeats ? 12 : Math.max(12, wordCount)) && poolAnalysis.unknownWords.length === 0)
-
   const handleStart = (onlyWorkerId?: number): void => {
     if (status === 'Running' || workersRef.current.length > 0 || !canStart) return
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
@@ -167,11 +165,11 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
         type: 'start', chainFamily, addressType, secretType: orderingMode !== 'random' ? 'seed' : secretType, wordCount, runMode,
         targetQuantity: workerQty, targetDurationSeconds: Math.min(60, Math.max(1, targetDuration)), throttle, sourceMode,
         customPool: poolAnalysis.distinctValidWords, allowRepeats, targetAddresses: selectedTargets, includeSeedsInSample: true,
+        ...(isFixedLastActive ? { fixedLastWord: fixedLastWord.word } : {}),
         orderingMode, ...(assign.spec ? { workerId: assign.spec.workerId, workerCount: assign.spec.workerCount, dateKey: assign.spec.dateKey, initialVisitIndex: assign.initialVisitIndex } : {}),
       } satisfies BatchGeneratorCommand)
     })
   }
-
   return (
     <div className="space-y-6">
       <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-3.5 sm:p-5 space-y-4">
@@ -182,6 +180,7 @@ export const BatchGeneratorSection = ({ activeTab = 'generate', onTabChange }: B
         <WordlistGenerateHeader status={status} autoSave={autoSave} onToggleAutoSave={handleSetAutoSave} shareUrl={shareUrl} recordHistory={recordHistory} onToggleRecordHistory={setRecordHistory} ackSavedCount={ackSavedCount} />
         <BulkSaveProgressBar progress={bulkProgress} label="Sheet Queue Sync" />
         <WordlistControlsCard chainFamily={chainFamily} setChainFamily={(cf) => { setChainFamilyState(cf); setResults([]); setDroppedCount(0); ackedIndicesRef.current = new Set(); setAckSavedCount(0) }} addressType={addressType} setAddressType={(at) => { setAddressTypeState(at); setResults([]); setDroppedCount(0); ackedIndicesRef.current = new Set(); setAckSavedCount(0) }} orderingMode={orderingMode} setOrderingMode={setOrderingMode} secretType={secretType} setSecretType={setSecretType} effectiveEntropyBits={effectiveEntropyBits} wordCount={wordCount} setWordCount={setWordCount} runMode={runMode} setRunMode={setRunMode} targetQuantity={targetQuantity} setTargetQuantity={setTargetQuantity} targetDuration={targetDuration} setTargetDuration={setTargetDuration} throttle={throttle} setThrottle={setThrottle} labelPrefix={labelPrefix} setLabelPrefix={setLabelPrefix} status={status} canStart={canStart} onStart={() => handleStart()} onStop={() => { finishRun(totalAttempts, liveCount, elapsedMs, 'user_stop'); terminateWorkersNow(); setStatus('Stopped') }} />
+        <WordlistFixedLastWordControl setting={fixedLastWord} onChange={setFixedLastWord} onSwitchToRandomSeed={() => { setOrderingMode('random'); setSecretType('seed'); setSourceMode('full-bip39') }} wordCount={wordCount} orderingMode={orderingMode} secretType={secretType} sourceMode={sourceMode} disabled={status === 'Running'} />
         <WordlistSequentialBar orderingMode={orderingMode} wordCount={wordCount} isRunning={status === 'Running'} dateKey={dateKey} shardWorkerCount={shardWorkerCount} onChangeShardWorkerCount={setShardWorkerCount} shardSpecs={shardSpecs} shardCheckpoints={shardCheckpoints} progressSource={progressSource} activePhase={activePhase} onContinueAll={() => handleStart()} onRestartAllFromZero={() => { void resetShardsToZero().then(() => handleStart()) }} onContinueShard={(wId) => handleStart(wId)} onRestartShardFromZero={(wId) => { void resetShardsToZero(wId) }} />
         <WordlistStatsStrip status={status} secretType={orderingMode !== 'random' ? 'seed' : secretType} effectiveEntropyBits={effectiveEntropyBits} liveCount={liveCount} attemptsPerValid={attemptsPerValid} totalAttempts={totalAttempts} speedPerSec={speedPerSec} elapsedMs={elapsedMs} resultsCount={results.length} ackSavedCount={ackSavedCount} isSavingToSheet={isSavingToSheet} onSaveAllToSheet={() => { if (!isSavingToSheet) { setIsSavingToSheet(true); void saveUnsavedWordlistResults({ results, ackedIndices: ackedIndicesRef.current, chainFamily, addressType, labelPrefix, batchId: activeBatchId, runId: activeRunId, onBulkProgress: setBulkProgress, onUpdateResults: setResults, onItemsSaved: recordAckIndices }).finally(() => setIsSavingToSheet(false)) } }} isContinuousOrDropped={runMode === 'until-stopped' || droppedCount > 0} droppedCount={droppedCount} autoSaveCapped={autoSaveCapped} memoryGuardAlert={memoryGuardAlert} />
         <BatchTargetMatcher selectedAddresses={selectedTargets} onChangeSelectedAddresses={setSelectedTargets} stopOnMatch={stopOnMatch} onChangeStopOnMatch={setStopOnMatch} soundAlert={soundAlert} onChangeSoundAlert={setSoundAlert} matchedItems={matchedItems} onDismissMatches={() => setMatchedItems([])} disabled={status === 'Running'} />

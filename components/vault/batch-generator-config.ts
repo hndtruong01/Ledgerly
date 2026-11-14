@@ -7,7 +7,9 @@ import {
   writeWordlistRunConfig,
   type WordlistPersistedConfig,
 } from '@/lib/autostart-manager'
+import type { FixedLastWordSetting } from '@/components/vault/wordlist-fixed-last-word-control'
 import type { BatchRunMode, BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
+import { DEFAULT_FIXED_LAST_WORD } from '@/lib/bip39-fixed-last-word'
 import type { MnemonicWordCount } from '@/types/wallet'
 
 export interface BatchGeneratorConfigState {
@@ -19,6 +21,7 @@ export interface BatchGeneratorConfigState {
   throttle: BatchThrottle
   autoSave: boolean
   labelPrefix: string
+  fixedLastWord: FixedLastWordSetting
   autoSaveRef: React.MutableRefObject<boolean>
   setSecretType: (val: BatchSecretType) => void
   setWordCount: (val: MnemonicWordCount) => void
@@ -27,6 +30,7 @@ export interface BatchGeneratorConfigState {
   setTargetDuration: (val: number) => void
   setThrottle: (val: BatchThrottle) => void
   setLabelPrefix: (val: string) => void
+  setFixedLastWord: (val: FixedLastWordSetting) => void
   handleSetAutoSave: (val: boolean) => void
   applyResolvedConfig: (resolved: WordlistPersistedConfig) => void
 }
@@ -40,6 +44,10 @@ export const useBatchGeneratorConfig = (initCfg: WordlistPersistedConfig): Batch
   const [throttle, setThrottleState] = useState<BatchThrottle>(() => initCfg.throttle)
   const [autoSave, setAutoSave] = useState<boolean>(() => initCfg.autoSave)
   const [labelPrefix, setLabelPrefixState] = useState<string>(() => initCfg.labelPrefix)
+  const [fixedLastWord, setFixedLastWord] = useState<FixedLastWordSetting>({
+    enabled: false,
+    word: DEFAULT_FIXED_LAST_WORD,
+  })
   const autoSaveRef = useRef<boolean>(autoSave)
 
   const setSecretType = useCallback((val: BatchSecretType): void => {
@@ -99,7 +107,8 @@ export const useBatchGeneratorConfig = (initCfg: WordlistPersistedConfig): Batch
 
   return {
     secretType, wordCount, runMode, targetQuantity, targetDuration, throttle, autoSave, labelPrefix,
-    autoSaveRef, setSecretType, setWordCount, setRunMode, setTargetQuantity, setTargetDuration,
-    setThrottle, setLabelPrefix, handleSetAutoSave, applyResolvedConfig,
+    fixedLastWord, autoSaveRef, setSecretType, setWordCount, setRunMode, setTargetQuantity,
+    setTargetDuration, setThrottle, setLabelPrefix, setFixedLastWord, handleSetAutoSave,
+    applyResolvedConfig,
   }
 }

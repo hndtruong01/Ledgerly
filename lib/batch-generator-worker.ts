@@ -1,5 +1,6 @@
 // lib/batch-generator-worker.ts — Dedicated Web Worker for Random, Sequential, and Permuted BIP-39 & raw key batch generation
 import { generate, validate } from '@/lib/bip39'
+import { drawFixedLastWordBatchStep, isValidBip39EnglishWord } from '@/lib/bip39-fixed-last-word'
 import { addressFromPrivateKeyBytes, type BitcoinAddressType, hexToBytes } from '@/lib/btc'
 import { solanaAccountFromSeedBytes } from '@/lib/chains/solana'
 import { tronAccountFromPrivateKeyHex } from '@/lib/chains/tron'
@@ -8,35 +9,30 @@ import { deriveBatchWalletsWebCrypto32, SEED_CONCURRENCY } from '@/lib/fast-bip3
 import { type BatchSecretType, drawRandomSecp256k1PrivateKey } from '@/lib/secp256k1-key'
 import { computeDateWorkerShard, cursorToMnemonic, getKnownWeakCursors, parseNonNegativeBigInt, shardVisitToCursor, type DateWorkerShardRange, type WordlistOrderingMode, type WordlistStreamPhase } from '@/lib/wordlist-sequential'
 import type { ChainFamily, MnemonicWordCount } from '@/types/wallet'
-
 export type { BatchSecretType }
 export type BatchThrottle = 'Low' | 'Medium' | 'High'
 export type BatchRunMode = 'quantity' | 'duration' | 'until-stopped'
-
 export interface GeneratedWalletResult {
   index: number; address: string; phrase: string; secretType?: BatchSecretType
   chainFamily?: ChainFamily; addressType?: BitcoinAddressType; derivationPath?: string
   attempts?: number; matchedTarget?: boolean
   syncStatus?: 'Saved' | 'Pending' | 'Local only' | 'Not saved' | 'Not saved, retry'
 }
-
 export interface BatchSampleEvent {
   type: 'sample'; timeIso: string; index: number; derivedAddress: string; checksumStatus: 'valid' | 'invalid'
   generated: number; valid: number; speedPerSec: number; elapsedMs: number; seedPhrase?: string
   shardId?: string; workerId?: number; visitIndex?: string; cursor?: string; phase?: WordlistStreamPhase
 }
-
 export type BatchGeneratorCommand =
   | {
       type: 'start'; chainFamily?: ChainFamily; addressType?: BitcoinAddressType; secretType?: BatchSecretType
       wordCount: MnemonicWordCount; runMode: BatchRunMode; targetQuantity: number; targetDurationSeconds: number
       throttle: BatchThrottle; sourceMode?: WordPoolSourceMode; customPool?: string[]; allowRepeats?: boolean
-      targetAddresses?: string[]; includeSeedsInSample?: boolean
+      targetAddresses?: string[]; includeSeedsInSample?: boolean; fixedLastWord?: string
       orderingMode?: WordlistOrderingMode; workerId?: number; workerCount?: number; dateKey?: string; initialVisitIndex?: string
     }
   | { type: 'set-show-seeds'; showSeeds: boolean }
   | { type: 'stop' }
-
 export type BatchGeneratorEvent =
   | {
       type: 'progress'; count: number; totalAttempts: number; attemptsPerValid: number; elapsedMs: number; items: GeneratedWalletResult[]
@@ -49,12 +45,10 @@ export type BatchGeneratorEvent =
       shardId?: string; workerId?: number; visitIndex?: string; cursor?: string; phase?: WordlistStreamPhase
     }
   | { type: 'error'; message: string }
-
 export const MAX_RESULTS_CAP = 1000, MAX_QUANTITY_CAP = 1000, MAX_DURATION_SECONDS_CAP = 60
 export const CHUNK_SIZE = SEED_CONCURRENCY, POST_CHUNK_SIZE = 32
 const MAX_REJECTION_TRIES_PER_STEP = 3200, SAMPLE_INTERVAL_MS = 100
 export const THROTTLE_PAUSE_MS: Record<BatchThrottle, number> = { Low: 2, Medium: 25, High: 100 }
-
 let isRunning = false, runId = 0, loopTimer: ReturnType<typeof setTimeout> | null = null
 let currentCount = 0, totalAttempts = 0, sinceLastValidAttempts = 0, startTimeMs = 0, lastSampleMs = 0
 let pendingItems: GeneratedWalletResult[] = []
@@ -62,15 +56,13 @@ let activeChainFamily: ChainFamily = 'evm', activeAddressType: BitcoinAddressTyp
 let activeWordCount: MnemonicWordCount = 12, activeRunMode: BatchRunMode = 'quantity', activeOrderingMode: WordlistOrderingMode = 'random'
 let activeTargetQuantity = 100, activeTargetDurationSeconds = 10, activePauseMs = THROTTLE_PAUSE_MS.Medium
 let activeSourceMode: WordPoolSourceMode = 'full-bip39', activeCustomPool: string[] = [], activeAllowRepeats = true
-let activeTargetSet = new Set<string>(), activeShowSeeds = false
+let activeTargetSet = new Set<string>(), activeShowSeeds = false, activeFixedLastWord = ''
 let activeShard: DateWorkerShardRange | null = null, activeShardWeakCount = 0
 let activeVisitIndex = BigInt(0), activeCursor = BigInt(0), activePhase: WordlistStreamPhase = 'main'
-
 const getAttemptsPerValid = (): number => (currentCount > 0 ? Number((totalAttempts / currentCount).toFixed(2)) : totalAttempts)
 const emit = (event: BatchGeneratorEvent): void => { globalThis.postMessage(event) }
 const buildShardMeta = (): { shardId?: string; workerId?: number; visitIndex?: string; cursor?: string; phase?: WordlistStreamPhase } =>
   activeShard ? { shardId: activeShard.shardId, workerId: activeShard.workerId, visitIndex: activeVisitIndex.toString(), cursor: activeCursor.toString(), phase: activePhase } : {}
-
 const maybeEmitSample = (nowMs: number, index: number, derivedAddress: string, checksumStatus: 'valid' | 'invalid', candidateSecret?: string, force = false): void => {
   if (!force && nowMs - lastSampleMs < SAMPLE_INTERVAL_MS) return
   lastSampleMs = nowMs
@@ -82,7 +74,6 @@ const maybeEmitSample = (nowMs: number, index: number, derivedAddress: string, c
     ...(activeShowSeeds && candidateSecret ? { seedPhrase: candidateSecret } : {}), ...buildShardMeta(),
   })
 }
-
 const finishRun = (elapsedMs: number, reason: 'quantity_reached' | 'duration_reached' | 'capped' | 'stopped'): void => {
   isRunning = false; activeShowSeeds = false
   if (pendingItems.length > 0) {
@@ -91,7 +82,6 @@ const finishRun = (elapsedMs: number, reason: 'quantity_reached' | 'duration_rea
   }
   emit({ type: 'completed', count: currentCount, totalAttempts, attemptsPerValid: getAttemptsPerValid(), elapsedMs, reason, ...buildShardMeta() })
 }
-
 const runBatchStep = async (expectedRunId: number): Promise<void> => {
   if (!isRunning || expectedRunId !== runId) return
   const elapsedMs = Math.round(performance.now() - startTimeMs)
@@ -99,12 +89,11 @@ const runBatchStep = async (expectedRunId: number): Promise<void> => {
   if (activeRunMode !== 'until-stopped' && currentCount >= MAX_RESULTS_CAP) { finishRun(elapsedMs, 'capped'); return }
   if (activeRunMode === 'quantity' && currentCount >= activeTargetQuantity) { finishRun(elapsedMs, 'quantity_reached'); return }
   if (activeShard && activeVisitIndex >= activeShard.size) { finishRun(elapsedMs, 'capped'); return }
-
   const remainingAllowed = activeRunMode === 'quantity'
     ? Math.min(CHUNK_SIZE, activeTargetQuantity - currentCount, MAX_RESULTS_CAP - currentCount)
     : activeRunMode !== 'until-stopped' ? Math.min(CHUNK_SIZE, MAX_RESULTS_CAP - currentCount) : CHUNK_SIZE
+  const stepCap = activeFixedLastWord && activeWordCount === 24 ? Math.min(remainingAllowed, 8) : remainingAllowed
   let foundTargetInStep = false, endedWeakPhaseInStep = false
-
   if (activeSecretType === 'private-key' && activeOrderingMode === 'random') {
     for (let i = 0; i < remainingAllowed && isRunning; i += 1) {
       let outAddress = '', outSecret = '', derivationPath = 'key/secp256k1', keyAttempts = 1
@@ -138,9 +127,15 @@ const runBatchStep = async (expectedRunId: number): Promise<void> => {
         validBatch.push({ phrase: cursorToMnemonic(mapped.cursor, activeWordCount), attempts: 1 })
         if (mapped.phase === 'weak' && activeVisitIndex === BigInt(activeShardWeakCount)) { endedWeakPhaseInStep = true; break }
       }
+    } else if (activeFixedLastWord) {
+      const budget = activeWordCount === 24 ? 16384 : 4096
+      const res = drawFixedLastWordBatchStep({ wordCount: activeWordCount, targetWord: activeFixedLastWord, targetCount: stepCap, budget })
+      totalAttempts += res.usedAttempts; sinceLastValidAttempts += res.usedAttempts
+      for (const hit of res.items) { validBatch.push({ phrase: hit.phrase, attempts: hit.attempts }); sinceLastValidAttempts = 0 }
+      if (res.hitBudget && res.items.length === 0) maybeEmitSample(performance.now(), totalAttempts, '—', 'invalid')
     } else {
       let stepAttempts = 0
-      while (validBatch.length < remainingAllowed && stepAttempts < MAX_REJECTION_TRIES_PER_STEP && isRunning) {
+      while (validBatch.length < stepCap && stepAttempts < MAX_REJECTION_TRIES_PER_STEP && isRunning) {
         stepAttempts += 1; totalAttempts += 1; sinceLastValidAttempts += 1
         const phrase = activeSourceMode === 'custom-pool' ? samplePhraseFromCustomPool(activeCustomPool, activeWordCount, activeAllowRepeats) : generate(activeWordCount)
         if (!validate(phrase)) { maybeEmitSample(performance.now(), totalAttempts, '—', 'invalid', phrase); continue }
@@ -168,7 +163,6 @@ const runBatchStep = async (expectedRunId: number): Promise<void> => {
   }
   if (isRunning && expectedRunId === runId) loopTimer = setTimeout(() => { void runBatchStep(expectedRunId) }, activePauseMs)
 }
-
 globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
   const cmd = e.data
   if (cmd.type === 'set-show-seeds') { activeShowSeeds = Boolean(cmd.showSeeds); return }
@@ -181,6 +175,11 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
     activeTargetQuantity = Math.min(MAX_QUANTITY_CAP, Math.max(1, cmd.targetQuantity)); activeTargetDurationSeconds = Math.min(MAX_DURATION_SECONDS_CAP, Math.max(1, cmd.targetDurationSeconds))
     activePauseMs = cmd.throttle ? THROTTLE_PAUSE_MS[cmd.throttle] ?? 25 : 25; activeSourceMode = cmd.sourceMode ?? 'full-bip39'; activeCustomPool = cmd.customPool ?? []; activeAllowRepeats = cmd.allowRepeats ?? true
     activeTargetSet = new Set((cmd.targetAddresses ?? []).map((a) => a.trim().toLowerCase()).filter(Boolean)); activeShowSeeds = Boolean(cmd.includeSeedsInSample)
+    const rawFixed = cmd.fixedLastWord?.trim().toLowerCase() ?? ''
+    if (activeOrderingMode === 'random' && activeSecretType === 'seed' && rawFixed) {
+      if (!isValidBip39EnglishWord(rawFixed)) { emit({ type: 'error', message: 'Fixed last word is not in the BIP-39 English wordlist.' }); return }
+      activeFixedLastWord = rawFixed
+    } else activeFixedLastWord = ''
     if (activeOrderingMode === 'sequential' || activeOrderingMode === 'permuted') {
       activeShard = computeDateWorkerShard({ wordCount: activeWordCount, mode: activeOrderingMode, dateKey: cmd.dateKey, workerId: cmd.workerId ?? 0, workerCount: cmd.workerCount ?? 1 })
       activeShardWeakCount = activeOrderingMode === 'permuted' ? getKnownWeakCursors(activeWordCount).filter((c) => activeShard !== null && c >= activeShard.start && c < activeShard.end).length : 0
@@ -190,7 +189,7 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
       activeCursor = initMapped.cursor; activePhase = initMapped.phase
     } else {
       activeShard = null; activeShardWeakCount = 0; activeVisitIndex = BigInt(0); activeCursor = BigInt(0); activePhase = 'main'
-      if (activeSecretType === 'seed' && activeSourceMode === 'custom-pool' && activeCustomPool.length < (activeAllowRepeats ? 12 : activeWordCount)) {
+      if (!activeFixedLastWord && activeSecretType === 'seed' && activeSourceMode === 'custom-pool' && activeCustomPool.length < (activeAllowRepeats ? 12 : activeWordCount)) {
         emit({ type: 'error', message: `Custom pool requires at least ${activeAllowRepeats ? 12 : activeWordCount} distinct valid BIP-39 words.` }); return
       }
     }
