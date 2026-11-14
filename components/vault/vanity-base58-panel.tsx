@@ -13,6 +13,7 @@ import { formatDurationEta } from '@/lib/vanity-rules'
 import { VanityBase58DictionaryBrowser } from '@/components/vault/vanity-base58-dictionary-browser'
 import { VanityFeasibilityBar } from '@/components/vault/vanity-feasibility-bar'
 import { classifyWalletBalance, fetchAddressBalanceQueued, type RowBalanceState } from '@/components/vault/wallet-balance-types'
+import { loadWorkingBase58State, saveWorkingBase58State, type Base58WorkingPatternState } from '@/lib/vanity-pattern-storage'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 
 const isBase58Chain = (v: string): v is Base58VanityChain => v === 'bitcoin-p2pkh' || v === 'bitcoin-p2sh' || v === 'solana' || v === 'tron'
@@ -31,7 +32,7 @@ export const VanityBase58Panel = (): React.ReactElement => {
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
   const [showWords, setShowWords] = useState<boolean>(false)
   const runningRef = useRef<boolean>(false), timerRef = useRef<number | null>(null), attemptsRef = useRef<number>(0), startTimeRef = useRef<number>(0)
-
+  const b58HydratedRef = useRef<boolean>(false), b58DirtyRef = useRef<boolean>(false), latestB58Ref = useRef<Base58WorkingPatternState>({ chain, mode, pattern, caseSensitive })
   const spec = BASE58_CHAIN_SPECS[chain]
   const effectiveSpeed = measuredSpeed > 0 ? measuredSpeed : spec.defaultBaselineSpeed
   const validation = useMemo(() => validateBase58Pattern({ rawPattern: pattern, chain, mode, caseSensitive, effectiveSpeed }), [pattern, chain, mode, caseSensitive, effectiveSpeed])
@@ -39,14 +40,23 @@ export const VanityBase58Panel = (): React.ReactElement => {
     () => (validation.valid ? feasibilityForPattern({ probability: validation.probability, positionCount: validation.effectiveVariablePattern.length, speed: effectiveSpeed, confirmed: confirmedOver24h }) : null),
     [validation.valid, validation.probability, validation.effectiveVariablePattern.length, effectiveSpeed, confirmedOver24h]
   )
-
   const stopLoop = useCallback((): void => {
     if (runningRef.current) { setAttempts(attemptsRef.current); setElapsedMs(Math.max(0, Math.round(performance.now() - startTimeRef.current))) }
     runningRef.current = false; setIsRunning(false)
     if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null }
   }, [])
-  useEffect(() => () => stopLoop(), [stopLoop])
-
+  useEffect(() => {
+    const saved = loadWorkingBase58State()
+    if (saved) { setChain(saved.chain); setMode(saved.mode); setPattern(saved.pattern); setCaseSensitive(saved.caseSensitive); latestB58Ref.current = saved }
+    b58HydratedRef.current = true
+    const flush = (): void => { if (b58HydratedRef.current && b58DirtyRef.current) { b58DirtyRef.current = false; saveWorkingBase58State(latestB58Ref.current) } }
+    window.addEventListener('pagehide', flush); return () => { window.removeEventListener('pagehide', flush); flush(); stopLoop() }
+  }, [stopLoop])
+  useEffect(() => {
+    latestB58Ref.current = { chain, mode, pattern, caseSensitive }; if (!b58HydratedRef.current) return; b58DirtyRef.current = true
+    const t = window.setTimeout(() => { b58DirtyRef.current = false; saveWorkingBase58State(latestB58Ref.current) }, 250)
+    return () => window.clearTimeout(t)
+  }, [chain, mode, pattern, caseSensitive])
   const runChainBenchmark = useCallback((targetChain: Base58VanityChain): void => {
     setIsBenchmarking(true)
     window.setTimeout(() => {
@@ -60,15 +70,12 @@ export const VanityBase58Panel = (): React.ReactElement => {
     }, 20)
   }, [])
   useEffect(() => { runChainBenchmark(chain) }, [chain, runChainBenchmark])
-
   const startDisabled = !validation.valid || Boolean(b58Feasibility?.blocked) || ((validation.exceeds30d || validation.exceeds24h) && !confirmedOver24h)
-
   const handleStart = (): void => {
     if (startDisabled) return
     stopLoop(); runningRef.current = true; attemptsRef.current = 0; startTimeRef.current = performance.now()
     setIsRunning(true); setAttempts(0); setElapsedMs(0)
     const runId = `b58-run-${Date.now()}`
-
     const step = (): void => {
       if (!runningRef.current) return
       const sliceStart = performance.now(), buf = new Uint8Array(32)
@@ -89,7 +96,6 @@ export const VanityBase58Panel = (): React.ReactElement => {
     }
     timerRef.current = window.setTimeout(step, 4)
   }
-
   const handleSaveMatch = async (m: Base58VerifiedMatch): Promise<void> => {
     const label = `Base58-${m.matchedPattern}`, derivationPath = `vanity/base58/${m.chain}`
     try {
@@ -102,7 +108,6 @@ export const VanityBase58Panel = (): React.ReactElement => {
       setFailedIds((prev) => ({ ...prev, [m.id]: true }))
     }
   }
-
   const handleCheckMatchBalance = async (m: Base58VerifiedMatch): Promise<void> => {
     const mSpec = BASE58_CHAIN_SPECS[m.chain]
     setBalances((p) => ({
@@ -157,7 +162,6 @@ export const VanityBase58Panel = (): React.ReactElement => {
       </div>
 
       {b58Feasibility && <VanityFeasibilityBar feasibility={b58Feasibility} speed={effectiveSpeed} confirmed={confirmedOver24h} onChangeConfirmed={setConfirmedOver24h} disabled={isRunning} />}
-
       {validation.valid && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded border border-slate-800 bg-slate-950/80 text-xs font-mono">
           <div><span className="text-slate-400 block text-[10px]">Exact Base58 Odds</span><span className="text-sky-300 font-semibold">1 in {validation.oddsOneIn.toLocaleString()}</span></div>
@@ -165,14 +169,12 @@ export const VanityBase58Panel = (): React.ReactElement => {
           <div><span className="text-slate-400 block text-[10px]">Completed Progress</span><span className="text-slate-200">{attempts.toLocaleString()} tries ({(elapsedMs / 1000).toFixed(1)}s)</span></div>
         </div>
       )}
-
       {validation.valid && (validation.exceeds24h || validation.exceeds30d) && b58Feasibility && b58Feasibility.positionCount <= 9 && (
         <label className="flex items-center gap-2 p-2.5 rounded border border-amber-700/60 bg-amber-950/30 text-xs text-amber-200 cursor-pointer">
           <input type="checkbox" checked={confirmedOver24h} onChange={(e) => setConfirmedOver24h(e.target.checked)} className="rounded border-amber-600 bg-slate-900 text-amber-400" />
           <span>Expected search time exceeds 24 hours (~{formatDurationEta(validation.expectedSeconds)}). Confirm to enable Start.</span>
         </label>
       )}
-
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <button type="button" disabled={startDisabled || isRunning} onClick={handleStart} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-sky-400 text-slate-950 text-xs font-semibold hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start Base58 Search</span></button>
@@ -180,11 +182,9 @@ export const VanityBase58Panel = (): React.ReactElement => {
         </div>
         <button type="button" onClick={() => setShowWords((p) => !p)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-800 bg-slate-950 text-xs text-sky-300 hover:border-sky-500/40 cursor-pointer"><BookOpen className="w-3.5 h-3.5" /><span>{showWords ? 'Hide' : 'Browse'} Base58 Dictionary Words ({BASE58_DICTIONARY_WORDS.length})</span></button>
       </div>
-
       {showWords && (
         <VanityBase58DictionaryBrowser chain={chain} mode={mode} caseSensitive={caseSensitive} effectiveSpeed={effectiveSpeed} onSelectWord={(w) => { setPattern(w); setConfirmedOver24h(false) }} />
       )}
-
       {matches.length > 0 && (
         <div className="space-y-2.5 pt-2 border-t border-slate-800">
           <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /><span>Verified Base58 Matches ({matches.length})</span></h4>
