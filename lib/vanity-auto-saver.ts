@@ -1,6 +1,7 @@
-// lib/vanity-auto-saver.ts — Helper to auto-save single found vanity match to storage backend and MongoDB write-through
+// lib/vanity-auto-saver.ts — Shared builder and single-item helper for vanity match auto-save
 import { getStorageBackend, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/storage-backend'
-import { writeThroughSaveVanityMatch, type VanityMatchEntry } from '@/lib/vanity-sync'
+import { writeThroughSaveVanityMatchesBulk } from '@/lib/vanity-match-meta-client'
+import type { VanityMatchEntry } from '@/lib/vanity-sync'
 
 export interface AutoSaveMatchParams {
   matchEntry: VanityMatchEntry
@@ -9,13 +10,14 @@ export interface AutoSaveMatchParams {
   setBulkProgress: (prog: BulkSaveProgress | null) => void
 }
 
-export const autoSaveSingleVanityMatch = async (
-  params: AutoSaveMatchParams
-): Promise<boolean> => {
-  const { matchEntry, runId, labelPrefix, setBulkProgress } = params
+export const buildVanityAutoSaveItem = (
+  matchEntry: VanityMatchEntry,
+  runId: string,
+  labelPrefix: string,
+): BulkWalletSaveItem | null => {
   const isSeed = matchEntry.secretType === 'seed'
   const secret = isSeed ? (matchEntry.seedPhrase?.trim() ?? '') : (matchEntry.privateKey?.trim() ?? '')
-  if (!secret) return false
+  if (!secret) return null
 
   const sourceSummary = matchEntry.sourceAddress
     ? `${matchEntry.sourceAddress.slice(0, 6)}…${matchEntry.sourceAddress.slice(-4)} · ${matchEntry.patternKind ?? 'vanity'}`
@@ -31,7 +33,7 @@ export const autoSaveSingleVanityMatch = async (
     ? (matchEntry.derivationPath ?? `m/44'/60'/0'/0/${matchEntry.accountIndex ?? 0}`)
     : 'vanity/secp256k1'
 
-  const item: BulkWalletSaveItem = {
+  return {
     id: matchEntry.id,
     label: walletLabel,
     chain: 'ethereum',
@@ -45,6 +47,14 @@ export const autoSaveSingleVanityMatch = async (
     secret,
     derivationPath,
   }
+}
+
+export const autoSaveSingleVanityMatch = async (
+  params: AutoSaveMatchParams,
+): Promise<boolean> => {
+  const { matchEntry, runId, labelPrefix, setBulkProgress } = params
+  const item = buildVanityAutoSaveItem(matchEntry, runId, labelPrefix)
+  if (!item) return false
 
   try {
     const prog = await getStorageBackend('vanity').save([item], setBulkProgress, {
@@ -54,7 +64,7 @@ export const autoSaveSingleVanityMatch = async (
     })
     const succeeded = prog.succeeded === 1 && prog.failed === 0
     if (succeeded) {
-      await writeThroughSaveVanityMatch({ ...matchEntry, syncStatus: 'Saved' })
+      await writeThroughSaveVanityMatchesBulk([{ ...matchEntry, syncStatus: 'Saved' }])
     }
     return succeeded
   } catch {

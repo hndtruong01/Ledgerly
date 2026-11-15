@@ -9,14 +9,14 @@ import { CheckAllChainsPopover } from '@/components/vault/check-all-chains-popov
 import { VanityResultCard } from '@/components/vault/vanity-result-card'
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { VanityResultsToolbar } from '@/components/vault/vanity-results-toolbar'
+import { useVanityBulkSave } from '@/components/vault/use-vanity-bulk-save'
 import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
-import { executeSaveVanityMatches } from '@/lib/vanity-match-saver'
-import { readStorageBackendMode, type BulkSaveProgress } from '@/lib/storage-backend'
+import { readStorageBackendMode } from '@/lib/storage-backend'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 
 export type VanityMatchSyncStatus = MatchSyncStatus | 'Not saved, retry'
@@ -49,8 +49,10 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all'), [typeTick, setTypeTick] = useState<number>(0)
   const [sourceFilter, setSourceFilter] = useState<string>('all'), [kindFilter, setKindFilter] = useState<string>('all')
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
-  const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining()), [statusNote, setStatusNote] = useState<string | null>(null)
-  const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [scrollTop, setScrollTop] = useState<number>(0)
+  const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining()), [scrollTop, setScrollTop] = useState<number>(0)
+  const { bulkProgress, isBulkSaving, controlState, statusNote, setStatusNote, startBulkSave, pauseBulkSave, resumeBulkSave, cancelBulkSave } = useVanityBulkSave({
+    chain, labelPrefix, activeRunId, onUpdateMatchStatuses,
+  })
   const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
   const failedMatches = useMemo(() => results.filter((r) => r.syncStatus === 'Not saved, retry' || r.syncStatus === 'Local only'), [results])
   const sourceOptions = useMemo(() => Array.from(new Set(results.map((r) => r.sourceAddress).filter((x): x is string => Boolean(x)))), [results])
@@ -133,10 +135,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   }
 
   const saveMatchesToDatabase = async (itemsToSave: VanityMatchEntry[], addToWatchlist: boolean, listId?: string): Promise<void> => {
-    const res = await executeSaveVanityMatches({
-      itemsToSave, chain, labelPrefix, activeRunId, addToWatchlist, listId, setBulkProgress, onUpdateMatchStatuses,
-    })
-    if (res.statusNote) { setStatusNote(res.statusNote); setTimeout(() => setStatusNote(null), 4000) }
+    await startBulkSave(itemsToSave, addToWatchlist, listId)
   }
 
   const handleSaveSelected = async (addToWatchlist: boolean, listId?: string): Promise<void> => {
@@ -150,11 +149,11 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
 
   return (
     <section className="w-full min-w-0 border border-slate-800 bg-slate-950 rounded-lg">
-      {bulkProgress && <div className="p-3 border-b border-slate-800"><BulkSaveProgressBar progress={bulkProgress} label="Vanity Bulk Save" /></div>}
+      {bulkProgress && <div className="p-3 border-b border-slate-800"><BulkSaveProgressBar progress={bulkProgress} label="Vanity Bulk Save" queuedCount={bulkProgress.queued} isPaused={controlState.paused} isCancelled={controlState.cancelled} onPause={pauseBulkSave} onResume={resumeBulkSave} onCancel={cancelBulkSave} /></div>}
       {failedMatches.length > 0 && (
         <div role="alert" className="px-3.5 py-2.5 border-b border-rose-700/60 bg-rose-950/40 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200">
           <span><strong className="font-semibold text-rose-300">Not saved, retry ({failedMatches.length}):</strong> Key is kept in memory only — closing this tab loses unsaved keys.</span>
-          <button type="button" onClick={() => void saveMatchesToDatabase(failedMatches, false)} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-rose-500/60 bg-rose-900/60 text-rose-100 hover:bg-rose-800/80 font-mono font-semibold cursor-pointer">Retry ({failedMatches.length})</button>
+          <button type="button" disabled={isBulkSaving} onClick={() => void saveMatchesToDatabase(failedMatches, false)} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-rose-500/60 bg-rose-900/60 text-rose-100 hover:bg-rose-800/80 disabled:opacity-40 font-mono font-semibold cursor-pointer">Retry ({failedMatches.length})</button>
         </div>
       )}
       {checkAllItem && <CheckAllChainsPopover address={checkAllItem.address} label={`Vanity ${checkAllItem.matchedPattern}`} onClose={() => setCheckAllItem(null)} onCompleted={() => setRemainingChecks(getHourlyChecksRemaining())} />}
@@ -162,7 +161,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
         sortedCount={sortedResults.length} totalCount={results.length} remainingChecks={remainingChecks} statusNote={statusNote} labelPrefix={labelPrefix} onLabelPrefixChange={setLabelPrefix} chain={chain} onChainChange={setChain} evmChains={evmChains} typeFilter={typeFilter} onTypeFilterChange={setTypeFilter}
         sourceFilter={sourceFilter} onSourceFilterChange={setSourceFilter} sourceOptions={sourceOptions} kindFilter={kindFilter} onKindFilterChange={setKindFilter} kindOptions={kindOptions} allSelected={allSelected} selectedCount={selectedIds.size}
         onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} isCheckingTypes={isCheckingTypes} virtualizedRowsCount={virtualizedRows.length} onCheckPageTypes={() => void handleCheckPageTypes()} includeTokens={includeTokens} onIncludeTokensChange={setIncludeTokens}
-        isGeneratorRunning={isGeneratorRunning} isCheckingBatch={isCheckingBatch} maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w, listId) => void handleSaveSelected(w, listId)} onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
+        isGeneratorRunning={isGeneratorRunning} isCheckingBatch={isCheckingBatch} isBulkSaving={isBulkSaving} maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w, listId) => void handleSaveSelected(w, listId)} onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
       />
       <div className="px-3.5 py-2 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-slate-400">Render discovered vanity results in clean cards or compact table rows</span>

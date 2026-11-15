@@ -17,7 +17,7 @@ import {
 import type { SheetCheckScopeMode } from './balance-state'
 import { recordSheetCallActivity } from './activity-reconcile'
 import { toSheetRunPayload } from './runs-client'
-import { enqueueSheetWrite, updateSheetWriteQueueItemProgress } from './write-queue'
+import { executeSheetBulkUpsert, type SheetBulkUpsertOptions } from './sheet-bulk-upsert'
 
 export type { SheetCheckScopeMode }
 export {
@@ -130,29 +130,12 @@ export const sheetUpsertRuns = async (items: readonly SheetRunItem[]): Promise<S
 export const sheetUpdateBalances = async (items: readonly SheetBalanceUpdateItem[]): Promise<SheetActionResult> => postSheetStoreAction('updateBalances', { items })
 export const sheetSetPrices = async (items: readonly SheetPriceItem[]): Promise<SheetActionResult> => postSheetStoreAction('setPrices', { items: items.map(toSheetPricePayload) })
 
-export const sheetUpsertWallets = async (items: readonly SheetWalletItem[], onProgress?: (progress: BulkSaveProgress) => void): Promise<BulkSaveProgress> => {
-  const total = items.length, state: BulkSaveProgress = { processed: 0, total, succeeded: 0, failed: 0, failures: [] }
-  if (total === 0) { onProgress?.(state); return state }
-  return enqueueSheetWrite(total, async () => {
-    for (let offset = 0; offset < total; offset += SHEET_CHUNK_SIZE) {
-      const chunk = items.slice(offset, offset + SHEET_CHUNK_SIZE), res = await sendSingleSheetPost({ action: 'upsertWallets', items: chunk.map(toSheetWalletPayload) })
-      if (!res.ok) {
-        state.failed += chunk.length; const msg = res.error ?? 'Sheet upsertWallets failed'
-        state.failures.push(...(res.failures.length > 0 ? res.failures : chunk.map((c) => ({ address: c.address, walletId: c.walletId || c.id, error: msg }))))
-      } else {
-        const ack = readAckSucceeded(res.raw), chunkFailed = res.failedCount
-        const chunkSucceeded = ack.hasAck ? ack.count : Math.max(0, chunk.length - chunkFailed)
-        state.succeeded += chunkSucceeded; state.failed += chunkFailed; if (res.failures.length > 0) state.failures.push(...res.failures)
-        const failedSet = new Set(res.failures.map((f) => (f.walletId ?? f.address)?.toLowerCase()).filter((a): a is string => Boolean(a)))
-        const savedKeys = chunk.filter((it) => it.type !== 'watch' && !failedSet.has((it.walletId || it.id).toLowerCase()) && !failedSet.has(it.address.toLowerCase())).flatMap((it) => [it.id, it.walletId, it.address])
-        if (savedKeys.length > 0 && chunkSucceeded > 0) markSecretsPresentInCache(savedKeys)
-      }
-      updateSheetWriteQueueItemProgress(chunk.length)
-      state.processed = Math.min(total, offset + chunk.length); onProgress?.({ ...state, failures: [...state.failures] })
-    }
-    return state
-  })
-}
+export const sheetUpsertWallets = async (
+  items: readonly SheetWalletItem[],
+  onProgress?: (progress: BulkSaveProgress) => void,
+  options?: SheetBulkUpsertOptions,
+): Promise<BulkSaveProgress> =>
+  executeSheetBulkUpsert(items, toSheetWalletPayload, sendSingleSheetPost, readAckSucceeded, onProgress, options)
 
 export const sheetListIndex = async (): Promise<SheetListIndexResult> => {
   const res = await postSheetStoreAction('listIndex'), rawArr = res.raw && Array.isArray(res.raw.items) ? res.raw.items : []

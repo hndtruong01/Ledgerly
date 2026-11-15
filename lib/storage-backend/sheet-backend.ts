@@ -73,7 +73,10 @@ export const createSheetStorageBackend = (): StorageBackend => ({
       throw new Error(`Refusing to save ${invalidItems.length} wallet(s) to Sheet: non-watch wallet missing secret.`)
     }
     const sheetItems = items.map((it) => toSheetWalletItem(it, options?.source))
-    const res = await sheetUpsertWallets(sheetItems, onProgress)
+    const res = await sheetUpsertWallets(sheetItems, onProgress, {
+      chunkSize: options?.chunkSize,
+      controller: options?.controller,
+    })
     if (res.succeeded > 0) {
       recordWalletOrigins(
         items.flatMap((it) => [it.id, it.address]),

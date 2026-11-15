@@ -31,7 +31,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       return NextResponse.json({ error: 'Auto-save is OFF' }, { status: 400 })
     }
     const [col, deletedSets] = await Promise.all([getWalletAddressesCollection(), getDeletedWalletKeySets()])
-    const existingDocs = await col.find({}, { projection: { _id: 0 } }).toArray()
+    const candidateLowers = Array.from(new Set(rawBody.items.flatMap((it) => isRecord(it) && typeof it.address === 'string' ? [it.address.trim().toLowerCase()] : []).filter(Boolean)))
+    const candidateRaw = Array.from(new Set(rawBody.items.flatMap((it) => isRecord(it) && typeof it.address === 'string' ? [it.address.trim()] : []).filter(Boolean)))
+    const existingDocs = candidateLowers.length > 0
+      ? await col.find({ $or: [{ addressLower: { $in: candidateLowers } }, { address: { $in: candidateRaw } }] }, { projection: { _id: 0 } }).toArray()
+      : []
     const byAddressLower = new Map<string, WalletAddressDocument>()
     for (const d of existingDocs) byAddressLower.set(d.addressLower || d.address.toLowerCase(), d)
 

@@ -37,6 +37,7 @@ export interface VanityResultsToolbarProps {
   onIncludeTokensChange: (v: boolean) => void
   isGeneratorRunning: boolean
   isCheckingBatch: boolean
+  isBulkSaving?: boolean
   maxCheckPerClick: number
   onCheckSelected: () => void
   onSaveSelected: (addToWatchlist: boolean, listId?: string) => void
@@ -54,7 +55,7 @@ export const VanityResultsToolbar = ({
   sourceFilter = 'all', onSourceFilterChange, sourceOptions = [],
   kindFilter = 'all', onKindFilterChange, kindOptions = [],
   allSelected, selectedCount, onToggleSelectAll, isCheckingTypes, virtualizedRowsCount, onCheckPageTypes,
-  includeTokens, onIncludeTokensChange, isGeneratorRunning, isCheckingBatch, maxCheckPerClick,
+  includeTokens, onIncludeTokensChange, isGeneratorRunning, isCheckingBatch, isBulkSaving = false, maxCheckPerClick,
   onCheckSelected, onSaveSelected, onClear,
 }: VanityResultsToolbarProps): React.ReactElement => {
   const [confirmingClear, setConfirmingClear] = useState<boolean>(false)
@@ -155,16 +156,16 @@ export const VanityResultsToolbar = ({
             </button>
           </span>
           <span title={saveVaultTooltip} className="inline-flex">
-            <button type="button" disabled={selectedCount === 0} onClick={() => onSaveSelected(false)} title={saveVaultTooltip} className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed rounded cursor-pointer whitespace-nowrap">
+            <button type="button" disabled={selectedCount === 0 || isBulkSaving} onClick={() => onSaveSelected(false)} title={saveVaultTooltip} className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed rounded cursor-pointer whitespace-nowrap">
               <PlusCircle className="w-3.5 h-3.5" /><span>Save to Vault ({selectedCount})</span>
             </button>
           </span>
           <span title={watchlistTooltip} className="inline-flex">
-            <button type="button" disabled={selectedCount === 0} onClick={() => onSaveSelected(true)} title={watchlistTooltip} className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 disabled:cursor-not-allowed rounded cursor-pointer whitespace-nowrap">
+            <button type="button" disabled={selectedCount === 0 || isBulkSaving} onClick={() => onSaveSelected(true)} title={watchlistTooltip} className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-0 px-2.5 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 border border-sky-500/50 hover:bg-sky-900/70 disabled:opacity-40 disabled:cursor-not-allowed rounded cursor-pointer whitespace-nowrap">
               <BookmarkPlus className="w-3.5 h-3.5 text-sky-400" /><span>Add to watchlist</span>
             </button>
           </span>
-          <AddToListDropdown disabled={selectedCount === 0} onAddToList={(listId) => onSaveSelected(listId === 'watchlist', listId)} />
+          <AddToListDropdown disabled={selectedCount === 0 || isBulkSaving} onAddToList={(listId) => onSaveSelected(listId === 'watchlist', listId)} />
           <PickFromWallets
             evmOnly buttonLabel="Pick from Wallets"
             onSelect={(w) => {
