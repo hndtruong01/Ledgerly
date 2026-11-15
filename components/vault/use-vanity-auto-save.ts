@@ -1,7 +1,7 @@
 // components/vault/use-vanity-auto-save.ts — 4Hz throttled match collector + RAM micro-batch Auto-Save hook for VanityPanel
 'use client'
 
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { AutoSaveQueueManager, readStoredPref, VANITY_AUTO_SAVE_KEY } from '@/lib/autostart-manager'
 import type { BulkSaveProgress } from '@/lib/storage-backend'
 import { computeAddressSpecialnessScore, readStorageManagementConfig } from '@/lib/storage-management'
@@ -176,5 +176,8 @@ export const useVanityAutoSave = (params: UseVanityAutoSaveParams) => {
     }
   }, [])
 
-  return { enqueueDiscoveredMatch, flushAll, resetAutoSaveRun, onAutoSaveToggled }
+  return useMemo(
+    () => ({ enqueueDiscoveredMatch, flushAll, resetAutoSaveRun, onAutoSaveToggled }),
+    [enqueueDiscoveredMatch, flushAll, resetAutoSaveRun, onAutoSaveToggled],
+  )
 }

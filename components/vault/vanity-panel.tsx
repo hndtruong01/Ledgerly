@@ -123,18 +123,19 @@ export const VanityPanel = (): React.ReactElement => {
   useEffect(() => { handleRunBenchmark(); return () => { benchRef.current?.cancel(); benchRef.current = null } }, [handleRunBenchmark])
 
   const handleStopAll = useCallback((): void => {
-    wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; setHasPendingChanges(false)
+    statusRef.current = 'stopped'; wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; setHasPendingChanges(false)
     benchRef.current?.cancel(); benchRef.current = null; setIsBenchmarking(false); poolRef.current?.stop(); poolRef.current = null
     if (rafIdRef.current !== null) { cancelAnimationFrame(rafIdRef.current); rafIdRef.current = null }
     void autoSave.flushAll()
   }, [autoSave])
+  const handleStopAllRef = useRef<() => void>(handleStopAll); handleStopAllRef.current = handleStopAll
   useEffect(() => {
     const flush = (): void => {
       if (patternsHydratedRef.current && patternsDirtyRef.current) { patternsDirtyRef.current = false; saveWorkingVanityPatterns(latestPatternsRef.current, latestTargetGroupsRef.current) }
       void autoSave.flushAll()
     }
-    window.addEventListener('pagehide', flush); return () => { window.removeEventListener('pagehide', flush); flush(); handleStopAll() }
-  }, [autoSave, handleStopAll])
+    window.addEventListener('pagehide', flush); return () => { window.removeEventListener('pagehide', flush); flush(); handleStopAllRef.current() }
+  }, [autoSave.flushAll])
 
   const validation = useMemo(() => compileVanityConfig({ patterns, targetGroups }), [patterns, targetGroups])
   const baselineSeedSpeed = DEFAULT_SEED_BASELINE_MAIN * getAddressesPerSeedForScanMode(seedScanMode) * workerCount
@@ -149,7 +150,6 @@ export const VanityPanel = (): React.ReactElement => {
     setVanitySyncState('syncing'); const ok = await writeThroughCreatePreset(preset); setVanitySyncState(ok ? 'synced' : 'offline')
   }
 
-
   const handleStart = (bypassConfirm: boolean = false, overridePatterns?: VanityPatternInput[], overrideRunMode?: VanityPlanRunMode, overrideDrop?: boolean, overrideGroups?: VanityTargetGroup[]): void => {
     const activePatterns = overridePatterns ?? patterns, activeGroups = overrideGroups ?? targetGroups, activeValidation = overridePatterns || overrideGroups ? compileVanityConfig({ patterns: activePatterns, targetGroups: activeGroups }) : validation
     const activeExpected = activeValidation.combinedExpectedAttempts, activeMeanSec = activeExpected / Math.max(1, measuredModeSpeed)
@@ -158,7 +158,7 @@ export const VanityPanel = (): React.ReactElement => {
     if (!activeValidation.valid || (activeOver9 && !confirmedOver24h) || (!bypassConfirm && activeBlocked)) return
     if (bypassConfirm && activeExceeds24h) setConfirmedOver24h(true)
     bufferCapRef.current = readRollingBufferCap()
-    handleStopAll(); seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; patternStatsRef.current = {}; seedsPerSecRef.current = 0; perWorkerSpeedsRef.current = []; latestNumbersRef.current = { total: 0, rate: 0, elapsed: 0 }; lastProgressFlushMsRef.current = 0; lastRafFlushMsRef.current = 0; autoSaveQueueRef.current.resetRun(); autoSave.resetAutoSaveRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
+    handleStopAll(); statusRef.current = 'running'; seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; patternStatsRef.current = {}; seedsPerSecRef.current = 0; perWorkerSpeedsRef.current = []; latestNumbersRef.current = { total: 0, rate: 0, elapsed: 0 }; lastProgressFlushMsRef.current = 0; lastRafFlushMsRef.current = 0; autoSaveQueueRef.current.resetRun(); autoSave.resetAutoSaveRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
     setHasPendingChanges(false); setConfirmedSavesCount(0); setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setLogLines([]); setBestMatch(null); setNearMissCount(0); setSeedsPerSec(0); setPerWorkerSpeeds([]); setPatternStats({}); setAutoSaveCapped(false); setLowSpecialnessModalOpen(false); setLowSpecialnessCount(0); setBulkProgress(null); setStatus('running')
     void acquireWakeLock().then((rel) => { wakeLockReleaseRef.current = rel })
     const summaryText = activeValidation.compiledPatterns.map((c) => (c.customLabel ? `${c.customLabel} (${c.label})` : c.label)).join(' | ')
