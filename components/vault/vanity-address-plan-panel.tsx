@@ -32,7 +32,9 @@ export const VanityAddressPlanPanel = ({
   const [addresses, setAddresses] = useState<string[]>([])
   const [configs, setConfigs] = useState<Record<string, AddressPlanItemConfig>>({})
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null)
-  const { allOptions: knownOwnWallets, sourceCounts } = usePickableWallets({ evmOnly: true, ownWalletsOnly: true, open: false })
+  const { allOptions: knownOwnWallets, totalBeforeListCount } = usePickableWallets({
+    evmOnly: true, ownWalletsOnly: true, includeSheet: false, sourceFilter: 'mongodb', open: false,
+  })
 
   const knownLabelByAddr = useMemo(
     () => new Map(knownOwnWallets.map((w) => [w.address.trim().toLowerCase(), w.label])),
@@ -83,12 +85,12 @@ export const VanityAddressPlanPanel = ({
           <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
           <h3 className="text-xs font-semibold text-slate-100">Address plan</h3>
           <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-            MongoDB ({sourceCounts.mongodb}) · Sheet ({sourceCounts.sheet}) · Pasted 0x · {addresses.length}/{MAX_PLAN_ADDRESSES} selected · {MAX_PLAN_PATTERNS} pattern cap · 9-pos limit
+            MongoDB ({totalBeforeListCount}) · Pasted 0x · {addresses.length}/{MAX_PLAN_ADDRESSES} selected · {MAX_PLAN_PATTERNS} pattern cap · 9-pos limit
           </span>
         </div>
         <div className="flex flex-wrap items-start gap-2">
           <PickFromWallets
-            ownWalletsOnly evmOnly showSourceFilter multiSelect maxSelect={MAX_PLAN_ADDRESSES}
+            ownWalletsOnly evmOnly mongoOnly multiSelect maxSelect={MAX_PLAN_ADDRESSES}
             selectedAddresses={addresses} disabled={disabled} buttonLabel="Pick from Wallets" onSelect={handlePickWallet}
           />
           <VanityAddressPlanPasteInput
@@ -100,7 +102,7 @@ export const VanityAddressPlanPanel = ({
 
       {addresses.length === 0 ? (
         <p className="text-xs text-slate-400 font-mono py-1">
-          Pick wallets from MongoDB or Sheet via Pick from Wallets, or paste 0x address(es) to build up to {MAX_PLAN_ADDRESSES} targets.
+          Pick wallets from MongoDB via Pick from Wallets, or paste 0x address(es) to build up to {MAX_PLAN_ADDRESSES} targets.
         </p>
       ) : (
         <div className="space-y-2">

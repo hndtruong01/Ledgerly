@@ -27,6 +27,7 @@ export interface UsePickableWalletsParams {
   chainFilter?: string
   listFilter?: string
   sourceFilter?: AddressPlanSourceFilter
+  includeSheet?: boolean
   open?: boolean
 }
 
@@ -42,7 +43,8 @@ export interface UsePickableWalletsResult {
 }
 
 export const usePickableWallets = ({
-  evmOnly = false, ownWalletsOnly = false, chainFilter, listFilter = ALL_WALLETS_LIST_ID, sourceFilter = 'all', open = false,
+  evmOnly = false, ownWalletsOnly = false, chainFilter, listFilter = ALL_WALLETS_LIST_ID,
+  sourceFilter = 'all', includeSheet = true, open = false,
 }: UsePickableWalletsParams): UsePickableWalletsResult => {
   const wallets = useWalletStore(selectWallets)
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
@@ -50,17 +52,18 @@ export const usePickableWallets = ({
   const isRemoteCacheFresh = useWalletStore((s) => s.isRemoteCacheFresh)
   const syncWithMongo = useWalletStore((s) => s.syncWithMongo)
 
-  const [sheetWallets, setSheetWallets] = useState(() => getInMemorySheetWallets())
-  const [sheetLoading, setSheetLoading] = useState<boolean>(() => isSheetWalletsCacheLoading())
+  const [sheetWallets, setSheetWallets] = useState(() => (includeSheet ? getInMemorySheetWallets() : []))
+  const [sheetLoading, setSheetLoading] = useState<boolean>(() => (includeSheet ? isSheetWalletsCacheLoading() : false))
   const [listsTick, setListsTick] = useState<number>(0)
   const didMountSyncRef = useRef<boolean>(false)
 
   useEffect(() => {
     const syncSheetState = (): void => {
+      if (!includeSheet) return
       setSheetWallets(getInMemorySheetWallets())
       setSheetLoading(isSheetWalletsCacheLoading())
     }
-    const u1 = subscribeSheetWalletsCache(syncSheetState)
+    const u1 = includeSheet ? subscribeSheetWalletsCache(syncSheetState) : () => {}
     const u2 = subscribeNamedLists(() => setListsTick((t) => t + 1))
     const u3 = subscribeAddressBook(() => setListsTick((t) => t + 1))
     const u4 = subscribeSecretsStatus(() => setListsTick((t) => t + 1))
@@ -70,31 +73,34 @@ export const usePickableWallets = ({
       if (!isRemoteCacheFresh || (wallets.length === 0 && trackedAddresses.length === 0)) {
         void syncWithMongo()
       }
-      void ensureSheetWalletsLoaded(false).then(syncSheetState)
+      if (includeSheet) void ensureSheetWalletsLoaded(false).then(syncSheetState)
       void hydrateNamedListsFromServer()
       if (readAddressBookEntries().length === 0) void fetchAddressBookClient()
     }
 
     return () => { u1(); u2(); u3(); u4() }
-  }, [isRemoteCacheFresh, syncWithMongo, wallets.length, trackedAddresses.length])
+  }, [includeSheet, isRemoteCacheFresh, syncWithMongo, wallets.length, trackedAddresses.length])
 
   useEffect(() => {
     if (!open) return
     void hydrateNamedListsFromServer(true)
-    void ensureSheetWalletsLoaded(false)
-  }, [open])
+    if (includeSheet) void ensureSheetWalletsLoaded(false)
+  }, [open, includeSheet])
 
   const refresh = useCallback(async (): Promise<void> => {
-    await Promise.allSettled([
+    const tasks: Promise<unknown>[] = [
       syncWithMongo({ force: true }),
-      ensureSheetWalletsLoaded(true),
       hydrateNamedListsFromServer(true),
       fetchAddressBookClient(),
-    ])
-    setSheetWallets(getInMemorySheetWallets())
-    setSheetLoading(isSheetWalletsCacheLoading())
+    ]
+    if (includeSheet) tasks.push(ensureSheetWalletsLoaded(true))
+    await Promise.allSettled(tasks)
+    if (includeSheet) {
+      setSheetWallets(getInMemorySheetWallets())
+      setSheetLoading(isSheetWalletsCacheLoading())
+    }
     setListsTick((t) => t + 1)
-  }, [syncWithMongo])
+  }, [includeSheet, syncWithMongo])
 
   const namedLists = useMemo(() => {
     void listsTick
@@ -107,8 +113,8 @@ export const usePickableWallets = ({
   }, [listsTick])
 
   const unifiedRows = useMemo(
-    () => buildPickableUnifiedRows({ wallets, sheetWallets, trackedAddresses }),
-    [wallets, sheetWallets, trackedAddresses],
+    () => buildPickableUnifiedRows({ wallets, sheetWallets: includeSheet ? sheetWallets : [], trackedAddresses }),
+    [wallets, includeSheet, sheetWallets, trackedAddresses],
   )
 
   const baseOptions = useMemo(() => {
@@ -122,14 +128,16 @@ export const usePickableWallets = ({
     })
   }, [unifiedRows, evmOnly, ownWalletsOnly, chainFilter, listsTick])
 
+  const effectiveSourceFilter: AddressPlanSourceFilter = includeSheet ? sourceFilter : 'mongodb'
+
   const sourceCounts = useMemo(
     () => computePickableSourceCounts(baseOptions),
     [baseOptions],
   )
 
   const sourceFilteredOptions = useMemo(
-    () => filterPickableBySource(baseOptions, sourceFilter),
-    [baseOptions, sourceFilter],
+    () => filterPickableBySource(baseOptions, effectiveSourceFilter),
+    [baseOptions, effectiveSourceFilter],
   )
 
   const listCounts = useMemo(
@@ -149,7 +157,7 @@ export const usePickableWallets = ({
     namedLists,
     listCounts,
     addressBookSet,
-    isLoading: syncStatus === 'syncing' || sheetLoading,
+    isLoading: syncStatus === 'syncing' || (includeSheet && sheetLoading),
     refresh,
   }
 }

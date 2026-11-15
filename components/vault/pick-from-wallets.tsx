@@ -24,6 +24,7 @@ export interface PickFromWalletsProps {
   evmOnly?: boolean
   ownWalletsOnly?: boolean
   showSourceFilter?: boolean
+  mongoOnly?: boolean
   chainFilter?: string
   disabled?: boolean
   buttonLabel?: string
@@ -35,7 +36,7 @@ const MENU_WIDTH = 340, MENU_MAX_HEIGHT = 360, MAX_RENDERED_ITEMS = 150
 
 export const PickFromWallets = ({
   value = '', onSelect, multiSelect = false, selectedAddresses = [], maxSelect = 10,
-  evmOnly = false, ownWalletsOnly = false, showSourceFilter = false, chainFilter, disabled = false,
+  evmOnly = false, ownWalletsOnly = false, showSourceFilter = false, mongoOnly = false, chainFilter, disabled = false,
   buttonLabel = 'Pick from Wallets', placeholder = 'Search label, 0x address, Funded, Watch…', className,
 }: PickFromWalletsProps): React.ReactElement => {
   const pathname = usePathname()
@@ -45,7 +46,7 @@ export const PickFromWallets = ({
   const anchorRef = useRef<HTMLButtonElement | null>(null), popoverRef = useRef<HTMLDivElement | null>(null), searchInputRef = useRef<HTMLInputElement | null>(null)
 
   const { allOptions, totalBeforeListCount, sourceCounts, namedLists, listCounts, addressBookSet, isLoading, refresh } = usePickableWallets({
-    evmOnly, ownWalletsOnly, chainFilter, listFilter, sourceFilter: showSourceFilter ? sourceFilter : 'all', open,
+    evmOnly, ownWalletsOnly, chainFilter, listFilter, includeSheet: !mongoOnly, sourceFilter: mongoOnly ? 'mongodb' : showSourceFilter ? sourceFilter : 'all', open,
   })
   const filteredOptions = useMemo(() => filterPickableWallets(allOptions, query, listFilter, addressBookSet), [allOptions, query, listFilter, addressBookSet])
   const visibleOptions = useMemo(() => filteredOptions.slice(0, MAX_RENDERED_ITEMS), [filteredOptions])
@@ -120,7 +121,7 @@ export const PickFromWallets = ({
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
               <input ref={searchInputRef} type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={placeholder} className="flex-1 bg-transparent text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none font-mono" />
               {query && <button type="button" onClick={() => setQuery('')} aria-label="Clear wallet search" className="p-0.5 text-slate-400 hover:text-slate-200 cursor-pointer"><X className="w-3 h-3" /></button>}
-              <button type="button" onClick={() => void refresh()} disabled={isLoading} aria-label="Refresh wallets and lists from database" title="Sync MongoDB, Sheet & Lists" className="p-1 text-slate-400 hover:text-sky-300 disabled:opacity-40 cursor-pointer">
+              <button type="button" onClick={() => void refresh()} disabled={isLoading} aria-label="Refresh wallets and lists from database" title={mongoOnly ? 'Sync MongoDB & Lists' : 'Sync MongoDB, Sheet & Lists'} className="p-1 text-slate-400 hover:text-sky-300 disabled:opacity-40 cursor-pointer">
                 <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-sky-400' : ''}`} />
               </button>
             </div>
@@ -136,7 +137,7 @@ export const PickFromWallets = ({
                 ))}
               </select>
             </div>
-            {showSourceFilter && (
+            {!mongoOnly && showSourceFilter && (
               <PickFromWalletsSourceBar sourceFilter={sourceFilter} counts={sourceCounts} onChange={setSourceFilter} />
             )}
           </div>
@@ -144,8 +145,8 @@ export const PickFromWallets = ({
           <div role="listbox" aria-multiselectable={multiSelect} className="overflow-y-auto divide-y divide-slate-800/70 max-h-[240px]">
             {visibleOptions.length === 0 ? (
               <div className="p-4 text-center text-slate-400 font-mono text-[11px] space-y-2">
-                {isLoading && sourceCounts.total === 0 ? (
-                  <p>Fetching wallets &amp; lists from database &amp; Sheet…</p>
+                {isLoading && (mongoOnly ? totalBeforeListCount === 0 : sourceCounts.total === 0) ? (
+                  <p>{mongoOnly ? 'Fetching wallets & lists from MongoDB…' : 'Fetching wallets & lists from database & Sheet…'}</p>
                 ) : listFilter !== ALL_WALLETS_LIST_ID && totalBeforeListCount > 0 ? (
                   <>
                     <p>No {ownWalletsOnly ? 'own (seed/key) ' : ''}wallets in this list.</p>
@@ -153,12 +154,12 @@ export const PickFromWallets = ({
                       Show all ({totalBeforeListCount})
                     </button>
                   </>
-                ) : sourceFilter !== 'all' && sourceCounts.total > 0 ? (
+                ) : !mongoOnly && sourceFilter !== 'all' && sourceCounts.total > 0 ? (
                   <button type="button" onClick={() => setSourceFilter('all')} className="px-2 py-1 rounded bg-slate-800 text-sky-300 hover:bg-slate-700 cursor-pointer">
                     No wallets in {sourceFilter === 'sheet' ? 'Sheet' : 'MongoDB'} — show All ({sourceCounts.total})
                   </button>
-                ) : sourceCounts.total === 0 ? (
-                  <p>No saved wallets found in MongoDB or Sheet.</p>
+                ) : (mongoOnly ? totalBeforeListCount === 0 : sourceCounts.total === 0) ? (
+                  <p>{mongoOnly ? 'No saved wallets found in MongoDB.' : 'No saved wallets found in MongoDB or Sheet.'}</p>
                 ) : (
                   <p>No saved wallets match your search.</p>
                 )}
