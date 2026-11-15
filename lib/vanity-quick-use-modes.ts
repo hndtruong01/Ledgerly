@@ -1,9 +1,10 @@
-// lib/vanity-quick-use-modes.ts — Derives Quick-Use Vanity candidates across all 12 Vanity pattern modes for any wallet address
+// lib/vanity-quick-use-modes.ts — Derives Quick-Use Vanity candidates powered by @/lib/address-traits across all 12 Vanity pattern modes
+import { detect, rank, type RankedTraitHit, type TraitRankContext } from '@/lib/address-traits'
 import { serializeFixedPositionsSpec, type FixedPositionMap } from '@/lib/vanity-fixed-positions'
 import { findPalindromeSubstring } from '@/lib/vanity-palindrome'
 import { computeAddressCharCounts, deriveCharCountPattern, deriveDefaultCharCountTargets, type DerivedTraitPattern } from '@/lib/vanity-quick-use'
 import type { VanityPatternInput, VanityPatternMode } from '@/lib/vanity-rules'
-import { detectSpecialTraits, normalizeAddressParts, type WalletSpecialTrait } from '@/lib/wallet-analytics'
+import { normalizeAddressParts } from '@/lib/wallet-analytics'
 
 export interface QuickUseModeMeta { value: VanityPatternMode; label: string; badge: string }
 
@@ -38,91 +39,58 @@ export interface QuickUseVanityCandidate {
 const getModeMeta = (mode: VanityPatternMode): QuickUseModeMeta =>
   QUICK_USE_VANITY_MODES.find((m) => m.value === mode) ?? QUICK_USE_VANITY_MODES[0]
 
-const traitToCandidate = (t: WalletSpecialTrait, idx: number): QuickUseVanityCandidate | null => {
-  const hexText = t.matchedText.replace(/[^0-9a-fA-F]/g, '').toLowerCase()
-  if (t.kind === 'leading_zeros' && t.startIndex === 0 && hexText.length >= 1) {
-    const m = getModeMeta('prefix'), p = '0'.repeat(Math.min(12, hexText.length))
-    return {
-      id: `trait-${idx}-prefix`, mode: 'prefix', modeLabel: m.label, badge: m.badge,
-      title: `${hexText.length} Leading Zero Nibble${hexText.length === 1 ? '' : 's'} (0x${p})`,
-      description: t.description, isAddressMatch: true, isSpecialTrait: true, rarityOneIn: t.probabilityOneIn,
-      pattern: { id: `quick-prefix-${idx}`, mode: 'prefix', prefix: p, suffix: '', label: `${p.length} leading zeros`, labelAuto: true },
-    }
+const rankedHitToCandidate = (r: RankedTraitHit, idx: number): QuickUseVanityCandidate | null => {
+  if (!r.hit.pattern) return null
+  const mode = r.hit.pattern.mode ?? 'prefix'
+  const m = getModeMeta(mode)
+  return {
+    id: `trait-${idx}-${mode}`,
+    mode,
+    modeLabel: m.label,
+    badge: m.badge,
+    title: r.hit.kind === 'leet_word' ? `Hex Word: ${r.hit.label}` : r.hit.label,
+    description: `${r.hit.description} · ${r.exclusivityLabel} · Est. ${r.feasibility.formattedTime}`,
+    isAddressMatch: true,
+    isSpecialTrait: true,
+    rarityOneIn: r.hit.probabilityOneIn,
+    pattern: r.hit.pattern,
   }
-  if (t.kind === 'leet_word' || t.kind === 'sequence_asc' || t.kind === 'sequence_desc' || t.kind === 'alternating') {
-    if (!hexText) return null
-    const mode: VanityPatternMode = t.startIndex === 0 ? 'prefix' : t.endIndex >= 38 ? 'suffix' : 'contains'
-    const m = getModeMeta(mode), clip = hexText.slice(0, 12)
-    return {
-      id: `trait-${idx}-${mode}`, mode, modeLabel: m.label, badge: m.badge,
-      title: t.kind === 'leet_word' ? `Hex Word: ${t.label}` : t.label,
-      description: t.description, isAddressMatch: true, isSpecialTrait: true, rarityOneIn: t.probabilityOneIn,
-      pattern: { id: `quick-${mode}-${idx}`, mode, prefix: mode === 'suffix' ? '' : clip, suffix: mode === 'suffix' ? clip : '', label: t.label.slice(0, 30), labelAuto: true },
-    }
-  }
-  if (t.kind === 'palindrome') {
-    const len = t.matchedText.length % 2 === 0 ? Math.max(3, t.matchedText.length - 1) : Math.max(3, t.matchedText.length)
-    const m = getModeMeta('palindrome-anywhere')
-    return {
-      id: `trait-${idx}-pal`, mode: 'palindrome-anywhere', modeLabel: m.label, badge: m.badge,
-      title: `Palindrome '${t.matchedText.toUpperCase()}' (${len} chars)`,
-      description: t.description, isAddressMatch: true, isSpecialTrait: true, rarityOneIn: t.probabilityOneIn,
-      pattern: { id: `quick-pal-${idx}`, mode: 'palindrome-anywhere', prefix: String(len), suffix: '', length: len, freeChars: true, palindromeLengthMode: 'min', label: `Palindrome (${len} chars)`, labelAuto: true },
-    }
-  }
-  if (t.kind === 'mirror_ends' || t.kind === 'same_ends') {
-    const mode: VanityPatternMode = t.kind === 'mirror_ends' ? 'mirror' : 'same-ends'
-    const m = getModeMeta(mode), pre = hexText.slice(0, Math.max(2, Math.min(8, t.endIndex - t.startIndex)))
-    return {
-      id: `trait-${idx}-${mode}`, mode, modeLabel: m.label, badge: m.badge,
-      title: t.label, description: t.description, isAddressMatch: true, isSpecialTrait: true, rarityOneIn: t.probabilityOneIn,
-      pattern: { id: `quick-${mode}-${idx}`, mode, prefix: pre, suffix: '', length: pre.length, freeChars: false, label: t.label.slice(0, 30), labelAuto: true },
-    }
-  }
-  if (t.kind === 'repeat' && hexText.length >= 3) {
-    const mode: VanityPatternMode = t.startIndex === 0 ? 'repeat-start' : 'repeat-anywhere'
-    const m = getModeMeta(mode), ch = hexText[0] ?? '0', runLen = Math.max(3, Math.min(8, hexText.length))
-    return {
-      id: `trait-${idx}-${mode}`, mode, modeLabel: m.label, badge: m.badge,
-      title: `Repeating Run (${runLen}× '${ch.toUpperCase()}')`,
-      description: t.description, isAddressMatch: true, isSpecialTrait: true, rarityOneIn: t.probabilityOneIn,
-      pattern: { id: `quick-${mode}-${idx}`, mode, prefix: ch, suffix: '', length: runLen, label: `Repeat ${runLen}× '${ch}'`, labelAuto: true },
-    }
-  }
-  return null
 }
 
-export const deriveAllVanityQuickUseCandidates = (address: string): QuickUseVanityCandidate[] => {
-  const { normalizedBody, isEvmHex } = normalizeAddressParts(address, 'evm')
+export const deriveAllVanityQuickUseCandidates = (
+  address: string,
+  context: TraitRankContext = {}
+): QuickUseVanityCandidate[] => {
+  const { normalizedBody } = normalizeAddressParts(address, 'evm')
   const body = normalizedBody.replace(/[^0-9a-f]/gi, '').toLowerCase()
   if (body.length < 8) return []
 
-  const traits = detectSpecialTraits(body, isEvmHex)
+  const rankedHits = rank(detect(address, { chainFamily: 'evm', includeComposition: false }), {
+    ...context,
+    searchableOnly: true,
+  })
   const list: QuickUseVanityCandidate[] = []
-  for (let i = 0; i < traits.length; i += 1) {
-    const cand = traitToCandidate(traits[i], i)
-    if (cand && !list.some((x) => x.mode === cand.mode && x.pattern.prefix === cand.pattern.prefix && x.pattern.suffix === cand.pattern.suffix)) {
-      list.push(cand)
-    }
+  for (let i = 0; i < rankedHits.length; i += 1) {
+    const cand = rankedHitToCandidate(rankedHits[i], i)
+    if (cand) list.push(cand)
   }
-  list.sort((a, b) => b.rarityOneIn - a.rarityOneIn)
 
-  const topHexTrait = traits.find((t) => /^[0-9a-f]{3,8}$/i.test(t.matchedText))
-  if (topHexTrait) {
-    const fpMap: FixedPositionMap = {}, slice = topHexTrait.matchedText.toLowerCase().slice(0, 6)
-    for (let k = 0; k < slice.length; k += 1) fpMap[topHexTrait.startIndex + k] = slice[k]
+  const topHexHit = rankedHits.map((r) => r.hit).find((t) => /^[0-9a-f]{3,8}$/i.test(t.matchedText))
+  if (topHexHit) {
+    const fpMap: FixedPositionMap = {}, slice = topHexHit.matchedText.toLowerCase().slice(0, 6)
+    for (let k = 0; k < slice.length; k += 1) fpMap[topHexHit.startIndex + k] = slice[k]
     const spec = serializeFixedPositionsSpec(fpMap), m = getModeMeta('fixed-positions')
     list.push({
       id: 'trait-fixed-slots', mode: 'fixed-positions', modeLabel: m.label, badge: m.badge,
-      title: `Fixed Slots [${topHexTrait.startIndex}..${topHexTrait.startIndex + slice.length - 1}] = '${slice.toUpperCase()}'`,
-      description: `Pins exact positions ${topHexTrait.startIndex}..${topHexTrait.startIndex + slice.length - 1} from ${topHexTrait.label}`,
+      title: `Fixed Slots [${topHexHit.startIndex}..${topHexHit.startIndex + slice.length - 1}] = '${slice.toUpperCase()}'`,
+      description: `Pins exact positions ${topHexHit.startIndex}..${topHexHit.startIndex + slice.length - 1} from ${topHexHit.label}`,
       isAddressMatch: true, isSpecialTrait: true, rarityOneIn: Math.pow(16, slice.length),
-      pattern: { id: 'quick-fixed-trait', mode: 'fixed-positions', prefix: spec, suffix: '', fixedPositions: fpMap, label: `Slots ${topHexTrait.startIndex}..${topHexTrait.startIndex + slice.length - 1}`, labelAuto: true },
+      pattern: { id: 'quick-fixed-trait', mode: 'fixed-positions', prefix: spec, suffix: '', fixedPositions: fpMap, label: `Slots ${topHexHit.startIndex}..${topHexHit.startIndex + slice.length - 1}`, labelAuto: true },
     })
   }
 
-  const hexTraits = traits.map((t) => t.matchedText.toLowerCase()).filter((s) => /^[0-9a-f]{2,6}$/.test(s))
-  const uniqueSubs = Array.from(new Set(hexTraits.length >= 2 ? hexTraits.slice(0, 2) : topHexTrait ? [body.slice(0, 3), topHexTrait.matchedText.toLowerCase().slice(0, 4)] : [body.slice(0, 3), body.slice(-3)]))
+  const hexTraits = rankedHits.map((r) => r.hit.matchedText.toLowerCase()).filter((s) => /^[0-9a-f]{2,6}$/.test(s))
+  const uniqueSubs = Array.from(new Set(hexTraits.length >= 2 ? hexTraits.slice(0, 2) : topHexHit ? [body.slice(0, 3), topHexHit.matchedText.toLowerCase().slice(0, 4)] : [body.slice(0, 3), body.slice(-3)]))
   if (uniqueSubs.length >= 2) {
     const m = getModeMeta('multi-substring-and'), joined = uniqueSubs.join('+')
     list.push({
@@ -182,12 +150,13 @@ export const deriveAllVanityQuickUseCandidates = (address: string): QuickUseVani
   return list
 }
 
-export const deriveNotableTraitList = (address: string): DerivedTraitPattern[] => {
-  const { normalizedBody, isEvmHex } = normalizeAddressParts(address, 'evm')
-  if (!normalizedBody) return []
-  const traits = detectSpecialTraits(normalizedBody, isEvmHex)
-  return traits.flatMap((t, i) => {
-    const c = traitToCandidate(t, i)
-    return c ? [{ trait: t, pattern: c.pattern, label: c.title }] : []
+export const deriveNotableTraitList = (
+  address: string,
+  context: TraitRankContext = {}
+): DerivedTraitPattern[] => {
+  const ranked = rank(detect(address, { chainFamily: 'evm', includeComposition: false }), {
+    ...context,
+    searchableOnly: true,
   })
+  return ranked.flatMap((r) => (r.hit.pattern ? [{ trait: r.hit, pattern: r.hit.pattern, label: r.hit.label }] : []))
 }

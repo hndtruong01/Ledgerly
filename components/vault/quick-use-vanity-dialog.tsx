@@ -1,30 +1,30 @@
-// components/vault/quick-use-vanity-dialog.tsx — Quick Use → Vanity modal supporting all 12 Vanity pattern modes, Pick positions, and custom character counts
+// components/vault/quick-use-vanity-dialog.tsx — Quick Use → Vanity modal with primary ranked shared-engine traits and collapsible custom tools
 'use client'
 
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { ExternalLink, Sparkles, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, ExternalLink, Sparkles, X } from 'lucide-react'
 import { QuickUsePickPositionsCard } from '@/components/vault/quick-use-pick-positions-card'
+import { QuickUseRankedList } from '@/components/vault/quick-use-ranked-list'
 import { QuickUseVanityModeList } from '@/components/vault/quick-use-vanity-mode-list'
+import { useAddressTraitContext } from '@/hooks/use-address-trait-context'
 import {
   buildVanityQuickUseUrl, computeAddressCharCounts, deriveAllVanityQuickUseCandidates,
-  deriveCharCountPattern, deriveDefaultCharCountTargets, type CharCountEntry,
+  deriveCharCountPattern, deriveDefaultCharCountTargets, deriveRankedQuickUseTraits, type CharCountEntry,
 } from '@/lib/vanity-quick-use'
 import type { VanityCharCountComparator, VanityPatternInput } from '@/lib/vanity-rules'
 
 interface QuickUseVanityDialogProps {
-  address: string
-  label?: string
-  walletLabel?: string
-  isOpen?: boolean
-  onClose: () => void
+  address: string; label?: string; walletLabel?: string; isOpen?: boolean; onClose: () => void
 }
 
 export const QuickUseVanityDialog = ({
   address, label, walletLabel, isOpen = true, onClose,
 }: QuickUseVanityDialogProps): React.ReactElement | null => {
   const router = useRouter()
-  const candidates = useMemo(() => deriveAllVanityQuickUseCandidates(address), [address])
+  const { cohortIndex, speedCalibration, totalCohortWallets } = useAddressTraitContext()
+  const rankedHits = useMemo(() => deriveRankedQuickUseTraits(address, { cohortIndex, speedCalibration }), [address, cohortIndex, speedCalibration])
+  const candidates = useMemo(() => deriveAllVanityQuickUseCandidates(address, { cohortIndex, speedCalibration }), [address, cohortIndex, speedCalibration])
   const allCharCounts = useMemo(() => computeAddressCharCounts(address), [address])
   const defaultTargets = useMemo(() => deriveDefaultCharCountTargets(allCharCounts), [allCharCounts])
 
@@ -34,7 +34,9 @@ export const QuickUseVanityDialog = ({
     return map
   })
   const [comparator, setComparator] = useState<VanityCharCountComparator>('at-least')
-  const [showCharPicker, setShowCharPicker] = useState<boolean>(candidates.length === 0)
+  const [showPositions, setShowPositions] = useState<boolean>(false)
+  const [showAllModes, setShowAllModes] = useState<boolean>(false)
+  const [showCharPicker, setShowCharPicker] = useState<boolean>(() => rankedHits.length === 0)
   const activeTargets: CharCountEntry[] = Object.entries(selectedChars).map(([char, count]) => ({ char, count }))
   const charDistPattern = useMemo(() => deriveCharCountPattern(activeTargets, comparator), [activeTargets, comparator])
 
@@ -49,31 +51,30 @@ export const QuickUseVanityDialog = ({
       return next
     })
   }
-
   const updateCharCount = (char: string, count: number): void => {
     setSelectedChars((prev) => ({ ...prev, [char]: Math.max(1, Math.min(40, Math.floor(count || 1))) }))
   }
-
-  const openVanitySameTab = (pattern: VanityPatternInput): void => {
-    const href = buildVanityQuickUseUrl(pattern); onClose(); router.push(href)
+  const openSameTab = (pattern: VanityPatternInput): void => {
+    const href = buildVanityQuickUseUrl(pattern)
+    onClose()
+    router.push(href)
   }
-
-  const openVanityNewTab = (pattern: VanityPatternInput): void => {
-    const href = buildVanityQuickUseUrl(pattern); window.open(href, '_blank', 'noopener,noreferrer'); onClose()
+  const openNewTab = (pattern: VanityPatternInput): void => {
+    const href = buildVanityQuickUseUrl(pattern)
+    onClose()
+    const link = document.createElement('a')
+    link.href = href
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+    link.click()
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4" onClick={onClose}>
-      <div
-        className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-950 p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Quick Use in Vanity"
-      >
+      <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-950 p-5 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Quick Use in Vanity">
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300"><Sparkles className="w-4 h-4" /></div>
+            <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-sky-400"><Sparkles className="w-4 h-4" /></div>
             <div>
               <h3 className="text-sm font-semibold text-slate-100">Quick Use → Vanity</h3>
               <p className="text-[11px] font-mono text-slate-400">{displayLabel ? `${displayLabel} · ` : ''}{address.slice(0, 10)}…{address.slice(-6)}</p>
@@ -82,44 +83,59 @@ export const QuickUseVanityDialog = ({
           <button type="button" onClick={onClose} aria-label="Close Quick Use Vanity modal" className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-900 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
 
-        <QuickUsePickPositionsCard address={address} onOpenSameTab={openVanitySameTab} onOpenNewTab={openVanityNewTab} />
-        <QuickUseVanityModeList candidates={candidates} onOpenSameTab={openVanitySameTab} onOpenNewTab={openVanityNewTab} />
+        <QuickUseRankedList rankedHits={rankedHits} totalCohortWallets={totalCohortWallets} speedCalibration={speedCalibration} onOpenSameTab={openSameTab} onNewTabClick={onClose} />
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3.5 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-slate-200">Custom Character Distribution (Character count mode)</span>
-            <button type="button" onClick={() => setShowCharPicker((v) => !v)} className="text-[11px] font-mono text-sky-400 hover:text-sky-300 cursor-pointer">
-              {showCharPicker ? 'Hide character picker' : 'Customize characters'}
+        <div className="border border-slate-800 rounded-lg divide-y divide-slate-800 bg-slate-900/40">
+          <div>
+            <button type="button" onClick={() => setShowPositions((v) => !v)} aria-expanded={showPositions} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-200 hover:bg-slate-900/70 cursor-pointer">
+              <span className="flex items-center gap-1.5">{showPositions ? <ChevronDown className="w-3.5 h-3.5 text-sky-400" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}<span>Pick Exact Positions (Own Wallet Slots)</span></span>
+              <span className="text-[11px] text-slate-400">{showPositions ? 'Hide' : 'Expand'}</span>
             </button>
+            {showPositions && <div className="p-3 pt-1"><QuickUsePickPositionsCard address={address} onOpenSameTab={openSameTab} onOpenNewTab={openNewTab} /></div>}
           </div>
-          {showCharPicker && (
-            <div className="space-y-2.5 pt-1">
-              <div className="flex flex-wrap gap-1.5">
-                {allCharCounts.map((entry) => {
-                  const isSelected = selectedChars[entry.char] !== undefined
-                  return (
-                    <div key={entry.char} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-mono ${isSelected ? 'border-sky-500/60 bg-sky-950/40 text-sky-200' : 'border-slate-800 bg-slate-950 text-slate-400'}`}>
-                      <button type="button" onClick={() => toggleChar(entry)} className="cursor-pointer font-semibold">&apos;{entry.char}&apos; ({entry.count})</button>
-                      {isSelected && <input type="number" min={1} max={40} value={selectedChars[entry.char]} onChange={(e) => updateCharCount(entry.char, Number(e.target.value))} className="w-11 px-1 py-0.5 text-[11px] bg-slate-900 border border-slate-700 rounded text-center text-slate-100" />}
-                    </div>
-                  )
-                })}
-              </div>
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <div className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                  <span>Mode:</span>
-                  <select value={comparator} onChange={(e) => setComparator(e.target.value === 'exact' ? 'exact' : 'at-least')} className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-200 text-[11px] font-mono">
-                    <option value="at-least">At least (≥)</option><option value="exact">Exact (=)</option>
-                  </select>
+
+          <div>
+            <button type="button" onClick={() => setShowCharPicker((v) => !v)} aria-expanded={showCharPicker} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-200 hover:bg-slate-900/70 cursor-pointer">
+              <span className="flex items-center gap-1.5">{showCharPicker ? <ChevronDown className="w-3.5 h-3.5 text-sky-400" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}<span>Custom Character Distribution (Char Count)</span></span>
+              <span className="text-[11px] text-slate-400">{showCharPicker ? 'Hide' : 'Customize'}</span>
+            </button>
+            {showCharPicker && (
+              <div className="p-3.5 pt-2 space-y-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {allCharCounts.map((entry) => {
+                    const isSel = selectedChars[entry.char] !== undefined
+                    return (
+                      <div key={entry.char} className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-mono ${isSel ? 'border-sky-500/60 bg-sky-950/40 text-sky-200' : 'border-slate-800 bg-slate-950 text-slate-400'}`}>
+                        <button type="button" onClick={() => toggleChar(entry)} className="cursor-pointer font-semibold">&apos;{entry.char}&apos; ({entry.count})</button>
+                        {isSel && <input type="number" min={1} max={40} value={selectedChars[entry.char]} onChange={(e) => updateCharCount(entry.char, Number(e.target.value))} className="w-11 px-1 py-0.5 text-[11px] bg-slate-900 border border-slate-700 rounded text-center text-slate-100" />}
+                      </div>
+                    )
+                  })}
                 </div>
-                <span className="text-[11px] font-mono text-sky-300">{charDistPattern.label}</span>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                    <span>Mode:</span>
+                    <select value={comparator} onChange={(e) => setComparator(e.target.value === 'exact' ? 'exact' : 'at-least')} className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-200 text-[11px] font-mono">
+                      <option value="at-least">At least (≥)</option><option value="exact">Exact (=)</option>
+                    </select>
+                  </div>
+                  <span className="text-[11px] font-mono text-sky-300">{charDistPattern.label}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button type="button" disabled={activeTargets.length === 0} onClick={() => openSameTab(charDistPattern)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 text-xs font-semibold cursor-pointer">Open in Vanity</button>
+                  <button type="button" disabled={activeTargets.length === 0} onClick={() => openNewTab(charDistPattern)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-slate-200 text-xs cursor-pointer"><ExternalLink className="w-3.5 h-3.5" />Open in New Tab</button>
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <button type="button" disabled={activeTargets.length === 0} onClick={() => openVanitySameTab(charDistPattern)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 text-xs font-semibold cursor-pointer">Open in Vanity</button>
-                <button type="button" disabled={activeTargets.length === 0} onClick={() => openVanityNewTab(charDistPattern)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-slate-200 text-xs cursor-pointer"><ExternalLink className="w-3.5 h-3.5" />Open in New Tab</button>
-              </div>
-            </div>
-          )}
+            )}
+          </div>
+
+          <div>
+            <button type="button" onClick={() => setShowAllModes((v) => !v)} aria-expanded={showAllModes} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-200 hover:bg-slate-900/70 cursor-pointer">
+              <span className="flex items-center gap-1.5">{showAllModes ? <ChevronDown className="w-3.5 h-3.5 text-sky-400" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}<span>Browse All 12 Vanity Pattern Templates ({candidates.length})</span></span>
+              <span className="text-[11px] text-slate-400">{showAllModes ? 'Hide' : 'Expand'}</span>
+            </button>
+            {showAllModes && <div className="p-3 pt-1"><QuickUseVanityModeList candidates={candidates} onOpenSameTab={openSameTab} onOpenNewTab={openNewTab} /></div>}
+          </div>
         </div>
       </div>
     </div>

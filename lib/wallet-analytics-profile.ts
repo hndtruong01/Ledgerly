@@ -1,4 +1,5 @@
 // lib/wallet-analytics-profile.ts — Profile builder, logarithmic rarity Specialness Score, and character distribution metrics
+import { detectFromBody } from '@/lib/address-traits/detect'
 import { computeEip55ChecksumBody } from '@/lib/wallet-analytics-checksum'
 import {
   formatOneInProbabilityReadout,
@@ -6,9 +7,8 @@ import {
 } from '@/lib/wallet-analytics-descriptive'
 import {
   computeShannonEntropy,
-  detectSpecialTraits,
   normalizeAddressParts,
-} from '@/lib/wallet-analytics-traits'
+} from '@/lib/wallet-analytics-normalize'
 import {
   HEX_ALPHABET,
   type AnalyzableWalletInput,
@@ -67,37 +67,7 @@ export const buildWalletAddressProfile = (input: AnalyzableWalletInput): WalletA
 
   const missingHexChars = isEvmHex ? HEX_ALPHABET.filter((ch) => !charCounts.has(ch)) : []
   const shannonEntropy = computeShannonEntropy(normalizedBody)
-  const traits = detectSpecialTraits(normalizedBody, isEvmHex)
-
-  if (charLength > 0 && digitRatio >= 0.72) {
-    const rarity = Math.round((digitRatio - 0.65) * 80)
-    traits.push({
-      id: 'numeric-heavy',
-      kind: 'numeric_heavy',
-      label: `${Math.round(digitRatio * 100)}% Digits`,
-      matchedText: `${digitCount}/${charLength}`,
-      startIndex: 0,
-      endIndex: 0,
-      rarityPoints: rarity,
-      probabilityOneIn: 25,
-      probabilityReadout: formatOneInProbabilityReadout(25),
-      description: `Unusually high numeric density (${digitCount} digits vs ${letterCount} letters)`,
-    })
-  } else if (charLength > 0 && digitRatio <= 0.35 && isEvmHex) {
-    const rarity = Math.round((0.42 - digitRatio) * 80)
-    traits.push({
-      id: 'alpha-heavy',
-      kind: 'alpha_heavy',
-      label: `${Math.round((1 - digitRatio) * 100)}% Hex Letters`,
-      matchedText: `${letterCount}/${charLength}`,
-      startIndex: 0,
-      endIndex: 0,
-      rarityPoints: rarity,
-      probabilityOneIn: 30,
-      probabilityReadout: formatOneInProbabilityReadout(30),
-      description: `Unusually high hex letter density (${letterCount} letters vs ${digitCount} digits)`,
-    })
-  }
+  const traits = detectFromBody(normalizedBody, isEvmHex, { includeComposition: true })
 
   const rarestTrait = [...traits].sort((a, b) => b.probabilityOneIn - a.probabilityOneIn)[0]
   const traitProbabilityOneIn = rarestTrait ? rarestTrait.probabilityOneIn : 1

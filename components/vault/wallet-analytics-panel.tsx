@@ -7,6 +7,7 @@ import { WalletAnalyticsBreakdownTable } from '@/components/vault/wallet-analyti
 import { WalletAnalyticsFilterBar } from '@/components/vault/wallet-analytics-filter-bar'
 import { WalletAnalyticsHeatmapCard } from '@/components/vault/wallet-analytics-heatmap-card'
 import { WalletAnalyticsSummaryCards } from '@/components/vault/wallet-analytics-summary-cards'
+import { WalletAnalyticsTraitInsights } from '@/components/vault/wallet-analytics-trait-insights'
 import { WalletAnalyticsTraitsCard } from '@/components/vault/wallet-analytics-traits-card'
 import { buildUnifiedRows, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { WalletDetailDrawer } from '@/components/vault/wallet-detail-drawer'
@@ -97,16 +98,8 @@ export const WalletAnalyticsPanel = ({
   )
 
   const allInputs = useMemo<AnalyzableWalletInput[]>(() => [
-    ...wallets.map((w): AnalyzableWalletInput => ({
-      id: w.id, label: w.label, address: w.address, chain: w.chain, chainFamily: w.chainFamily,
-      source: 'vault', batchId: w.batchId, batchTag: w.batchTag, tags: w.tags,
-      balance: w.balance, balances: w.balances,
-    })),
-    ...trackedAddresses.map((t): AnalyzableWalletInput => ({
-      id: t.id, label: t.label, address: t.address, chain: t.chain,
-      chainFamily: t.chainFamily ?? 'evm', source: 'watchlist', tags: t.tags,
-      balance: t.balance, balances: t.balances,
-    })),
+    ...wallets.map((w): AnalyzableWalletInput => ({ id: w.id, label: w.label, address: w.address, chain: w.chain, chainFamily: w.chainFamily, source: 'vault', createdAt: w.createdAt, batchId: w.batchId, batchTag: w.batchTag, tags: w.tags, balance: w.balance, balances: w.balances })),
+    ...trackedAddresses.map((t): AnalyzableWalletInput => ({ id: t.id, label: t.label, address: t.address, chain: t.chain, chainFamily: t.chainFamily ?? 'evm', source: 'watchlist', createdAt: t.createdAt, tags: t.tags, balance: t.balance, balances: t.balances })),
   ], [wallets, trackedAddresses])
 
   const mineInputsCount = useMemo(() => allInputs.filter((w) => (ownershipById.get(w.id) ?? 'mine') === 'mine').length, [allInputs, ownershipById])
@@ -179,6 +172,7 @@ export const WalletAnalyticsPanel = ({
         </div>
       )}
 
+      <WalletAnalyticsTraitInsights scopedInputs={scopedInputs} selectedTraitKind={activeTraitKind} onSelectTraitKind={setActiveTraitKind} />
       <WalletAnalyticsTraitsCard report={report} selectedTraitKind={activeTraitKind} onSelectTraitKind={setActiveTraitKind} />
       <WalletAnalyticsHeatmapCard report={report} selectedPositionalSlot={activePositionalSlot} onSelectPositionalSlot={setActivePositionalSlot} onSelectSingleChar={(ch) => setSearchQuery(ch)} />
       <WalletAnalyticsBreakdownTable
