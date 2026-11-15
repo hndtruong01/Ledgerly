@@ -36,7 +36,7 @@ const isVanityPatternMode = (v: string): v is VanityPatternMode => MODE_OPTIONS.
 
 interface VanityPatternRowProps {
   index: number; pattern: VanityPatternInput; compiled?: CompiledVanityPattern; pStat: VanityPatternCounter
-  canRemove: boolean; disabled: boolean; effectiveSpeed: number
+  canRemove?: boolean; disabled: boolean; effectiveSpeed: number
   confirmedOver9?: boolean; onChangeConfirmedOver9?: (confirmed: boolean) => void
   onChangePattern: (index: number, next: VanityPatternInput) => void
   onRemovePattern: (index: number) => void
@@ -45,7 +45,7 @@ interface VanityPatternRowProps {
 }
 
 const VanityPatternRowInner = ({
-  index, pattern, compiled, pStat, canRemove, disabled, effectiveSpeed,
+  index, pattern, compiled, pStat, canRemove = true, disabled, effectiveSpeed,
   confirmedOver9 = false, onChangeConfirmedOver9, onChangePattern, onRemovePattern, onStartWithPattern, onStartCurrent,
 }: VanityPatternRowProps): React.ReactElement => {
   const mode: VanityPatternMode = pattern.mode ?? 'prefix'

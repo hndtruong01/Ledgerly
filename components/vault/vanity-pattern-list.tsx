@@ -97,6 +97,14 @@ const VanityPatternListInner = ({
       )}
 
       <div className="space-y-2">
+        {patterns.length === 0 && (
+          <div className="p-3 rounded-lg border border-dashed border-slate-800 bg-slate-950/60 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+            <span>No pattern rows configured. Add a pattern row or apply patterns from Address plan above.</span>
+            <button type="button" disabled={disabled} onClick={onAddPattern} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 cursor-pointer">
+              <Plus className="w-3.5 h-3.5" /><span>Add Pattern</span>
+            </button>
+          </div>
+        )}
         {visiblePatterns.map((pat, index) => {
           const patId = pat.id || `pat-${index}`
           const compiled = validation.compiledPatterns.find((c) => c.id === patId)
@@ -104,7 +112,7 @@ const VanityPatternListInner = ({
           return (
             <VanityPatternRow
               key={patId} index={index} pattern={pat} compiled={compiled} pStat={pStat}
-              canRemove={patterns.length > 1} disabled={disabled} effectiveSpeed={effectiveSpeed}
+              canRemove={true} disabled={disabled} effectiveSpeed={effectiveSpeed}
               confirmedOver9={confirmedOver9} onChangeConfirmedOver9={onChangeConfirmedOver9}
               onChangePattern={onChangePattern} onRemovePattern={onRemovePattern}
               onStartWithPattern={(p) => onStartWithPatterns([p])} onStartCurrent={onStartCurrent}
