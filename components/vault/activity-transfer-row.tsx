@@ -9,6 +9,7 @@ import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import type { AiExplainTarget } from '@/components/vault/ai-explain-modal'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog'
+import { isActionableChainAddress } from '@/lib/address-type'
 import { type ActivityTransferItem, formatRelativeAge, getExplorerAddressUrl, getExplorerTxUrl } from '@/lib/activity-rpc'
 
 export type TransferRowDirection = 'IN' | 'OUT' | 'SELF' | 'EXTERNAL'
@@ -73,6 +74,8 @@ export const ActivityTransferRow = ({
 }: ActivityTransferRowProps): React.ReactElement => {
   const isMine = direction === 'IN' || direction === 'OUT' || direction === 'SELF'
   const [quickUseAddr, setQuickUseAddr] = useState<string | null>(null)
+  const fromActionable = isActionableChainAddress(tx.from, chain)
+  const toActionable = Boolean(tx.to && isActionableChainAddress(tx.to, chain))
 
   const buildItems = (address: string, tracked: boolean): PortalAddressMenuItem[] => [
     { id: 'vanity', label: 'Quick Use → Vanity', icon: <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />, tone: 'amber', onSelect: () => setQuickUseAddr(address) },
@@ -123,21 +126,30 @@ export const ActivityTransferRow = ({
         {direction === 'SELF' && <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-slate-700/50 text-slate-300 border border-slate-600">SELF</span>}
         {direction === 'EXTERNAL' && <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-500">External</span>}
       </td>
-      <td className={`py-2 px-1.5 sm:px-2 text-[10px] sm:text-[11px] align-top ${fromSelected ? 'bg-sky-500/10' : ''}`}>
-        <div className="flex items-start gap-1.5">
-          {onToggleFromSelect && (
-            <input type="checkbox" aria-label={`Select From address ${tx.from}`} checked={fromSelected} onChange={onToggleFromSelect} className="mt-0.5 rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer shrink-0" />
-          )}
-          <PortalAddressMenu ariaLabel={`From actions for ${tx.from}`} items={buildItems(tx.from, isFromTracked)} menuWidth={195} triggerTitle={tx.from} triggerClassName={`text-left hover:underline cursor-pointer ${fromMineLabel ? 'text-amber-300 font-semibold' : 'text-slate-200'}`} triggerContent={renderAddr(tx.from, shortAddressesOnNarrow)} />
-          <button type="button" onClick={() => onCopyText(tx.from, 'From address')} title="Copy From" className="p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer shrink-0 mt-0.5"><Copy className="w-3 h-3" /></button>
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-1.5">
-          <ActivityTypeBadge chain={chain} address={tx.from} compact />
-          {fromMineLabel ? <span className="px-1.5 py-0.5 rounded text-[9px] font-sans font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">Mine · {fromMineLabel}</span> : <LookalikeBadge address={tx.from} />}
-        </div>
+      <td className={`py-2 px-1.5 sm:px-2 text-[10px] sm:text-[11px] align-top ${fromSelected && fromActionable ? 'bg-sky-500/10' : ''}`}>
+        {fromActionable ? (
+          <>
+            <div className="flex items-start gap-1.5">
+              {onToggleFromSelect && (
+                <input type="checkbox" aria-label={`Select From address ${tx.from}`} checked={fromSelected} onChange={onToggleFromSelect} className="mt-0.5 rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer shrink-0" />
+              )}
+              <PortalAddressMenu ariaLabel={`From actions for ${tx.from}`} items={buildItems(tx.from, isFromTracked)} menuWidth={195} triggerTitle={tx.from} triggerClassName={`text-left hover:underline cursor-pointer ${fromMineLabel ? 'text-amber-300 font-semibold' : 'text-slate-200'}`} triggerContent={renderAddr(tx.from, shortAddressesOnNarrow)} />
+              <button type="button" onClick={() => onCopyText(tx.from, 'From address')} title="Copy From" className="p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer shrink-0 mt-0.5"><Copy className="w-3 h-3" /></button>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              <ActivityTypeBadge chain={chain} address={tx.from} compact />
+              {fromMineLabel ? <span className="px-1.5 py-0.5 rounded text-[9px] font-sans font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40">Mine · {fromMineLabel}</span> : <LookalikeBadge address={tx.from} />}
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center gap-1.5" title="System block reward (no sender address)">
+            <input type="checkbox" disabled aria-label="Coinbase block reward (not selectable)" checked={false} className="mt-0.5 rounded border-slate-800 bg-slate-950 opacity-35 cursor-not-allowed shrink-0" />
+            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/10 text-amber-300/90 border border-amber-500/25">{tx.from || 'Coinbase'}</span>
+          </div>
+        )}
       </td>
-      <td className={`py-2 px-1.5 sm:px-2 text-[10px] sm:text-[11px] align-top ${toSelected ? 'bg-emerald-500/10' : ''}`}>
-        {tx.to ? (
+      <td className={`py-2 px-1.5 sm:px-2 text-[10px] sm:text-[11px] align-top ${toSelected && toActionable ? 'bg-emerald-500/10' : ''}`}>
+        {tx.to && toActionable ? (
           <>
             <div className="flex items-start gap-1.5">
               {onToggleToSelect && (

@@ -164,5 +164,19 @@ export const detectBitcoinAddressType = (
   }
 }
 
-export const isValidBitcoinAddress = (address: string): boolean =>
-  detectBitcoinAddressType(address) !== null
+export const isValidBitcoinAddress = (address: string): boolean => {
+  const trimmed = address.trim()
+  if (!trimmed) return false
+  try {
+    const decoded = btc.Address(btc.NETWORK).decode(trimmed)
+    return (
+      decoded.type === 'wpkh' ||
+      decoded.type === 'wsh' ||
+      decoded.type === 'tr' ||
+      decoded.type === 'sh' ||
+      decoded.type === 'pkh'
+    )
+  } catch {
+    return false
+  }
+}

@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { BookMarked, CheckCircle2, Copy, Eye } from 'lucide-react'
 import { ActivityWatchlistDialog, type GroupedActivityWatchAddress } from '@/components/vault/activity-watchlist-dialog'
 import { upsertAddressBookEntryClient } from '@/lib/address-book'
+import { isActionableChainAddress } from '@/lib/address-type'
 import type { SeenInEntry } from '@/types/wallet'
 
 export interface SelectedActivityAddressContext {
@@ -57,7 +58,7 @@ export const ActivityAddressSelectionBar = ({
     const map = new Map<string, GroupedActivityWatchAddress>()
     for (const ctx of selectedAddressContexts) {
       const clean = ctx.address.trim()
-      if (!clean) continue
+      if (!isActionableChainAddress(clean, chain)) continue
       const key = clean.toLowerCase()
       const existing = map.get(key)
       if (existing) {
@@ -70,7 +71,7 @@ export const ActivityAddressSelectionBar = ({
       }
     }
     return Array.from(map.values())
-  }, [selectedAddressContexts])
+  }, [selectedAddressContexts, chain])
 
   const flashNotice = (msg: string): void => {
     setNotice(msg)

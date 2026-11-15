@@ -1,5 +1,5 @@
 // lib/addresses/type-check-while-adding.ts — Per-batch-50 address type checker using the hardened RPC queue and inter-batch pause; never blocks add (saves "Unchecked" on failure)
-import { classify } from '@/lib/address-type'
+import { classify, isActionableChainAddress } from '@/lib/address-type'
 import {
   clampBatchPauseSec,
   DEFAULT_BATCH_PAUSE_SEC,
@@ -37,6 +37,14 @@ export const checkSingleAddressTypeQueued = async (
   userRpcMap?: ChainRpcMap,
 ): Promise<TypeCheckItemResult> => {
   const normChain = normalizeChainSlug(chain, undefined, address)
+  if (!isActionableChainAddress(address, normChain)) {
+    return {
+      address,
+      chain: normChain,
+      contractType: 'Unchecked',
+      chainTypes: { [normChain]: 'Unchecked' },
+    }
+  }
   try {
     const res = await enqueueBalanceRequest(() =>
       classify(address, normChain, { userRpcMap }),
@@ -65,7 +73,8 @@ export const runTypeCheckWhileAdding = async (params: {
   shouldCancel?: () => boolean
   onProgress?: (progress: TypeCheckWhileAddingProgress) => void
 }): Promise<Map<string, TypeCheckItemResult>> => {
-  const { items, pauseBetweenBatchesSec = DEFAULT_BATCH_PAUSE_SEC, userRpcMap, shouldCancel, onProgress } = params
+  const { pauseBetweenBatchesSec = DEFAULT_BATCH_PAUSE_SEC, userRpcMap, shouldCancel, onProgress } = params
+  const items = params.items.filter((item) => isActionableChainAddress(item.address, item.chain))
   const total = items.length
   const batchSize = MANAGED_CHECK_BATCH_SIZE
   const totalBatches = Math.max(1, Math.ceil(total / batchSize))

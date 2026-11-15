@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { useNamedListsState } from '@/components/vault/named-lists-selector'
+import { isActionableChainAddress } from '@/lib/address-type'
 import { runTypeCheckWhileAdding, type TypeCheckWhileAddingProgress } from '@/lib/addresses/type-check-while-adding'
 import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { WATCHLIST_LIST_ID } from '@/lib/named-lists'
@@ -44,10 +45,14 @@ export const ActivityWatchlistDialog = ({
   const [typeProgress, setTypeProgress] = useState<TypeCheckWhileAddingProgress | null>(null)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
 
+  const validAddresses = useMemo(
+    () => groupedAddresses.filter((g) => isActionableChainAddress(g.address, chain)),
+    [groupedAddresses, chain],
+  )
   const currentTrackedCount = useMemo(() => getSharedWatchlistTrackedCount(trackedAddresses), [trackedAddresses])
 
   const handleConfirmAddWatchlist = async (): Promise<void> => {
-    if (groupedAddresses.length === 0 || isSaving) return
+    if (validAddresses.length === 0 || isSaving) return
     setIsSaving(true); setTypeProgress(null); setBulkProgress(null)
     try {
       const cleanPrefix = labelPrefix.trim() || 'Activity', cleanBatch = batchTag.trim() || 'Activity'
@@ -56,13 +61,13 @@ export const ActivityWatchlistDialog = ({
 
       const typeMap = checkTypeOnAdd
         ? await runTypeCheckWhileAdding({
-            items: groupedAddresses.map((g) => ({ address: g.address, chain })),
+            items: validAddresses.map((g) => ({ address: g.address, chain })),
             userRpcMap: rpcUrls,
             onProgress: setTypeProgress,
           })
         : new Map()
 
-      const bulkInputs: WatchlistBulkItemInput[] = groupedAddresses.map((item, idx) => {
+      const bulkInputs: WatchlistBulkItemInput[] = validAddresses.map((item, idx) => {
         const key = `${chain.toLowerCase()}:${item.address.toLowerCase()}`
         const resolved = typeMap.get(key)
         const contractType: StoredContractType = resolved?.contractType ?? 'Unchecked'

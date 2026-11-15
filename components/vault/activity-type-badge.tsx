@@ -7,6 +7,7 @@ import {
   type AddressClassification,
   classify,
   getCachedAddressClassification,
+  isActionableChainAddress,
   subscribeAddressTypes,
 } from '@/lib/address-type'
 import { type AddressTypeResult } from '@/lib/address-type-cache'
@@ -38,6 +39,8 @@ export const ActivityTypeBadge = ({
     return subscribeAddressTypes(() => setVersion((v) => v + 1))
   }, [])
 
+  if (!isActionableChainAddress(address, chain)) return null
+
   const cached = getCachedAddressClassification(address, chain)
   const known = getKnownAddressLabel(address, userAddressBookMap)
   const fallbackSubLabel = detectContractWalletPattern(verifiedContractName)
@@ -49,7 +52,7 @@ export const ActivityTypeBadge = ({
   const handleCheck = async (e: React.MouseEvent): Promise<void> => {
     e.stopPropagation()
     e.preventDefault()
-    if (loading || !address.trim()) return
+    if (loading || !isActionableChainAddress(address, chain)) return
     setLoading(true)
     try {
       const res = await classify(address, chain, { bypassCache: true })

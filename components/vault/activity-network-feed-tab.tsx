@@ -8,7 +8,7 @@ import { ActivityAddressSelectionBar, type SelectedActivityAddressContext } from
 import { ActivityFeedControls, type AddressTypeFilter, type DirectionFilter } from '@/components/vault/activity-feed-controls'
 import { ActivityTransferRow } from '@/components/vault/activity-transfer-row'
 import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
-import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes } from '@/lib/address-type'
+import { classifyBatch, isActionableChainAddress, matchesAddressTypeFilter, subscribeAddressTypes } from '@/lib/address-type'
 import { fetchNetworkFeedSnapshot, validateActivityBlockDepth, type ActivityBlockDepth, type ActivityTransferItem, type NetworkFeedSnapshot } from '@/lib/activity-rpc'
 import { getActivityCapableChains } from '@/lib/chains/registry'
 import { getKnownAddressLabel } from '@/lib/known-labels'
@@ -121,10 +121,11 @@ export const ActivityNetworkFeedTab = ({
   const totalPages = Math.max(1, Math.ceil(sortedTxs.length / PAGE_SIZE)), safePage = Math.min(page, totalPages)
   const pageTxs = useMemo(() => sortedTxs.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE), [sortedTxs, safePage])
   const txKey = (tx: ActivityTransferItem): string => `${tx.hash}-${tx.from}-${tx.to ?? ''}`
-  const toRows = useMemo(() => sortedTxs.filter((t) => Boolean(t.to && t.to.trim())), [sortedTxs])
+  const fromRows = useMemo(() => sortedTxs.filter((t) => isActionableChainAddress(t.from, chain)), [sortedTxs, chain])
+  const toRows = useMemo(() => sortedTxs.filter((t) => Boolean(t.to && isActionableChainAddress(t.to, chain))), [sortedTxs, chain])
   const allPageTxSelected = pageTxs.length > 0 && pageTxs.every((tx) => selectedTxKeys.has(txKey(tx)))
   const allFilteredTxSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedTxKeys.has(txKey(tx)))
-  const allFromSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedFromKeys.has(txKey(tx)))
+  const allFromSelected = fromRows.length > 0 && fromRows.every((tx) => selectedFromKeys.has(txKey(tx)))
   const allToSelected = toRows.length > 0 && toRows.every((tx) => selectedToKeys.has(txKey(tx)))
 
   const selectedAddressContexts = useMemo<SelectedActivityAddressContext[]>(() => {
@@ -132,14 +133,14 @@ export const ActivityNetworkFeedTab = ({
     for (const tx of sortedTxs) {
       const k = txKey(tx)
       const tsIso = tx.timestampSec > 0 ? new Date(tx.timestampSec * 1000).toISOString() : new Date().toISOString()
-      if (selectedFromKeys.has(k) && tx.from) {
+      if (selectedFromKeys.has(k) && isActionableChainAddress(tx.from, chain)) {
         out.push({
           address: tx.from,
           role: 'from',
           seenIn: { hash: tx.hash, block: tx.blockNumber, time: tsIso, value: tx.valueFormatted, symbol: tx.symbol, direction: 'Out', counterparty: tx.to ?? 'Contract Creation', gasPrice: tx.gasPriceGwei, source: 'Activity' },
         })
       }
-      if (selectedToKeys.has(k) && tx.to) {
+      if (selectedToKeys.has(k) && tx.to && isActionableChainAddress(tx.to, chain)) {
         out.push({
           address: tx.to,
           role: 'to',
@@ -148,14 +149,14 @@ export const ActivityNetworkFeedTab = ({
       }
     }
     return out
-  }, [sortedTxs, selectedFromKeys, selectedToKeys])
+  }, [sortedTxs, selectedFromKeys, selectedToKeys, chain])
 
   const selectedTxHashes = useMemo(() => sortedTxs.filter((t) => selectedTxKeys.has(txKey(t))).map((t) => t.hash), [sortedTxs, selectedTxKeys])
 
   const handleCheckVisibleTypes = async (): Promise<void> => {
     setIsCheckingTypes(true)
     try {
-      const addrs = pageTxs.flatMap((t) => [t.from, ...(t.to ? [t.to] : [])])
+      const addrs = pageTxs.flatMap((t) => [t.from, ...(t.to ? [t.to] : [])]).filter((a) => isActionableChainAddress(a, chain))
       await classifyBatch(addrs, chain, { max: 50, userRpcMap })
     } finally { setIsCheckingTypes(false) }
   }
@@ -176,10 +177,10 @@ export const ActivityNetworkFeedTab = ({
           chain={chain}
           fromSelectedCount={selectedFromKeys.size}
           toSelectedCount={selectedToKeys.size}
-          totalFromAvailable={sortedTxs.length}
+          totalFromAvailable={fromRows.length}
           totalToAvailable={toRows.length}
           selectedAddressContexts={selectedAddressContexts}
-          onSelectAllFrom={() => setSelectedFromKeys(allFromSelected ? new Set() : new Set(sortedTxs.map(txKey)))}
+          onSelectAllFrom={() => setSelectedFromKeys(allFromSelected ? new Set() : new Set(fromRows.map(txKey)))}
           onSelectAllTo={() => setSelectedToKeys(allToSelected ? new Set() : new Set(toRows.map(txKey)))}
           onClearAddresses={() => { setSelectedFromKeys(new Set()); setSelectedToKeys(new Set()) }}
           selectedTxHashes={selectedTxHashes}

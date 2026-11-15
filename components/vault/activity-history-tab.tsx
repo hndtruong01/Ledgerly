@@ -11,7 +11,7 @@ import { ActivityTypeBadge } from '@/components/vault/activity-type-badge'
 import { AiExplainModal, type AiExplainTarget } from '@/components/vault/ai-explain-modal'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
-import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
+import { classifyBatch, isActionableChainAddress, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { fetchAccountTransactions, type HistoryTransactionItem } from '@/lib/activity-history'
 import { getActivityCapableChains } from '@/lib/chains/registry'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
@@ -19,6 +19,8 @@ import { selectCustomChains, selectRpcUrls, selectWallets, useWalletStore } from
 
 type HistorySortCol = 'time' | 'hash' | 'from' | 'to' | 'value'
 const HISTORY_SORT_COLS: readonly HistorySortCol[] = ['time', 'hash', 'from', 'to', 'value']
+const parseFilterOption = (v: string): AddressTypeFilterOption =>
+  v === 'eoa' || v === 'contract' || v === 'btc-address' || v === 'unknown' ? v : 'all'
 
 interface ActivityHistoryTabProps {
   initialAddress?: string
@@ -29,11 +31,7 @@ interface ActivityHistoryTabProps {
 }
 
 export const ActivityHistoryTab = ({
-  initialAddress,
-  initialChain,
-  sortParam,
-  onSortParamChange,
-  onAddressChainChange,
+  initialAddress, initialChain, sortParam, onSortParamChange, onAddressChainChange,
 }: ActivityHistoryTabProps = {}): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), customChains = useWalletStore(selectCustomChains), rpcUrls = useWalletStore(selectRpcUrls)
 
@@ -79,11 +77,7 @@ export const ActivityHistoryTab = ({
   const visibleTxs = useMemo(() => {
     void typeTick
     if (typeFilter === 'all') return historyTxs
-    return historyTxs.filter((tx) => {
-      const fromMatch = matchesAddressTypeFilter(tx.from, selectedChain, typeFilter)
-      const toMatch = tx.to ? matchesAddressTypeFilter(tx.to, selectedChain, typeFilter) : false
-      return fromMatch || toMatch
-    })
+    return historyTxs.filter((tx) => matchesAddressTypeFilter(tx.from, selectedChain, typeFilter) || (tx.to ? matchesAddressTypeFilter(tx.to, selectedChain, typeFilter) : false))
   }, [historyTxs, typeFilter, selectedChain, typeTick])
 
   const historyColumns = useMemo<ReadonlyArray<SortableColumnDef<HistoryTransactionItem, HistorySortCol>>>(() => [
@@ -96,16 +90,14 @@ export const ActivityHistoryTab = ({
 
   const externalSort = useMemo(() => sortParam ? parseSortParam(sortParam, HISTORY_SORT_COLS, { column: 'time', direction: 'desc' }) : undefined, [sortParam])
   const { sortedRows: sortedTxs, sort: activeSort, toggleSort } = useSortableTable({
-    rows: visibleTxs,
-    columns: historyColumns,
-    defaultSort: { column: 'time', direction: 'desc' },
-    externalSort,
+    rows: visibleTxs, columns: historyColumns, defaultSort: { column: 'time', direction: 'desc' }, externalSort,
     onSortChange: (next) => onSortParamChange?.(serializeSortParam(next)),
   })
 
-  const toRows = useMemo(() => sortedTxs.filter((tx) => Boolean(tx.to && tx.to.trim())), [sortedTxs])
+  const fromRows = useMemo(() => sortedTxs.filter((tx) => isActionableChainAddress(tx.from, selectedChain)), [sortedTxs, selectedChain])
+  const toRows = useMemo(() => sortedTxs.filter((tx) => Boolean(tx.to && isActionableChainAddress(tx.to, selectedChain))), [sortedTxs, selectedChain])
   const allTxSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedHashes.has(tx.hash))
-  const allFromSelected = sortedTxs.length > 0 && sortedTxs.every((tx) => selectedFromHashes.has(tx.hash))
+  const allFromSelected = fromRows.length > 0 && fromRows.every((tx) => selectedFromHashes.has(tx.hash))
   const allToSelected = toRows.length > 0 && toRows.every((tx) => selectedToHashes.has(tx.hash))
 
   const selectedAddressContexts = useMemo<SelectedActivityAddressContext[]>(() => {
@@ -113,23 +105,15 @@ export const ActivityHistoryTab = ({
     for (const tx of sortedTxs) {
       const blockNum = Number(tx.blockNumber) || 0
       const tsIso = Number(tx.timestampSec) > 0 ? new Date(Number(tx.timestampSec) * 1000).toISOString() : new Date().toISOString()
-      if (selectedFromHashes.has(tx.hash) && tx.from) {
-        out.push({
-          address: tx.from,
-          role: 'from',
-          seenIn: { hash: tx.hash, block: blockNum, time: tsIso, value: tx.formattedValue, symbol: chainEntry.symbol, direction: 'Out', counterparty: tx.to ?? 'Contract Creation', gasPrice: '—', source: 'Activity' },
-        })
+      if (selectedFromHashes.has(tx.hash) && isActionableChainAddress(tx.from, selectedChain)) {
+        out.push({ address: tx.from, role: 'from', seenIn: { hash: tx.hash, block: blockNum, time: tsIso, value: tx.formattedValue, symbol: chainEntry.symbol, direction: 'Out', counterparty: tx.to ?? 'Contract Creation', gasPrice: '—', source: 'Activity' } })
       }
-      if (selectedToHashes.has(tx.hash) && tx.to) {
-        out.push({
-          address: tx.to,
-          role: 'to',
-          seenIn: { hash: tx.hash, block: blockNum, time: tsIso, value: tx.formattedValue, symbol: chainEntry.symbol, direction: 'In', counterparty: tx.from, gasPrice: '—', source: 'Activity' },
-        })
+      if (selectedToHashes.has(tx.hash) && tx.to && isActionableChainAddress(tx.to, selectedChain)) {
+        out.push({ address: tx.to, role: 'to', seenIn: { hash: tx.hash, block: blockNum, time: tsIso, value: tx.formattedValue, symbol: chainEntry.symbol, direction: 'In', counterparty: tx.from, gasPrice: '—', source: 'Activity' } })
       }
     }
     return out
-  }, [sortedTxs, selectedFromHashes, selectedToHashes, chainEntry.symbol])
+  }, [sortedTxs, selectedFromHashes, selectedToHashes, selectedChain, chainEntry.symbol])
 
   const selectedTxHashes = useMemo(() => sortedTxs.filter((tx) => selectedHashes.has(tx.hash)).map((tx) => tx.hash), [sortedTxs, selectedHashes])
 
@@ -137,7 +121,7 @@ export const ActivityHistoryTab = ({
     if (checkingTypes || sortedTxs.length === 0) return
     setCheckingTypes(true)
     try {
-      const addrs = sortedTxs.slice(0, 50).flatMap((tx) => [tx.from, ...(tx.to ? [tx.to] : [])])
+      const addrs = sortedTxs.slice(0, 50).flatMap((tx) => [tx.from, ...(tx.to ? [tx.to] : [])]).filter((a) => isActionableChainAddress(a, selectedChain))
       await classifyBatch(addrs, selectedChain, { max: 50, userRpcMap: rpcUrls })
     } finally { setCheckingTypes(false) }
   }
@@ -184,7 +168,7 @@ export const ActivityHistoryTab = ({
               setSelectedChain(nextChain); onAddressChainChange?.(w.address, nextChain)
             }}
           />
-          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as AddressTypeFilterOption)} aria-label="Filter history by address type" className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5">
+          <select value={typeFilter} onChange={(e) => setTypeFilter(parseFilterOption(e.target.value))} aria-label="Filter history by address type" className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5">
             <option value="all">Type: All</option><option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
           </select>
         </div>
@@ -209,17 +193,12 @@ export const ActivityHistoryTab = ({
 
       {sortedTxs.length > 0 && (
         <ActivityAddressSelectionBar
-          chain={selectedChain}
-          fromSelectedCount={selectedFromHashes.size}
-          toSelectedCount={selectedToHashes.size}
-          totalFromAvailable={sortedTxs.length}
-          totalToAvailable={toRows.length}
-          selectedAddressContexts={selectedAddressContexts}
-          onSelectAllFrom={() => setSelectedFromHashes(allFromSelected ? new Set() : new Set(sortedTxs.map((t) => t.hash)))}
+          chain={selectedChain} fromSelectedCount={selectedFromHashes.size} toSelectedCount={selectedToHashes.size}
+          totalFromAvailable={fromRows.length} totalToAvailable={toRows.length} selectedAddressContexts={selectedAddressContexts}
+          onSelectAllFrom={() => setSelectedFromHashes(allFromSelected ? new Set() : new Set(fromRows.map((t) => t.hash)))}
           onSelectAllTo={() => setSelectedToHashes(allToSelected ? new Set() : new Set(toRows.map((t) => t.hash)))}
           onClearAddresses={() => { setSelectedFromHashes(new Set()); setSelectedToHashes(new Set()) }}
-          selectedTxHashes={selectedTxHashes}
-          totalTxAvailable={sortedTxs.length}
+          selectedTxHashes={selectedTxHashes} totalTxAvailable={sortedTxs.length}
           onSelectAllTxHashes={() => setSelectedHashes(allTxSelected ? new Set() : new Set(sortedTxs.map((t) => t.hash)))}
           onClearTxHashes={() => setSelectedHashes(new Set())}
         />
@@ -246,43 +225,53 @@ export const ActivityHistoryTab = ({
             ) : sortedTxs.length === 0 ? (
               <tr><td colSpan={7} className="py-8 text-center text-slate-400">No transactions match current filters.</td></tr>
             ) : (
-              sortedTxs.map((tx) => (
-                <tr key={tx.hash} className={`transition-colors ${selectedHashes.has(tx.hash) ? 'bg-sky-950/25 hover:bg-sky-950/40' : 'hover:bg-slate-900/60'}`}>
-                  <td className="py-2 px-2.5 w-8">
-                    <input type="checkbox" checked={selectedHashes.has(tx.hash)} onChange={() => setSelectedHashes((prev) => { const n = new Set(prev); if (n.has(tx.hash)) n.delete(tx.hash); else n.add(tx.hash); return n })} aria-label={`Select transaction ${tx.hash}`} className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
-                  </td>
-                  <td className="py-2 px-2 text-xs font-mono text-slate-400">{tx.blockNumber}</td>
-                  <td className="py-2 px-2 text-xs font-mono">
-                    <a href={chainEntry.explorer.tx(tx.hash)} target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline inline-flex items-center gap-1">
-                      {tx.hash.slice(0, 8)}…{tx.hash.slice(-6)}<ExternalLink className="w-2.5 h-2.5" />
-                    </a>
-                  </td>
-                  <td className={`py-2 px-2 text-xs font-mono ${selectedFromHashes.has(tx.hash) ? 'bg-sky-500/10' : ''}`}>
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <input type="checkbox" aria-label={`Select From address ${tx.from}`} checked={selectedFromHashes.has(tx.hash)} onChange={() => setSelectedFromHashes((prev) => { const n = new Set(prev); if (n.has(tx.hash)) n.delete(tx.hash); else n.add(tx.hash); return n })} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer shrink-0" />
-                      <span className="text-slate-300"><Eip8117Address address={tx.from} short /></span>
-                      <ActivityTypeBadge chain={selectedChain} address={tx.from} compact />
-                      <LookalikeBadge address={tx.from} />
-                    </div>
-                  </td>
-                  <td className={`py-2 px-2 text-xs font-mono ${selectedToHashes.has(tx.hash) ? 'bg-emerald-500/10' : ''}`}>
-                    {tx.to ? (
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <input type="checkbox" aria-label={`Select To address ${tx.to}`} checked={selectedToHashes.has(tx.hash)} onChange={() => setSelectedToHashes((prev) => { const n = new Set(prev); if (n.has(tx.hash)) n.delete(tx.hash); else n.add(tx.hash); return n })} className="rounded border-slate-700 bg-slate-950 text-emerald-400 cursor-pointer shrink-0" />
-                        <span className="text-slate-300"><Eip8117Address address={tx.to} short /></span>
-                        <ActivityTypeBadge chain={selectedChain} address={tx.to} compact />
-                        <LookalikeBadge address={tx.to} />
-                      </div>
-                    ) : <span className="text-violet-300">Contract Creation</span>}
-                  </td>
-                  <td className="py-2 px-2 text-xs font-mono text-right text-emerald-300 font-semibold">{tx.formattedValue}</td>
-                  <td className="py-2 px-2 text-center">
-                    <button type="button" onClick={() => setExplainTarget({ type: 'tx', title: `Transaction ${tx.hash.slice(0, 8)}…`, payload: { hash: tx.hash, from: tx.from, to: tx.to, valueFormatted: tx.formattedValue, methodName: tx.methodName } })} title="Explain transaction with AI" className="p-1.5 rounded bg-slate-800 text-slate-300 hover:text-cyan-300 cursor-pointer">
-                      <Bot className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))
+              sortedTxs.map((tx) => {
+                const fromOk = isActionableChainAddress(tx.from, selectedChain), toOk = Boolean(tx.to && isActionableChainAddress(tx.to, selectedChain))
+                return (
+                  <tr key={tx.hash} className={`transition-colors ${selectedHashes.has(tx.hash) ? 'bg-sky-950/25 hover:bg-sky-950/40' : 'hover:bg-slate-900/60'}`}>
+                    <td className="py-2 px-2.5 w-8">
+                      <input type="checkbox" checked={selectedHashes.has(tx.hash)} onChange={() => setSelectedHashes((prev) => { const n = new Set(prev); if (n.has(tx.hash)) n.delete(tx.hash); else n.add(tx.hash); return n })} aria-label={`Select transaction ${tx.hash}`} className="rounded border-slate-700 bg-slate-950 text-sky-500 cursor-pointer" />
+                    </td>
+                    <td className="py-2 px-2 text-xs font-mono text-slate-400">{tx.blockNumber}</td>
+                    <td className="py-2 px-2 text-xs font-mono">
+                      <a href={chainEntry.explorer.tx(tx.hash)} target="_blank" rel="noopener noreferrer" className="text-sky-400 hover:underline inline-flex items-center gap-1">
+                        {tx.hash.slice(0, 8)}…{tx.hash.slice(-6)}<ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    </td>
+                    <td className={`py-2 px-2 text-xs font-mono ${selectedFromHashes.has(tx.hash) && fromOk ? 'bg-sky-500/10' : ''}`}>
+                      {fromOk ? (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <input type="checkbox" aria-label={`Select From address ${tx.from}`} checked={selectedFromHashes.has(tx.hash)} onChange={() => setSelectedFromHashes((prev) => { const n = new Set(prev); if (n.has(tx.hash)) n.delete(tx.hash); else n.add(tx.hash); return n })} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer shrink-0" />
+                          <span className="text-slate-300"><Eip8117Address address={tx.from} short /></span>
+                          <ActivityTypeBadge chain={selectedChain} address={tx.from} compact />
+                          <LookalikeBadge address={tx.from} />
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5" title="System block reward (no sender address)">
+                          <input type="checkbox" disabled aria-label="Coinbase block reward (not selectable)" checked={false} className="rounded border-slate-800 bg-slate-950 opacity-35 cursor-not-allowed shrink-0" />
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono bg-amber-500/10 text-amber-300/90 border border-amber-500/25">{tx.from || 'Coinbase'}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className={`py-2 px-2 text-xs font-mono ${selectedToHashes.has(tx.hash) && toOk ? 'bg-emerald-500/10' : ''}`}>
+                      {tx.to && toOk ? (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <input type="checkbox" aria-label={`Select To address ${tx.to}`} checked={selectedToHashes.has(tx.hash)} onChange={() => setSelectedToHashes((prev) => { const n = new Set(prev); if (n.has(tx.hash)) n.delete(tx.hash); else n.add(tx.hash); return n })} className="rounded border-slate-700 bg-slate-950 text-emerald-400 cursor-pointer shrink-0" />
+                          <span className="text-slate-300"><Eip8117Address address={tx.to} short /></span>
+                          <ActivityTypeBadge chain={selectedChain} address={tx.to} compact />
+                          <LookalikeBadge address={tx.to} />
+                        </div>
+                      ) : <span className="text-violet-300">Contract Creation</span>}
+                    </td>
+                    <td className="py-2 px-2 text-xs font-mono text-right text-emerald-300 font-semibold">{tx.formattedValue}</td>
+                    <td className="py-2 px-2 text-center">
+                      <button type="button" onClick={() => setExplainTarget({ type: 'tx', title: `Transaction ${tx.hash.slice(0, 8)}…`, payload: { hash: tx.hash, from: tx.from, to: tx.to, valueFormatted: tx.formattedValue, methodName: tx.methodName } })} title="Explain transaction with AI" className="p-1.5 rounded bg-slate-800 text-slate-300 hover:text-cyan-300 cursor-pointer">
+                        <Bot className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })
             )}
           </tbody>
         </table>

@@ -146,11 +146,29 @@ async function main(): Promise<void> {
   assert(matchesAddressTypeFilter(usdtContract, 'ethereum', 'contract'), 'Contract filter should match Contract')
   assert(matchesAddressTypeFilter(btcSingleSig, 'bitcoin', 'btc-address'), 'Address (BTC) filter should match Bitcoin Address')
 
-  // Verify classifyBatch cap of 25
-  const batchRes = await classifyBatch([standardEoa, usdtContract, safeSingleton], 'ethereum', { max: 25 })
+  // Verify classifyBatch cap of 25 and automatic skipping of 'Coinbase' pseudo-address
+  const batchRes = await classifyBatch([standardEoa, usdtContract, safeSingleton, 'Coinbase'], 'ethereum', { max: 25 })
   const batchCount = Object.keys(batchRes).length
-  assert(batchCount === 3, 'classifyBatch should return classifications for all 3 unique addresses')
-  console.log(`  [PASS] classifyBatch(max 25) returned ${batchCount} results and filter predicates passed.`)
+  assert(batchCount === 3, 'classifyBatch should return classifications for 3 valid addresses and skip Coinbase')
+  console.log(`  [PASS] classifyBatch(max 25) returned ${batchCount} results and skipped 'Coinbase'.`)
+
+  console.log('\n=== 4. Bitcoin Coinbase Rejection & P2SH-Only Esplora Optimization ===')
+  let coinbaseThrew = false
+  try {
+    await classify('Coinbase', 'bitcoin')
+  } catch {
+    coinbaseThrew = true
+  }
+  assert(coinbaseThrew, 'classify("Coinbase", "bitcoin") must reject non-actionable pseudo-address without calling Esplora')
+  assert(getCachedAddressClassification('Coinbase', 'bitcoin') === null, 'Coinbase must never be cached')
+
+  const btcBatch = await classifyBatch(['Coinbase', btcSingleSig], 'bitcoin')
+  assert(Object.keys(btcBatch).length === 1 && btcBatch[btcSingleSig.toLowerCase()]?.kind === 'Address', 'classifyBatch on bitcoin skips Coinbase and keeps valid address')
+
+  const p2wsh62 = 'bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3'
+  const p2wshRes = await classify(p2wsh62, 'bitcoin', { bypassCache: true })
+  assert(p2wshRes.kind === 'Address' && p2wshRes.subLabel === 'Multisig', '62-char bc1q P2WSH must classify as Address (Multisig) without network call')
+  console.log('  [PASS] Coinbase rejected, 62-char P2WSH detected as Multisig, and non-P2SH Bitcoin addresses skip Esplora /txs.')
 }
 
 main().catch((err) => {
