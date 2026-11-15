@@ -140,6 +140,10 @@ export const createVanityAutoSaveBatcher = (
   }
 
   const enqueue = (matchEntry: VanityMatchEntry, runId: string): void => {
+    if (matchEntry.targetQualified === false) {
+      options.onStatusesBatch({ [matchEntry.id]: 'Not saved' })
+      return
+    }
     const addrLower = matchEntry.address.trim().toLowerCase()
     if (!addrLower || seenAddresses.has(addrLower)) return
     seenAddresses.add(addrLower)

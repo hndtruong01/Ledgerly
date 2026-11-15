@@ -95,11 +95,11 @@ export const VanityResultCard = ({
                   {onRetrySave && <button type="button" onClick={() => onRetrySave(item)} className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-amber-500/20 text-amber-200 border border-amber-500/50 cursor-pointer">Retry</button>}
                 </span>
               )}
-              {item.syncStatus === 'Not saved' && <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-slate-800/80 text-slate-400 border border-slate-700/60">Not saved</span>}
+              {item.syncStatus === 'Not saved' && <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-slate-800/80 text-slate-300 border border-slate-700/60">{item.targetQualified === false ? `Held (${item.matchedRuleCount ?? 0}/${item.totalGroupRules ?? '?'})` : 'Not saved'}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
               <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30 text-emerald-300">
-                {item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern}
+                {item.targetGroupLabel ? `Target: ${item.targetGroupLabel} · ${item.matchedRuleCount ?? '?'}/${item.totalGroupRules ?? '?'} rules · ` : ''}{item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern}
               </span>
               {(item.sourceAddress || item.patternKind) && (
                 <span className="px-1.5 py-0.5 rounded bg-violet-950/70 border border-violet-500/40 text-violet-200">

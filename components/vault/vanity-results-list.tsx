@@ -26,6 +26,7 @@ export interface VanityMatchEntry {
   sourceAddress?: string; patternKind?: string; batchTag?: string
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: VanityMatchSyncStatus
   secretType?: 'key' | 'seed'; seedPhrase?: string; derivationPath?: string; accountIndex?: number; runId?: string
+  targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
 }
 
 interface VanityResultsListProps {
@@ -54,7 +55,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
     chain, labelPrefix, activeRunId, onUpdateMatchStatuses,
   })
   const evmChains = useMemo(() => getEvmRegistryChains(customChains), [customChains])
-  const failedMatches = useMemo(() => results.filter((r) => r.syncStatus === 'Not saved, retry' || r.syncStatus === 'Local only'), [results])
+  const failedMatches = useMemo(() => results.filter((r) => (r.syncStatus === 'Not saved, retry' || r.syncStatus === 'Local only') && r.targetQualified !== false), [results])
   const sourceOptions = useMemo(() => Array.from(new Set(results.map((r) => r.sourceAddress).filter((x): x is string => Boolean(x)))), [results])
   const kindOptions = useMemo(() => Array.from(new Set(results.map((r) => r.patternKind).filter((x): x is string => Boolean(x)))), [results])
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])

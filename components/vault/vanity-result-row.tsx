@@ -139,12 +139,12 @@ export const VanityResultTableRow = ({
                 {onRetrySave && <button type="button" onClick={() => onRetrySave(item)} className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-amber-500/20 text-amber-200 border border-amber-500/50 hover:bg-amber-500/30 cursor-pointer">Retry</button>}
               </span>
             )}
-            {item.syncStatus === 'Not saved' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-slate-800/80 text-slate-400 border border-slate-700/60 shrink-0">Not saved</span>}
+            {item.syncStatus === 'Not saved' && <span className="px-1.5 py-0.2 text-[9px] font-mono font-semibold rounded bg-slate-800/80 text-slate-300 border border-slate-700/60 shrink-0">{item.targetQualified === false ? `Held (${item.matchedRuleCount ?? 0}/${item.totalGroupRules ?? '?'})` : 'Not saved'}</span>}
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0 leading-4 overflow-hidden whitespace-nowrap">
-            <span className="px-1.5 py-0.2 rounded bg-emerald-950/60 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 truncate max-w-[200px]">
-              {item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern}
+            <span className="px-1.5 py-0.2 rounded bg-emerald-950/60 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 truncate max-w-[240px]">
+              {item.targetGroupLabel ? `${item.targetGroupLabel} · ${item.matchedRuleCount ?? '?'}/${item.totalGroupRules ?? '?'} · ` : ''}{item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern}
             </span>
             {(item.sourceAddress || item.patternKind) && (
               <span className="px-1.5 py-0.2 rounded bg-violet-950/70 border border-violet-500/40 text-[10px] font-mono text-violet-200 shrink-0">

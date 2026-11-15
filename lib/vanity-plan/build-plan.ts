@@ -6,7 +6,7 @@ import {
   isValidAddressBody, normalizeAddressBody, selectPositions, type FeasibilityResult,
 } from '@/lib/vanity-positions'
 import { deriveNotableTraitList } from '@/lib/vanity-quick-use'
-import { MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput } from '@/lib/vanity-rules'
+import { MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityTargetGroup } from '@/lib/vanity-rules'
 import type {
   AddressPlanItemConfig, BuildPlanOptions, PlannedVanityPattern,
   TypesPerAddressEntry, TypesPerAddressMap, VanityPlanBuildResult, VanityPlanKind,
@@ -168,14 +168,26 @@ export const buildPlan = (
     if (!byKey.has(key)) byKey.set(key, cand)
   }
   const deduped = Array.from(byKey.values()).sort((a, b) => a.feasibility.tries - b.feasibility.tries)
-  const capped = deduped.slice(0, MAX_PLAN_PATTERNS).map((pat, idx) => ({ ...pat, id: `plan-pat-${idx}-${pat.id}` }))
+  const cappedRaw = deduped.slice(0, MAX_PLAN_PATTERNS).map((pat, idx) => ({ ...pat, id: `plan-pat-${idx}-${pat.id}` }))
+  const targetGroups: VanityTargetGroup[] = []
+  const groupSeen = new Map<string, string>()
+  const capped = options?.groupByAddress
+    ? cappedRaw.map((pat) => {
+        const body = normalizeAddressBody(pat.sourceAddress)
+        const gid = `tgt-${body.slice(0, 6)}-${body.slice(-4)}`
+        if (!groupSeen.has(gid)) { groupSeen.set(gid, pat.sourceShort); targetGroups.push({ id: gid, label: pat.sourceShort, mode: 'and-all', minRules: 2, enforcement: 'worker' }) }
+        return { ...pat, targetGroupId: gid, targetGroupLabel: pat.sourceShort }
+      })
+    : cappedRaw
+
   const sumProb = Math.min(1, capped.reduce((acc, p) => acc + p.feasibility.probability, 0))
   const combinedExpectedAttempts = sumProb > 0 ? Math.max(1, Math.round(1 / sumProb)) : 0
   const combinedTimeSeconds = combinedExpectedAttempts > 0 ? combinedExpectedAttempts / speed : 0
   const hardestPattern = capped.length > 0 ? capped[capped.length - 1] ?? null : null
 
   return {
-    patterns: capped, rawCandidateCount: rawCandidates.length, dedupedCount: deduped.length,
+    patterns: capped, ...(targetGroups.length > 0 ? { targetGroups } : {}),
+    rawCandidateCount: rawCandidates.length, dedupedCount: deduped.length,
     cappedCount: capped.length, wasCapped: deduped.length > MAX_PLAN_PATTERNS,
     combined: {
       combinedProbability: sumProb, combinedExpectedAttempts, combinedTimeSeconds,

@@ -4,12 +4,16 @@ import { checkFixedPositionsMatch, parseFixedPositionsSpec } from '@/lib/vanity-
 import { checkMultiSubstringAndMatch, parseMultiSubstrings } from '@/lib/vanity-multi-and'
 import { clampPalindromeOddLength, findPalindromeSubstring } from '@/lib/vanity-palindrome'
 import type { CompiledVanityPattern, VanityPatternMatchResult, VanityPerPatternCounters } from '@/lib/vanity-rules'
+import { evaluateTargetGroupsAndStandalone, hasAnyTargetGroup } from '@/lib/vanity-target-matcher'
 
 export { scoreCandidatePrefix } from '@/lib/vanity-prefix-scorer'
 
 export type MatchablePattern = Pick<
   CompiledVanityPattern,
-  'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode' | 'fixedPositions' | 'substrings' | 'sourceAddress' | 'patternKind' | 'batchTag'
+  | 'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length'
+  | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode'
+  | 'fixedPositions' | 'substrings' | 'sourceAddress' | 'patternKind' | 'batchTag'
+  | 'targetGroupId' | 'targetGroupLabel' | 'targetGroupMode' | 'targetGroupMinRules' | 'targetGroupEnforcement'
 >
 
 const isRun = (body: string, start: number, len: number, fixedCh: string): boolean => {
@@ -119,6 +123,15 @@ export const matchAddressAgainstRules = (
 ): VanityPatternMatchResult | null => {
   const addrBodyLower = addrBodyOrFull.startsWith('0x') || addrBodyOrFull.startsWith('0X') ? addrBodyOrFull.slice(2).toLowerCase() : addrBodyOrFull
   let cachedEip55: string | null = null
+  if (hasAnyTargetGroup(patterns)) {
+    return evaluateTargetGroupsAndStandalone(patterns, (pat) => {
+      const lowerHit = checkSinglePattern(addrBodyLower, pat, true)
+      if (!lowerHit) return null
+      if (!pat.caseSensitive) return lowerHit
+      if (cachedEip55 === null) cachedEip55 = getEip55Body ? getEip55Body() : addrBodyLower
+      return checkSinglePattern(cachedEip55, pat, false)
+    }, counters)
+  }
   let hasCustomLabel = false
   let firstSourceAddress: string | undefined
   let firstPatternKind: string | undefined

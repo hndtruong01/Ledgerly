@@ -119,9 +119,10 @@ export const useVanityAutoSave = (params: UseVanityAutoSaveParams) => {
   const enqueueDiscoveredMatch = useCallback((matchEntry: VanityMatchEntry, runId: string): void => {
     const liveOn = readLiveToggle()
     const hasSecret = matchEntry.secretType === 'seed' ? Boolean(matchEntry.seedPhrase?.trim()) : Boolean(matchEntry.privateKey?.trim())
-    let initialStatus: VanityMatchSyncStatus = liveOn && hasSecret ? 'Pending' : 'Not saved'
+    const isTargetBlocked = matchEntry.targetQualified === false
+    let initialStatus: VanityMatchSyncStatus = liveOn && hasSecret && !isTargetBlocked ? 'Pending' : 'Not saved'
 
-    if (liveOn && hasSecret) {
+    if (liveOn && hasSecret && !isTargetBlocked) {
       const cfg = readStorageManagementConfig()
       const { score } = computeAddressSpecialnessScore(matchEntry.address, 'evm')
       if (score < cfg.cleanupSpecialnessThreshold) {

@@ -15,6 +15,7 @@ export interface VanitySeedMatchHit {
   address: string; mnemonic: string; derivationPath: Bip44DerivationPath; accountIndex: number
   matchedPattern: string; matchedLabel?: string; matchedPatternIds: string[]
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number
+  targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
 }
 
 export interface CreateVanitySeedWorkerPoolOptions {
@@ -135,16 +136,25 @@ export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOp
         attemptsByWorker[idx] = ev.attempts; seedsByWorker[idx] = ev.seeds
         nearMissByWorker[idx] = ev.nearMissCount; patternStatsByWorker[idx] = ev.patternStats
         updateBestMatch(ev.bestMatch)
-        matchCount += 1
-        for (const patId of ev.matchedPatternIds) perPatternHits[patId] = (perPatternHits[patId] ?? 0) + 1
+        if (ev.targetQualified !== false) {
+          matchCount += 1
+          for (const patId of ev.matchedPatternIds) perPatternHits[patId] = (perPatternHits[patId] ?? 0) + 1
+        }
         if (dropFulfilledPatterns) {
-          const remaining = activePatterns.filter((pat) => (perPatternHits[pat.id] ?? 0) < (pat.targetMatches ?? 1))
+          const remaining = activePatterns.filter((pat) => pat.targetGroupId
+            ? activePatterns.some((m) => m.targetGroupId === pat.targetGroupId && (perPatternHits[m.id] ?? 0) < (m.targetMatches ?? 1))
+            : (perPatternHits[pat.id] ?? 0) < (pat.targetMatches ?? 1))
           if (remaining.length !== activePatterns.length && remaining.length > 0) updatePatterns(remaining)
         }
         onFound({
           address: ev.address, mnemonic: ev.mnemonic, derivationPath: ev.derivationPath, accountIndex: ev.accountIndex,
           matchedPattern: ev.matchedPattern, matchedLabel: ev.matchedLabel, matchedPatternIds: ev.matchedPatternIds,
           highlightRanges: ev.highlightRanges, attempts: ev.attempts, elapsedMs: ev.elapsedMs,
+          ...(ev.targetGroupId ? { targetGroupId: ev.targetGroupId } : {}),
+          ...(ev.targetGroupLabel ? { targetGroupLabel: ev.targetGroupLabel } : {}),
+          ...(ev.matchedRuleCount !== undefined ? { matchedRuleCount: ev.matchedRuleCount } : {}),
+          ...(ev.totalGroupRules !== undefined ? { totalGroupRules: ev.totalGroupRules } : {}),
+          ...(ev.targetQualified !== undefined ? { targetQualified: ev.targetQualified } : {}),
         })
         if (dropFulfilledPatterns && Array.from(allKnownPatterns.values()).every((p) => (perPatternHits[p.id] ?? 0) >= (p.targetMatches ?? 1))) {
           stopAll('Target matches reached'); return

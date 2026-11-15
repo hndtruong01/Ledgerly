@@ -18,11 +18,14 @@ import {
   type VanitySyncStatus,
 } from '@/lib/vanity-presets'
 
+import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
+
 export interface VanityMatchEntry {
   id: string; address: string; privateKey?: `0x${string}`; matchedPattern: string; matchedLabel?: string
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: MatchSyncStatus
   secretType?: 'key' | 'seed'; seedPhrase?: string; derivationPath?: string; accountIndex?: number; runId?: string
   sourceAddress?: string; patternKind?: string; batchTag?: string
+  targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
 }
 
 const mergeById = <T extends { id: string }>(remote: T[], local: T[], cap: number): T[] => {
@@ -125,7 +128,7 @@ export const writeThroughClearVanityMatches = async (): Promise<boolean> => {
 
 export const writeThroughCreatePreset = async (preset: SavedVanityPreset): Promise<boolean> => {
   try {
-    const clean = { ...preset, patterns: sanitizePatternListForStorage(preset.patterns) }
+    const clean = { ...preset, patterns: sanitizePatternListForStorage(preset.patterns), ...(preset.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(preset.targetGroups) } : {}) }
     const res = await fetch('/api/vanity/presets', {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(clean),
@@ -162,7 +165,7 @@ export const writeThroughRecordRun = async (run: VanityRunHistoryEntry, keepaliv
     stopReason: run.stopReason, matchCount: run.matchCount, savedCount: run.savedCount ?? 0,
   }]).then((r) => r.ok).catch(() => false)
   try {
-    const clean = { ...run, patterns: sanitizePatternListForStorage(run.patterns) }
+    const clean = { ...run, patterns: sanitizePatternListForStorage(run.patterns), ...(run.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(run.targetGroups) } : {}) }
     const [res] = await Promise.all([
       fetch('/api/vanity/runs', { method: 'POST', credentials: 'same-origin', keepalive, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(clean) }),
       sheetPromise,

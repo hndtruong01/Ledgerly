@@ -13,6 +13,11 @@ export interface VanityMatchMetaPayloadItem {
   runId?: string
   attempts: number
   elapsedMs: number
+  targetGroupId?: string
+  targetGroupLabel?: string
+  matchedRuleCount?: number
+  totalGroupRules?: number
+  targetQualified?: boolean
 }
 
 export const toVanityMatchMetaPayload = (match: VanityMatchEntry): VanityMatchMetaPayloadItem => ({
@@ -21,6 +26,11 @@ export const toVanityMatchMetaPayload = (match: VanityMatchEntry): VanityMatchMe
   matchedPattern: match.matchedPattern,
   ...(match.matchedLabel ? { matchedLabel: match.matchedLabel } : {}),
   ...(match.runId ? { runId: match.runId } : {}),
+  ...(match.targetGroupId ? { targetGroupId: match.targetGroupId } : {}),
+  ...(match.targetGroupLabel ? { targetGroupLabel: match.targetGroupLabel } : {}),
+  ...(match.matchedRuleCount !== undefined ? { matchedRuleCount: match.matchedRuleCount } : {}),
+  ...(match.totalGroupRules !== undefined ? { totalGroupRules: match.totalGroupRules } : {}),
+  ...(match.targetQualified !== undefined ? { targetQualified: match.targetQualified } : {}),
   attempts: match.attempts,
   elapsedMs: match.elapsedMs,
 })

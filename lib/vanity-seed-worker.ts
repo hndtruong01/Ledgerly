@@ -56,6 +56,7 @@ export type VanitySeedWorkerEvent =
       nearMissCount: number
       bestMatch: VanityCandidateSample | null
       patternStats: VanityPerPatternCounters
+      targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
     }
   | { type: 'stopped'; attempts: number; seeds: number; elapsedMs: number }
   | { type: 'error'; message: string }
@@ -139,6 +140,11 @@ const runBatch = async (genId: number): Promise<void> => {
               matchedPattern: match.label, matchedPatternIds: match.matchedPatternIds, highlightRanges: match.highlightRanges,
               attempts: totalAttempts, seeds: totalSeeds, elapsedMs, nearMissCount, bestMatch: bestMatchOverall,
               patternStats: cloneStats(), ...(match.customLabel ? { matchedLabel: match.customLabel } : {}),
+              ...(match.targetGroupId ? { targetGroupId: match.targetGroupId } : {}),
+              ...(match.targetGroupLabel ? { targetGroupLabel: match.targetGroupLabel } : {}),
+              ...(match.matchedRuleCount !== undefined ? { matchedRuleCount: match.matchedRuleCount } : {}),
+              ...(match.totalGroupRules !== undefined ? { totalGroupRules: match.totalGroupRules } : {}),
+              ...(match.targetQualified !== undefined ? { targetQualified: match.targetQualified } : {}),
             })
           }
         }

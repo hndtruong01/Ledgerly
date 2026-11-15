@@ -13,8 +13,8 @@ import { parseFixedPositionsSpec, serializeFixedPositionsSpec } from '@/lib/vani
 import { validateStrictHexInput } from '@/lib/vanity-hex-words'
 import { computePatternPositionCount, feasibilityForPattern } from '@/lib/vanity-positions'
 import {
-  formatDurationEta, MAX_VANITY_HEX_LENGTH,
-  type CompiledVanityPattern, type VanityPatternCounter, type VanityPatternInput, type VanityPatternMode,
+  formatDurationEta, MAX_VANITY_HEX_LENGTH, type CompiledVanityPattern,
+  type VanityPatternCounter, type VanityPatternInput, type VanityPatternMode, type VanityTargetGroup,
 } from '@/lib/vanity-rules'
 
 export const MODE_OPTIONS: ReadonlyArray<{ value: VanityPatternMode; label: string }> = [
@@ -36,17 +36,15 @@ const isVanityPatternMode = (v: string): v is VanityPatternMode => MODE_OPTIONS.
 
 interface VanityPatternRowProps {
   index: number; pattern: VanityPatternInput; compiled?: CompiledVanityPattern; pStat: VanityPatternCounter
-  canRemove?: boolean; disabled: boolean; effectiveSpeed: number
-  confirmedOver9?: boolean; onChangeConfirmedOver9?: (confirmed: boolean) => void
-  onChangePattern: (index: number, next: VanityPatternInput) => void
-  onRemovePattern: (index: number) => void
-  onStartWithPattern: (pat: VanityPatternInput) => void
-  onStartCurrent: () => void
+  canRemove?: boolean; disabled: boolean; effectiveSpeed: number; confirmedOver9?: boolean
+  targetGroups?: readonly VanityTargetGroup[]; onAssignTargetGroup?: (index: number, selectionValue: string) => void
+  onChangeConfirmedOver9?: (confirmed: boolean) => void; onChangePattern: (index: number, next: VanityPatternInput) => void
+  onRemovePattern: (index: number) => void; onStartWithPattern: (pat: VanityPatternInput) => void; onStartCurrent: () => void
 }
 
 const VanityPatternRowInner = ({
-  index, pattern, compiled, pStat, canRemove = true, disabled, effectiveSpeed,
-  confirmedOver9 = false, onChangeConfirmedOver9, onChangePattern, onRemovePattern, onStartWithPattern, onStartCurrent,
+  index, pattern, compiled, pStat, canRemove = true, disabled, effectiveSpeed, confirmedOver9 = false,
+  targetGroups = [], onAssignTargetGroup, onChangeConfirmedOver9, onChangePattern, onRemovePattern, onStartWithPattern, onStartCurrent,
 }: VanityPatternRowProps): React.ReactElement => {
   const mode: VanityPatternMode = pattern.mode ?? 'prefix'
   const isRepeat = mode === 'repeat-start' || mode === 'repeat-anywhere'
@@ -58,14 +56,10 @@ const VanityPatternRowInner = ({
   const [hitsFlashing, setHitsFlashing] = useState<boolean>(false)
 
   useEffect(() => {
-    if (pStat.hits > prevHitsRef.current) {
-      prevHitsRef.current = pStat.hits
-      const t1 = window.setTimeout(() => setHitsFlashing(true), 0)
-      const t2 = window.setTimeout(() => setHitsFlashing(false), 320)
-      return () => { window.clearTimeout(t1); window.clearTimeout(t2) }
-    }
-    prevHitsRef.current = pStat.hits
-    return undefined
+    const prev = prevHitsRef.current; prevHitsRef.current = pStat.hits
+    if (pStat.hits <= prev) return undefined
+    const t1 = window.setTimeout(() => setHitsFlashing(true), 0), t2 = window.setTimeout(() => setHitsFlashing(false), 320)
+    return () => { window.clearTimeout(t1); window.clearTimeout(t2) }
   }, [pStat.hits])
 
   const pCheck = isSpecialMode ? { valid: true, error: null } : validateStrictHexInput(pattern.prefix, { maxLength: isRepeat ? 1 : MAX_VANITY_HEX_LENGTH, fieldName: `Pattern #${index + 1} prefix` })
@@ -107,6 +101,13 @@ const VanityPatternRowInner = ({
           {mode === 'palindrome-anywhere' && <div className="flex items-center gap-2 text-xs text-slate-300"><NumberStepperInput ariaLabel="Palindrome odd length" min={3} max={39} step={2} disabled={disabled} value={pattern.length ?? 7} onChange={(val) => onChangePattern(index, clearAuto({ ...pattern, length: val, prefix: String(val) }))} compact className="w-20" /><select disabled={disabled} value={pattern.palindromeLengthMode ?? 'min'} onChange={(e) => onChangePattern(index, clearAuto({ ...pattern, palindromeLengthMode: e.target.value === 'exact' ? 'exact' : 'min' }))} className="px-2 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"><option value="min">≥ L</option><option value="exact">= L</option></select></div>}
           {pattern.label?.trim() && <span className="text-[11px] font-mono text-slate-400">#{pattern.label.trim()}</span>}
           {pattern.caseSensitive && <span title="Case-sensitive EIP-55 match" className="text-[11px] font-mono text-amber-300">Aa</span>}
+          {onAssignTargetGroup && (
+            <select aria-label={`Target group for pattern ${index + 1}`} disabled={disabled} value={pattern.targetGroupId ?? ''} onChange={(e) => onAssignTargetGroup(index, e.target.value)} className={`px-2 py-1 text-[11px] bg-slate-900 border rounded max-w-[148px] truncate ${pattern.targetGroupId ? 'border-sky-500/50 text-sky-200' : 'border-slate-800 text-slate-300'}`}>
+              <option value="">Standalone (OR)</option>
+              {targetGroups.map((g) => <option key={g.id} value={g.id}>Target: {g.label}</option>)}
+              <option value="__new__">+ New Target…</option>
+            </select>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">

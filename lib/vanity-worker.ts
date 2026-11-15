@@ -67,6 +67,11 @@ const runBatch = (): void => {
         nearMissCount,
         bestMatch: bestMatchOverall,
         patternStats,
+        ...(m.targetGroupId ? { targetGroupId: m.targetGroupId } : {}),
+        ...(m.targetGroupLabel ? { targetGroupLabel: m.targetGroupLabel } : {}),
+        ...(m.matchedRuleCount !== undefined ? { matchedRuleCount: m.matchedRuleCount } : {}),
+        ...(m.totalGroupRules !== undefined ? { totalGroupRules: m.totalGroupRules } : {}),
+        ...(m.targetQualified !== undefined ? { targetQualified: m.targetQualified } : {}),
       })
     }
 

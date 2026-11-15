@@ -5,8 +5,9 @@ import type { Base58PlacementMode, Base58VanityChain } from '@/lib/vanity-base58
 import { parseFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
 import {
   MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, type VanityCharCountComparator,
-  type VanityCharCountTarget, type VanityPalindromeLengthMode, type VanityPatternInput, type VanityPatternMode,
+  type VanityCharCountTarget, type VanityPalindromeLengthMode, type VanityPatternInput, type VanityPatternMode, type VanityTargetGroup,
 } from '@/lib/vanity-rules'
+import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
 
 export const VANITY_WORKING_PATTERNS_KEY = 'ledgerly.vanity.working_patterns.v1'
 export const VANITY_BASE58_STATE_KEY = 'ledgerly.vanity.base58_state.v1'
@@ -20,6 +21,7 @@ export interface Base58WorkingPatternState {
 
 export interface LoadedWorkingVanityPatterns {
   patterns: VanityPatternInput[]
+  targetGroups?: VanityTargetGroup[]
   lastUrlP: string
 }
 
@@ -78,6 +80,8 @@ const sanitizeOnePattern = (raw: unknown, idx: number): VanityPatternInput | nul
   const sourceAddress = readOptionalString(raw.sourceAddress, 64)
   const patternKind = readOptionalString(raw.patternKind, 32)
   const batchTag = readOptionalString(raw.batchTag, 48)
+  const targetGroupId = readOptionalString(raw.targetGroupId, 48)
+  const targetGroupLabel = readOptionalString(raw.targetGroupLabel, MAX_VANITY_PATTERN_LABEL_LENGTH)
   return {
     id, mode, prefix, suffix,
     ...(length !== undefined ? { length } : {}),
@@ -94,6 +98,8 @@ const sanitizeOnePattern = (raw: unknown, idx: number): VanityPatternInput | nul
     ...(sourceAddress ? { sourceAddress } : {}),
     ...(patternKind ? { patternKind } : {}),
     ...(batchTag ? { batchTag } : {}),
+    ...(targetGroupId ? { targetGroupId } : {}),
+    ...(targetGroupLabel ? { targetGroupLabel } : {}),
   }
 }
 
@@ -138,13 +144,14 @@ export const loadWorkingVanityPatterns = (): LoadedWorkingVanityPatterns | null 
     }
     if (out.length === 0) return null
     const lastUrlP = isRecord(parsed) && typeof parsed.lastUrlP === 'string' ? parsed.lastUrlP : ''
-    return { patterns: out, lastUrlP }
+    const targetGroups = isRecord(parsed) ? sanitizeTargetGroups(parsed.targetGroups) : []
+    return { patterns: out, ...(targetGroups.length > 0 ? { targetGroups } : {}), lastUrlP }
   } catch {
     return null
   }
 }
 
-export const saveWorkingVanityPatterns = (patterns: readonly VanityPatternInput[]): void => {
+export const saveWorkingVanityPatterns = (patterns: readonly VanityPatternInput[], targetGroups?: readonly VanityTargetGroup[]): void => {
   if (typeof window === 'undefined') return
   try {
     const clean: VanityPatternInput[] = []
@@ -152,9 +159,10 @@ export const saveWorkingVanityPatterns = (patterns: readonly VanityPatternInput[
       const item = sanitizeOnePattern(patterns[i], i)
       if (item) clean.push(item)
     }
+    const cleanGroups = sanitizeTargetGroups(targetGroups)
     window.localStorage.setItem(
       VANITY_WORKING_PATTERNS_KEY,
-      JSON.stringify({ patterns: clean, lastUrlP: computePatternsUrlKey(clean) })
+      JSON.stringify({ patterns: clean, ...(cleanGroups.length > 0 ? { targetGroups: cleanGroups } : {}), lastUrlP: computePatternsUrlKey(clean) })
     )
   } catch { /* ignore */ }
 }

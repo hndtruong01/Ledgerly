@@ -11,17 +11,14 @@ import {
   applyAddressesToPlanState, buildPlan, createDefaultAddressPlanConfig, MAX_PLAN_ADDRESSES, MAX_PLAN_PATTERNS,
   type AddressPlanItemConfig, type VanityPlanRunMode,
 } from '@/lib/vanity-plan'
-import type { VanityPatternInput } from '@/lib/vanity-rules'
+import type { VanityPatternInput, VanityTargetGroup } from '@/lib/vanity-rules'
 
 export interface VanityAddressPlanPanelProps {
-  effectiveSpeed: number
-  attemptsCap?: number
-  planRunMode: VanityPlanRunMode
+  effectiveSpeed: number; attemptsCap?: number; planRunMode: VanityPlanRunMode
   onChangePlanRunMode: (mode: VanityPlanRunMode) => void
-  dropFulfilledPatterns: boolean
-  onChangeDropFulfilledPatterns: (drop: boolean) => void
-  onApplyPatterns: (patterns: VanityPatternInput[]) => void
-  onStartPlanRun: (patterns: VanityPatternInput[], mode: VanityPlanRunMode, dropFulfilled: boolean) => void
+  dropFulfilledPatterns: boolean; onChangeDropFulfilledPatterns: (drop: boolean) => void
+  onApplyPatterns: (patterns: VanityPatternInput[], targetGroups?: VanityTargetGroup[]) => void
+  onStartPlanRun: (patterns: VanityPatternInput[], mode: VanityPlanRunMode, dropFulfilled: boolean, targetGroups?: VanityTargetGroup[]) => void
   disabled?: boolean
 }
 
@@ -31,19 +28,15 @@ export const VanityAddressPlanPanel = ({
 }: VanityAddressPlanPanelProps): React.ReactElement => {
   const [addresses, setAddresses] = useState<string[]>([])
   const [configs, setConfigs] = useState<Record<string, AddressPlanItemConfig>>({})
+  const [groupByAddress, setGroupByAddress] = useState<boolean>(false)
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null)
   const { allOptions: knownOwnWallets, totalBeforeListCount } = usePickableWallets({
     evmOnly: true, ownWalletsOnly: true, includeSheet: false, sourceFilter: 'mongodb', open: false,
   })
-
-  const knownLabelByAddr = useMemo(
-    () => new Map(knownOwnWallets.map((w) => [w.address.trim().toLowerCase(), w.label])),
-    [knownOwnWallets],
-  )
-
+  const knownLabelByAddr = useMemo(() => new Map(knownOwnWallets.map((w) => [w.address.trim().toLowerCase(), w.label])), [knownOwnWallets])
   const planResult = useMemo(
-    () => buildPlan(addresses, configs, { speed: effectiveSpeed, attemptsCap, allWallets: addresses }),
-    [addresses, configs, effectiveSpeed, attemptsCap]
+    () => buildPlan(addresses, configs, { speed: effectiveSpeed, attemptsCap, allWallets: addresses, groupByAddress }),
+    [addresses, configs, effectiveSpeed, attemptsCap, groupByAddress]
   )
 
   const handlePickWallet = (picked: PickableWalletOption): void => {
@@ -67,7 +60,7 @@ export const VanityAddressPlanPanel = ({
 
   const handleApplyToRows = (): void => {
     if (planResult.patterns.length === 0) return
-    onApplyPatterns(planResult.patterns)
+    onApplyPatterns(planResult.patterns, planResult.targetGroups)
     setAppliedNotice(`Applied ${planResult.patterns.length} pattern(s) to rows`)
     setTimeout(() => setAppliedNotice(null), 3000)
   }
@@ -142,13 +135,17 @@ export const VanityAddressPlanPanel = ({
             <input type="checkbox" checked={dropFulfilledPatterns} onChange={(e) => onChangeDropFulfilledPatterns(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
             <span>Drop patterns that met their goal</span>
           </label>
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none">
+            <input type="checkbox" checked={groupByAddress} onChange={(e) => setGroupByAddress(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
+            <span>Group each address as Target (AND)</span>
+          </label>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={disabled || planResult.patterns.length === 0} onClick={handleApplyToRows} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-slate-800 text-sky-300 border border-sky-500/40 hover:bg-slate-700 disabled:opacity-40 cursor-pointer">
             <Layers className="w-3.5 h-3.5" /><span>Apply to pattern rows</span>
           </button>
-          <button type="button" disabled={disabled || planResult.patterns.length === 0} onClick={() => onStartPlanRun(planResult.patterns, planRunMode, dropFulfilledPatterns)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-emerald-400 text-slate-950 hover:bg-emerald-300 disabled:opacity-40 cursor-pointer">
+          <button type="button" disabled={disabled || planResult.patterns.length === 0} onClick={() => onStartPlanRun(planResult.patterns, planRunMode, dropFulfilledPatterns, planResult.targetGroups)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-emerald-400 text-slate-950 hover:bg-emerald-300 disabled:opacity-40 cursor-pointer">
             <Play className="w-3.5 h-3.5" /><span>Run Plan ({planRunMode === 'one-by-one' ? 'One by one' : 'Together'})</span>
           </button>
         </div>

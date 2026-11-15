@@ -23,14 +23,11 @@ import {
   type VanityPalindromeLengthMode,
 } from '@/lib/vanity-palindrome'
 import {
-  MAX_VANITY_PATTERN_LABEL_LENGTH,
-  MAX_VANITY_PATTERNS,
-  WARN_VANITY_HEX_LENGTH,
-  type CompiledVanityPattern,
-  type VanityPatternInput,
-  type VanityPatternMode,
-  type VanitySearchConfigValidation,
+  MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, WARN_VANITY_HEX_LENGTH,
+  type CompiledVanityPattern, type VanityPatternInput, type VanityPatternMode,
+  type VanitySearchConfigValidation, type VanityTargetGroup,
 } from '@/lib/vanity-rules'
+import { compileTargetGroups } from '@/lib/vanity-target-groups'
 
 const stripHexKeepCase = (val: string): string => {
   const t = val.trim()
@@ -40,10 +37,9 @@ const stripHexKeepCase = (val: string): string => {
 const countAlpha = (s: string): number => (s.match(/[a-fA-F]/g) || []).length
 
 export const compileVanityConfig = (params: {
-  patterns: VanityPatternInput[]
-  defaultMode?: VanityPatternMode
+  patterns: VanityPatternInput[]; defaultMode?: VanityPatternMode; targetGroups?: readonly VanityTargetGroup[]
 }): VanitySearchConfigValidation => {
-  const { patterns, defaultMode = 'prefix' } = params
+  const { patterns, defaultMode = 'prefix', targetGroups } = params
   if (patterns.length > MAX_VANITY_PATTERNS) {
     return {
       valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 1,
@@ -65,6 +61,8 @@ export const compileVanityConfig = (params: {
       ...(pat.sourceAddress ? { sourceAddress: pat.sourceAddress } : {}),
       ...(pat.patternKind ? { patternKind: pat.patternKind } : {}),
       ...(pat.batchTag ? { batchTag: pat.batchTag } : {}),
+      ...(pat.targetGroupId ? { targetGroupId: pat.targetGroupId } : {}),
+      ...(pat.targetGroupLabel ? { targetGroupLabel: pat.targetGroupLabel } : {}),
     }
 
     if (mode === 'fixed-positions') {
@@ -245,19 +243,24 @@ export const compileVanityConfig = (params: {
   }
 
   if (compiled.length === 0) {
+    return { valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0, maxHexChars: 0, exceedsWarningThreshold: false, error: 'Configure at least 1 valid pattern.' }
+  }
+  const groupRes = compileTargetGroups(compiled, targetGroups)
+  const effectiveMaxHex = Math.max(maxHexChars, groupRes.maxGroupHexChars)
+  const allWarnings = [...nearImpossibleWarnings, ...groupRes.warnings]
+  if (groupRes.conflictError) {
     return {
-      valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0,
-      maxHexChars: 0, exceedsWarningThreshold: false, error: 'Configure at least 1 valid pattern.',
+      valid: false, compiledPatterns: groupRes.compiledPatterns, combinedProbability: 0, combinedExpectedAttempts: 0,
+      maxHexChars: effectiveMaxHex, exceedsWarningThreshold: true, targetGroupSummaries: groupRes.summaries, error: groupRes.conflictError,
     }
   }
-  const sumProb = Math.min(1, compiled.reduce((acc, c) => acc + c.probability, 0))
-  const combinedExpectedAttempts = Math.max(1, Math.round(1 / sumProb))
+  const sumProb = groupRes.summaries.length > 0 ? groupRes.combinedProbability : Math.min(1, compiled.reduce((acc, c) => acc + c.probability, 0))
+  const combinedExpectedAttempts = Math.max(1, Math.round(1 / Math.max(1e-30, sumProb)))
   return {
-    valid: true, compiledPatterns: compiled, combinedProbability: sumProb,
-    combinedExpectedAttempts,
+    valid: true, compiledPatterns: groupRes.compiledPatterns, combinedProbability: sumProb, combinedExpectedAttempts,
     combinedSpaceCount: computeEvmAddressSpaceCount({ probability: sumProb, oddsOneIn: combinedExpectedAttempts }),
-    maxHexChars, exceedsWarningThreshold: maxHexChars > WARN_VANITY_HEX_LENGTH || nearImpossibleWarnings.length > 0,
-    ...(nearImpossibleWarnings.length > 0 ? { nearImpossibleWarnings } : {}),
-    error: null,
+    maxHexChars: effectiveMaxHex, exceedsWarningThreshold: effectiveMaxHex > WARN_VANITY_HEX_LENGTH || allWarnings.length > 0,
+    ...(allWarnings.length > 0 ? { nearImpossibleWarnings: allWarnings } : {}),
+    ...(groupRes.summaries.length > 0 ? { targetGroupSummaries: groupRes.summaries } : {}), error: null,
   }
 }

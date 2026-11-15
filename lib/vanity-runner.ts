@@ -67,26 +67,31 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
     spawnWorker, spawnSeedWorker, runId, onProgress, onSample, onMatch, onStopped, onError,
   } = options
 
-  const isOneByOne = planRunMode === 'one-by-one' && patterns.length > 1
-  const orderedQueue = [...patterns].sort((a, b) => a.oddsOneIn - b.oddsOneIn)
+  const queueUnits: ActiveWorkerPattern[][] = []
+  if (planRunMode === 'one-by-one' && patterns.length > 1) {
+    const seenUnits = new Set<string>()
+    for (const p of [...patterns].sort((a, b) => a.oddsOneIn - b.oddsOneIn)) {
+      const uKey = p.targetGroupId ? `grp:${p.targetGroupId}` : `pat:${p.id}`
+      if (seenUnits.has(uKey)) continue
+      seenUnits.add(uKey)
+      queueUnits.push(p.targetGroupId ? patterns.filter((x) => x.targetGroupId === p.targetGroupId) : [p])
+    }
+  }
+  const isOneByOne = planRunMode === 'one-by-one' && queueUnits.length > 1
   let queueIndex = 0
   let currentPatternHits = 0
-  const initialActive: ActiveWorkerPattern[] = isOneByOne ? [orderedQueue[0]] : patterns
+  const initialActive: ActiveWorkerPattern[] = isOneByOne ? queueUnits[0] : patterns
   let poolHandle: { stop: () => void; updatePatterns: (next: ActiveWorkerPattern[]) => void } | null = null
 
-  const advanceOneByOneIfSatisfied = (): boolean => {
-    if (!isOneByOne) return false
-    const activePat = orderedQueue[queueIndex]
-    const goal = activePat && typeof activePat.targetMatches === 'number' && activePat.targetMatches > 0 ? activePat.targetMatches : 1
+  const advanceOneByOneIfSatisfied = (qualified?: boolean): boolean => {
+    if (!isOneByOne || qualified === false) return false
+    const unit = queueUnits[queueIndex] ?? []
+    const goal = Math.max(1, unit[0]?.targetMatches ?? 1)
     currentPatternHits += 1
     if (currentPatternHits < goal) return false
-    queueIndex += 1
-    currentPatternHits = 0
-    if (queueIndex >= orderedQueue.length) {
-      poolHandle?.stop()
-      return true
-    }
-    poolHandle?.updatePatterns([orderedQueue[queueIndex]])
+    queueIndex += 1; currentPatternHits = 0
+    if (queueIndex >= queueUnits.length) { poolHandle?.stop(); return true }
+    poolHandle?.updatePatterns(queueUnits[queueIndex])
     return false
   }
 
@@ -95,7 +100,7 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
       patterns: initialActive,
       workerCount,
       scanMode: seedScanMode,
-      targetMatches: isOneByOne ? orderedQueue.reduce((s, p) => s + (p.targetMatches ?? 1), 0) : targetMatches,
+      targetMatches: isOneByOne ? queueUnits.reduce((s, u) => s + Math.max(1, u[0]?.targetMatches ?? 1), 0) : targetMatches,
       maxRunSeconds: maxRunMinutes * 60,
       maxAttempts: maxAttemptsCap,
       dropFulfilledPatterns: !isOneByOne && dropFulfilledPatterns,
@@ -119,9 +124,14 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
           ...(hit.matchedLabel ? { matchedLabel: hit.matchedLabel } : {}), highlightRanges: hit.highlightRanges,
           attempts: hit.attempts, elapsedMs: hit.elapsedMs, runId, secretType: 'seed',
           seedPhrase: hit.mnemonic, derivationPath: hit.derivationPath, accountIndex: hit.accountIndex, ...meta,
+          ...(hit.targetGroupId ? { targetGroupId: hit.targetGroupId } : {}),
+          ...(hit.targetGroupLabel ? { targetGroupLabel: hit.targetGroupLabel } : {}),
+          ...(hit.matchedRuleCount !== undefined ? { matchedRuleCount: hit.matchedRuleCount } : {}),
+          ...(hit.totalGroupRules !== undefined ? { totalGroupRules: hit.totalGroupRules } : {}),
+          ...(hit.targetQualified !== undefined ? { targetQualified: hit.targetQualified } : {}),
         }
         onMatch(entry)
-        advanceOneByOneIfSatisfied()
+        advanceOneByOneIfSatisfied(hit.targetQualified)
       },
       onStopped,
       onError,
@@ -134,7 +144,7 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
     patterns: initialActive,
     workerCount,
     stopMode,
-    targetMatches: isOneByOne ? orderedQueue.reduce((s, p) => s + (p.targetMatches ?? 1), 0) : targetMatches,
+    targetMatches: isOneByOne ? queueUnits.reduce((s, u) => s + Math.max(1, u[0]?.targetMatches ?? 1), 0) : targetMatches,
     targetSeconds,
     maxRunSeconds: maxRunMinutes * 60,
     maxAttempts: maxAttemptsCap,
@@ -144,7 +154,8 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
     onSample,
     onFound: (
       address: string, privateKey: `0x${string}`, matchedPattern: string, highlightRanges: Array<[number, number]>,
-      attempts: number, elapsed: number, _stats?: VanityPoolStatsSnapshot, matchedLabel?: string, matchedPatternIds?: string[]
+      attempts: number, elapsed: number, _stats?: VanityPoolStatsSnapshot, matchedLabel?: string, matchedPatternIds?: string[],
+      targetMeta?: { targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean }
     ) => {
       let verified: string
       try { verified = verifyAndFormatMatch(privateKey, address, patterns) } catch { return }
@@ -152,9 +163,14 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
       const entry: VanityMatchEntry = {
         id: `match-${Date.now()}-${attempts}`, address: verified, privateKey, matchedPattern,
         ...(matchedLabel ? { matchedLabel } : {}), highlightRanges, attempts, elapsedMs: elapsed, runId, secretType: 'key', ...meta,
+        ...(targetMeta?.targetGroupId ? { targetGroupId: targetMeta.targetGroupId } : {}),
+        ...(targetMeta?.targetGroupLabel ? { targetGroupLabel: targetMeta.targetGroupLabel } : {}),
+        ...(targetMeta?.matchedRuleCount !== undefined ? { matchedRuleCount: targetMeta.matchedRuleCount } : {}),
+        ...(targetMeta?.totalGroupRules !== undefined ? { totalGroupRules: targetMeta.totalGroupRules } : {}),
+        ...(targetMeta?.targetQualified !== undefined ? { targetQualified: targetMeta.targetQualified } : {}),
       }
       onMatch(entry)
-      advanceOneByOneIfSatisfied()
+      advanceOneByOneIfSatisfied(targetMeta?.targetQualified)
     },
     onStopped,
     onError,

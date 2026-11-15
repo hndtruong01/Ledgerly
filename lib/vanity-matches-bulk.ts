@@ -34,6 +34,13 @@ export const sanitizeVanityMatchMetaDoc = (
       : undefined
   const runId =
     typeof raw.runId === 'string' && raw.runId.trim() ? raw.runId.trim().slice(0, 80) : undefined
+  const targetGroupId =
+    typeof raw.targetGroupId === 'string' && raw.targetGroupId.trim() ? raw.targetGroupId.trim().slice(0, 48) : undefined
+  const targetGroupLabel =
+    typeof raw.targetGroupLabel === 'string' && raw.targetGroupLabel.trim() ? raw.targetGroupLabel.trim().slice(0, 40) : undefined
+  const matchedRuleCount = raw.matchedRuleCount !== undefined ? clampSafeInt(raw.matchedRuleCount, 0, 30, 0) : undefined
+  const totalGroupRules = raw.totalGroupRules !== undefined ? clampSafeInt(raw.totalGroupRules, 0, 30, 0) : undefined
+  const targetQualified = typeof raw.targetQualified === 'boolean' ? raw.targetQualified : undefined
   const createdAt =
     typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
       ? new Date(raw.createdAt).toISOString()
@@ -47,6 +54,11 @@ export const sanitizeVanityMatchMetaDoc = (
     privateKey: '',
     matchedPattern,
     ...(matchedLabel ? { matchedLabel } : {}),
+    ...(targetGroupId ? { targetGroupId } : {}),
+    ...(targetGroupLabel ? { targetGroupLabel } : {}),
+    ...(matchedRuleCount !== undefined ? { matchedRuleCount } : {}),
+    ...(totalGroupRules !== undefined ? { totalGroupRules } : {}),
+    ...(targetQualified !== undefined ? { targetQualified } : {}),
     highlightRanges: [],
     attempts: clampSafeInt(raw.attempts, 0, 100_000_000_000, 1),
     elapsedMs: clampSafeInt(raw.elapsedMs, 0, 864_000_000, 0),

@@ -11,10 +11,13 @@ export interface VanityPoolStatsSnapshot {
   perPatternStats: VanityPerPatternCounters; totalNearMisses: number; bestMatch: VanityCandidateSample | null; elapsedMs: number
 }
 
+export interface VanityPoolTargetMeta {
+  targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
+}
 export interface VanityPoolCallbacks {
   onProgress: (attempts: number, attemptsPerSecond: number, elapsedMs: number, stats?: VanityPoolStatsSnapshot) => void
   onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number, stats: VanityPoolStatsSnapshot) => void
-  onFound: (address: string, privateKey: `0x${string}`, matchedPattern: string, highlightRanges: Array<[number, number]>, attempts: number, elapsedMs: number, stats?: VanityPoolStatsSnapshot, matchedLabel?: string, matchedPatternIds?: string[]) => void
+  onFound: (address: string, privateKey: `0x${string}`, matchedPattern: string, highlightRanges: Array<[number, number]>, attempts: number, elapsedMs: number, stats?: VanityPoolStatsSnapshot, matchedLabel?: string, matchedPatternIds?: string[], targetMeta?: VanityPoolTargetMeta) => void
   onStopped: (attempts: number, elapsedMs: number, reason: VanityStopReason, stats?: VanityPoolStatsSnapshot) => void
   onError: (message: string) => void
 }
@@ -146,22 +149,20 @@ export const createVanityWorkerPool = (
           const verified = verifyAndFormatMatch(ev.privateKey, ev.address, Array.from(allKnownPatterns.values()))
           const lower = verified.toLowerCase()
           if (seenAddresses.has(lower)) return
-          for (const patId of ev.matchedPatternIds) perPatternHits[patId] = (perPatternHits[patId] ?? 0) + 1
+          if (ev.targetQualified !== false) for (const patId of ev.matchedPatternIds) perPatternHits[patId] = (perPatternHits[patId] ?? 0) + 1
           attemptsByWorker[idx] = ev.attempts; nearMissByWorker[idx] = ev.nearMissCount
-          patternStatsByWorker[idx] = ev.patternStats; updateBestMatch(ev.bestMatch)
-          seenAddresses.add(lower)
+          patternStatsByWorker[idx] = ev.patternStats; updateBestMatch(ev.bestMatch); seenAddresses.add(lower)
           if (params.dropFulfilledPatterns) {
             const remaining = activePatterns.filter((pat) => {
-              const goal = getGoalForPattern(pat)
-              return goal <= 0 || (perPatternHits[pat.id] ?? 0) < goal
+              if (pat.targetGroupId) return activePatterns.some((m) => m.targetGroupId === pat.targetGroupId && (getGoalForPattern(m) <= 0 || (perPatternHits[m.id] ?? 0) < getGoalForPattern(m)))
+              const goal = getGoalForPattern(pat); return goal <= 0 || (perPatternHits[pat.id] ?? 0) < goal
             })
             if (remaining.length !== activePatterns.length && remaining.length > 0) updatePatterns(remaining)
           }
           const snap = getStatsSnapshot()
-          params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, snap.totalAttempts, snap.elapsedMs, snap, ev.matchedLabel, ev.matchedPatternIds)
-          if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) {
-            finishWithReason('Target matches reached'); return
-          }
+          const targetMeta: VanityPoolTargetMeta | undefined = (ev.targetGroupId || ev.targetQualified !== undefined) ? { targetGroupId: ev.targetGroupId, targetGroupLabel: ev.targetGroupLabel, matchedRuleCount: ev.matchedRuleCount, totalGroupRules: ev.totalGroupRules, targetQualified: ev.targetQualified } : undefined
+          params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, snap.totalAttempts, snap.elapsedMs, snap, ev.matchedLabel, ev.matchedPatternIds, targetMeta)
+          if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) { finishWithReason('Target matches reached'); return }
           if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('Attempts limit reached')
         } catch (err: unknown) {
           terminateAll(); params.onError(err instanceof Error ? err.message : 'Verification failed')

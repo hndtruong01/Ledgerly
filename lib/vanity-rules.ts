@@ -50,6 +50,23 @@ export type VanityStopReason =
   | 'User stop'
   | 'Interrupted by reload'
 
+export type VanityTargetGroupMode = 'and-all' | 'min-k'
+export type VanityTargetGroupEnforcement = 'worker' | 'save-gate'
+
+export interface VanityTargetGroup {
+  id: string
+  label: string
+  mode: VanityTargetGroupMode
+  minRules: number
+  enforcement: VanityTargetGroupEnforcement
+}
+
+export interface CompiledTargetGroupSummary {
+  id: string; label: string; mode: VanityTargetGroupMode; minRules: number; totalRules: number
+  enforcement: VanityTargetGroupEnforcement; effectivePositions: number
+  probability: number; oddsOneIn: number; conflicts: string[]; exceedsOver9: boolean
+}
+
 export interface VanityPatternInput {
   id: string
   mode?: VanityPatternMode
@@ -69,60 +86,37 @@ export interface VanityPatternInput {
   sourceAddress?: string
   patternKind?: string
   batchTag?: string
+  targetGroupId?: string
+  targetGroupLabel?: string
 }
 
 export interface CompiledVanityPattern {
-  id: string
-  mode: VanityPatternMode
-  label: string
-  customLabel?: string
-  cleanPrefix: string
-  cleanSuffix: string
-  length: number
-  freeChars: boolean
-  caseSensitive: boolean
-  alphaCount: number
-  effectiveHexChars: number
-  probability: number
-  oddsOneIn: number
-  matchingSpaceCount?: VanityAddressSpaceInfo
-  targetMatches?: number
-  charCounts?: VanityCharCountTarget[]
-  charCountComparator?: VanityCharCountComparator
-  palindromeLengthMode?: VanityPalindromeLengthMode
-  substrings?: string[]
-  fixedPositions?: FixedPositionMap
-  warning?: string | null
-  sourceAddress?: string
-  patternKind?: string
-  batchTag?: string
+  id: string; mode: VanityPatternMode; label: string; customLabel?: string
+  cleanPrefix: string; cleanSuffix: string; length: number; freeChars: boolean; caseSensitive: boolean
+  alphaCount: number; effectiveHexChars: number; probability: number; oddsOneIn: number
+  matchingSpaceCount?: VanityAddressSpaceInfo; targetMatches?: number
+  charCounts?: VanityCharCountTarget[]; charCountComparator?: VanityCharCountComparator
+  palindromeLengthMode?: VanityPalindromeLengthMode; substrings?: string[]; fixedPositions?: FixedPositionMap
+  warning?: string | null; sourceAddress?: string; patternKind?: string; batchTag?: string
+  targetGroupId?: string; targetGroupLabel?: string
+  targetGroupMode?: VanityTargetGroupMode; targetGroupMinRules?: number; targetGroupEnforcement?: VanityTargetGroupEnforcement
 }
 
 export interface VanityPatternCounter { tested: number; hits: number }
 export type VanityPerPatternCounters = Record<string, VanityPatternCounter>
 
 export interface VanityPatternMatchResult {
-  label: string
-  customLabel?: string
-  matchedPatternIds: string[]
-  matchedLabels: string[]
-  matchedCustomLabels?: string[]
-  highlightRanges: Array<[number, number]>
-  sourceAddress?: string
-  patternKind?: string
-  batchTag?: string
+  label: string; customLabel?: string; matchedPatternIds: string[]; matchedLabels: string[]
+  matchedCustomLabels?: string[]; highlightRanges: Array<[number, number]>
+  sourceAddress?: string; patternKind?: string; batchTag?: string
+  targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
 }
 
 export interface VanitySearchConfigValidation {
-  valid: boolean
-  compiledPatterns: CompiledVanityPattern[]
-  combinedProbability: number
-  combinedExpectedAttempts: number
-  combinedSpaceCount?: VanityAddressSpaceInfo
-  maxHexChars: number
-  exceedsWarningThreshold: boolean
-  nearImpossibleWarnings?: string[]
-  error: string | null
+  valid: boolean; compiledPatterns: CompiledVanityPattern[]; combinedProbability: number
+  combinedExpectedAttempts: number; combinedSpaceCount?: VanityAddressSpaceInfo
+  maxHexChars: number; exceedsWarningThreshold: boolean; nearImpossibleWarnings?: string[]
+  targetGroupSummaries?: CompiledTargetGroupSummary[]; error: string | null
 }
 
 export const formatDurationEta = (seconds: number): string => {

@@ -11,13 +11,14 @@ import { parseCharCountSpec, serializeCharCountSpec, type VanityCharCountCompara
 import { clampPalindromeOddLength, type VanityPalindromeLengthMode } from '@/lib/vanity-palindrome'
 import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPatternMode, type VanityStopMode, type VanityStopReason } from '@/lib/vanity-rules'
+import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
 
 export const MAX_VANITY_PRESETS_PER_USER = 100
 export const MAX_VANITY_RUNS_PER_USER = 200
 export const MAX_VANITY_MATCHES_PER_USER = 500
 
 const VALID_MODES = new Set<VanityPatternMode>([
-  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count', 'palindrome-anywhere',
+  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count', 'palindrome-anywhere', 'multi-substring-and', 'fixed-positions',
 ])
 const VALID_STOP_MODES = new Set<VanityStopMode>(['matches', 'duration', 'manual'])
 const VALID_STOP_REASONS = new Set<VanityStopReason>([
@@ -84,6 +85,8 @@ export const sanitizeVanityPatterns = (raw: unknown): VanityPatternInput[] => {
       freeChars: Boolean(item.freeChars),
       caseSensitive,
       ...(rawLabel ? { label: rawLabel } : {}),
+      ...(typeof item.targetGroupId === 'string' && item.targetGroupId.trim() ? { targetGroupId: item.targetGroupId.trim().slice(0, 48) } : {}),
+      ...(typeof item.targetGroupLabel === 'string' && item.targetGroupLabel.trim() ? { targetGroupLabel: item.targetGroupLabel.trim().slice(0, 30) } : {}),
     })
   }
   return out
@@ -96,18 +99,18 @@ export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: str
   const stopMode: VanityStopMode = typeof raw.stopMode === 'string' && VALID_STOP_MODES.has(raw.stopMode as VanityStopMode)
     ? (raw.stopMode as VanityStopMode)
     : 'matches'
+  const targetGroups = sanitizeTargetGroups(raw.targetGroups)
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `pr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     userId, name,
     patterns: patterns.map((p) => ({
       id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
-      ...(p.length !== undefined ? { length: p.length } : {}),
-      ...(p.charCounts ? { charCounts: p.charCounts } : {}),
-      ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
-      ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
+      ...(p.length !== undefined ? { length: p.length } : {}), ...(p.charCounts ? { charCounts: p.charCounts } : {}),
+      ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}), ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
-      ...(p.label ? { label: p.label } : {}),
+      ...(p.label ? { label: p.label } : {}), ...(p.targetGroupId ? { targetGroupId: p.targetGroupId } : {}), ...(p.targetGroupLabel ? { targetGroupLabel: p.targetGroupLabel } : {}),
     })),
+    ...(targetGroups.length > 0 ? { targetGroups } : {}),
     workerCount: clampInt(raw.workerCount, 1, 8, 4), stopMode,
     targetMatches: clampInt(raw.targetMatches, 1, 50, 5), targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
     maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10), maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
@@ -133,26 +136,24 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
   const mode = typeof raw.mode === 'string' && raw.mode.trim()
     ? raw.mode.trim().slice(0, 120)
     : Array.from(new Set(patterns.map((p) => p.mode ?? 'prefix'))).join(', ')
+  const targetGroups = sanitizeTargetGroups(raw.targetGroups)
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     userId,
     timestamp: typeof raw.timestamp === 'string' && !Number.isNaN(Date.parse(raw.timestamp)) ? new Date(raw.timestamp).toISOString() : new Date().toISOString(),
     patterns: patterns.map((p) => ({
       id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
-      ...(p.length !== undefined ? { length: p.length } : {}),
-      ...(p.charCounts ? { charCounts: p.charCounts } : {}),
-      ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
-      ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
+      ...(p.length !== undefined ? { length: p.length } : {}), ...(p.charCounts ? { charCounts: p.charCounts } : {}),
+      ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}), ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
-      ...(p.label ? { label: p.label } : {}),
+      ...(p.label ? { label: p.label } : {}), ...(p.targetGroupId ? { targetGroupId: p.targetGroupId } : {}), ...(p.targetGroupLabel ? { targetGroupLabel: p.targetGroupLabel } : {}),
     })),
-    patternSummary, mode,
-    workerCount: clampInt(raw.workerCount, 1, 8, 4), stopMode,
+    ...(targetGroups.length > 0 ? { targetGroups } : {}),
+    patternSummary, mode, workerCount: clampInt(raw.workerCount, 1, 8, 4), stopMode,
     targetMatches: clampInt(raw.targetMatches, 1, 50, 5), targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
     maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10), maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
     attempts: clampInt(raw.attempts, 0, 100_000_000_000, 0), durationMs: clampInt(raw.durationMs, 0, 864_000_000, 0),
-    speed: clampInt(raw.speed, 0, 100_000_000, 0), stopReason, interrupted,
-    matchCount: clampInt(raw.matchCount, 0, 10_000, 0),
+    speed: clampInt(raw.speed, 0, 100_000_000, 0), stopReason, interrupted, matchCount: clampInt(raw.matchCount, 0, 10_000, 0),
     ...(raw.savedCount !== undefined ? { savedCount: clampInt(raw.savedCount, 0, 10_000, 0) } : {}),
     ...(raw.source === 'wordlist' || raw.source === 'vanity' ? { source: raw.source } : {}),
   }
@@ -160,20 +161,20 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
 
 export const toPresetDto = (doc: VanityPresetDocument): SavedVanityPreset => ({
   id: doc.id, name: doc.name, patterns: sanitizeVanityPatterns(doc.patterns),
+  ...(doc.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(doc.targetGroups) } : {}),
   workerCount: doc.workerCount, stopMode: doc.stopMode, targetMatches: doc.targetMatches,
-  targetSeconds: doc.targetSeconds, maxRunMinutes: doc.maxRunMinutes, maxAttemptsCap: doc.maxAttemptsCap,
-  updatedAt: doc.updatedAt,
+  targetSeconds: doc.targetSeconds, maxRunMinutes: doc.maxRunMinutes, maxAttemptsCap: doc.maxAttemptsCap, updatedAt: doc.updatedAt,
 })
 
 export const toRunDto = (doc: VanityRunDocument): VanityRunHistoryEntry => ({
   id: doc.id, timestamp: doc.timestamp, patterns: sanitizeVanityPatterns(doc.patterns),
+  ...(doc.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(doc.targetGroups) } : {}),
   patternSummary: doc.patternSummary, mode: doc.mode, workerCount: doc.workerCount,
   stopMode: doc.stopMode, targetMatches: doc.targetMatches, targetSeconds: doc.targetSeconds,
   maxRunMinutes: doc.maxRunMinutes, maxAttemptsCap: doc.maxAttemptsCap, attempts: doc.attempts,
   durationMs: doc.durationMs, speed: doc.speed, stopReason: doc.stopReason,
   interrupted: Boolean(doc.interrupted), matchCount: doc.matchCount,
-  ...(doc.savedCount !== undefined ? { savedCount: doc.savedCount } : {}),
-  ...(doc.source ? { source: doc.source } : {}),
+  ...(doc.savedCount !== undefined ? { savedCount: doc.savedCount } : {}), ...(doc.source ? { source: doc.source } : {}),
 })
 
 export const enforcePresetCap = async (userId: string): Promise<void> => {

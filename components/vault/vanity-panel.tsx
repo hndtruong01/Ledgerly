@@ -26,7 +26,7 @@ import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, D
 import { saveMeasuredVanitySpeed } from '@/lib/address-traits/speed-store'
 import type { BulkSaveProgress } from '@/lib/storage-backend'
 import { readStorageManagementConfig } from '@/lib/storage-management'
-import { addPatternToVanityList, compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPerPatternCounters, type VanityStopMode, type VanityStopReason } from '@/lib/vanity'
+import { addPatternToVanityList, compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPerPatternCounters, type VanityStopMode, type VanityStopReason, type VanityTargetGroup } from '@/lib/vanity'
 import type { VanityPlanRunMode } from '@/lib/vanity-plan'
 import { runVanityBenchmark } from '@/lib/vanity-pool'
 import { runVanitySeedBenchmark } from '@/lib/vanity-seed-pool'
@@ -41,7 +41,7 @@ const DEFAULT_BASELINE_SPEED = 45000, DEFAULT_SEED_BASELINE_MAIN = 400, UI_NUMBE
 
 export const VanityPanel = (): React.ReactElement => {
   const [activeTab, setActiveTab] = useState<VanitySectionTab>('search'), [chainMode, setChainMode] = useState<'evm' | 'base58'>('evm'), [funnelNotice, setFunnelNotice] = useState<string | null>(null)
-  const [patterns, setPatterns] = useState<VanityPatternInput[]>([{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }])
+  const [patterns, setPatterns] = useState<VanityPatternInput[]>([{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }]), [targetGroups, setTargetGroups] = useState<VanityTargetGroup[]>([])
   const [planRunMode, setPlanRunMode] = useState<VanityPlanRunMode>('together'), [dropFulfilledPatterns, setDropFulfilledPatterns] = useState<boolean>(true)
   const [generationMode, setGenerationMode] = useState<VanitySecretGenerationMode>('raw-key'), [seedScanMode, setSeedScanMode] = useState<VanitySeedScanMode>('main')
   const [workerCount, setWorkerCount] = useState<number>(4), [stopMode, setStopMode] = useState<VanityStopMode>('matches')
@@ -64,7 +64,7 @@ export const VanityPanel = (): React.ReactElement => {
   const sampleIdRef = useRef<number>(0), isLogPausedRef = useRef<boolean>(false), lastRafFlushMsRef = useRef<number>(0), rafIdRef = useRef<number | null>(null), seenMatchesRef = useRef<Set<string>>(new Set()), activeRunRef = useRef<Omit<VanityRunHistoryEntry, 'stopReason' | 'interrupted'> | null>(null)
   const autoSaveMatchesRef = useRef<boolean>(autoSaveMatches), autoSaveQueueRef = useRef<AutoSaveQueueManager>(new AutoSaveQueueManager(10_000)), wakeLockReleaseRef = useRef<(() => void) | null>(null), bufferCapRef = useRef<number>(DEFAULT_ROLLING_BUFFER_CAP)
   const lowSpecCountRef = useRef<number>(0), lowSpecConfirmedRef = useRef<boolean>(false), statusRef = useRef<GeneratorStatus>(status)
-  const patternsHydratedRef = useRef<boolean>(false), latestPatternsRef = useRef<VanityPatternInput[]>(patterns), patternsDirtyRef = useRef<boolean>(false)
+  const patternsHydratedRef = useRef<boolean>(false), latestPatternsRef = useRef<VanityPatternInput[]>(patterns), latestTargetGroupsRef = useRef<VanityTargetGroup[]>(targetGroups), patternsDirtyRef = useRef<boolean>(false)
   useEffect(() => { isLogPausedRef.current = isLogPaused; autoSaveMatchesRef.current = autoSaveMatches; statusRef.current = status }, [isLogPaused, autoSaveMatches, status])
   const markEditedDuringRun = useCallback((): void => { if (statusRef.current === 'running') setHasPendingChanges(true) }, [])
   const spawnWorker = useCallback(() => new Worker(new URL('@/lib/vanity-worker.ts', import.meta.url), { type: 'module' }), [])
@@ -76,7 +76,7 @@ export const VanityPanel = (): React.ReactElement => {
   useEffect(() => {
     let active = true
     const params = new URLSearchParams(window.location.search), q = parseAutostartQueryParams(params), allowed = readAllowLinkAutostart(), stored = loadWorkingVanityPatterns()
-    if (shouldRestoreWorkingPatterns(stored, params)) { setPatterns(stored.patterns); latestPatternsRef.current = stored.patterns }
+    if (shouldRestoreWorkingPatterns(stored, params)) { const g = stored.targetGroups ?? []; setPatterns(stored.patterns); latestPatternsRef.current = stored.patterns; setTargetGroups(g); latestTargetGroupsRef.current = g }
     patternsHydratedRef.current = true
     if (!params.get('w') && !params.get('workers')) setWorkerCount(getDefaultWorkerCount())
     setPresets(loadVanityPresets()); setHistory(loadVanityHistory())
@@ -87,10 +87,10 @@ export const VanityPanel = (): React.ReactElement => {
     return () => { active = false }
   }, [])
   useEffect(() => {
-    latestPatternsRef.current = patterns; if (!patternsHydratedRef.current) return; patternsDirtyRef.current = true
-    const t = window.setTimeout(() => { patternsDirtyRef.current = false; saveWorkingVanityPatterns(patterns) }, 250)
+    latestPatternsRef.current = patterns; latestTargetGroupsRef.current = targetGroups; if (!patternsHydratedRef.current) return; patternsDirtyRef.current = true
+    const t = window.setTimeout(() => { patternsDirtyRef.current = false; saveWorkingVanityPatterns(patterns, targetGroups) }, 250)
     return () => window.clearTimeout(t)
-  }, [patterns])
+  }, [patterns, targetGroups])
   const autoSave = useVanityAutoSave({
     autoSaveMatchesRef, autoSaveQueueRef, bufferCapRef, lowSpecCountRef, lowSpecConfirmedRef,
     setResults, setHistory, setBulkProgress, setConfirmedSavesCount, setLowSpecialnessCount, setLowSpecialnessModalOpen, setAutoSaveCapped,
@@ -98,8 +98,8 @@ export const VanityPanel = (): React.ReactElement => {
   const handleToggleAutoSave = (val: boolean): void => {
     autoSaveMatchesRef.current = val; setAutoSaveMatches(val); writeStoredPref(VANITY_AUTO_SAVE_KEY, val); autoSave.onAutoSaveToggled(val)
   }
-  const applyPatternsChange = useCallback((updater: VanityPatternInput[] | ((prev: VanityPatternInput[]) => VanityPatternInput[])): void => {
-    setConfirmedOver24h(false); markEditedDuringRun(); setPatterns(updater)
+  const applyPatternsChange = useCallback((updater: VanityPatternInput[] | ((prev: VanityPatternInput[]) => VanityPatternInput[]), nextGroups?: VanityTargetGroup[]): void => {
+    setConfirmedOver24h(false); markEditedDuringRun(); setPatterns(updater); if (nextGroups !== undefined) setTargetGroups(nextGroups)
   }, [markEditedDuringRun])
 
   const showFunnelToSearch = useCallback((msg: string): void => {
@@ -130,13 +130,13 @@ export const VanityPanel = (): React.ReactElement => {
   }, [autoSave])
   useEffect(() => {
     const flush = (): void => {
-      if (patternsHydratedRef.current && patternsDirtyRef.current) { patternsDirtyRef.current = false; saveWorkingVanityPatterns(latestPatternsRef.current) }
+      if (patternsHydratedRef.current && patternsDirtyRef.current) { patternsDirtyRef.current = false; saveWorkingVanityPatterns(latestPatternsRef.current, latestTargetGroupsRef.current) }
       void autoSave.flushAll()
     }
     window.addEventListener('pagehide', flush); return () => { window.removeEventListener('pagehide', flush); flush(); handleStopAll() }
   }, [autoSave, handleStopAll])
 
-  const validation = useMemo(() => compileVanityConfig({ patterns }), [patterns])
+  const validation = useMemo(() => compileVanityConfig({ patterns, targetGroups }), [patterns, targetGroups])
   const baselineSeedSpeed = DEFAULT_SEED_BASELINE_MAIN * getAddressesPerSeedForScanMode(seedScanMode) * workerCount
   const measuredModeSpeed = measuredSpeed > 0 ? measuredSpeed : (generationMode === 'seed-12' ? baselineSeedSpeed : DEFAULT_BASELINE_SPEED * workerCount)
   const expectedAttempts = validation.combinedExpectedAttempts, effectiveSpeed = attemptsPerSecond > 0 ? attemptsPerSecond : measuredModeSpeed
@@ -150,11 +150,11 @@ export const VanityPanel = (): React.ReactElement => {
   }
 
 
-  const handleStart = (bypassConfirm: boolean = false, overridePatterns?: VanityPatternInput[], overrideRunMode?: VanityPlanRunMode, overrideDrop?: boolean): void => {
-    const activePatterns = overridePatterns ?? patterns, activeValidation = overridePatterns ? compileVanityConfig({ patterns: overridePatterns }) : validation
+  const handleStart = (bypassConfirm: boolean = false, overridePatterns?: VanityPatternInput[], overrideRunMode?: VanityPlanRunMode, overrideDrop?: boolean, overrideGroups?: VanityTargetGroup[]): void => {
+    const activePatterns = overridePatterns ?? patterns, activeGroups = overrideGroups ?? targetGroups, activeValidation = overridePatterns || overrideGroups ? compileVanityConfig({ patterns: activePatterns, targetGroups: activeGroups }) : validation
     const activeExpected = activeValidation.combinedExpectedAttempts, activeMeanSec = activeExpected / Math.max(1, measuredModeSpeed)
     const activeOver9 = activeValidation.maxHexChars > 9, activeExceeds24h = activeMeanSec > CONFIRM_EXPECTED_SECONDS || activeOver9, activeExceeds30d = activeMeanSec > MAX_ALLOWED_EXPECTED_SECONDS && !activeOver9, activeBlocked = (activeExceeds30d || activeExceeds24h) && !confirmedOver24h
-    if (overridePatterns) applyPatternsChange(overridePatterns)
+    if (overridePatterns || overrideGroups) applyPatternsChange(activePatterns, activeGroups)
     if (!activeValidation.valid || (activeOver9 && !confirmedOver24h) || (!bypassConfirm && activeBlocked)) return
     if (bypassConfirm && activeExceeds24h) setConfirmedOver24h(true)
     bufferCapRef.current = readRollingBufferCap()
@@ -162,7 +162,7 @@ export const VanityPanel = (): React.ReactElement => {
     setHasPendingChanges(false); setConfirmedSavesCount(0); setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setLogLines([]); setBestMatch(null); setNearMissCount(0); setSeedsPerSec(0); setPerWorkerSpeeds([]); setPatternStats({}); setAutoSaveCapped(false); setLowSpecialnessModalOpen(false); setLowSpecialnessCount(0); setBulkProgress(null); setStatus('running')
     void acquireWakeLock().then((rel) => { wakeLockReleaseRef.current = rel })
     const summaryText = activeValidation.compiledPatterns.map((c) => (c.customLabel ? `${c.customLabel} (${c.label})` : c.label)).join(' | ')
-    const baseRun = { id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, timestamp: new Date().toISOString(), patterns: [...activePatterns], patternSummary: summaryText, mode: generationMode === 'seed-12' ? 'seed' : Array.from(new Set(activeValidation.compiledPatterns.map((c) => c.mode))).join(', '), workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: 0, durationMs: 0, speed: effectiveSpeed, matchCount: 0 }
+    const baseRun = { id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, timestamp: new Date().toISOString(), patterns: [...activePatterns], ...(activeGroups.length > 0 ? { targetGroups: [...activeGroups] } : {}), patternSummary: summaryText, mode: generationMode === 'seed-12' ? 'seed' : Array.from(new Set(activeValidation.compiledPatterns.map((c) => c.mode))).join(', '), workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: 0, durationMs: 0, speed: effectiveSpeed, matchCount: 0 }
     activeRunRef.current = baseRun; saveInProgressVanityRun(baseRun)
 
     poolRef.current = startVanityPool({
@@ -203,7 +203,7 @@ export const VanityPanel = (): React.ReactElement => {
     })
   }
 
-  const handleResetToNewPattern = (): void => { handleStopAll(); seenMatchesRef.current.clear(); setErrorMessage(null); setStopReason(null); setAttempts(0); setElapsedMs(0); setBulkProgress(null); setStatus('idle'); applyPatternsChange([{ id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '', label: '' }]) }
+  const handleResetToNewPattern = (): void => { handleStopAll(); seenMatchesRef.current.clear(); setErrorMessage(null); setStopReason(null); setAttempts(0); setElapsedMs(0); setBulkProgress(null); setStatus('idle'); applyPatternsChange([{ id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '', label: '' }], []) }
   const handleResetCounters = (): void => { handleStopAll(); seenMatchesRef.current.clear(); setStopReason(null); setAttempts(0); setElapsedMs(0); setBulkProgress(null); setStatus('idle') }
   return (
     <div className="space-y-4">
@@ -226,8 +226,8 @@ export const VanityPanel = (): React.ReactElement => {
       <div className={activeTab === 'search' && chainMode === 'evm' ? 'space-y-4' : 'hidden'}>
         <section className="p-3.5 sm:p-5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-4">
           <VanitySeedControls generationMode={generationMode} onChangeGenerationMode={(m) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setGenerationMode(m) }} seedScanMode={seedScanMode} onChangeSeedScanMode={(s) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setSeedScanMode(s) }} addressesPerSecond={effectiveSpeed} seedsPerSecond={seedsPerSec} disabled={false} />
-          <VanityAddressPlanPanel effectiveSpeed={effectiveSpeed} attemptsCap={maxAttemptsCap} planRunMode={planRunMode} onChangePlanRunMode={(m) => { markEditedDuringRun(); setPlanRunMode(m) }} dropFulfilledPatterns={dropFulfilledPatterns} onChangeDropFulfilledPatterns={(d) => { markEditedDuringRun(); setDropFulfilledPatterns(d) }} onApplyPatterns={(nextPats) => applyPatternsChange(nextPats)} onStartPlanRun={(nextPats, mode, drop) => { setPlanRunMode(mode); setDropFulfilledPatterns(drop); handleStart(confirmedOver24h, nextPats, mode, drop) }} disabled={false} />
-          <VanityPatternList patterns={patterns} onChangePattern={(idx, next) => applyPatternsChange((p) => p.map((item, i) => i === idx ? next : item))} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) applyPatternsChange((p) => [...p, { id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => applyPatternsChange((p) => p.filter((_, i) => i !== idx))} onStartWithPatterns={(nextPats) => handleStart(confirmedOver24h, nextPats)} onStartCurrent={() => handleStart(false)} validation={validation} effectiveSpeed={effectiveSpeed} confirmedOver9={confirmedOver24h} onChangeConfirmedOver9={setConfirmedOver24h} patternStats={patternStats} disabled={false} />
+          <VanityAddressPlanPanel effectiveSpeed={effectiveSpeed} attemptsCap={maxAttemptsCap} planRunMode={planRunMode} onChangePlanRunMode={(m) => { markEditedDuringRun(); setPlanRunMode(m) }} dropFulfilledPatterns={dropFulfilledPatterns} onChangeDropFulfilledPatterns={(d) => { markEditedDuringRun(); setDropFulfilledPatterns(d) }} onApplyPatterns={(nextPats, nextGroups) => applyPatternsChange(nextPats, nextGroups ?? [])} onStartPlanRun={(nextPats, mode, drop, nextGroups) => { setPlanRunMode(mode); setDropFulfilledPatterns(drop); handleStart(confirmedOver24h, nextPats, mode, drop, nextGroups ?? []) }} disabled={false} />
+          <VanityPatternList patterns={patterns} targetGroups={targetGroups} onChangePattern={(idx, next) => applyPatternsChange((p) => p.map((item, i) => i === idx ? next : item))} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) applyPatternsChange((p) => [...p, { id: `pat-${Date.now()}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => applyPatternsChange((p) => p.filter((_, i) => i !== idx))} onUpdateTargetGroups={(nextPats, nextGroups) => applyPatternsChange(nextPats, nextGroups)} onStartWithPatterns={(nextPats) => handleStart(confirmedOver24h, nextPats, undefined, undefined, [])} onStartCurrent={() => handleStart(false)} validation={validation} effectiveSpeed={effectiveSpeed} confirmedOver9={confirmedOver24h} onChangeConfirmedOver9={setConfirmedOver24h} patternStats={patternStats} disabled={false} />
           {(errorMessage || !validation.valid) && <div className="flex items-center gap-2 p-2.5 text-xs text-rose-400 bg-rose-950/20 border border-rose-800/60 rounded-md"><AlertCircle className="w-4 h-4 shrink-0" /><span>{errorMessage ?? validation.error}</span></div>}
           <VanityStatsCard probText={probReadout.text} probBarPct={probReadout.barPct} expectedAttempts={expectedAttempts} expectedMatches={expectedMatches} meanSeconds={meanSeconds} medianSeconds={medianSeconds} matchCount={results.length} attempts={attempts} attemptsPerSecond={attemptsPerSecond} effectiveSpeed={effectiveSpeed} stopReason={stopReason} elapsedMs={elapsedMs} autoSavePaused={autoSaveCapped} />
           <VanitySafeguardsBar stopMode={stopMode} onChangeStopMode={(m) => { markEditedDuringRun(); setStopMode(m) }} targetMatches={targetMatches} onChangeTargetMatches={(n) => { markEditedDuringRun(); setTargetMatches(n) }} targetSeconds={targetSeconds} onChangeTargetSeconds={(s) => { markEditedDuringRun(); setTargetSeconds(s) }} maxRunMinutes={maxRunMinutes} onChangeMaxRunMinutes={(m) => { markEditedDuringRun(); setMaxRunMinutes(m) }} maxAttemptsCap={maxAttemptsCap} onChangeMaxAttemptsCap={(a) => { markEditedDuringRun(); setMaxAttemptsCap(a) }} meanSeconds={meanSeconds} medianSeconds={medianSeconds} confirmedOver24h={confirmedOver24h} onChangeConfirmedOver24h={setConfirmedOver24h} isRunning={status === 'running'} startDisabled={!validation.valid || startBlocked} hasPendingChanges={hasPendingChanges} onStart={() => handleStart(false)} onStop={() => { handleStopAll(); setStatus('stopped') }} onApplyChanges={() => handleStart(confirmedOver24h)} autoSaveMatches={autoSaveMatches} onToggleAutoSave={handleToggleAutoSave} probBarPct={probReadout.barPct} elapsedMs={elapsedMs} attempts={attempts} />
@@ -243,8 +243,8 @@ export const VanityPanel = (): React.ReactElement => {
       {activeTab === 'presets-history' && (
         <div className="space-y-5">
           <VanityLinkBar mode="controls" shareState={shareState} savedPresets={presets} onApplyParsedUrl={() => {}} />
-          <VanityMyPresets disabled={false} presets={presets} onSavePreset={(name) => void handleCreatePreset({ id: `pr-${Date.now()}`, name, patterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, updatedAt: new Date().toISOString() })} onApplyPreset={(pr) => { applyPatternsChange(pr.patterns); setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap); showFunnelToSearch(`Loaded preset "${pr.name}" into Search`) }} onStartPreset={(pr) => { setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap); showFunnelToSearch(`Started preset "${pr.name}"`); handleStart(true, pr.patterns) }} onRenamePreset={(id, name) => { setPresets((p) => saveVanityPresets(p.map((x) => x.id === id ? { ...x, name } : x))); void writeThroughRenamePreset(id, name) }} onDeletePreset={(id) => { setPresets((p) => saveVanityPresets(p.filter((x) => x.id !== id))); void writeThroughDeletePreset(id) }} onSyncPresets={async () => { await runMongoSync(); setSyncNotice('Synced'); setTimeout(() => setSyncNotice(null), 2500) }} syncStatus={syncNotice} />
-          <VanityHistoryTab history={history} sortParam={histSortParam} onSortParamChange={setHistSortParam} onRerunEntry={(e) => { setWorkerCount(e.workerCount); setStopMode(e.stopMode); setTargetMatches(e.targetMatches); showFunnelToSearch(`Rerunning "${e.patternSummary}"`); handleStart(true, e.patterns) }} onSaveEntryAsPreset={(e) => void handleCreatePreset({ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32), patterns: e.patterns, workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: new Date().toISOString() })} onDeleteEntry={(id) => { setHistory((prev) => saveVanityHistory(prev.filter((h) => h.id !== id))); void writeThroughDeleteRun(id) }} onClearHistory={() => { setHistory(saveVanityHistory([])); void writeThroughClearRuns() }} />
+          <VanityMyPresets disabled={false} presets={presets} onSavePreset={(name) => void handleCreatePreset({ id: `pr-${Date.now()}`, name, patterns, ...(targetGroups.length > 0 ? { targetGroups } : {}), workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, updatedAt: new Date().toISOString() })} onApplyPreset={(pr) => { applyPatternsChange(pr.patterns, pr.targetGroups ?? []); setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap); showFunnelToSearch(`Loaded preset "${pr.name}" into Search`) }} onStartPreset={(pr) => { setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap); showFunnelToSearch(`Started preset "${pr.name}"`); handleStart(true, pr.patterns, undefined, undefined, pr.targetGroups ?? []) }} onRenamePreset={(id, name) => { setPresets((p) => saveVanityPresets(p.map((x) => x.id === id ? { ...x, name } : x))); void writeThroughRenamePreset(id, name) }} onDeletePreset={(id) => { setPresets((p) => saveVanityPresets(p.filter((x) => x.id !== id))); void writeThroughDeletePreset(id) }} onSyncPresets={async () => { await runMongoSync(); setSyncNotice('Synced'); setTimeout(() => setSyncNotice(null), 2500) }} syncStatus={syncNotice} />
+          <VanityHistoryTab history={history} sortParam={histSortParam} onSortParamChange={setHistSortParam} onRerunEntry={(e) => { setWorkerCount(e.workerCount); setStopMode(e.stopMode); setTargetMatches(e.targetMatches); showFunnelToSearch(`Rerunning "${e.patternSummary}"`); handleStart(true, e.patterns, undefined, undefined, e.targetGroups ?? []) }} onSaveEntryAsPreset={(e) => void handleCreatePreset({ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32), patterns: e.patterns, ...(e.targetGroups?.length ? { targetGroups: e.targetGroups } : {}), workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: new Date().toISOString() })} onDeleteEntry={(id) => { setHistory((prev) => saveVanityHistory(prev.filter((h) => h.id !== id))); void writeThroughDeleteRun(id) }} onClearHistory={() => { setHistory(saveVanityHistory([])); void writeThroughClearRuns() }} />
         </div>
       )}
       {activeTab === 'diagnostics' && <div className="space-y-5"><VanityBenchmarkPanel patterns={validation.compiledPatterns} seedScanMode={seedScanMode} disabled={status === 'running'} /></div>}

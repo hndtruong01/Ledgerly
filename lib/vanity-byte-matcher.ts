@@ -7,6 +7,7 @@ import { matchAddressAgainstRules } from '@/lib/vanity-matcher'
 import { parseMultiSubstrings } from '@/lib/vanity-multi-and'
 import { clampPalindromeOddLength } from '@/lib/vanity-palindrome'
 import { scoreDigestNibblePrefix } from '@/lib/vanity-prefix-scorer'
+import { hasAnyTargetGroup, shouldCheckDigestCandidateWithTargets } from '@/lib/vanity-target-matcher'
 
 export { scoreDigestNibblePrefix }
 
@@ -199,12 +200,16 @@ export const matchDigestAgainstCompiled = (
   digest: Uint8Array, compiled: CompiledNibblePattern[], rawPatterns: ActiveWorkerPattern[], counters: VanityPerPatternCounters
 ): { hit: VanityPatternMatchResult; bodyLower: string } | null => {
   let anyMatchedLower = false
-  for (let i = 0; i < compiled.length; i += 1) {
-    const cp = compiled[i]
-    let entry = counters[cp.id]
-    if (!entry) { entry = { tested: 0, hits: 0 }; counters[cp.id] = entry }
-    entry.tested += 1
-    if (checkDigestSinglePattern(digest, cp)) anyMatchedLower = true
+  if (hasAnyTargetGroup(rawPatterns)) {
+    anyMatchedLower = shouldCheckDigestCandidateWithTargets(compiled, (cp) => checkDigestSinglePattern(digest, cp), counters)
+  } else {
+    for (let i = 0; i < compiled.length; i += 1) {
+      const cp = compiled[i]
+      let entry = counters[cp.id]
+      if (!entry) { entry = { tested: 0, hits: 0 }; counters[cp.id] = entry }
+      entry.tested += 1
+      if (checkDigestSinglePattern(digest, cp)) anyMatchedLower = true
+    }
   }
   if (!anyMatchedLower) return null
   const bodyLower = digestToAddressLowerBody(digest)

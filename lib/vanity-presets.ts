@@ -1,13 +1,10 @@
 // lib/vanity-presets.ts — Word-to-Hex helper, My Presets (max 100), Run History (max 200), interrupted-run recovery, and MongoDB write-through sync
 import { clampPalindromeOddLength } from '@/lib/vanity-palindrome'
 import {
-  MAX_VANITY_PATTERN_LABEL_LENGTH,
-  MAX_VANITY_PATTERNS,
-  type VanityPatternInput,
-  type VanityPatternMode,
-  type VanityStopMode,
-  type VanityStopReason,
+  MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPatternMode,
+  type VanityStopMode, type VanityStopReason, type VanityTargetGroup,
 } from '@/lib/vanity-rules'
+import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
 
 export const MAX_SAVED_PRESETS = 100
 export const MAX_HISTORY_ENTRIES = 200
@@ -18,6 +15,11 @@ export const LOCAL_IMPORTED_FLAG_KEY = 'ledgerly.vanity.mongoImported.v1'
 
 export type HexPlacementMode = 'prefix' | 'suffix' | 'contains'
 export type VanitySyncStatus = 'synced' | 'syncing' | 'offline'
+
+const VALID_PRESET_MODES: ReadonlyArray<VanityPatternMode> = [
+  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere',
+  'mirror', 'same-ends', 'char-count', 'palindrome-anywhere', 'multi-substring-and', 'fixed-positions',
+]
 
 export const computePlacementOdds = (hex: string, mode: HexPlacementMode): number => {
   const k = hex.length
@@ -90,12 +92,14 @@ export const analyzeWordToHex = (input: string, strictHexOnly: boolean = false):
 }
 
 export interface SavedVanityPreset {
-  id: string; name: string; patterns: VanityPatternInput[]; workerCount: number; stopMode: VanityStopMode
+  id: string; name: string; patterns: VanityPatternInput[]; targetGroups?: VanityTargetGroup[]
+  workerCount: number; stopMode: VanityStopMode
   targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; updatedAt: string
 }
 
 export interface VanityRunHistoryEntry {
-  id: string; timestamp: string; patterns: VanityPatternInput[]; patternSummary: string; mode: string; workerCount: number
+  id: string; timestamp: string; patterns: VanityPatternInput[]; targetGroups?: VanityTargetGroup[]
+  patternSummary: string; mode: string; workerCount: number
   stopMode: VanityStopMode; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
   attempts: number; durationMs: number; speed: number; stopReason: VanityStopReason; interrupted?: boolean; matchCount: number; savedCount?: number; source?: 'vanity' | 'wordlist'
 }
@@ -116,21 +120,26 @@ export const formatVanityPatternSummary = (patterns: VanityPatternInput[]): stri
 export const sanitizePatternListForStorage = (patterns: VanityPatternInput[]): VanityPatternInput[] =>
   patterns.slice(0, MAX_VANITY_PATTERNS).map((p, idx) => {
     const cleanLabel = typeof p.label === 'string' && p.label.trim() ? p.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : undefined
-    const mode = (p.mode ?? 'prefix') as VanityPatternMode
+    const mode = VALID_PRESET_MODES.find((m) => m === p.mode) ?? 'prefix'
     const cleanCharCounts = Array.isArray(p.charCounts)
       ? p.charCounts
           .filter((t) => t && typeof t.char === 'string' && /^[0-9a-fA-F]$/.test(t.char) && Number.isFinite(t.count) && t.count >= 1 && t.count <= 40)
           .map((t) => ({ char: Boolean(p.caseSensitive) ? t.char : t.char.toLowerCase(), count: Math.floor(t.count) }))
       : undefined
+    const rawPrefixModes = mode === 'char-count' || mode === 'fixed-positions' || mode === 'multi-substring-and'
     return {
       id: p.id || `pat-${idx}`, mode,
-      prefix: mode === 'char-count' ? (p.prefix || '').slice(0, 64) : (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
+      prefix: rawPrefixModes ? (p.prefix || '').slice(0, 64) : (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
       suffix: (p.suffix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
       ...(p.length !== undefined ? { length: mode === 'palindrome-anywhere' ? clampPalindromeOddLength(p.length) : p.length } : {}),
       ...(cleanCharCounts ? { charCounts: cleanCharCounts } : {}),
       ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
       ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
+      ...(p.fixedPositions ? { fixedPositions: p.fixedPositions } : {}),
+      ...(Array.isArray(p.substrings) ? { substrings: p.substrings.slice(0, 8) } : {}),
       freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive), ...(cleanLabel ? { label: cleanLabel } : {}),
+      ...(p.targetGroupId ? { targetGroupId: p.targetGroupId.trim().slice(0, 48) } : {}),
+      ...(p.targetGroupLabel ? { targetGroupLabel: p.targetGroupLabel.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) } : {}),
     }
   })
 
@@ -143,7 +152,7 @@ export const loadVanityPresets = (): SavedVanityPreset[] => {
 }
 
 export const saveVanityPresets = (presets: SavedVanityPreset[]): SavedVanityPreset[] => {
-  const capped = presets.slice(0, MAX_SAVED_PRESETS).map((pr) => ({ ...pr, patterns: sanitizePatternListForStorage(pr.patterns) }))
+  const capped = presets.slice(0, MAX_SAVED_PRESETS).map((pr) => ({ ...pr, patterns: sanitizePatternListForStorage(pr.patterns), ...(pr.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(pr.targetGroups) } : {}) }))
   if (typeof window !== 'undefined') { try { window.localStorage.setItem(PRESETS_STORAGE_KEY, JSON.stringify(capped)) } catch { /* ignore */ } }
   return capped
 }
@@ -157,7 +166,7 @@ export const loadVanityHistory = (): VanityRunHistoryEntry[] => {
 }
 
 export const saveVanityHistory = (entries: VanityRunHistoryEntry[]): VanityRunHistoryEntry[] => {
-  const capped = entries.slice(0, MAX_HISTORY_ENTRIES).map((e) => ({ ...e, patterns: sanitizePatternListForStorage(e.patterns) }))
+  const capped = entries.slice(0, MAX_HISTORY_ENTRIES).map((e) => ({ ...e, patterns: sanitizePatternListForStorage(e.patterns), ...(e.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(e.targetGroups) } : {}) }))
   if (typeof window !== 'undefined') { try { window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(capped)) } catch { /* ignore */ } }
   return capped
 }

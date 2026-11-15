@@ -1,6 +1,6 @@
 // lib/vanity-plan/types.ts — Types for Vanity Address Plan generation, per-kind feasibility, and run modes
 import type { FeasibilityResult, PositionStrategy } from '@/lib/vanity-positions'
-import type { VanityPatternInput } from '@/lib/vanity-rules'
+import type { VanityPatternInput, VanityTargetGroup } from '@/lib/vanity-rules'
 
 export type VanityPlanKind =
   | 'prefix'
@@ -37,6 +37,7 @@ export interface BuildPlanOptions {
   attemptsCap?: number
   allWallets?: readonly string[]
   includeBlockedOver9?: boolean
+  groupByAddress?: boolean
 }
 
 export interface PlannedVanityPattern extends VanityPatternInput {
@@ -58,6 +59,7 @@ export interface VanityPlanCombinedEstimate {
 
 export interface VanityPlanBuildResult {
   patterns: PlannedVanityPattern[]
+  targetGroups?: VanityTargetGroup[]
   rawCandidateCount: number
   dedupedCount: number
   cappedCount: number

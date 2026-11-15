@@ -37,8 +37,14 @@ export const executeSaveVanityMatches = async (
   const bulkItems: BulkWalletSaveItem[] = []
   const bulkIndexById = new Map<string, number>()
 
+  let heldCount = 0
   for (let i = 0; i < itemsToSave.length; i += 1) {
     const item = itemsToSave[i]
+    if (item.targetQualified === false) {
+      pendingMap[item.id] = 'Not saved'
+      heldCount += 1
+      continue
+    }
     const isSeed = item.secretType === 'seed'
     const secret = isSeed ? (item.seedPhrase?.trim() ?? '') : (item.privateKey?.trim() ?? '')
     if (!secret) {
@@ -68,7 +74,10 @@ export const executeSaveVanityMatches = async (
 
   onUpdateMatchStatuses?.(pendingMap)
   if (bulkItems.length === 0) {
-    return { statusNote: 'Not saved, retry — Closing this tab loses unsaved keys.', cancelled: false, savedCount: 0 }
+    const msg = heldCount > 0
+      ? `Held ${heldCount} partial hit(s) below Target threshold — not saved to Vault or Sheet.`
+      : 'Not saved, retry — Closing this tab loses unsaved keys.'
+    return { statusNote: msg, cancelled: false, savedCount: 0 }
   }
 
   try {
@@ -85,6 +94,10 @@ export const executeSaveVanityMatches = async (
 
     for (let i = 0; i < itemsToSave.length; i += 1) {
       const item = itemsToSave[i]
+      if (item.targetQualified === false) {
+        nextStatuses[item.id] = 'Not saved'
+        continue
+      }
       const bulkIdx = bulkIndexById.get(item.id)
       const wasAttempted = bulkIdx !== undefined && bulkIdx < processedLimit
       const itemSucceeded = wasAttempted && (
@@ -103,12 +116,14 @@ export const executeSaveVanityMatches = async (
     }
 
     const savedCount = savedMatches.length
+    const eligibleCount = itemsToSave.length - heldCount
+    const heldSuffix = heldCount > 0 ? ` · Held ${heldCount} partial hit(s) below Target threshold` : ''
     const isCancelled = Boolean(prog.cancelled)
     const note = isCancelled
-      ? `Cancelled after saving ${savedCount}/${itemsToSave.length} (${itemsToSave.length - savedCount} kept in RAM)`
-      : savedCount === itemsToSave.length
-        ? (shouldTrack ? `Saved ${savedCount} & tracked in Watchlist` : listId ? `Saved ${savedCount} to list` : `Saved ${savedCount} vanity wallet(s)`)
-        : `Saved ${savedCount}/${itemsToSave.length} — retry failed items before closing tab.`
+      ? `Cancelled after saving ${savedCount}/${eligibleCount} (${eligibleCount - savedCount} kept in RAM)${heldSuffix}`
+      : savedCount === eligibleCount
+        ? `${shouldTrack ? `Saved ${savedCount} & tracked in Watchlist` : listId ? `Saved ${savedCount} to list` : `Saved ${savedCount} vanity wallet(s)`}${heldSuffix}`
+        : `Saved ${savedCount}/${eligibleCount} — retry failed items before closing tab.${heldSuffix}`
     return { statusNote: note, cancelled: isCancelled, savedCount }
   } catch {
     const failedMap: Record<string, VanityMatchSyncStatus> = {}
