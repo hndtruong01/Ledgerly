@@ -97,11 +97,11 @@ export const ActivityWatchlistDialog = ({
     <div role="dialog" aria-modal="true" aria-label="Add selected addresses to Watchlist" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4">
       <div className="w-full max-w-md rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-2xl space-y-3 text-xs">
         <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-          <h3 className="text-sm font-semibold text-slate-100">Add {groupedAddresses.length} Address(es) to List</h3>
+          <h3 className="text-sm font-semibold text-slate-100">Add {validAddresses.length} Address(es) to List</h3>
           <button type="button" disabled={isSaving} onClick={onClose} className="p-1 text-slate-400 hover:text-white cursor-pointer disabled:opacity-50"><X className="w-4 h-4" /></button>
         </div>
         <p className="text-slate-400">
-          Saves {groupedAddresses.length} unique address(es) ({fromSelectedCount} From, {toSelectedCount} To) in chunks of {WATCHLIST_BULK_CHUNK_SIZE}. Watchlist currently tracks {currentTrackedCount} address(es).
+          Saves {validAddresses.length} unique address(es) ({fromSelectedCount} From, {toSelectedCount} To) in chunks of {WATCHLIST_BULK_CHUNK_SIZE}. Watchlist currently tracks {currentTrackedCount} address(es).
         </p>
         {typeProgress && (
           <div className="flex items-center justify-between gap-2 px-3 py-2 rounded border border-sky-500/30 bg-sky-950/30 text-xs font-mono text-sky-200">
@@ -128,15 +128,15 @@ export const ActivityWatchlistDialog = ({
         </label>
         <label className="block space-y-1"><span className="text-slate-300">Optional Note</span><input type="text" value={noteInput} onChange={(e) => setNoteInput(e.target.value)} placeholder="e.g. Counterparties from block scan" className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-100" /></label>
         <div className="max-h-32 overflow-y-auto rounded border border-slate-800 bg-slate-950 p-2 space-y-1 font-mono text-[11px]">
-          {groupedAddresses.slice(0, 100).map((g) => (
+          {validAddresses.slice(0, 100).map((g) => (
             <div key={g.address} className="flex items-center justify-between gap-2 text-slate-300"><span className="truncate">{g.address}</span><span className="text-sky-400 shrink-0">{Array.from(g.roles).join('/').toUpperCase()} · {g.seenIn.length} tx</span></div>
           ))}
-          {groupedAddresses.length > 100 && <div className="text-slate-500 text-center pt-1">…and {groupedAddresses.length - 100} more address(es)</div>}
+          {validAddresses.length > 100 && <div className="text-slate-500 text-center pt-1">…and {validAddresses.length - 100} more address(es)</div>}
         </div>
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
           <button type="button" disabled={isSaving} onClick={onClose} className="px-3 py-1.5 rounded border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 cursor-pointer disabled:opacity-50">Cancel</button>
-          <button type="button" disabled={isSaving || groupedAddresses.length === 0} onClick={() => void handleConfirmAddWatchlist()} className="px-3.5 py-1.5 rounded bg-amber-400 text-slate-950 font-semibold hover:bg-amber-300 disabled:opacity-50 cursor-pointer">
-            {isSaving ? 'Saving…' : `Add ${groupedAddresses.length} to List`}
+          <button type="button" disabled={isSaving || validAddresses.length === 0} onClick={() => void handleConfirmAddWatchlist()} className="px-3.5 py-1.5 rounded bg-amber-400 text-slate-950 font-semibold hover:bg-amber-300 disabled:opacity-50 cursor-pointer">
+            {isSaving ? 'Saving…' : `Add ${validAddresses.length} to List`}
           </button>
         </div>
       </div>
