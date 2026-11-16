@@ -337,7 +337,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
         onSheetSyncFailures={(failedItems) => setBalances((p) => { const next = { ...p }; for (const it of failedItems) { const addr = (it.address ?? '').toLowerCase(), ch = it.chain ?? 'ethereum', ck = `${ch}:${addr}`; if (next[ck]) next[ck] = { ...next[ck], syncFailed: true }; for (const [k, v] of Object.entries(next)) { if (addr && k.endsWith(`:${addr}`)) next[k] = { ...v, syncFailed: true } } }; return next })}
         onSheetBalanceLoopCompleted={(prog) => { setSheetWallets(getInMemorySheetWallets()); onToast?.('checked', `Sheet check: ${prog.totalChecked} checked (${prog.funded} funded, ${prog.dust} dust)`) }}
       />
-      <SheetMigrationDialog open={migrateModalOpen} wallets={wallets} onClose={() => setMigrateModalOpen(false)} onSuccess={() => setSheetWallets(getInMemorySheetWallets())} />
+      {migrateModalOpen && <SheetMigrationDialog open={migrateModalOpen} wallets={wallets} onClose={() => setMigrateModalOpen(false)} onSuccess={() => setSheetWallets(getInMemorySheetWallets())} />}
       <AddWatchAddressDialog open={addDialogOpen} initialTab={addDialogTab} onClose={() => setAddDialogOpen(false)} onSavedToast={(msg) => onToast?.('saved', msg)} />
       <ImportPrivateKeyDialog open={importKeyOpen} initialMode={importKeyMode} onClose={() => setImportKeyOpen(false)} />
       <UploadSecretsDialog open={uploadSecretsOpen} onClose={() => setUploadSecretsOpen(false)} />

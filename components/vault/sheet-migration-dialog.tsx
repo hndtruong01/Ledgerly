@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ExternalLink, FileSpreadsheet, FlaskConical, Loader2, Trash2, X, XCircle } from 'lucide-react'
 import { filterMigrationWallets, type MigrationWalletScope } from '@/lib/sheets/payload-mappers'
-import { checkSheetPingStatus, type SheetMigrationProgress } from '@/lib/sheets/wallets-sync'
+import { checkSheetPingStatus, getInMemorySheetSyncState, type SheetMigrationProgress } from '@/lib/sheets/wallets-sync'
 import { deleteMigratedWalletsFromMongo, runMigrationWithSecretLookup } from '@/lib/sheets/migration-secrets'
 import { useWalletStore } from '@/store/wallets'
 import type { Wallet } from '@/types/wallet'
@@ -20,8 +20,8 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
   const [prefixFilter, setPrefixFilter] = useState<string>('')
   const [progress, setProgress] = useState<SheetMigrationProgress | null>(null)
   const [isMigrating, setIsMigrating] = useState<boolean>(false)
-  const [sheetStatus, setSheetStatus] = useState<string>('Checking…')
-  const [overviewUrl, setOverviewUrl] = useState<string | null>(null)
+  const [sheetStatus, setSheetStatus] = useState<string>(() => getInMemorySheetSyncState().lastStatus ?? 'Ready')
+  const [overviewUrl, setOverviewUrl] = useState<string | null>(() => getInMemorySheetSyncState().overviewUrl)
   const [confirmDeleteText, setConfirmDeleteText] = useState<string>('')
   const [isDeletingMongo, setIsDeletingMongo] = useState<boolean>(false)
   const [mongoDeleteResult, setMongoDeleteResult] = useState<{ ok: boolean; text: string } | null>(null)
@@ -31,13 +31,16 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
   useEffect(() => {
     if (!open) {
       setProgress(null); setIsMigrating(false); setConfirmDeleteText(''); setIsDeletingMongo(false); setMongoDeleteResult(null)
-      return
     }
+  }, [open])
+
+  const handleCheckSheetStatus = (): void => {
+    setSheetStatus('Checking…')
     void checkSheetPingStatus().then((res) => {
       setSheetStatus(res.status)
       if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
     })
-  }, [open])
+  }
 
   if (!open) return null
 
@@ -108,7 +111,10 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
             </label>
             <div className="sm:col-span-2 flex items-center justify-between text-[11px] font-mono text-slate-400 pt-1">
               <span>Selected to migrate: <strong className="text-emerald-300">{candidateWallets.length}</strong> / {wallets.length} wallet(s)</span>
-              <span>Status: <strong className={sheetStatus.includes('Online') ? 'text-emerald-300' : 'text-slate-300'}>{sheetStatus}</strong></span>
+              <span className="inline-flex items-center gap-1.5">
+                <span>Status: <strong className={sheetStatus.includes('Online') || sheetStatus.includes('OK') ? 'text-emerald-300' : 'text-slate-300'}>{sheetStatus}</strong></span>
+                <button type="button" onClick={handleCheckSheetStatus} className="px-1.5 py-0.5 rounded border border-slate-700 bg-slate-900 text-[10px] text-sky-300 hover:bg-slate-800 cursor-pointer">Ping</button>
+              </span>
             </div>
             {overviewUrl && (
               <div className="sm:col-span-2 flex justify-end text-[11px] font-mono">

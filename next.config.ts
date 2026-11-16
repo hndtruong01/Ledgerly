@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: false,
   },
+  experimental: {
+    webpackMemoryOptimizations: true,
+    cpus: 1,
+  },
   // Allow access to remote image placeholder.
   images: {
     remotePatterns: [

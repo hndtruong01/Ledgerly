@@ -157,7 +157,8 @@ export const reconcileLedgerlyWithSheet = async (
   const allDates = Array.from(new Set([...expectedByDate.keys(), ...indexCountByDate.keys()])).sort((a, b) => b.localeCompare(a))
   const todayKey = toHoChiMinhDateKey(), chosenDate = options.date ? toHoChiMinhDateKey(options.date) : (allDates.includes(todayKey) ? todayKey : allDates[0])
   const rows: SheetDateReconcileRow[] = []
-  for (const date of chosenDate ? [chosenDate] : []) {
+  if (chosenDate) {
+    const date = chosenDate
     const expectedMap = expectedByDate.get(date) ?? new Map<string, string>(), sheetIndexCount = indexCountByDate.get(date) ?? 0
     const sheetIdsByKey = new Map<string, string>(), limit = 500
     let offset = 0

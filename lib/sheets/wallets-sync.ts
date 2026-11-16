@@ -68,9 +68,10 @@ export const loadWalletsFromSheet = async (
   const opts: LoadWalletsFromSheetOptions = typeof arg === 'function' ? { onProgress: arg } : (arg ?? {})
   const reqDate = opts.date ? toHoChiMinhDateKey(opts.date) : ''
   return walletsLoadDedup.run(`${reqDate || '__latest__'}:${opts.forceRefresh ? '1' : '0'}`, async () => {
-    if (!opts.forceRefresh && reqDate && loadedWalletsByDate.has(reqDate)) {
-      const cached = (loadedWalletsByDate.get(reqDate) ?? []).filter((w) => !isWalletMarkedDeleted({ walletId: w.id, address: w.address }))
-      inMemorySheetWalletsCache = cached; inMemorySheetSyncState.activeDate = reqDate; inMemorySheetSyncState.totalItems = cached.length
+    const cachedDateKey = reqDate || inMemorySheetSyncState.activeDate || ''
+    if (!opts.forceRefresh && cachedDateKey && loadedWalletsByDate.has(cachedDateKey)) {
+      const cached = (loadedWalletsByDate.get(cachedDateKey) ?? []).filter((w) => !isWalletMarkedDeleted({ walletId: w.id, address: w.address }))
+      inMemorySheetWalletsCache = cached; inMemorySheetSyncState.activeDate = cachedDateKey; inMemorySheetSyncState.totalItems = cached.length
       return { items: [...cached], state: getInMemorySheetSyncState() }
     }
     inMemorySheetSyncState.isLoading = true; inMemorySheetSyncState.error = null
@@ -114,7 +115,9 @@ export const checkSheetPingStatus = async (): Promise<SheetPingResult> =>
     const latest = items.find((i) => i.date === todayKey && Boolean(i.url || i.fileId)) ?? items.find((i) => Boolean(i.url || i.fileId))
     const todayUrl = latest ? (latest.url || `https://docs.google.com/spreadsheets/d/${latest.fileId}/edit`) : null
     const masterUrl = extractOverviewUrl(ping.raw, []) ?? extractOverviewUrl(idx?.raw ?? null, []), overviewUrl = masterUrl ?? todayUrl ?? idx?.overviewUrl ?? null
+    const status = ping.ok ? 'Online' : ping.error ?? `HTTP ${ping.status}`
+    inMemorySheetSyncState.lastStatus = status
     if (overviewUrl) inMemorySheetSyncState.overviewUrl = overviewUrl
     if (idx?.items.length) { inMemorySheetSyncState.indexItems = items; inMemorySheetSyncState.dates = items.map((i) => i.date) }
-    return { ok: ping.ok, status: ping.ok ? 'Online' : ping.error ?? `HTTP ${ping.status}`, overviewUrl, todayUrl, todayDate: latest?.date ?? null }
+    return { ok: ping.ok, status, overviewUrl, todayUrl, todayDate: latest?.date ?? null }
   })

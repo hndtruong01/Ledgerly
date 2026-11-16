@@ -10,7 +10,7 @@ import {
 } from '@/lib/sheets/client'
 import { persistSheetWalletBalance } from '@/lib/sheets/owner-balance-writer'
 import { recordWalletOrigins } from '@/lib/sheets/wallet-origin'
-import { loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
+import { getInMemorySheetWallets } from '@/lib/sheets/wallets-sync'
 import type { UpdateRemoteAddressInput } from '@/lib/sync'
 import type { RemoteAddressDto, WalletSaveActionType } from '@/types/wallet'
 import type { StorageBackend, StorageSaveOptions } from './types'
@@ -89,12 +89,12 @@ export const createSheetStorageBackend = (): StorageBackend => ({
     return persistSheetWalletBalance(input)
   },
   list: async (): Promise<RemoteAddressDto[]> => {
-    const synced = await loadWalletsFromSheet()
+    const cached = getInMemorySheetWallets()
     recordWalletOrigins(
-      synced.items.flatMap((d) => [d.id, d.address]),
+      cached.flatMap((d) => [d.id, d.address]),
       'sheet',
     )
-    return synced.items.map((d) => ({ ...d, storageOrigin: 'sheet' }))
+    return cached.map((d) => ({ ...d, storageOrigin: 'sheet' }))
   },
   revealSecret: async (walletId: string): Promise<RemoteSecretResponse | null> => {
     const res = await sheetRevealSecret(walletId)

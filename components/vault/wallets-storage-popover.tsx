@@ -40,18 +40,24 @@ export const WalletsStoragePopover = ({
 
   useEffect(() => {
     if (!open) return
-    void checkSheetPingStatus().then((res) => {
-      setStatusText(res.status)
-      if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
-      if (res.todayUrl) setTodayUrl(res.todayUrl)
-      if (res.todayDate) setTodayDate(res.todayDate)
-    })
     const onOutside = (e: MouseEvent): void => {
       if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) setOpen(false)
     }
     document.addEventListener('mousedown', onOutside)
     return () => document.removeEventListener('mousedown', onOutside)
   }, [open])
+
+  const handleTogglePopover = (): void => {
+    const nextOpen = !open
+    setOpen(nextOpen)
+    if (!nextOpen) return
+    void checkSheetPingStatus().then((res) => {
+      setStatusText(res.status)
+      if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
+      if (res.todayUrl) setTodayUrl(res.todayUrl)
+      if (res.todayDate) setTodayDate(res.todayDate)
+    })
+  }
 
   const handleSyncFromSheet = async (): Promise<void> => {
     if (isSyncing) return
@@ -78,7 +84,7 @@ export const WalletsStoragePopover = ({
       <SheetErrorToastHost />
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={handleTogglePopover}
         className="wallets-btn-press inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border border-slate-800 bg-slate-950 text-slate-200 hover:bg-slate-900 cursor-pointer"
       >
         <Database className="w-3.5 h-3.5 text-emerald-400 shrink-0" />

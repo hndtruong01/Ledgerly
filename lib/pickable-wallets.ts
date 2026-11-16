@@ -44,7 +44,7 @@ export const ensureSheetWalletsLoaded = async (force: boolean = false): Promise<
   if (inFlightSheetLoad) return inFlightSheetLoad
   sheetLoading = true
   notifySheetListeners()
-  inFlightSheetLoad = loadWalletsFromSheet()
+  inFlightSheetLoad = loadWalletsFromSheet({ forceRefresh: force })
     .then((res) => res.items)
     .catch(() => getInMemorySheetWallets())
     .finally(() => {
