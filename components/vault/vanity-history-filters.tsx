@@ -38,6 +38,9 @@ export interface VanityHistoryFiltersProps {
   onChangeSearchQuery: (v: string) => void
   onResetFilters: () => void
   onRefresh: () => void
+  sheetDates?: readonly string[]
+  selectedSheetDate?: string
+  onSelectSheetDate?: (date: string) => void
   onToggleSelectAll: () => void
   onDeleteSelected: () => void
   onClearAll: () => void
@@ -52,6 +55,7 @@ export const VanityHistoryFilters = ({
   dateFrom, dateTo, sourceFilter, reasonFilter, matchesFilter, searchQuery,
   onChangeDateFrom, onChangeDateTo, onChangeSourceFilter, onChangeReasonFilter,
   onChangeMatchesFilter, onChangeSearchQuery, onResetFilters, onRefresh,
+  sheetDates = [], selectedSheetDate = '', onSelectSheetDate,
   onToggleSelectAll, onDeleteSelected, onClearAll,
 }: VanityHistoryFiltersProps): React.ReactElement => {
   const hasActiveFilters = Boolean(dateFrom || dateTo || sourceFilter !== 'all' || reasonFilter !== 'all' || matchesFilter !== 'all' || searchQuery.trim())
@@ -67,6 +71,11 @@ export const VanityHistoryFilters = ({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SheetRoutingToggle compact />
+          {sheetDates.length > 0 && onSelectSheetDate && (
+            <select value={selectedSheetDate} disabled={isRefreshing} onChange={(e) => onSelectSheetDate(e.target.value)} aria-label="Select Sheet runs date file" className="px-2 py-1.5 text-xs font-mono bg-slate-950 border border-slate-700 rounded text-slate-100 disabled:opacity-50">
+              {sheetDates.map((d) => <option key={d} value={d}>{d}</option>)}
+            </select>
+          )}
           <button type="button" onClick={onRefresh} disabled={isRefreshing} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-sky-950/40 border border-sky-700/60 hover:bg-sky-900/50 disabled:opacity-50 rounded cursor-pointer">
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} /><span>{isRefreshing ? 'Refreshing…' : 'Refresh Runs'}</span>
           </button>

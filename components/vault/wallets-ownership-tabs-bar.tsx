@@ -13,6 +13,10 @@ export interface WalletsOwnershipTabsBarProps {
   runGroups: readonly RunResultGroupOption[]
   runIdFilter: string
   selectedCount: number
+  sheetDates?: readonly string[]
+  selectedSheetDate?: string
+  isLoadingSheet?: boolean
+  onSelectSheetDate?: (date: string) => void
   onSelectOwnershipTab: (tab: WalletOwnershipTab) => void
   onChangeRunIdFilter: (runId: string) => void
   onAddSelectedToList: (listId: string) => void
@@ -24,6 +28,10 @@ export const WalletsOwnershipTabsBar = ({
   runGroups,
   runIdFilter,
   selectedCount,
+  sheetDates = [],
+  selectedSheetDate = '',
+  isLoadingSheet = false,
+  onSelectSheetDate,
   onSelectOwnershipTab,
   onChangeRunIdFilter,
   onAddSelectedToList,
@@ -95,6 +103,22 @@ export const WalletsOwnershipTabsBar = ({
 
       {activeOwnershipTab === 'run-results' && (
         <div className="flex flex-wrap items-center gap-2 font-mono">
+          {sheetDates.length > 0 && onSelectSheetDate && (
+            <label className="inline-flex items-center gap-1.5 text-slate-300">
+              <span>Date:</span>
+              <select
+                value={selectedSheetDate}
+                disabled={isLoadingSheet}
+                onChange={(e) => onSelectSheetDate(e.target.value)}
+                aria-label="Select Google Sheet date file"
+                className="px-2 py-1 bg-slate-900 border border-slate-700 rounded text-slate-100 text-xs disabled:opacity-50"
+              >
+                {sheetDates.map((d) => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="inline-flex items-center gap-1.5 text-slate-300">
             <span>Run:</span>
             <select

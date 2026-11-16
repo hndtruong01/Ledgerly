@@ -60,21 +60,7 @@ export const useRunWalletsController = (run: MergedVanityRunEntry): RunWalletsCo
       if (loadSeqRef.current !== seq) return
       appendUniqueSheetItems(firstPage.items, true); sheetOffsetRef.current = firstPage.items.length; setSheetTotal(firstPage.total)
       const hasUncachedMore = !firstPage.complete && firstPage.items.length >= RUN_WALLETS_INITIAL_LIMIT && (firstPage.total === 0 || firstPage.items.length < firstPage.total)
-      setSheetHasMore(hasUncachedMore || firstPage.items.length < firstPage.total); setLoading(false)
-      let currentOffset = firstPage.items.length, keepGoing = hasUncachedMore
-      bgActiveRef.current = keepGoing
-      while (keepGoing && loadSeqRef.current === seq) {
-        setLoadingMore(true)
-        await new Promise<void>((r) => { window.setTimeout(r, 40) })
-        if (loadSeqRef.current !== seq) return
-        const nextPage = await sheetListByRun({ runId: run.id, date: run.timestamp, offset: currentOffset, limit: RUN_WALLETS_PAGE_LIMIT, forceRefresh: false })
-        if (loadSeqRef.current !== seq) return
-        if (nextPage.items.length === 0) { keepGoing = false; setSheetHasMore(false); break }
-        appendUniqueSheetItems(nextPage.items, false); currentOffset += nextPage.items.length; sheetOffsetRef.current = currentOffset
-        setSheetTotal((prev) => Math.max(prev, nextPage.total, currentOffset))
-        keepGoing = !nextPage.complete && nextPage.items.length >= RUN_WALLETS_PAGE_LIMIT && (nextPage.total === 0 || currentOffset < nextPage.total)
-        setSheetHasMore(keepGoing || currentOffset < Math.max(nextPage.total, currentOffset))
-      }
+      setSheetHasMore(hasUncachedMore || firstPage.items.length < firstPage.total)
     } finally { if (loadSeqRef.current === seq) { bgActiveRef.current = false; setLoading(false); setLoadingMore(false) } }
   }, [run.id, run.timestamp, appendUniqueSheetItems])
 

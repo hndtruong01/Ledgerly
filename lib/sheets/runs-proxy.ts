@@ -7,6 +7,7 @@ import {
   SHEET_TIMEOUT_MS,
   type SheetStoreAction,
 } from './client'
+import { buildSheetRequestKey, createInFlightDeduplicator, isReadOnlySheetAction } from './in-flight-dedup'
 
 const FORBIDDEN_SECRET_KEYS: readonly string[] = [
   'secret',
@@ -70,7 +71,9 @@ export const sanitizeSheetProxyResponse = (
   return next
 }
 
-export const forwardSheetActionWithRetry = async (
+const proxyReadDedup = createInFlightDeduplicator<{ status: number; body: Record<string, unknown> }>()
+
+const sendForwardWithRetry = async (
   webappUrl: string,
   bodyWithToken: Record<string, unknown>,
   action: SheetStoreAction,
@@ -111,4 +114,17 @@ export const forwardSheetActionWithRetry = async (
     }
   }
   return { status: 503, body: { ok: false, busy: true, error: 'busy' } }
+}
+
+export const forwardSheetActionWithRetry = async (
+  webappUrl: string,
+  bodyWithToken: Record<string, unknown>,
+  action: SheetStoreAction,
+): Promise<{ status: number; body: Record<string, unknown> }> => {
+  if (!isReadOnlySheetAction(action)) return sendForwardWithRetry(webappUrl, bodyWithToken, action)
+  const { token: _t, ...payloadNoToken } = bodyWithToken
+  void _t
+  return proxyReadDedup.run(buildSheetRequestKey('proxy', `${webappUrl}:${action}`, payloadNoToken), () =>
+    sendForwardWithRetry(webappUrl, bodyWithToken, action),
+  )
 }

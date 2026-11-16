@@ -73,7 +73,6 @@ export const usePickableWallets = ({
       if (!isRemoteCacheFresh || (wallets.length === 0 && trackedAddresses.length === 0)) {
         void syncWithMongo()
       }
-      if (includeSheet) void ensureSheetWalletsLoaded(false).then(syncSheetState)
       void hydrateNamedListsFromServer()
       if (readAddressBookEntries().length === 0) void fetchAddressBookClient()
     }
@@ -84,8 +83,7 @@ export const usePickableWallets = ({
   useEffect(() => {
     if (!open) return
     void hydrateNamedListsFromServer(true)
-    if (includeSheet) void ensureSheetWalletsLoaded(false)
-  }, [open, includeSheet])
+  }, [open])
 
   const refresh = useCallback(async (): Promise<void> => {
     const tasks: Promise<unknown>[] = [

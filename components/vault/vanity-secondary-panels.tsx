@@ -1,0 +1,56 @@
+// components/vault/vanity-secondary-panels.tsx — Quick Start, Presets & History, and Diagnostics tab panels for Vanity generator
+'use client'
+
+import { VanityBenchmarkPanel } from '@/components/vault/vanity-benchmark-panel'
+import { VanityDesignWizard } from '@/components/vault/vanity-design-wizard'
+import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
+import { VanityLinkBar, type VanityLinkShareState } from '@/components/vault/vanity-link-bar'
+import { VanityMyPresets } from '@/components/vault/vanity-my-presets'
+import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
+import type { VanitySectionTab } from '@/components/vault/vanity-section-tabs'
+import { VanityWordToHex } from '@/components/vault/vanity-word-to-hex'
+import type { compileVanityConfig, VanityPatternInput, VanityStopMode, VanityTargetGroup } from '@/lib/vanity'
+import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
+import type { VanitySeedScanMode } from '@/lib/vanity-seed-core'
+
+export interface VanitySecondaryPanelsProps {
+  activeTab: VanitySectionTab; resetNonce: number; validation: ReturnType<typeof compileVanityConfig>
+  effectiveSpeed: number; meanSeconds: number; medianSeconds: number; confirmedOver24h: boolean
+  onChangeConfirmedOver24h: (val: boolean) => void; isRunning: boolean; patterns: VanityPatternInput[]
+  targetGroups: VanityTargetGroup[]; seedScanMode: VanitySeedScanMode; results: VanityMatchEntry[]
+  presets: SavedVanityPreset[]; history: VanityRunHistoryEntry[]; shareState: VanityLinkShareState
+  histSortParam: string; onChangeHistSortParam: (s: string) => void; syncNotice: string | null
+  workerCount: number; stopMode: VanityStopMode; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
+  onApplyPatterns: (pats: VanityPatternInput[], groups?: VanityTargetGroup[]) => void
+  onAddPatternAndSwitch: (entry: VanityPatternInput, msg: string) => void
+  onSwitchToSearchEvm: () => void; onFunnelStart: (msg: string, pats?: VanityPatternInput[], groups?: VanityTargetGroup[], bypass?: boolean) => void
+  onStop: () => void; onCreatePreset: (preset: SavedVanityPreset) => void
+  onApplyPreset: (pr: SavedVanityPreset) => void; onStartPreset: (pr: SavedVanityPreset) => void
+  onRenamePreset: (id: string, name: string) => void; onDeletePreset: (id: string) => void
+  onSyncMongo: () => Promise<void>; onRerunEntry: (e: VanityRunHistoryEntry) => void
+  onDeleteRun: (id: string) => void; onClearHistory: () => void
+}
+
+export const VanitySecondaryPanels = (p: VanitySecondaryPanelsProps): React.ReactElement | null => {
+  if (p.activeTab === 'quick-start') {
+    return (
+      <div className="space-y-5">
+        <VanityDesignWizard key={`wizard-${p.resetNonce}`} validation={p.validation} effectiveSpeed={p.effectiveSpeed} meanSeconds={p.meanSeconds} medianSeconds={p.medianSeconds} confirmedOver24h={p.confirmedOver24h} onChangeConfirmedOver24h={p.onChangeConfirmedOver24h} isRunning={p.isRunning} onApplyPatterns={(nextPats) => p.onApplyPatterns(nextPats)} onAddGoalPattern={(entry) => p.onAddPatternAndSwitch(entry, `Added "${entry.label ?? entry.prefix}" to Search pattern list`)} onSwitchToSearch={p.onSwitchToSearchEvm} onStart={() => p.onFunnelStart('Started guided vanity search')} onStop={p.onStop} latestMatch={p.results[0] ?? null} matchCount={p.results.length} />
+        <VanityWordToHex key={`word2hex-${p.resetNonce}`} effectiveSpeed={p.effectiveSpeed} patternCount={p.patterns.length} disabled={false} onAddHexCandidate={(hex, mode) => p.onAddPatternAndSwitch({ id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: `Leet ${hex}`, labelAuto: true }, `Added Word-to-Hex 0x${hex.toUpperCase()} (${mode}) to Search`)} onStartWithCandidate={(hex, mode, wordLabel) => p.onFunnelStart(`Started Word-to-Hex 0x${hex.toUpperCase()} (${mode})`, [{ id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: wordLabel.slice(0, 30), labelAuto: true }], [], true)} />
+      </div>
+    )
+  }
+  if (p.activeTab === 'presets-history') {
+    return (
+      <div className="space-y-5">
+        <VanityLinkBar mode="controls" shareState={p.shareState} savedPresets={p.presets} onApplyParsedUrl={() => {}} />
+        <VanityMyPresets disabled={false} presets={p.presets} onSavePreset={(name) => p.onCreatePreset({ id: `pr-${Date.now()}`, name, patterns: p.patterns, ...(p.targetGroups.length > 0 ? { targetGroups: p.targetGroups } : {}), workerCount: p.workerCount, stopMode: p.stopMode, targetMatches: p.targetMatches, targetSeconds: p.targetSeconds, maxRunMinutes: p.maxRunMinutes, maxAttemptsCap: p.maxAttemptsCap, updatedAt: new Date().toISOString() })} onApplyPreset={p.onApplyPreset} onStartPreset={p.onStartPreset} onRenamePreset={p.onRenamePreset} onDeletePreset={p.onDeletePreset} onSyncPresets={p.onSyncMongo} syncStatus={p.syncNotice} />
+        <VanityHistoryTab autoLoadSheet history={p.history} sortParam={p.histSortParam} onSortParamChange={p.onChangeHistSortParam} onRerunEntry={p.onRerunEntry} onSaveEntryAsPreset={(e) => p.onCreatePreset({ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32), patterns: e.patterns, ...(e.targetGroups?.length ? { targetGroups: e.targetGroups } : {}), workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: new Date().toISOString() })} onDeleteEntry={p.onDeleteRun} onClearHistory={p.onClearHistory} />
+      </div>
+    )
+  }
+  if (p.activeTab === 'diagnostics') {
+    return <div className="space-y-5"><VanityBenchmarkPanel patterns={p.validation.compiledPatterns} seedScanMode={p.seedScanMode} disabled={p.isRunning} /></div>
+  }
+  return null
+}

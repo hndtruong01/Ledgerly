@@ -97,6 +97,7 @@ export const fetchSheetSecretsPage = (walletIds: readonly string[]): Promise<Bat
 export const fetchBatchSecretsPaged = async (params: {
   targets: readonly BatchWalletLookupTarget[]
   activeMode?: StorageBackendId
+  allowSheetFallback?: boolean
   skipInFlight?: boolean
   onProgress?: (loaded: number, total: number) => void
 }): Promise<Map<string, BatchSecretEntry>> => {
@@ -104,6 +105,7 @@ export const fetchBatchSecretsPaged = async (params: {
   const addrByWalletId = new Map<string, string>()
   const missingSheet: string[] = [], missingMongo: string[] = []
   const total = params.targets.length
+  const allowSheet = Boolean(params.allowSheetFallback)
   let processed = 0
 
   for (const t of params.targets) {
@@ -120,9 +122,8 @@ export const fetchBatchSecretsPaged = async (params: {
       continue
     }
     if (params.skipInFlight && inFlightIds.has(id)) continue
-    const origin =
-      resolveWalletStorageOrigin({ walletId: id, address: t.address, storageOrigin: t.storageOrigin }) ??
-      (params.activeMode === 'sheet' ? 'sheet' : 'mongodb')
+    const explicitOrigin = resolveWalletStorageOrigin({ walletId: id, address: t.address, storageOrigin: t.storageOrigin })
+    const origin = explicitOrigin ?? (params.activeMode === 'sheet' && allowSheet ? 'sheet' : 'mongodb')
     if (origin === 'sheet') missingSheet.push(id)
     else missingMongo.push(id)
   }
@@ -133,6 +134,7 @@ export const fetchBatchSecretsPaged = async (params: {
   for (const id of allMissing) inFlightIds.add(id)
 
   const runStorePages = async (ids: readonly string[], primaryOrigin: WalletStorageOrigin): Promise<void> => {
+    const canFallback = primaryOrigin === 'sheet' || allowSheet
     const fallbackOrigin: WalletStorageOrigin = primaryOrigin === 'sheet' ? 'mongodb' : 'sheet'
     for (let offset = 0; offset < ids.length; offset += BATCH_SECRET_PAGE_SIZE) {
       const pageIds = ids.slice(offset, offset + BATCH_SECRET_PAGE_SIZE)
@@ -144,7 +146,7 @@ export const fetchBatchSecretsPaged = async (params: {
         result.set(item.walletId, item)
       }
       const remaining = pageIds.filter((id) => !foundIds.has(id))
-      if (remaining.length > 0) {
+      if (canFallback && remaining.length > 0) {
         const fallbackItems = await fetchOriginBatchPage(remaining, fallbackOrigin)
         for (const item of fallbackItems) {
           storeBatchSecretInMemory(item, addrByWalletId.get(item.walletId))

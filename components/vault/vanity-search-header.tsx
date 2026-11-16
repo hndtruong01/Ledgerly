@@ -13,33 +13,25 @@ import { MAX_VANITY_WORKERS, MIN_VANITY_WORKERS } from '@/lib/vanity'
 import type { VanitySyncStatus } from '@/lib/vanity-presets'
 
 export interface VanitySearchHeaderProps {
-  chainMode: 'evm' | 'base58'
-  onChangeChainMode: (mode: 'evm' | 'base58') => void
-  workerCount: number
-  onChangeWorkerCount: (count: number) => void
-  vanitySyncState: VanitySyncStatus
-  onSyncMongo: () => void
-  status: 'idle' | 'running' | 'stopped' | 'error'
-  bulkProgress: BulkSaveProgress | null
-  savedCount?: number
-  measuredSpeed: number
-  isBenchmarking: boolean
-  onRunBenchmark: () => void
-  onResetCounters: () => void
-  onResetNewPattern: () => void
+  chainMode: 'evm' | 'base58'; onChangeChainMode: (mode: 'evm' | 'base58') => void
+  workerCount: number; onChangeWorkerCount: (count: number) => void
+  vanitySyncState: VanitySyncStatus; onSyncMongo: () => void
+  status: 'idle' | 'running' | 'stopped' | 'error'; base58Running?: boolean
+  bulkProgress: BulkSaveProgress | null; savedCount?: number
+  measuredSpeed: number; isBenchmarking: boolean
+  onRunBenchmark: () => void; onResetCounters: () => void; onResetNewPattern: () => void
 }
 
 const WORKER_PRESETS: ReadonlyArray<{ label: 'Light' | 'Balanced' | 'Max'; count: number }> = [
-  { label: 'Light', count: 2 },
-  { label: 'Balanced', count: 4 },
-  { label: 'Max', count: MAX_VANITY_WORKERS },
+  { label: 'Light', count: 2 }, { label: 'Balanced', count: 4 }, { label: 'Max', count: MAX_VANITY_WORKERS },
 ]
 
 export const VanitySearchHeader = ({
   chainMode, onChangeChainMode, workerCount, onChangeWorkerCount,
-  vanitySyncState, onSyncMongo, status, bulkProgress, savedCount = 0,
+  vanitySyncState, onSyncMongo, status, base58Running = false, bulkProgress, savedCount = 0,
   measuredSpeed, isBenchmarking, onRunBenchmark, onResetCounters, onResetNewPattern,
 }: VanitySearchHeaderProps): React.ReactElement => {
+  const isSearchActive = status === 'running' || base58Running
   const [saveToSheet, setSaveToSheet] = useState<boolean>(true)
   const [sheetFailed, setSheetFailed] = useState<number>(0)
   const [sheetTotalCalls, setSheetTotalCalls] = useState<number>(0)
@@ -118,9 +110,13 @@ export const VanitySearchHeader = ({
           )}
         </div>
 
+        <button type="button" disabled={isSearchActive} title={isSearchActive ? 'Stop active search first' : 'Reset all pattern selections & options to defaults (keeps saved results)'} onClick={onResetNewPattern} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-sky-700/60 bg-sky-950/50 text-sky-200 hover:bg-sky-900/60 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+          <RotateCcw className="w-3.5 h-3.5" /><span>New</span>
+        </button>
+
         <span className="inline-flex items-center gap-1.5 text-slate-300">
-          {status === 'running' && <span aria-hidden="true" className="w-2 h-2 rounded-full bg-sky-400 motion-safe:animate-pulse" />}
-          <span><strong className={status === 'running' ? 'text-sky-400' : 'text-slate-400'}>{status.toUpperCase()}</strong></span>
+          {isSearchActive && <span aria-hidden="true" className="w-2 h-2 rounded-full bg-sky-400 motion-safe:animate-pulse" />}
+          <span><strong className={isSearchActive ? 'text-sky-400' : 'text-slate-400'}>{isSearchActive ? 'RUNNING' : status.toUpperCase()}</strong></span>
         </span>
 
         <div ref={gearRef} className="relative">
@@ -135,11 +131,10 @@ export const VanitySearchHeader = ({
                 <span className="text-slate-400 text-[11px]">Speed: <strong className="font-mono text-sky-300">{measuredSpeed.toLocaleString()}/s</strong></span>
                 <button type="button" disabled={status === 'running' || isBenchmarking} onClick={onRunBenchmark} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-slate-950 border border-slate-700 text-sky-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Gauge className="w-3 h-3" /><span>{isBenchmarking ? 'Benchmarking…' : '3s Benchmark'}</span></button>
               </div>
-              <div className="pt-1 border-t border-slate-800 flex items-center justify-between gap-1.5">
-                <button type="button" onClick={() => { onResetCounters(); setGearOpen(false) }} className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3 h-3" /><span>Reset Counters</span></button>
-                <button type="button" onClick={() => { onResetNewPattern(); setGearOpen(false) }} className="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] rounded bg-sky-950/50 border border-sky-800/60 text-sky-200 hover:bg-sky-900/50 cursor-pointer"><Sparkles className="w-3 h-3" /><span>New Pattern</span></button>
+              <div className="pt-1 border-t border-slate-800 flex items-center justify-between gap-2">
+                <button type="button" onClick={() => { onResetCounters(); setGearOpen(false) }} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-slate-950 border border-slate-800 text-slate-300 hover:bg-slate-800 cursor-pointer"><RotateCcw className="w-3 h-3" /><span>Reset Counters</span></button>
+                <Eip8117ToggleButton compact />
               </div>
-              <div className="pt-1 border-t border-slate-800 flex justify-end"><Eip8117ToggleButton compact /></div>
             </div>
           )}
         </div>

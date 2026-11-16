@@ -66,7 +66,7 @@ export const useWordlistShardRunner = (params: { wordCount: SequentialWordCount;
     const initMap: Record<string, ShardCheckpoint> = {}
     for (const s of shardSpecs) initMap[s.shardId] = buildInitialShardCheckpoint(s)
     liveShardsRef.current = initMap; setShardCheckpoints(initMap)
-    void loadProgress({ mode: deterministicMode, wordCount, dateKey, workerCount: shardWorkerCount }).then((res) => {
+    void loadProgress({ mode: deterministicMode, wordCount, dateKey, workerCount: shardWorkerCount, includeSheet: false }).then((res) => {
       if (!active) return
       liveShardsRef.current = res.shards; setShardCheckpoints({ ...res.shards }); setProgressSource(res.source)
       const first = Object.values(res.shards)[0]

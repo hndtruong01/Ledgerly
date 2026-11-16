@@ -13,16 +13,19 @@ import { formatDurationEta } from '@/lib/vanity-rules'
 import { VanityBase58DictionaryBrowser } from '@/components/vault/vanity-base58-dictionary-browser'
 import { VanityFeasibilityBar } from '@/components/vault/vanity-feasibility-bar'
 import { classifyWalletBalance, fetchAddressBalanceQueued, type RowBalanceState } from '@/components/vault/wallet-balance-types'
-import { loadWorkingBase58State, saveWorkingBase58State, type Base58WorkingPatternState } from '@/lib/vanity-pattern-storage'
+import { useBase58WorkingState } from '@/hooks/use-base58-working-state'
+import { DEFAULT_BASE58_WORKING_STATE } from '@/lib/vanity-reset'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 
 const isBase58Chain = (v: string): v is Base58VanityChain => v === 'bitcoin-p2pkh' || v === 'bitcoin-p2sh' || v === 'solana' || v === 'tron'
 const isBase58Mode = (v: string): v is Base58PlacementMode => v === 'prefix' || v === 'suffix' || v === 'contains'
 
-export const VanityBase58Panel = (): React.ReactElement => {
+export interface VanityBase58PanelProps { resetNonce?: number; onRunningChange?: (running: boolean) => void }
+
+export const VanityBase58Panel = ({ resetNonce = 0, onRunningChange }: VanityBase58PanelProps = {}): React.ReactElement => {
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
-  const [chain, setChain] = useState<Base58VanityChain>('solana'), [mode, setMode] = useState<Base58PlacementMode>('prefix')
-  const [pattern, setPattern] = useState<string>('ace'), [caseSensitive, setCaseSensitive] = useState<boolean>(true)
+  const [chain, setChain] = useState<Base58VanityChain>(DEFAULT_BASE58_WORKING_STATE.chain), [mode, setMode] = useState<Base58PlacementMode>(DEFAULT_BASE58_WORKING_STATE.mode)
+  const [pattern, setPattern] = useState<string>(DEFAULT_BASE58_WORKING_STATE.pattern), [caseSensitive, setCaseSensitive] = useState<boolean>(DEFAULT_BASE58_WORKING_STATE.caseSensitive)
   const [confirmedOver24h, setConfirmedOver24h] = useState<boolean>(false)
   const [measuredSpeed, setMeasuredSpeed] = useState<number>(BASE58_CHAIN_SPECS.solana.defaultBaselineSpeed)
   const [isBenchmarking, setIsBenchmarking] = useState<boolean>(false)
@@ -32,7 +35,6 @@ export const VanityBase58Panel = (): React.ReactElement => {
   const [balances, setBalances] = useState<Record<string, RowBalanceState>>({})
   const [showWords, setShowWords] = useState<boolean>(false)
   const runningRef = useRef<boolean>(false), timerRef = useRef<number | null>(null), attemptsRef = useRef<number>(0), startTimeRef = useRef<number>(0)
-  const b58HydratedRef = useRef<boolean>(false), b58DirtyRef = useRef<boolean>(false), latestB58Ref = useRef<Base58WorkingPatternState>({ chain, mode, pattern, caseSensitive })
   const spec = BASE58_CHAIN_SPECS[chain]
   const effectiveSpeed = measuredSpeed > 0 ? measuredSpeed : spec.defaultBaselineSpeed
   const validation = useMemo(() => validateBase58Pattern({ rawPattern: pattern, chain, mode, caseSensitive, effectiveSpeed }), [pattern, chain, mode, caseSensitive, effectiveSpeed])
@@ -40,23 +42,19 @@ export const VanityBase58Panel = (): React.ReactElement => {
     () => (validation.valid ? feasibilityForPattern({ probability: validation.probability, positionCount: validation.effectiveVariablePattern.length, speed: effectiveSpeed, confirmed: confirmedOver24h }) : null),
     [validation.valid, validation.probability, validation.effectiveVariablePattern.length, effectiveSpeed, confirmedOver24h]
   )
+  useEffect(() => { onRunningChange?.(isRunning) }, [isRunning, onRunningChange])
   const stopLoop = useCallback((): void => {
     if (runningRef.current) { setAttempts(attemptsRef.current); setElapsedMs(Math.max(0, Math.round(performance.now() - startTimeRef.current))) }
     runningRef.current = false; setIsRunning(false)
     if (timerRef.current !== null) { window.clearTimeout(timerRef.current); timerRef.current = null }
   }, [])
-  useEffect(() => {
-    const saved = loadWorkingBase58State()
-    if (saved) { setChain(saved.chain); setMode(saved.mode); setPattern(saved.pattern); setCaseSensitive(saved.caseSensitive); latestB58Ref.current = saved }
-    b58HydratedRef.current = true
-    const flush = (): void => { if (b58HydratedRef.current && b58DirtyRef.current) { b58DirtyRef.current = false; saveWorkingBase58State(latestB58Ref.current) } }
-    window.addEventListener('pagehide', flush); return () => { window.removeEventListener('pagehide', flush); flush(); stopLoop() }
-  }, [stopLoop])
-  useEffect(() => {
-    latestB58Ref.current = { chain, mode, pattern, caseSensitive }; if (!b58HydratedRef.current) return; b58DirtyRef.current = true
-    const t = window.setTimeout(() => { b58DirtyRef.current = false; saveWorkingBase58State(latestB58Ref.current) }, 250)
-    return () => window.clearTimeout(t)
-  }, [chain, mode, pattern, caseSensitive])
+  useBase58WorkingState({
+    chain, mode, pattern, caseSensitive, resetNonce, isRunning, stopLoop,
+    onHydrateOrReset: (next, isReset) => {
+      setChain(next.chain); setMode(next.mode); setPattern(next.pattern); setCaseSensitive(next.caseSensitive)
+      if (isReset) { setConfirmedOver24h(false); setShowWords(false); setAttempts(0); setElapsedMs(0) }
+    },
+  })
   const runChainBenchmark = useCallback((targetChain: Base58VanityChain): void => {
     setIsBenchmarking(true)
     window.setTimeout(() => {

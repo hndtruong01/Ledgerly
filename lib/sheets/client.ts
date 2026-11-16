@@ -16,6 +16,7 @@ import {
 } from './payload-mappers'
 import type { SheetCheckScopeMode } from './balance-state'
 import { recordSheetCallActivity } from './activity-reconcile'
+import { buildSheetRequestKey, createInFlightDeduplicator, isReadOnlySheetAction } from './in-flight-dedup'
 import { toSheetRunPayload } from './runs-client'
 import { executeSheetBulkUpsert, type SheetBulkUpsertOptions } from './sheet-bulk-upsert'
 
@@ -106,9 +107,17 @@ const sendSingleSheetPost = async (bodyObj: Record<string, unknown>): Promise<Sh
   return { ok: false, status: 503, succeededCount: 0, failedCount: 0, failures: [{ error: 'busy' }], raw: null, error: 'busy', busy: true }
 }
 
+const clientReadDedup = createInFlightDeduplicator<SheetActionResult>()
+
 export const postSheetStoreAction = async (action: SheetStoreAction, payload: Record<string, unknown> = {}): Promise<SheetActionResult> => {
   const items = Array.isArray(payload.items) ? payload.items : null
-  if (!items || items.length <= SHEET_CHUNK_SIZE) return sendSingleSheetPost({ ...payload, action })
+  if (!items || items.length <= SHEET_CHUNK_SIZE) {
+    const bodyObj = { ...payload, action }
+    if (isReadOnlySheetAction(action)) {
+      return clientReadDedup.run(buildSheetRequestKey('client', action, bodyObj), () => sendSingleSheetPost(bodyObj))
+    }
+    return sendSingleSheetPost(bodyObj)
+  }
   let succeededCount = 0, failedCount = 0, lastRaw: Record<string, unknown> | null = null
   const failures: Array<{ address?: string; walletId?: string; error: string }> = []
   for (let offset = 0; offset < items.length; offset += SHEET_CHUNK_SIZE) {

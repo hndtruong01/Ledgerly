@@ -128,7 +128,10 @@ export const subscribeSheetErrorToasts = (listener: () => void): (() => void) =>
   return () => toastListeners.delete(listener)
 }
 
-export const reconcileLedgerlyWithSheet = async (localWallets: readonly Wallet[]): Promise<SheetReconcileReport> => {
+export const reconcileLedgerlyWithSheet = async (
+  localWallets: readonly Wallet[],
+  options: { date?: string } = {},
+): Promise<SheetReconcileReport> => {
   const indexRes = await sheetListIndex()
   if (!indexRes.ok) throw new Error(indexRes.error || `Sheet listIndex failed (HTTP ${indexRes.status})`)
 
@@ -152,14 +155,12 @@ export const reconcileLedgerlyWithSheet = async (localWallets: readonly Wallet[]
   for (const item of indexRes.items) indexCountByDate.set(item.date, Math.max(0, item.wallets))
 
   const allDates = Array.from(new Set([...expectedByDate.keys(), ...indexCountByDate.keys()])).sort((a, b) => b.localeCompare(a))
+  const todayKey = toHoChiMinhDateKey(), chosenDate = options.date ? toHoChiMinhDateKey(options.date) : (allDates.includes(todayKey) ? todayKey : allDates[0])
   const rows: SheetDateReconcileRow[] = []
-
-  for (const date of allDates) {
-    const expectedMap = expectedByDate.get(date) ?? new Map<string, string>()
-    const sheetIndexCount = indexCountByDate.get(date) ?? 0
-    const sheetIdsByKey = new Map<string, string>()
+  for (const date of chosenDate ? [chosenDate] : []) {
+    const expectedMap = expectedByDate.get(date) ?? new Map<string, string>(), sheetIndexCount = indexCountByDate.get(date) ?? 0
+    const sheetIdsByKey = new Map<string, string>(), limit = 500
     let offset = 0
-    const limit = 500
     while (true) {
       const page = await sheetList({ date, offset, limit })
       for (const item of page.items) {
@@ -169,25 +170,16 @@ export const reconcileLedgerlyWithSheet = async (localWallets: readonly Wallet[]
       offset += page.items.length
       if (page.items.length < limit || offset >= page.total) break
     }
-
     const missingInSheet = Array.from(expectedMap.entries()).filter(([k]) => !sheetIdsByKey.has(k)).map(([, id]) => id)
     const missingInLedgerly = Array.from(sheetIdsByKey.entries()).filter(([k]) => !expectedMap.has(k)).map(([, id]) => id)
-    const expectedCount = expectedMap.size
-    const sheetActualCount = sheetIdsByKey.size
+    const expectedCount = expectedMap.size, sheetActualCount = sheetIdsByKey.size
     rows.push({
-      date,
-      expectedCount,
-      sheetIndexCount,
-      sheetActualCount,
-      missingInSheet,
-      missingInLedgerly,
+      date, expectedCount, sheetIndexCount, sheetActualCount, missingInSheet, missingInLedgerly,
       matched: expectedCount === sheetIndexCount && missingInSheet.length === 0 && missingInLedgerly.length === 0,
     })
   }
-
   return {
-    ranAt: new Date().toISOString(),
-    rows,
+    ranAt: new Date().toISOString(), rows,
     totalExpected: rows.reduce((s, r) => s + r.expectedCount, 0),
     totalSheetIndex: rows.reduce((s, r) => s + r.sheetIndexCount, 0),
     totalMissingInSheet: rows.reduce((s, r) => s + r.missingInSheet.length, 0),

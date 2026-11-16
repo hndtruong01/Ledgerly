@@ -26,26 +26,26 @@ export const WalletsStoragePopover = ({
   const [open, setOpen] = useState<boolean>(false)
   const [syncState, setSyncState] = useState<SheetSyncState>(() => getInMemorySheetSyncState())
   const [isSyncing, setIsSyncing] = useState<boolean>(false)
-  const [statusText, setStatusText] = useState<string>('Checking…')
-  const [overviewUrl, setOverviewUrl] = useState<string | null>(null)
+  const [statusText, setStatusText] = useState<string>(() => getInMemorySheetSyncState().lastStatus ?? 'Ready')
+  const [overviewUrl, setOverviewUrl] = useState<string | null>(() => getInMemorySheetSyncState().overviewUrl)
   const [todayUrl, setTodayUrl] = useState<string | null>(null)
-  const [todayDate, setTodayDate] = useState<string | null>(null)
+  const [todayDate, setTodayDate] = useState<string | null>(() => getInMemorySheetSyncState().activeDate)
   const [failedCount, setFailedCount] = useState<number>(() => getFailedSheetActivityCount())
   const ref = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
-    void checkSheetPingStatus().then((res) => {
-      setStatusText(res.status)
-      if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
-      if (res.todayUrl) setTodayUrl(res.todayUrl)
-      if (res.todayDate) setTodayDate(res.todayDate)
-    })
     setFailedCount(getFailedSheetActivityCount())
     return subscribeSheetActivity(() => setFailedCount(getFailedSheetActivityCount()))
   }, [])
 
   useEffect(() => {
     if (!open) return
+    void checkSheetPingStatus().then((res) => {
+      setStatusText(res.status)
+      if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
+      if (res.todayUrl) setTodayUrl(res.todayUrl)
+      if (res.todayDate) setTodayDate(res.todayDate)
+    })
     const onOutside = (e: MouseEvent): void => {
       if (ref.current && e.target instanceof Node && !ref.current.contains(e.target)) setOpen(false)
     }
@@ -57,7 +57,7 @@ export const WalletsStoragePopover = ({
     if (isSyncing) return
     setIsSyncing(true)
     try {
-      const res = await loadWalletsFromSheet()
+      const res = await loadWalletsFromSheet({ forceRefresh: true })
       setSyncState(res.state)
       setStatusText(res.state.lastStatus ?? 'OK')
       if (res.state.overviewUrl) setOverviewUrl(res.state.overviewUrl)

@@ -126,7 +126,7 @@ const pickNewerCheckpoint = (a: ShardCheckpoint | undefined, b: ShardCheckpoint)
 }
 
 export const loadProgress = async (params: {
-  mode: DeterministicMode; wordCount: SequentialWordCount; dateKey?: string; workerCount?: number
+  mode: DeterministicMode; wordCount: SequentialWordCount; dateKey?: string; workerCount?: number; includeSheet?: boolean
 }): Promise<LoadProgressResult> => {
   const dateKey = toUtcDateKey(params.dateKey), workerCount = Math.max(1, Math.floor(params.workerCount ?? 1))
   const expectedShards = computeAllWorkerShardsForDate({ wordCount: params.wordCount, mode: params.mode, dateKey, workerCount })
@@ -142,8 +142,11 @@ export const loadProgress = async (params: {
       if (parseNonNegativeBigInt(loc.visitIndex) > BigInt(0) || loc.attempts > 0) source = 'local'
     }
   }
+  const sheetPromise = params.includeSheet
+    ? postSheetStoreAction('loadProgress', { mode: params.mode, wordCount: params.wordCount, dateKey, workerCount }).catch(() => null)
+    : Promise.resolve(null)
   const [sheetRes, mongoList] = await Promise.all([
-    postSheetStoreAction('loadProgress', { mode: params.mode, wordCount: params.wordCount, dateKey, workerCount }).catch(() => null),
+    sheetPromise,
     loadMongoFallback({ mode: params.mode, wordCount: params.wordCount, dateKey }),
   ])
   for (const m of mongoList) {

@@ -10,8 +10,8 @@ import {
   type DriftRunRecord,
   type TraitSpeedCalibration,
 } from '@/lib/address-traits'
-import { ensureSheetWalletsLoaded, subscribeSheetWalletsCache } from '@/lib/pickable-wallets'
-import { getInMemorySheetRuns, loadRunsFromSheetCached, type SheetRunPayload } from '@/lib/sheets/runs-client'
+import { subscribeSheetWalletsCache } from '@/lib/pickable-wallets'
+import { getInMemorySheetRuns, type SheetRunPayload } from '@/lib/sheets/runs-client'
 import { getInMemorySheetWallets } from '@/lib/sheets/wallets-sync'
 import { loadVanityHistory, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
@@ -29,7 +29,7 @@ export const useAddressTraitContext = (): AddressTraitContextState => {
   const wallets = useWalletStore(selectWallets)
   const trackedAddresses = useWalletStore(selectTrackedAddresses)
   const [sheetWallets, setSheetWallets] = useState<RemoteAddressDto[]>(() => getInMemorySheetWallets())
-  const [sheetRuns, setSheetRuns] = useState<SheetRunPayload[]>(() => getInMemorySheetRuns())
+  const [sheetRuns] = useState<SheetRunPayload[]>(() => getInMemorySheetRuns())
   const [localRuns, setLocalRuns] = useState<VanityRunHistoryEntry[]>(() => loadVanityHistory())
   const hydratedRef = useRef<boolean>(false)
 
@@ -41,10 +41,6 @@ export const useAddressTraitContext = (): AddressTraitContextState => {
     if (!hydratedRef.current) {
       hydratedRef.current = true
       setLocalRuns(loadVanityHistory())
-      void ensureSheetWalletsLoaded(false).then(syncSheet)
-      void loadRunsFromSheetCached(false).then((runs) => {
-        setSheetRuns(runs)
-      }).catch(() => undefined)
     }
     return () => {
       unsub()

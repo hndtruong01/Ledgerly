@@ -1,6 +1,5 @@
 // components/vault/vault-list.tsx — My Wallets tab: balances table, Lists selector, managed 50-batch Check queue with pause/resume/cancel, chunked resumable delete, and detail drawer
 'use client'
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { SortableColumnHeader, type SortableColumnDef } from '@/components/ui/sortable-table'
@@ -20,12 +19,13 @@ import { WalletDetailDrawer } from '@/components/vault/wallet-detail-drawer'
 import { WalletTableRow } from '@/components/vault/wallet-table-row'
 import { WalletsOwnershipTabsBar } from '@/components/vault/wallets-ownership-tabs-bar'
 import { WATCHLIST_BATCH_SIZE, type WatchlistRefreshSummary } from '@/components/vault/watchlist-refresh-bar'
-import { getInMemorySheetWallets, loadWalletsFromSheet } from '@/lib/sheets/wallets-sync'
+import { getInMemorySheetWallets } from '@/lib/sheets/wallets-sync'
+import { useRunResultsSheetLoader } from '@/hooks/use-run-results-sheet-loader'
 import { subscribeBalanceThresholds } from '@/lib/sheets/balance-state'
 import { deriveAndSaveNextWalletRow, mapSheetDtosToWallets, mergeEffectiveWalletsForList } from '@/lib/sheets/vault-sheet-helpers'
 import { isWalletMarkedDeleted } from '@/lib/sheets/wallet-origin'
 import { fetchBatchSecretsPaged, subscribeBatchSecrets } from '@/lib/secret-batch-client'
-import { readSaveResultsToSheet, readStorageBackendMode, subscribeStorageBackendMode, type StorageBackendId } from '@/lib/storage-backend'
+import { readStorageBackendMode, subscribeStorageBackendMode, type StorageBackendId } from '@/lib/storage-backend'
 import { DEFAULT_BATCH_PAUSE_SEC, executeManagedPagedCheck } from '@/lib/addresses/paged-check-runner'
 import { readAddressBookEntries } from '@/lib/address-book'
 import { classifyBatch, subscribeAddressTypes } from '@/lib/address-type'
@@ -81,11 +81,10 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   const [undoState, setUndoState] = useState<{ snapshot: SoftDeletedWalletBatch; count: number; secondsLeft: number } | null>(null)
   const [storageMode, setStorageMode] = useState<StorageBackendId>('mongodb'), [sheetWallets, setSheetWallets] = useState<RemoteAddressDto[]>(() => getInMemorySheetWallets()), [migrateModalOpen, setMigrateModalOpen] = useState<boolean>(false)
   const cancelWatchlistRef = useRef<boolean>(false), pausedCheckRef = useRef<boolean>(false)
-
+  const { sheetDates, selectedSheetDate, isLoadingSheet, selectSheetDate } = useRunResultsSheetLoader({ ownershipTab, setSheetWallets })
   useEffect(() => { const u1 = subscribeAddressTypes(() => setTypeTick((t) => t + 1)), u2 = subscribeBalanceThresholds(() => setTypeTick((t) => t + 1)); return () => { u1(); u2() } }, [])
   useEffect(() => { if (!initUrl.runId) setOwnershipTab(readPersistedOwnershipTab()); void hydrateNamedListsFromServer(); const u1 = subscribeNamedLists(() => setListsTick((t) => t + 1)), u2 = subscribeBatchSecrets(() => setSecretStatusTick((t) => t + 1)); return () => { u1(); u2() } }, [initUrl.runId])
   useEffect(() => { setStorageMode(readStorageBackendMode('wallets')); setHourlyQuotaLeft(getHourlyChecksRemaining()); setCooldownSec(getWatchlistCooldownRemainingSec()); return subscribeStorageBackendMode(() => setStorageMode(readStorageBackendMode('wallets'))) }, [])
-  useEffect(() => { if ((storageMode === 'sheet' || readSaveResultsToSheet()) && sheetWallets.length === 0) void loadWalletsFromSheet().then((res) => setSheetWallets(res.items)).catch(() => {}) }, [storageMode, sheetWallets.length])
   useEffect(() => { void refreshSecretsStatusCache(); return subscribeSecretsStatus(() => setSecretStatusTick((t) => t + 1)) }, [])
   useEffect(() => { if (externalBatchFilter) { setBatchFilter(externalBatchFilter); setPage(1) } }, [externalBatchFilter])
 
@@ -183,7 +182,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
     const start = Math.max(0, pageStartIdx - OVERSCAN_ROWS), end = Math.min(filteredAndSortedRows.length, pageStartIdx + PAGE_SIZE + OVERSCAN_ROWS)
     return filteredAndSortedRows.slice(start, end).filter((r) => Boolean(r.walletId) && r.walletType !== 'watch').map((r) => ({ walletId: r.walletId ?? '', address: r.address, storageOrigin: r.storageOrigin }))
   }, [filteredAndSortedRows, pageStartIdx])
-  useEffect(() => { if (overscanTargets.length > 0) void fetchBatchSecretsPaged({ targets: overscanTargets, activeMode: storageMode, skipInFlight: true }) }, [overscanTargets, storageMode])
+  useEffect(() => { if (overscanTargets.length > 0) void fetchBatchSecretsPaged({ targets: overscanTargets, activeMode: ownershipTab === 'run-results' ? storageMode : 'mongodb', allowSheetFallback: ownershipTab === 'run-results', skipInFlight: true }) }, [overscanTargets, storageMode, ownershipTab])
   const allCurrentPageSelected = pageRows.length > 0 && pageRows.every((r) => selectedKeys.has(r.rowKey))
   const allMatchingSelected = filteredAndSortedRows.length > 0 && filteredAndSortedRows.every((r) => selectedKeys.has(r.rowKey))
 
@@ -301,7 +300,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
   return (
     <section className="w-full max-w-full border border-slate-800 bg-slate-900/50 rounded-lg">
       {urlState.loadedFromLink && <div className="p-3 border-b border-slate-800"><LoadedFromLinkBanner visible={urlState.loadedFromLink} appliedParts={urlState.appliedParts} ignoredParts={urlState.ignoredParts} onDismiss={urlState.dismissBanner} /></div>}
-      <WalletsOwnershipTabsBar activeOwnershipTab={ownershipTab} counts={ownershipCounts} runGroups={runGroups} runIdFilter={runIdFilter} selectedCount={selectedKeys.size} onSelectOwnershipTab={(t) => { setOwnershipTab(t); writePersistedOwnershipTab(t); setPage(1) }} onChangeRunIdFilter={(r) => { setRunIdFilter(r); setPage(1) }} onAddSelectedToList={(listId) => void handleBulkListAction('add', listId)} />
+      <WalletsOwnershipTabsBar activeOwnershipTab={ownershipTab} counts={ownershipCounts} runGroups={runGroups} runIdFilter={runIdFilter} selectedCount={selectedKeys.size} sheetDates={sheetDates} selectedSheetDate={selectedSheetDate} isLoadingSheet={isLoadingSheet} onSelectSheetDate={selectSheetDate} onSelectOwnershipTab={(t) => { setOwnershipTab(t); writePersistedOwnershipTab(t); setPage(1) }} onChangeRunIdFilter={(r) => { setRunIdFilter(r); setPage(1) }} onAddSelectedToList={(listId) => void handleBulkListAction('add', listId)} />
       {runIdFilter && <div className="px-4 py-2 border-b border-sky-500/40 bg-sky-950/30 flex items-center justify-between text-xs font-mono text-sky-200"><span>Filtered by Run ID: <strong>{runIdFilter}</strong> ({filteredAndSortedRows.length} saved wallet{filteredAndSortedRows.length === 1 ? '' : 's'})</span><button type="button" onClick={() => setRunIdFilter('')} className="inline-flex items-center gap-1 text-slate-300 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /><span>Clear Run Filter</span></button></div>}
       <VaultListToolbar
         visibleCount={filteredAndSortedRows.length} totalCount={baseRows.length} selectedCount={selectedKeys.size} includeTokens={includeTokens} onToggleIncludeTokens={setIncludeTokens}

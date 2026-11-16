@@ -1,13 +1,13 @@
 // components/vault/vanity-history-tab.tsx — Merged MongoDB & Sheet Vanity run history tab with in-memory cache, filters, pagination, and expandable run wallets
 'use client'
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Trash2 } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
 import { VanityHistoryExpandedRow } from '@/components/vault/vanity-history-expanded-row'
 import { VanityHistoryFilters, type RunMatchesFilter, type RunSourceFilter } from '@/components/vault/vanity-history-filters'
 import { VaultListPagination } from '@/components/vault/vault-list-pagination'
-import { getInMemorySheetRuns, loadRunsFromSheetCached, markRunsDeletedInCache, mergeMongoAndSheetRuns, type MergedVanityRunEntry, type SheetRunPayload } from '@/lib/sheets/runs-client'
+import { getInMemorySheetRuns, getSheetRunsMeta, loadRunsFromSheetCached, markRunsDeletedInCache, mergeMongoAndSheetRuns, type MergedVanityRunEntry, type SheetRunPayload } from '@/lib/sheets/runs-client'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import type { VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { VanityStopReason } from '@/lib/vanity-rules'
@@ -25,26 +25,34 @@ const HIST_COLUMNS: ReadonlyArray<SortableColumnDef<MergedVanityRunEntry, RunHis
 ]
 
 interface VanityHistoryTabProps {
-  history: VanityRunHistoryEntry[]; title?: string; defaultSourceFilter?: RunSourceFilter; sheetRefreshKey?: number
+  history: VanityRunHistoryEntry[]; title?: string; defaultSourceFilter?: RunSourceFilter; sheetRefreshKey?: number; autoLoadSheet?: boolean
   sortParam?: string; onSortParamChange?: (next: string) => void; onRerunEntry?: (entry: VanityRunHistoryEntry) => void
   onSaveEntryAsPreset?: (entry: VanityRunHistoryEntry) => void; onDeleteEntry: (id: string) => void; onClearHistory: () => void
 }
 
 export const VanityHistoryTab = ({
-  history, title, defaultSourceFilter = 'all', sheetRefreshKey = 0, sortParam, onSortParamChange, onRerunEntry, onSaveEntryAsPreset, onDeleteEntry, onClearHistory,
+  history, title, defaultSourceFilter = 'all', sheetRefreshKey = 0, autoLoadSheet = false, sortParam, onSortParamChange, onRerunEntry, onSaveEntryAsPreset, onDeleteEntry, onClearHistory,
 }: VanityHistoryTabProps): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), trackedAddresses = useWalletStore(selectTrackedAddresses)
   const [sheetRuns, setSheetRuns] = useState<SheetRunPayload[]>(() => getInMemorySheetRuns()), [isRefreshing, setIsRefreshing] = useState<boolean>(false)
+  const [sheetDates, setSheetDates] = useState<string[]>(() => getSheetRunsMeta().availableDates), [selectedSheetDate, setSelectedSheetDate] = useState<string>(() => getSheetRunsMeta().activeDate ?? '')
   const [dateFrom, setDateFrom] = useState<string>(''), [dateTo, setDateTo] = useState<string>('')
   const [sourceFilter, setSourceFilter] = useState<RunSourceFilter>(defaultSourceFilter), [reasonFilter, setReasonFilter] = useState<'all' | VanityStopReason>('all')
   const [matchesFilter, setMatchesFilter] = useState<RunMatchesFilter>('all'), [searchQuery, setSearchQuery] = useState<string>('')
   const [page, setPage] = useState<number>(1), [expandedRunIds, setExpandedRunIds] = useState<Set<string>>(new Set())
   const [savedNoticeId, setSavedNoticeId] = useState<string | null>(null), [deleteNotice, setDeleteNotice] = useState<string | null>(null), [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const selectedSheetDateRef = useRef<string>(selectedSheetDate); selectedSheetDateRef.current = selectedSheetDate
 
-  const refreshSheetRuns = useCallback(async (force: boolean): Promise<void> => {
-    setIsRefreshing(true); try { setSheetRuns(await loadRunsFromSheetCached(force)) } finally { setIsRefreshing(false) }
+  const refreshSheetRuns = useCallback(async (force: boolean, targetDate?: string): Promise<void> => {
+    setIsRefreshing(true)
+    try {
+      const dateArg = targetDate ?? selectedSheetDateRef.current
+      setSheetRuns(await loadRunsFromSheetCached({ ...(dateArg ? { date: dateArg } : {}), forceRefresh: force }))
+      const meta = getSheetRunsMeta()
+      setSheetDates(meta.availableDates); setSelectedSheetDate(meta.activeDate ?? dateArg ?? '')
+    } finally { setIsRefreshing(false) }
   }, [])
-  useEffect(() => { void refreshSheetRuns(sheetRefreshKey > 0) }, [refreshSheetRuns, sheetRefreshKey])
+  useEffect(() => { if (autoLoadSheet) void refreshSheetRuns(sheetRefreshKey > 0) }, [autoLoadSheet, sheetRefreshKey, refreshSheetRuns])
   useEffect(() => { if (!deleteNotice) return; const t = setTimeout(() => setDeleteNotice(null), 2500); return () => clearTimeout(t) }, [deleteNotice])
 
   const localSavedByRunId = useMemo(() => {
@@ -103,6 +111,7 @@ export const VanityHistoryTab = ({
         onChangeDateFrom={(v) => { setDateFrom(v); setPage(1) }} onChangeDateTo={(v) => { setDateTo(v); setPage(1) }} onChangeSourceFilter={(v) => { setSourceFilter(v); setPage(1) }}
         onChangeReasonFilter={(v) => { setReasonFilter(v); setPage(1) }} onChangeMatchesFilter={(v) => { setMatchesFilter(v); setPage(1) }} onChangeSearchQuery={(v) => { setSearchQuery(v); setPage(1) }}
         onResetFilters={() => { setDateFrom(''); setDateTo(''); setSourceFilter(defaultSourceFilter); setReasonFilter('all'); setMatchesFilter('all'); setSearchQuery(''); setPage(1) }}
+        sheetDates={sheetDates} selectedSheetDate={selectedSheetDate} onSelectSheetDate={(d) => { setSelectedSheetDate(d); void refreshSheetRuns(false, d) }}
         onRefresh={() => void refreshSheetRuns(true)} onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedRows.map((r) => r.id)))}
         onDeleteSelected={() => handleRemoveRuns(Array.from(selectedIds))} onClearAll={() => handleRemoveRuns([], true)}
       />

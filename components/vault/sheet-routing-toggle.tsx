@@ -5,7 +5,7 @@ import React, { useEffect, useState } from 'react'
 import { Database, ExternalLink, FileSpreadsheet } from 'lucide-react'
 import { SheetErrorToastHost } from '@/components/vault/sheet-activity-reconcile-panel'
 import { loadAutomationSettings, saveAutomationSettingsRemote } from '@/lib/settings-sync'
-import { checkSheetPingStatus, getInMemorySheetSyncState } from '@/lib/sheets/wallets-sync'
+import { getInMemorySheetSyncState } from '@/lib/sheets/wallets-sync'
 import {
   readSaveResultsToSheet,
   subscribeSaveResultsToSheet,
@@ -23,18 +23,12 @@ export const SheetRoutingToggle = ({
   const [saveToSheet, setSaveToSheet] = useState<boolean>(true)
   const [mounted, setMounted] = useState<boolean>(false)
   const [overviewUrl, setOverviewUrl] = useState<string | null>(() => getInMemorySheetSyncState().overviewUrl)
-  const [todayUrl, setTodayUrl] = useState<string | null>(null)
-  const [todayDate, setTodayDate] = useState<string | null>(null)
 
   useEffect(() => {
     setSaveToSheet(readSaveResultsToSheet())
     setMounted(true)
+    setOverviewUrl(getInMemorySheetSyncState().overviewUrl)
     void loadAutomationSettings().then((s) => setSaveToSheet(s.saveResultsToSheet))
-    void checkSheetPingStatus().then((res) => {
-      if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
-      if (res.todayUrl) setTodayUrl(res.todayUrl)
-      if (res.todayDate) setTodayDate(res.todayDate)
-    })
     return subscribeSaveResultsToSheet(() => setSaveToSheet(readSaveResultsToSheet()))
   }, [])
 
@@ -44,9 +38,8 @@ export const SheetRoutingToggle = ({
     void saveAutomationSettingsRemote({ saveResultsToSheet: checked })
   }
 
-  const primaryUrl = todayUrl ?? overviewUrl
-  const primaryLabel = todayDate && primaryUrl === todayUrl ? `Sheet (${todayDate})` : 'Open Google Sheet'
-  const showSeparateOverview = Boolean(overviewUrl && todayUrl && overviewUrl !== todayUrl)
+  const primaryUrl = overviewUrl
+  const primaryLabel = 'Open Google Sheet'
 
   if (compact) {
     return (
@@ -64,15 +57,9 @@ export const SheetRoutingToggle = ({
           <span className="px-1.5 py-0.5 rounded bg-slate-950/80 text-[10px] font-semibold">{saveToSheet ? 'ON (Sheet)' : 'OFF (MongoDB)'}</span>
         </label>
         {primaryUrl && (
-          <a href={primaryUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-sky-500/40 bg-sky-950/40 text-sky-300 hover:bg-sky-900/50 hover:text-sky-100 text-xs font-mono" title="Open today's / latest Google Sheet storing Vanity & Wordlist data">
+          <a href={primaryUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-sky-500/40 bg-sky-950/40 text-sky-300 hover:bg-sky-900/50 hover:text-sky-100 text-xs font-mono" title="Open latest Google Sheet storing Vanity & Wordlist data">
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span>{primaryLabel}</span>
-            <ExternalLink className="w-3 h-3 shrink-0" />
-          </a>
-        )}
-        {showSeparateOverview && overviewUrl && (
-          <a href={overviewUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:text-white text-xs font-mono" title="Open Overview Google Sheet">
-            <span>Overview</span>
             <ExternalLink className="w-3 h-3 shrink-0" />
           </a>
         )}
@@ -93,12 +80,6 @@ export const SheetRoutingToggle = ({
           {primaryUrl && (
             <a href={primaryUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-950/40 text-sky-300 hover:text-sky-100 text-[11px] font-mono">
               <span>{primaryLabel}</span>
-              <ExternalLink className="w-3 h-3" />
-            </a>
-          )}
-          {showSeparateOverview && overviewUrl && (
-            <a href={overviewUrl} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:text-white text-[11px] font-mono">
-              <span>Overview</span>
               <ExternalLink className="w-3 h-3" />
             </a>
           )}
