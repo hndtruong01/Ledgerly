@@ -4,12 +4,13 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { EyeOff, ShieldAlert, Timer, X } from 'lucide-react'
-import { clearAutostartFromUrl, readAllowLinkAutostart } from '@/lib/autostart-manager'
+import { clearAutostartFromUrl } from '@/lib/autostart-manager'
 
 export interface AutostartCountdownBannerProps {
   isAutostartRequested: boolean
   delaySeconds: number
   isAllowed: boolean
+  isCheckingAuth?: boolean
   isRunning: boolean
   onStartNow: () => void
   onCancel?: () => void
@@ -19,6 +20,7 @@ export const AutostartCountdownBanner = ({
   isAutostartRequested,
   delaySeconds,
   isAllowed,
+  isCheckingAuth = false,
   isRunning,
   onStartNow,
   onCancel,
@@ -26,7 +28,6 @@ export const AutostartCountdownBanner = ({
   const [secondsRemaining, setSecondsRemaining] = useState<number>(() => Math.max(1, delaySeconds))
   const [isTabVisible, setIsTabVisible] = useState<boolean>(true)
   const [dismissed, setDismissed] = useState<boolean>(false)
-  const [localAllowed, setLocalAllowed] = useState<boolean>(isAllowed)
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const hasStartedRef = useRef<boolean>(false)
   const onStartNowRef = useRef<() => void>(onStartNow)
@@ -38,13 +39,9 @@ export const AutostartCountdownBanner = ({
   }, [onStartNow, onCancel])
 
   useEffect(() => {
-    setLocalAllowed(isAllowed || readAllowLinkAutostart())
-  }, [isAllowed, isAutostartRequested])
-
-  useEffect(() => {
     setSecondsRemaining(Math.max(1, delaySeconds))
     hasStartedRef.current = false
-  }, [delaySeconds])
+  }, [delaySeconds, isCheckingAuth])
 
   useEffect(() => {
     const handleVisibility = (): void => {
@@ -55,7 +52,7 @@ export const AutostartCountdownBanner = ({
     return () => document.removeEventListener('visibilitychange', handleVisibility)
   }, [])
 
-  const effectiveAllowed = isAllowed || localAllowed
+  const effectiveAllowed = !isCheckingAuth && isAllowed
 
   useEffect(() => {
     if (!isAutostartRequested || !effectiveAllowed || dismissed || isRunning) {
@@ -93,6 +90,32 @@ export const AutostartCountdownBanner = ({
     if (timerRef.current) clearInterval(timerRef.current)
     clearAutostartFromUrl()
     onCancelRef.current?.()
+  }
+
+  if (isCheckingAuth) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-xl border border-slate-700 bg-slate-950/95 backdrop-blur-md p-3.5 sm:p-4 text-slate-200 flex items-center justify-between gap-3 shadow-2xl"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <Timer className="w-5 h-5 text-sky-400 animate-spin shrink-0" />
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-xs sm:text-sm font-semibold">Verifying session &amp; auto-start settings…</div>
+            <p className="text-[11px] text-slate-400 truncate">Auto-start remains paused until authentication completes.</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleCancel}
+          className="min-h-[44px] sm:min-h-[36px] text-xs font-semibold px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white transition-colors inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+          <span>Cancel</span>
+        </button>
+      </div>
+    )
   }
 
   if (!effectiveAllowed) {

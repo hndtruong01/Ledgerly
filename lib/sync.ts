@@ -34,6 +34,7 @@ export interface RemoteAppSettingsPayload {
   rpcUrls: ChainRpcMap
   tokens: Erc20TokenConfig[]
   allowLinkAutostart?: boolean
+  autostartDelaySeconds?: number
   rollingBufferCap?: number
   saveResultsToSheet?: boolean
 }
@@ -99,6 +100,7 @@ export const buildSafeSettingsPutBody = (input: {
   rpcUrls: ChainRpcMap
   tokens: Erc20TokenConfig[]
   allowLinkAutostart?: boolean
+  autostartDelaySeconds?: number
   rollingBufferCap?: number
   saveResultsToSheet?: boolean
 }): string => {
@@ -112,6 +114,7 @@ export const buildSafeSettingsPutBody = (input: {
       id: t.id, chain: t.chain, contractAddress: t.contractAddress, symbol: t.symbol, decimals: t.decimals, ...(t.name ? { name: t.name } : {}),
     })),
     ...(input.allowLinkAutostart !== undefined ? { allowLinkAutostart: input.allowLinkAutostart } : {}),
+    ...(input.autostartDelaySeconds !== undefined ? { autostartDelaySeconds: input.autostartDelaySeconds } : {}),
     ...(input.rollingBufferCap !== undefined ? { rollingBufferCap: input.rollingBufferCap } : {}),
     ...(input.saveResultsToSheet !== undefined ? { saveResultsToSheet: input.saveResultsToSheet } : {}),
   }
@@ -212,6 +215,9 @@ export const fetchRemoteSettings = async (): Promise<RemoteAppSettingsPayload> =
     if (typeof data.settings.allowLinkAutostart === 'boolean') {
       try { window.localStorage.setItem('ledgerly.allow_link_autostart', data.settings.allowLinkAutostart ? 'true' : 'false') } catch {}
     }
+    if (typeof data.settings.autostartDelaySeconds === 'number') {
+      try { window.localStorage.setItem('ledgerly.autostart_delay_seconds', String(data.settings.autostartDelaySeconds)) } catch {}
+    }
     if (typeof data.settings.rollingBufferCap === 'number') {
       try { window.localStorage.setItem('ledgerly.rolling_buffer_cap.v1', String(data.settings.rollingBufferCap)) } catch {}
     }
@@ -227,6 +233,7 @@ export const putRemoteSettings = async (input: {
   rpcUrls: ChainRpcMap
   tokens: Erc20TokenConfig[]
   allowLinkAutostart?: boolean
+  autostartDelaySeconds?: number
   rollingBufferCap?: number
   saveResultsToSheet?: boolean
 }): Promise<{ settings: RemoteAppSettingsPayload; requestBodyJson: string }> => {

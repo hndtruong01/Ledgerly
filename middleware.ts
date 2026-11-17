@@ -1,18 +1,10 @@
 // middleware.ts — Global site authentication middleware protecting all pages and API routes except /login and /api/auth, with one-time login link redemption
 import { NextResponse, type NextRequest } from 'next/server'
 import { buildSessionCookieAttributes } from '@/lib/auth/cookie-policy'
+import { buildLoginRedirectUrl, sanitizeRedirectTarget } from '@/lib/auth/redirect-target'
 
 const SESSION_COOKIE_NAME = 'ledgerly_session'
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
-
-const sanitizeRedirectTarget = (rawNext: string | null): string => {
-  if (!rawNext) return '/wallets'
-  const trimmed = rawNext.trim()
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/login') || trimmed === '/') {
-    return '/wallets'
-  }
-  return trimmed
-}
 
 const isValidSessionTokenFormat = (val: string | undefined): val is string =>
   Boolean(val && val.length === 64 && /^[0-9a-fA-F]+$/.test(val))
@@ -61,10 +53,8 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
     const cleanTargetUrl = new URL(pathname + search, req.url)
     cleanTargetUrl.searchParams.delete('token')
     const rawTarget = cleanTargetUrl.pathname + (cleanTargetUrl.search || '')
-    const targetPathWithParams = rawTarget === '/' ? '/wallets' : rawTarget
-    const loginUrl = new URL('/login', req.url)
+    const loginUrl = buildLoginRedirectUrl(req.url, rawTarget)
     loginUrl.searchParams.set('token', tokenVal)
-    loginUrl.searchParams.set('next', targetPathWithParams)
     return NextResponse.redirect(loginUrl, 302)
   }
 
@@ -119,10 +109,8 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
       requestHeaders.set('x-login-middleware', 'active')
       return NextResponse.next({ request: { headers: requestHeaders } })
     }
-    const loginUrl = new URL('/login', req.url)
     const fullTarget = pathname + (search || '')
-    loginUrl.searchParams.set('next', fullTarget && fullTarget !== '/' ? fullTarget : '/wallets')
-    const redirectRes = NextResponse.redirect(loginUrl, 302)
+    const redirectRes = NextResponse.redirect(buildLoginRedirectUrl(req.url, fullTarget), 302)
     if (rawSession) {
       redirectRes.cookies.set(buildSessionCookieAttributes(req, '', 0))
     }

@@ -4,19 +4,15 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, KeyRound, Lock } from 'lucide-react'
+import { sanitizeRedirectTarget } from '@/lib/auth/redirect-target'
 
 export interface SiteLoginFormProps {
   initialError?: string | null
   redirectTo?: string
 }
 
-export const resolvePostLoginRedirectTarget = (rawRedirectTo?: string): string => {
-  const trimmed = rawRedirectTo?.trim() ?? ''
-  if (!trimmed || !trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/login') || trimmed === '/') {
-    return '/wallets'
-  }
-  return trimmed
-}
+export const resolvePostLoginRedirectTarget = (rawRedirectTo?: string): string =>
+  sanitizeRedirectTarget(rawRedirectTo)
 
 export const SiteLoginForm = ({
   initialError = null,
@@ -46,12 +42,15 @@ export const SiteLoginForm = ({
         setIsSubmitting(false)
         return
       }
-      const safeTarget = resolvePostLoginRedirectTarget(redirectTo)
-      router.refresh()
-      router.push(safeTarget)
+      const urlNext =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('next') : null
+      const candidateTarget = redirectTo && redirectTo !== '/wallets' ? redirectTo : (urlNext ?? redirectTo)
+      const safeTarget = resolvePostLoginRedirectTarget(candidateTarget)
       if (typeof window !== 'undefined') {
-        window.location.href = safeTarget
+        window.location.assign(safeTarget)
+        return
       }
+      router.push(safeTarget)
     } catch {
       setError('Network error while verifying passcode')
       setIsSubmitting(false)

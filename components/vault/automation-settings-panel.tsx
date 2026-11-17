@@ -2,16 +2,21 @@
 'use client'
 
 import React, { useEffect, useState } from 'react'
-import { AlertTriangle, CheckCircle2, Cpu, PlayCircle, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Cpu, PlayCircle, ShieldAlert, Timer } from 'lucide-react'
 import { SheetRoutingToggle } from '@/components/vault/sheet-routing-toggle'
 import {
   BASE_MEMORY_GUARD_MB,
+  clampAutostartDelay,
   clampRollingBufferCap,
   computeMemoryGuardThresholdMb,
+  DEFAULT_AUTOSTART_DELAY_SECONDS,
   DEFAULT_ROLLING_BUFFER_CAP,
+  MAX_AUTOSTART_DELAY_SECONDS,
   MAX_ROLLING_BUFFER_CAP,
+  MIN_AUTOSTART_DELAY_SECONDS,
   MIN_ROLLING_BUFFER_CAP,
   readAllowLinkAutostart,
+  readAutostartDelay,
   readCurrentHeapUsageMb,
   readRollingBufferCap,
   readStoredPref,
@@ -21,8 +26,11 @@ import {
 } from '@/lib/autostart-manager'
 import { loadAutomationSettings, saveAutomationSettingsRemote } from '@/lib/settings-sync'
 
+const AUTOSTART_DELAY_PRESETS = [3, 5, 10, 30] as const
+
 export const AutomationSettingsPanel = (): React.ReactElement => {
   const [enabled, setEnabled] = useState<boolean>(false)
+  const [delaySeconds, setDelaySeconds] = useState<number>(DEFAULT_AUTOSTART_DELAY_SECONDS)
   const [bufferCap, setBufferCap] = useState<number>(DEFAULT_ROLLING_BUFFER_CAP)
   const [pendingHighCap, setPendingHighCap] = useState<number | null>(null)
   const [heapMb, setHeapMb] = useState<number | null>(null)
@@ -31,11 +39,13 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
 
   useEffect(() => {
     setEnabled(readAllowLinkAutostart())
+    setDelaySeconds(readAutostartDelay())
     setBufferCap(readRollingBufferCap())
     setHeapMb(readCurrentHeapUsageMb())
     setMounted(true)
     void loadAutomationSettings().then((s) => {
       setEnabled(s.allowLinkAutostart)
+      setDelaySeconds(s.autostartDelaySeconds)
       setBufferCap(s.rollingBufferCap)
     })
     const timer = window.setInterval(() => setHeapMb(readCurrentHeapUsageMb()), 3000)
@@ -51,6 +61,13 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
     setEnabled(checked)
     void saveAutomationSettingsRemote({ allowLinkAutostart: checked })
     showSaved(checked ? 'Link auto-start enabled (saved to DB)' : 'Link auto-start disabled (saved to DB)')
+  }
+
+  const handleDelayChange = (rawVal: number): void => {
+    const clamped = clampAutostartDelay(rawVal)
+    setDelaySeconds(clamped)
+    void saveAutomationSettingsRemote({ autostartDelaySeconds: clamped })
+    showSaved(`Default auto-start delay set to ${clamped}s (saved to DB)`)
   }
 
   const commitBufferCap = (val: number): void => {
@@ -96,12 +113,51 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
         <label className="relative inline-flex items-center justify-center min-h-[44px] min-w-[44px] cursor-pointer select-none shrink-0">
           <input
             type="checkbox"
+            aria-label="Enable link auto-start"
             checked={enabled}
             onChange={(e) => handleToggle(e.target.checked)}
             className="sr-only peer"
           />
           <div className="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-1/2 after:-translate-y-1/2 after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600" />
         </label>
+      </div>
+
+      <div className="pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2">
+            <Timer className="w-4 h-4 text-indigo-400 shrink-0" />
+            <h3 className="text-sm font-semibold text-slate-100">
+              Default Auto-Start Delay ({MIN_AUTOSTART_DELAY_SECONDS}s – {MAX_AUTOSTART_DELAY_SECONDS}s)
+            </h3>
+          </div>
+          <p className="text-xs text-slate-400">
+            Countdown duration when an <code className="text-xs bg-slate-800 text-slate-300 px-1 py-0.5 rounded">autostart=1</code> link omits <code className="text-xs bg-slate-800 text-slate-300 px-1 py-0.5 rounded">delay</code>.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-md border border-slate-800 bg-slate-950 p-0.5 gap-0.5">
+            {AUTOSTART_DELAY_PRESETS.map((presetSec) => (
+              <button
+                key={presetSec}
+                type="button"
+                onClick={() => handleDelayChange(presetSec)}
+                className={`px-2 py-1 text-xs font-mono rounded cursor-pointer transition-colors ${delaySeconds === presetSec ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}
+              >
+                {presetSec}s
+              </button>
+            ))}
+          </div>
+          <input
+            type="number"
+            min={MIN_AUTOSTART_DELAY_SECONDS}
+            max={MAX_AUTOSTART_DELAY_SECONDS}
+            value={delaySeconds}
+            onChange={(e) => handleDelayChange(Number(e.target.value))}
+            aria-label="Default link auto-start delay seconds"
+            className="w-24 px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-700 rounded-md text-slate-100 tabular-nums"
+          />
+        </div>
       </div>
 
       <SheetRoutingToggle />

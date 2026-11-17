@@ -18,8 +18,9 @@ import { VanitySecondaryPanels } from '@/components/vault/vanity-secondary-panel
 import { VanitySectionTabs, type VanitySectionTab } from '@/components/vault/vanity-section-tabs'
 import { VanitySeedControls, type VanitySecretGenerationMode } from '@/components/vault/vanity-seed-controls'
 import { VanityStatsCard } from '@/components/vault/vanity-stats-card'
+import { useVanityAutostart } from '@/components/vault/use-vanity-autostart'
 import { useVanityAutoSave } from '@/components/vault/use-vanity-auto-save'
-import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, DEFAULT_ROLLING_BUFFER_CAP, parseAutostartQueryParams, readAllowLinkAutostart, readCurrentHeapUsageMb, readRollingBufferCap, readStoredPref, VANITY_AUTO_SAVE_KEY, writeStoredPref } from '@/lib/autostart-manager'
+import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, DEFAULT_ROLLING_BUFFER_CAP, readCurrentHeapUsageMb, readRollingBufferCap, readStoredPref, VANITY_AUTO_SAVE_KEY, writeStoredPref } from '@/lib/autostart-manager'
 import { saveMeasuredVanitySpeed } from '@/lib/address-traits/speed-store'
 import type { BulkSaveProgress } from '@/lib/storage-backend'
 import { readStorageManagementConfig } from '@/lib/storage-management'
@@ -54,7 +55,7 @@ export const VanityPanel = (): React.ReactElement => {
   const [autoSaveMatches, setAutoSaveMatches] = useState<boolean>(false), [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false), [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [confirmedSavesCount, setConfirmedSavesCount] = useState<number>(0)
   const [lowSpecialnessModalOpen, setLowSpecialnessModalOpen] = useState<boolean>(false), [lowSpecialnessCount, setLowSpecialnessCount] = useState<number>(0)
   const [sortParam, setSortParam] = useState<string>(VANITY_DEFAULT_SORT_PARAM), [histSortParam, setHistSortParam] = useState<string>(VANITY_DEFAULT_HIST_SORT_PARAM), [base58Running, setBase58Running] = useState<boolean>(false), [resetNonce, setResetNonce] = useState<number>(0)
-  const [autostartQuery, setAutostartQuery] = useState<{ requested: boolean; delay: number; allowed: boolean }>({ requested: false, delay: 30, allowed: false })
+  const autostart = useVanityAutostart()
 
   const poolRef = useRef<{ stop: () => void } | null>(null), benchRef = useRef<{ cancel: () => void } | null>(null), ringBufferRef = useRef<VanityActivityLogLine[]>([])
   const bestMatchRef = useRef<{ len: number; targetLen: number; address: string } | null>(null), workerSpeedRef = useRef<number>(0), nearMissRef = useRef<number>(0), patternStatsRef = useRef<VanityPerPatternCounters>({})
@@ -73,12 +74,11 @@ export const VanityPanel = (): React.ReactElement => {
   }, [])
   useEffect(() => {
     let active = true
-    const params = new URLSearchParams(window.location.search), q = parseAutostartQueryParams(params), allowed = readAllowLinkAutostart(), stored = loadWorkingVanityPatterns()
+    const params = new URLSearchParams(window.location.search), stored = loadWorkingVanityPatterns()
     if (shouldRestoreWorkingPatterns(stored, params)) { const g = stored.targetGroups ?? []; setPatterns(stored.patterns); latestPatternsRef.current = stored.patterns; setTargetGroups(g); latestTargetGroupsRef.current = g }
     patternsHydratedRef.current = true
     if (!params.get('w') && !params.get('workers')) setWorkerCount(getDefaultWorkerCount())
     setPresets(loadVanityPresets()); setHistory(loadVanityHistory())
-    setAutostartQuery({ requested: q.autostart, delay: q.delay, allowed })
     const rawSave = params.get('save') ?? params.get('autosave'), resolvedSave = rawSave === '1' || rawSave === 'true'
     setAutoSaveMatches(resolvedSave); autoSaveMatchesRef.current = resolvedSave; writeStoredPref(VANITY_AUTO_SAVE_KEY, resolvedSave); bufferCapRef.current = readRollingBufferCap()
     void hydrateAndSyncVanityPersistence().then((res) => { if (active) { setPresets(res.presets); setHistory(res.runs); if (res.matches.length > 0) setResults((prev) => { const seen = new Set(prev.map((m) => m.address.toLowerCase())); return [...prev, ...res.matches.filter((m) => !seen.has(m.address.toLowerCase()))] }); setVanitySyncState(res.syncState) } })
@@ -206,8 +206,8 @@ export const VanityPanel = (): React.ReactElement => {
     <div className="space-y-4">
       <StorageLimitBanner />
       <LowSpecialnessAutoSavePauseModal open={lowSpecialnessModalOpen} lowSpecialnessCount={lowSpecialnessCount} thresholdCount={readStorageManagementConfig().autoSaveLowSpecialnessLimit} specialnessCutoff={readStorageManagementConfig().cleanupSpecialnessThreshold} onContinueAutoSave={() => { lowSpecConfirmedRef.current = true; setLowSpecialnessModalOpen(false); setAutoSaveCapped(false) }} onDisableAutoSave={() => { handleToggleAutoSave(false); setLowSpecialnessModalOpen(false) }} />
-      <AutostartCountdownBanner isAutostartRequested={autostartQuery.requested} delaySeconds={autostartQuery.delay} isAllowed={autostartQuery.allowed} isRunning={status === 'running'} onStartNow={() => handleStart(true)} onCancel={() => setAutostartQuery((p) => ({ ...p, requested: false }))} />
-      <VanityLinkBar mode="banner" shareState={shareState} savedPresets={presets} onApplyParsedUrl={(p) => { if (p.patterns?.length) applyPatternsChange(p.patterns); if (p.workers) setWorkerCount(p.workers); if (p.stop) setStopMode(p.stop); if (p.n) setTargetMatches(p.n); if (p.secs) setTargetSeconds(p.secs); if (p.t) setMaxRunMinutes(p.t); if (p.max !== undefined) setMaxAttemptsCap(p.max); if (p.sort) setSortParam(p.sort); if (p.histSort) setHistSortParam(p.histSort) }} />
+      <AutostartCountdownBanner isAutostartRequested={autostart.requested} delaySeconds={autostart.delay} isAllowed={autostart.allowed} isCheckingAuth={autostart.isCheckingAuth} isRunning={status === 'running'} onStartNow={() => handleStart(true)} onCancel={autostart.cancel} />
+      <VanityLinkBar mode="banner" pauseUrlSync={autostart.requested || autostart.isCheckingAuth} shareState={shareState} savedPresets={presets} onApplyParsedUrl={(p) => { if (p.patterns?.length) applyPatternsChange(p.patterns); if (p.workers) setWorkerCount(p.workers); if (p.stop) setStopMode(p.stop); if (p.n) setTargetMatches(p.n); if (p.secs) setTargetSeconds(p.secs); if (p.t) setMaxRunMinutes(p.t); if (p.max !== undefined) setMaxAttemptsCap(p.max); if (p.sort) setSortParam(p.sort); if (p.histSort) setHistSortParam(p.histSort) }} />
       <BulkSaveProgressBar progress={bulkProgress} label="Vanity Auto-Save Bulk Sync" />
       <VanitySearchHeader chainMode={chainMode} onChangeChainMode={(m) => { setChainMode(m); if (m === 'base58') setActiveTab('search') }} workerCount={workerCount} onChangeWorkerCount={(w) => { markEditedDuringRun(); setIsBenchmarking(true); setWorkerCount(w) }} vanitySyncState={vanitySyncState} onSyncMongo={() => void runMongoSync()} status={status} base58Running={base58Running} bulkProgress={bulkProgress} savedCount={confirmedSavesCount} measuredSpeed={measuredModeSpeed} isBenchmarking={isBenchmarking} onRunBenchmark={handleRunBenchmark} onResetCounters={handleResetCounters} onResetNewPattern={handleResetToNewPattern} />
       <VanitySectionTabs activeTab={activeTab} patternCount={patterns.length} presetCount={presets.length} historyCount={history.length} onSelectTab={setActiveTab} />

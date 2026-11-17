@@ -4,6 +4,10 @@ import { DEFAULT_SOURCE_PREFIXES, readSourcePrefix, writeSourcePrefix } from '@/
 import type { MnemonicWordCount } from '@/types/wallet'
 
 export const ALLOW_LINK_AUTOSTART_KEY = 'ledgerly.allow_link_autostart'
+export const AUTOSTART_DELAY_KEY = 'ledgerly.autostart_delay_seconds'
+export const DEFAULT_AUTOSTART_DELAY_SECONDS = 30
+export const MIN_AUTOSTART_DELAY_SECONDS = 1
+export const MAX_AUTOSTART_DELAY_SECONDS = 3600
 export const VANITY_AUTO_SAVE_KEY = 'ledgerly.vanity_auto_save'
 export const WORDLIST_AUTO_SAVE_KEY = 'ledgerly.wordlist_auto_save'
 export const WORDLIST_CONFIG_STORAGE_KEY = 'ledgerly.wordlist.config.v1'
@@ -28,7 +32,7 @@ export const DEFAULT_WORDLIST_PERSISTED_CONFIG: WordlistPersistedConfig = {
   secretType: 'seed', words: 12, runMode: 'quantity', quantity: 50, seconds: 10, labelPrefix: DEFAULT_SOURCE_PREFIXES.wordlist, autoSave: false, throttle: 'Medium',
 }
 
-export interface AutostartQueryParams { autostart: boolean; delay: number; save: boolean }
+export interface AutostartQueryParams { autostart: boolean; delay: number; save: boolean; hasExplicitDelay?: boolean }
 
 export interface WordlistQueryParams extends AutostartQueryParams {
   secretType?: BatchSecretType; wordCount?: MnemonicWordCount; runMode?: BatchRunMode
@@ -75,6 +79,25 @@ export const readCurrentHeapUsageMb = (): number | null => {
   const used = perfObj.memory.usedJSHeapSize
   if (typeof used !== 'number') return null
   return Math.round((used / (1024 * 1024)) * 10) / 10
+}
+
+export const clampAutostartDelay = (val: number): number =>
+  Math.max(MIN_AUTOSTART_DELAY_SECONDS, Math.min(MAX_AUTOSTART_DELAY_SECONDS, Math.round(val) || DEFAULT_AUTOSTART_DELAY_SECONDS))
+
+export const readAutostartDelay = (): number => {
+  if (typeof window === 'undefined') return DEFAULT_AUTOSTART_DELAY_SECONDS
+  try {
+    const raw = window.localStorage.getItem(AUTOSTART_DELAY_KEY)
+    return raw ? clampAutostartDelay(Number(raw)) : DEFAULT_AUTOSTART_DELAY_SECONDS
+  } catch { return DEFAULT_AUTOSTART_DELAY_SECONDS }
+}
+
+export const writeAutostartDelay = (seconds: number): number => {
+  const clamped = clampAutostartDelay(seconds)
+  if (typeof window !== 'undefined') {
+    try { window.localStorage.setItem(AUTOSTART_DELAY_KEY, String(clamped)) } catch {}
+  }
+  return clamped
 }
 
 export const readAllowLinkAutostart = (): boolean => {
@@ -153,11 +176,14 @@ export const resolveWordlistInitialConfig = (searchInput: string | URLSearchPara
   return next
 }
 
-export const parseAutostartQueryParams = (searchParams: URLSearchParams): AutostartQueryParams => {
+export const parseAutostartQueryParams = (searchParams: URLSearchParams, defaultDelaySeconds?: number): AutostartQueryParams => {
   const rawAutostart = searchParams.get('autostart'), autostart = rawAutostart === '1' || rawAutostart === 'true'
-  const rawDelay = parseInt(searchParams.get('delay') ?? '30', 10), delay = isNaN(rawDelay) ? 30 : Math.max(1, Math.min(3600, rawDelay))
+  const rawDelayParam = searchParams.get('delay')
+  const hasExplicitDelay = rawDelayParam !== null && rawDelayParam.trim() !== '' && Number.isFinite(Number(rawDelayParam))
+  const fallbackDelay = clampAutostartDelay(defaultDelaySeconds ?? readAutostartDelay())
+  const delay = hasExplicitDelay ? clampAutostartDelay(Number(rawDelayParam)) : fallbackDelay
   const rawSave = searchParams.get('save') ?? searchParams.get('autosave'), save = rawSave === '1' || rawSave === 'true'
-  return { autostart, delay, save }
+  return { autostart, delay, save, hasExplicitDelay }
 }
 
 export const parseWordlistQueryParams = (searchParams: URLSearchParams): WordlistQueryParams => {

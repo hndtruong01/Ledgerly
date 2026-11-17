@@ -1,11 +1,12 @@
-// components/vault/vanity-link-bar.tsx — Vanity URL state sync hook, Loaded-from-link toast notification, Copy Vanity Link, and Auto-Start link card
+// components/vault/vanity-link-bar.tsx — Vanity URL state sync hook, Loaded-from-link banner, Copy Vanity Link, and Auto-Start link card
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CopyLinkButton, LoadedFromLinkBanner } from '@/components/ui/url-state-bar'
+import { readAutostartDelay } from '@/lib/autostart-manager'
 import { useUrlState, type VanityUrlState } from '@/lib/url-state'
 import type { VanityPatternInput, VanityStopMode } from '@/lib/vanity'
-import type { SavedVanityPreset } from '@/lib/vanity-presets'
+import { loadVanityPresets, type SavedVanityPreset } from '@/lib/vanity-presets'
 
 export interface VanityLinkShareState {
   patterns: VanityPatternInput[]
@@ -25,6 +26,7 @@ interface VanityLinkBarProps {
   savedPresets: SavedVanityPreset[]
   onApplyParsedUrl: (state: Partial<VanityUrlState>) => void
   mode?: 'banner' | 'controls' | 'both'
+  pauseUrlSync?: boolean
 }
 
 const DELAY_OPTIONS = [1, 3, 5, 10, 30] as const
@@ -43,10 +45,14 @@ const serializePatternsForUrl = (patterns: VanityPatternInput[]) =>
     ...(p.label?.trim() ? { label: p.label.trim().slice(0, 30) } : {}),
   }))
 
+const hasAppliedKey = (appliedParts: string[], prefix: string): boolean =>
+  appliedParts.some((part) => part.startsWith(prefix))
+
 export const useVanityUrlSync = (
   shareState: VanityLinkShareState,
   savedPresets: SavedVanityPreset[],
-  onApplyParsedUrl: (state: Partial<VanityUrlState>) => void
+  onApplyParsedUrl: (state: Partial<VanityUrlState>) => void,
+  pauseUrlSync?: boolean
 ) => {
   const urlStateInput = useMemo<Partial<VanityUrlState>>(
     () => ({
@@ -64,26 +70,47 @@ export const useVanityUrlSync = (
     [shareState]
   )
 
-  return useUrlState('vanity', urlStateInput, (parsed) => {
-    const s = parsed.state
-    if (s.preset) {
-      const matched = savedPresets.find((p) => p.name.toLowerCase() === s.preset.toLowerCase())
-      if (matched) {
-        onApplyParsedUrl({
-          patterns: serializePatternsForUrl(matched.patterns),
-          workers: matched.workerCount,
-          stop: matched.stopMode,
-          n: matched.targetMatches,
-          secs: matched.targetSeconds,
-          t: matched.maxRunMinutes,
-          max: matched.maxAttemptsCap,
-          save: s.save,
-        })
-        return
+  return useUrlState(
+    'vanity',
+    urlStateInput,
+    (parsed) => {
+      const s = parsed.state
+      const applied = parsed.appliedParts
+      if (s.preset) {
+        const candidatePresets = savedPresets.length > 0 ? savedPresets : loadVanityPresets()
+        const matched = candidatePresets.find((p) => p.name.toLowerCase() === s.preset.toLowerCase())
+        if (matched) {
+          onApplyParsedUrl({
+            patterns: serializePatternsForUrl(matched.patterns),
+            workers: matched.workerCount,
+            stop: matched.stopMode,
+            n: matched.targetMatches,
+            secs: matched.targetSeconds,
+            t: matched.maxRunMinutes,
+            max: matched.maxAttemptsCap,
+            ...(hasAppliedKey(applied, 'save=') ? { save: s.save } : {}),
+          })
+          return
+        }
       }
-    }
-    onApplyParsedUrl(s)
-  })
+
+      const patch: Partial<VanityUrlState> = {}
+      if (hasAppliedKey(applied, 'patterns=')) patch.patterns = s.patterns
+      if (hasAppliedKey(applied, 'workers=')) patch.workers = s.workers
+      if (hasAppliedKey(applied, 'stop=')) patch.stop = s.stop
+      if (hasAppliedKey(applied, 'n=')) patch.n = s.n
+      if (hasAppliedKey(applied, 'secs=')) patch.secs = s.secs
+      if (hasAppliedKey(applied, 't=')) patch.t = s.t
+      if (hasAppliedKey(applied, 'max=')) patch.max = s.max
+      if (hasAppliedKey(applied, 'sort=')) patch.sort = s.sort
+      if (hasAppliedKey(applied, 'histSort=')) patch.histSort = s.histSort
+      if (hasAppliedKey(applied, 'save=')) patch.save = s.save
+      if (Object.keys(patch).length > 0) {
+        onApplyParsedUrl(patch)
+      }
+    },
+    pauseUrlSync !== undefined ? { pauseUrlSync } : undefined
+  )
 }
 
 export const VanityLinkShareCard = ({
@@ -93,11 +120,30 @@ export const VanityLinkShareCard = ({
   shareUrl: string
   autoSaveMatches?: boolean
 }): React.ReactElement => {
-  const [autoDelay, setAutoDelay] = useState<number>(3)
+  const [autoDelay, setAutoDelay] = useState<number>(30)
+
+  useEffect(() => {
+    setAutoDelay(readAutostartDelay())
+  }, [])
+
+  const delayChoices = useMemo(() => {
+    const set = new Set<number>([...DELAY_OPTIONS, autoDelay])
+    return Array.from(set).sort((a, b) => a - b)
+  }, [autoDelay])
+
   const autoStartShareUrl = useMemo(() => {
-    const sep = shareUrl.includes('?') ? '&' : '?v=1&'
-    const base = shareUrl.replace(/[?&](autostart|delay)=[^&]*/g, '')
-    return `${base}${sep}autostart=1&delay=${autoDelay}${autoSaveMatches ? '&save=1' : ''}`
+    try {
+      const parsed = new URL(shareUrl)
+      parsed.searchParams.set('v', '1')
+      parsed.searchParams.set('autostart', '1')
+      parsed.searchParams.set('delay', String(autoDelay))
+      if (autoSaveMatches) parsed.searchParams.set('save', '1')
+      return parsed.toString()
+    } catch {
+      const sep = shareUrl.includes('?') ? '&' : '?v=1&'
+      const base = shareUrl.replace(/[?&](autostart|delay)=[^&]*/g, '')
+      return `${base}${sep}autostart=1&delay=${autoDelay}`
+    }
   }, [shareUrl, autoDelay, autoSaveMatches])
 
   return (
@@ -107,7 +153,7 @@ export const VanityLinkShareCard = ({
         <div className="inline-flex items-center gap-1.5 rounded-md border border-indigo-500/40 bg-indigo-950/30 px-2 py-1">
           <label htmlFor="vanity-autostart-delay" className="text-[11px] text-indigo-200 font-medium">Auto-start delay:</label>
           <select id="vanity-autostart-delay" value={autoDelay} onChange={(e) => setAutoDelay(Number(e.target.value))} className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-sky-300 focus:outline-none cursor-pointer">
-            {DELAY_OPTIONS.map((s) => <option key={s} value={s}>{s}s</option>)}
+            {delayChoices.map((s) => <option key={s} value={s}>{s}s</option>)}
           </select>
           <CopyLinkButton shareUrl={autoStartShareUrl} label={`Copy Auto-Start (${autoDelay}s)`} />
         </div>
@@ -117,15 +163,13 @@ export const VanityLinkShareCard = ({
   )
 }
 
-export const VanityLinkBar = ({ shareState, savedPresets, onApplyParsedUrl, mode = 'both' }: VanityLinkBarProps): React.ReactElement => {
-  const { loadedFromLink, appliedParts, ignoredParts, dismissBanner, shareUrl } = useVanityUrlSync(shareState, savedPresets, onApplyParsedUrl)
+export const VanityLinkBar = ({ shareState, savedPresets, onApplyParsedUrl, mode = 'both', pauseUrlSync }: VanityLinkBarProps): React.ReactElement => {
+  const { loadedFromLink, appliedParts, ignoredParts, dismissBanner, shareUrl } = useVanityUrlSync(shareState, savedPresets, onApplyParsedUrl, pauseUrlSync)
 
   return (
     <>
       {mode !== 'controls' && loadedFromLink && (
-        <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-50 max-w-md shadow-2xl">
-          <LoadedFromLinkBanner visible={loadedFromLink} appliedParts={appliedParts} ignoredParts={ignoredParts} onDismiss={dismissBanner} />
-        </div>
+        <LoadedFromLinkBanner visible={loadedFromLink} appliedParts={appliedParts} ignoredParts={ignoredParts} onDismiss={dismissBanner} />
       )}
       {mode !== 'banner' && <VanityLinkShareCard shareUrl={shareUrl} autoSaveMatches={shareState.autoSaveMatches} />}
     </>

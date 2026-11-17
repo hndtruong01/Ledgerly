@@ -79,10 +79,11 @@ export const serializeVanityPatterns = (patterns: VanityUrlState['patterns']): s
     return (pre || suf) ? `${mode}:${pre || suf}${cs}${lbl}` : ''
   }).filter(Boolean).join('|')
 
-export function parseUrlStateForPage<K extends UrlPageId>(page: K, searchInput: string | URLSearchParams, options?: { allowLinkAutostart?: boolean }): ParsedUrlStateResult<K>
-export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLSearchParams, options?: { allowLinkAutostart?: boolean }): ParsedUrlStateResult<UrlPageId> {
+export function parseUrlStateForPage<K extends UrlPageId>(page: K, searchInput: string | URLSearchParams, options?: { allowLinkAutostart?: boolean; defaultDelaySeconds?: number }): ParsedUrlStateResult<K>
+export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLSearchParams, options?: { allowLinkAutostart?: boolean; defaultDelaySeconds?: number }): ParsedUrlStateResult<UrlPageId> {
   const params = typeof searchInput === 'string' ? new URLSearchParams(searchInput.startsWith('?') ? searchInput.slice(1) : searchInput) : searchInput
   const allowAuto = options?.allowLinkAutostart ?? false, applied: string[] = [], ignored: string[] = [], hasAnyParam = Array.from(params.keys()).length > 0
+  const fallbackDelay = typeof options?.defaultDelaySeconds === 'number' && Number.isFinite(options.defaultDelaySeconds) ? Math.max(1, Math.min(3600, Math.round(options.defaultDelaySeconds))) : DEFAULT_VANITY_URL_STATE.delay
   const checkUnknownAndSecrets = (allowedKeys: Set<string>): void => {
     for (const key of params.keys()) {
       const lower = key.toLowerCase()
@@ -102,7 +103,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
 
   if (page === 'vanity') {
     checkUnknownAndSecrets(new Set(['v', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay', 'sort', 'histSort']))
-    const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }, rawP = params.get('patterns') ?? params.get('p'), rawW = params.get('workers') ?? params.get('w'), rawStop = params.get('stop'), rawPreset = params.get('preset'), rawSort = params.get('sort'), rawHistSort = params.get('histSort')
+    const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, delay: fallbackDelay, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }, rawP = params.get('patterns') ?? params.get('p'), rawW = params.get('workers') ?? params.get('w'), rawStop = params.get('stop'), rawPreset = params.get('preset'), rawSort = params.get('sort'), rawHistSort = params.get('histSort')
     if (rawP !== null) { const parsedP = parseVanityPatterns(rawP); if (parsedP.length > 0) { st.patterns = parsedP; applied.push(`patterns=${parsedP.length}`) } else ignored.push(`patterns=${rawP}`) }
     if (rawW !== null) { const c = clampInt(rawW, 1, 16, st.workers); if (c.valid) { st.workers = c.val; applied.push(`workers=${c.val}`); if (c.clamped) ignored.push(`workers=${rawW} (clamped to ${c.val})`) } else ignored.push(`workers=${rawW}`) }
     if (rawStop !== null) { if (rawStop === 'matches' || rawStop === 'duration' || rawStop === 'manual') { st.stop = rawStop; applied.push(`stop=${rawStop}`) } else if (rawStop === 'until') { st.stop = 'manual'; applied.push('stop=manual') } else ignored.push(`stop=${rawStop}`) }
@@ -121,7 +122,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
 
   if (page === 'wordlist') {
     checkUnknownAndSecrets(new Set(['v', 'tab', 'type', 'words', 'mode', 'qty', 'secs', 'prefix', 'throttle', 'source', 'effects', 'history', 'autosave', 'save', 'autostart', 'delay', 'sort']))
-    const st: WordlistUrlState = { ...DEFAULT_WORDLIST_URL_STATE }, rawTab = params.get('tab')?.trim().toLowerCase() ?? null, rawType = params.get('type')?.trim().toLowerCase() ?? null, rawWords = params.get('words')?.trim() ?? null, rawMode = params.get('mode')?.trim().toLowerCase() ?? null
+    const st: WordlistUrlState = { ...DEFAULT_WORDLIST_URL_STATE, delay: fallbackDelay }, rawTab = params.get('tab')?.trim().toLowerCase() ?? null, rawType = params.get('type')?.trim().toLowerCase() ?? null, rawWords = params.get('words')?.trim() ?? null, rawMode = params.get('mode')?.trim().toLowerCase() ?? null
     if (rawTab !== null) { if (rawTab === 'generate' || rawTab === 'inspect' || rawTab === 'directory') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push(`tab=${rawTab}`) }
     if (rawType !== null) { if (rawType === 'seed' || rawType === 'key') { st.type = rawType; applied.push(`type=${rawType}`) } else if (rawType === 'private-key') { st.type = 'key'; applied.push('type=key') } else ignored.push(`type=${rawType}`) }
     if (rawWords !== null) { if (rawWords === '12') { st.words = 12; applied.push('words=12') } else if (rawWords === '24') { st.words = 24; applied.push('words=24') } else ignored.push(`words=${rawWords} (must be 12 or 24, never seed words)`) }
@@ -174,7 +175,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
 
   if (page === 'activity') {
     checkUnknownAndSecrets(new Set(['v', 'chain', 'tab', 'blocks', 'dir', 'mine', 'min', 'hideContract', 'contains', 'addr', 'autostart', 'delay', 'sort']))
-    const st: ActivityUrlState = { ...DEFAULT_ACTIVITY_URL_STATE }, rawChain = params.get('chain'), rawTab = params.get('tab'), rawBlocks = params.get('blocks'), rawDir = params.get('dir'), rawMin = params.get('min'), bAuto = parseBool(params.get('autostart')), rawDelay = params.get('delay'), rawSort = params.get('sort')
+    const st: ActivityUrlState = { ...DEFAULT_ACTIVITY_URL_STATE, delay: fallbackDelay }, rawChain = params.get('chain'), rawTab = params.get('tab'), rawBlocks = params.get('blocks'), rawDir = params.get('dir'), rawMin = params.get('min'), bAuto = parseBool(params.get('autostart')), rawDelay = params.get('delay'), rawSort = params.get('sort')
     if (rawChain !== null) { st.chain = rawChain.slice(0, 32); applied.push(`chain=${st.chain}`) }
     if (rawTab !== null) { if (rawTab === 'feed' || rawTab === 'history' || rawTab === 'lookup') { st.tab = rawTab; applied.push(`tab=${rawTab}`) } else ignored.push(`tab=${rawTab}`) }
     if (rawBlocks !== null) { const c = clampInt(rawBlocks, 1, 25, st.blocks); if (c.valid) { st.blocks = c.val; applied.push(`blocks=${c.val}`); if (c.clamped) ignored.push(`blocks clamped to ${c.val}`) } else ignored.push(`blocks=${rawBlocks}`) }

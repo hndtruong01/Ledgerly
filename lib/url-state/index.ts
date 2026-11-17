@@ -2,7 +2,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { readAllowLinkAutostart } from '@/lib/autostart-manager'
+import { readAllowLinkAutostart, readAutostartDelay } from '@/lib/autostart-manager'
 import {
   parseUrlStateForPage,
   serializeUrlStateForPage,
@@ -33,7 +33,8 @@ export interface UseUrlStateReturn<K extends UrlPageId> {
 export function useUrlState<K extends UrlPageId>(
   page: K,
   currentState: Partial<PageStateMap[K]>,
-  onInitialLoad?: (parsed: ParsedUrlStateResult<K>) => void
+  onInitialLoad?: (parsed: ParsedUrlStateResult<K>) => void,
+  options?: { pauseUrlSync?: boolean }
 ): UseUrlStateReturn<K> {
   const [initialParsed, setInitialParsed] = useState<ParsedUrlStateResult<K>>(() =>
     parseUrlStateForPage(page, '', { allowLinkAutostart: false })
@@ -62,12 +63,16 @@ export function useUrlState<K extends UrlPageId>(
       hash: window.location.hash || '',
     })
     const liveAllowed = readAllowLinkAutostart()
+    const defaultDelaySeconds = readAutostartDelay()
     setAllowAutostart((prev) => (prev === liveAllowed ? prev : liveAllowed))
     if (didRunInitRef.current) return
     didRunInitRef.current = true
     const searchStr = typeof window !== 'undefined' ? window.location.search : ''
     if (searchStr) {
-      const liveParsed = parseUrlStateForPage(page, searchStr, { allowLinkAutostart: liveAllowed })
+      const liveParsed = parseUrlStateForPage(page, searchStr, {
+        allowLinkAutostart: liveAllowed,
+        defaultDelaySeconds,
+      })
       setInitialParsed(liveParsed)
       setBannerVisible(liveParsed.loadedFromLink)
       if ('autostart' in liveParsed.state && liveParsed.state.autostart) {
@@ -84,9 +89,11 @@ export function useUrlState<K extends UrlPageId>(
     [page, currentState]
   )
 
+  const syncPaused = options?.pauseUrlSync !== undefined ? options.pauseUrlSync : autostartRequested
+
   // 400ms debounced replaceState preserving window.location.hash and creating zero history entries
   useEffect(() => {
-    if (typeof window === 'undefined' || autostartRequested) return
+    if (typeof window === 'undefined' || syncPaused) return
     const timer = window.setTimeout(() => {
       const pathname = window.location.pathname
       const hash = window.location.hash || ''
@@ -97,7 +104,7 @@ export function useUrlState<K extends UrlPageId>(
       }
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [queryString, autostartRequested])
+  }, [queryString, syncPaused])
 
   const shareUrl = useMemo(() => {
     const { origin, pathname, hash } = clientBase

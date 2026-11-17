@@ -1,5 +1,6 @@
 // app/api/settings/route.ts — Global application settings GET and PUT endpoint backed by MongoDB app_settings
 import { NextRequest, NextResponse } from 'next/server'
+import { clampAutostartDelay, DEFAULT_AUTOSTART_DELAY_SECONDS } from '@/lib/autostart-manager'
 import { getAppSettingsCollection, type AppSettingsDocument } from '@/lib/db/mongo'
 import { getDefaultRpcUrls } from '@/lib/rpc'
 
@@ -21,6 +22,7 @@ const buildDefaultSettings = (): AppSettingsDocument => ({
   rpcUrls: getDefaultRpcUrls(),
   tokens: [],
   allowLinkAutostart: false,
+  autostartDelaySeconds: DEFAULT_AUTOSTART_DELAY_SECONDS,
   rollingBufferCap: 10000,
   saveResultsToSheet: true,
   updatedAt: new Date().toISOString(),
@@ -35,6 +37,7 @@ export async function GET(): Promise<NextResponse> {
       ? {
           ...defaults,
           ...doc,
+          autostartDelaySeconds: clampAutostartDelay(doc.autostartDelaySeconds ?? DEFAULT_AUTOSTART_DELAY_SECONDS),
           rpcUrls: { ...defaults.rpcUrls, ...(doc.rpcUrls ?? {}) },
         }
       : defaults
@@ -64,6 +67,10 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
       tokens: Array.isArray(rawBody.tokens) ? rawBody.tokens : existing?.tokens ?? [],
       allowLinkAutostart:
         typeof rawBody.allowLinkAutostart === 'boolean' ? rawBody.allowLinkAutostart : existing?.allowLinkAutostart ?? false,
+      autostartDelaySeconds:
+        typeof rawBody.autostartDelaySeconds === 'number' && Number.isFinite(rawBody.autostartDelaySeconds)
+          ? clampAutostartDelay(rawBody.autostartDelaySeconds)
+          : clampAutostartDelay(existing?.autostartDelaySeconds ?? DEFAULT_AUTOSTART_DELAY_SECONDS),
       rollingBufferCap:
         typeof rawBody.rollingBufferCap === 'number' ? rawBody.rollingBufferCap : existing?.rollingBufferCap ?? 10000,
       saveResultsToSheet:
