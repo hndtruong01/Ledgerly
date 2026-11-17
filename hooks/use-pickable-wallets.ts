@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fetchAddressBookClient, readAddressBookEntries, subscribeAddressBook } from '@/lib/address-book'
 import {
   getMemberListIdsForRow,
+  getNamedListMemberRecords,
   getNamedLists,
   getServerMemberListIdsForRow,
   hydrateNamedListsFromServer,
@@ -83,7 +84,9 @@ export const usePickableWallets = ({
   useEffect(() => {
     if (!open) return
     void hydrateNamedListsFromServer(true)
-  }, [open])
+    if (wallets.length === 0 && trackedAddresses.length === 0) void syncWithMongo({ force: true })
+    if (readAddressBookEntries().length === 0) void fetchAddressBookClient()
+  }, [open, syncWithMongo, wallets.length, trackedAddresses.length])
 
   const refresh = useCallback(async (): Promise<void> => {
     const tasks: Promise<unknown>[] = [
@@ -105,14 +108,31 @@ export const usePickableWallets = ({
     return getNamedLists()
   }, [listsTick])
 
-  const addressBookSet = useMemo(() => {
+  const addressBookEntries = useMemo(() => {
     void listsTick
-    return new Set(readAddressBookEntries().map((e) => e.address.trim().toLowerCase()))
+    return readAddressBookEntries()
+  }, [listsTick])
+
+  const addressBookSet = useMemo(
+    () => new Set(addressBookEntries.map((e) => e.address.trim().toLowerCase())),
+    [addressBookEntries],
+  )
+
+  const listMemberRecords = useMemo(() => {
+    void listsTick
+    return getNamedListMemberRecords()
   }, [listsTick])
 
   const unifiedRows = useMemo(
-    () => buildPickableUnifiedRows({ wallets, sheetWallets: includeSheet ? sheetWallets : [], trackedAddresses }),
-    [wallets, includeSheet, sheetWallets, trackedAddresses],
+    () =>
+      buildPickableUnifiedRows({
+        wallets,
+        sheetWallets: includeSheet ? sheetWallets : [],
+        trackedAddresses,
+        listMemberRecords,
+        addressBookEntries,
+      }),
+    [wallets, includeSheet, sheetWallets, trackedAddresses, listMemberRecords, addressBookEntries],
   )
 
   const baseOptions = useMemo(() => {

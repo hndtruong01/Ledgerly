@@ -1,6 +1,10 @@
 // lib/pickable-wallets.ts — Fast O(N+M) Mongo+Sheet wallet & list merger, shared Sheet loader cache, and filter helpers for PickFromWallets
+import type { AddressBookEntry } from '@/lib/address-book'
 import { DEFAULT_DERIVATION_PATH } from '@/lib/derive'
-import { ALL_WALLETS_LIST_ID, ADDRESS_BOOK_LIST_ID, WATCHLIST_LIST_ID, type NamedListDefinition } from '@/lib/named-lists-definitions'
+import {
+  ALL_WALLETS_LIST_ID, ADDRESS_BOOK_LIST_ID, WATCHLIST_LIST_ID,
+  type NamedListDefinition, type NamedListMemberRecord,
+} from '@/lib/named-lists-definitions'
 import { getCachedWalletBalance } from '@/lib/rpc'
 import { mergeEffectiveWalletsForList } from '@/lib/sheets/vault-sheet-helpers'
 import { isWalletMarkedDeleted, resolveWalletStorageOrigin } from '@/lib/sheets/wallet-origin'
@@ -23,13 +27,10 @@ let sheetLoading = false
 let inFlightSheetLoad: Promise<RemoteAddressDto[]> | null = null
 const sheetCacheListeners = new Set<() => void>()
 
-const notifySheetListeners = (): void => {
-  for (const fn of sheetCacheListeners) fn()
-}
+const notifySheetListeners = (): void => { for (const fn of sheetCacheListeners) fn() }
 
 export const subscribeSheetWalletsCache = (fn: () => void): (() => void) => {
-  sheetCacheListeners.add(fn)
-  return () => { sheetCacheListeners.delete(fn) }
+  sheetCacheListeners.add(fn); return () => { sheetCacheListeners.delete(fn) }
 }
 
 export const isSheetWalletsCacheLoading = (): boolean => sheetLoading
@@ -37,22 +38,13 @@ export const hasLoadedSheetWalletsOnce = (): boolean => sheetLoadedOnce
 
 export const ensureSheetWalletsLoaded = async (force: boolean = false): Promise<RemoteAddressDto[]> => {
   const existing = getInMemorySheetWallets()
-  if (!force && (sheetLoadedOnce || existing.length > 0)) {
-    sheetLoadedOnce = true
-    return existing
-  }
+  if (!force && (sheetLoadedOnce || existing.length > 0)) { sheetLoadedOnce = true; return existing }
   if (inFlightSheetLoad) return inFlightSheetLoad
-  sheetLoading = true
-  notifySheetListeners()
+  sheetLoading = true; notifySheetListeners()
   inFlightSheetLoad = loadWalletsFromSheet({ forceRefresh: force })
     .then((res) => res.items)
     .catch(() => getInMemorySheetWallets())
-    .finally(() => {
-      sheetLoadedOnce = true
-      sheetLoading = false
-      inFlightSheetLoad = null
-      notifySheetListeners()
-    })
+    .finally(() => { sheetLoadedOnce = true; sheetLoading = false; inFlightSheetLoad = null; notifySheetListeners() })
   return inFlightSheetLoad
 }
 
@@ -67,16 +59,12 @@ const isPositivePersistedSnapshot = (snap?: PersistedBalanceSnapshot | null): bo
 const checkRowIsFunded = (row: UnifiedWalletRow): boolean => {
   const cached = getCachedWalletBalance(row.chain, row.address)
   if (cached) {
-    const e = parseFloat(cached.entry.eth || '0') || 0
-    const u1 = parseFloat(cached.entry.usdt || '0') || 0
-    const u2 = parseFloat(cached.entry.usdc || '0') || 0
+    const e = parseFloat(cached.entry.eth || '0') || 0, u1 = parseFloat(cached.entry.usdt || '0') || 0, u2 = parseFloat(cached.entry.usdc || '0') || 0
     if (e > 0 || u1 > 0 || u2 > 0) return true
   }
   if (isPositivePersistedSnapshot(row.persistedBalance)) return true
   if (row.persistedBalances) {
-    for (const snap of Object.values(row.persistedBalances)) {
-      if (isPositivePersistedSnapshot(snap)) return true
-    }
+    for (const snap of Object.values(row.persistedBalances)) if (isPositivePersistedSnapshot(snap)) return true
   }
   return false
 }
@@ -93,6 +81,8 @@ export const buildPickableUnifiedRows = (params: {
   wallets: readonly Wallet[]
   sheetWallets: readonly RemoteAddressDto[]
   trackedAddresses: readonly TrackedAddress[]
+  listMemberRecords?: readonly NamedListMemberRecord[]
+  addressBookEntries?: readonly AddressBookEntry[]
 }): UnifiedWalletRow[] => {
   const mergedWallets = mergeEffectiveWalletsForList('mongodb', params.wallets, params.sheetWallets)
   const mergedKeys = new Set(mergedWallets.map((w) => `${w.chain.toLowerCase()}:${w.address.toLowerCase()}`))
@@ -140,6 +130,19 @@ export const buildPickableUnifiedRows = (params: {
       persistedBalances: mergeBalancesMaps(t.balances, undefined, t.balance, chain),
     })
   }
+  const nowIso = new Date().toISOString()
+  for (const m of params.listMemberRecords ?? []) {
+    if (!m.address?.trim() || isWalletMarkedDeleted({ walletId: m.walletId, address: m.address })) continue
+    const fam = inferChainFamily({ chain: m.chain, address: m.address }), chain = migrateWalletChainSlug({ chain: m.chain, chainFamily: fam, address: m.address }), key = getFamilyAddressKey(fam, m.address), ex = map.get(key)
+    if (ex) map.set(key, { ...ex, listIds: mergeListIds(ex.listIds, [m.listId]), isTracked: ex.isTracked || m.listId === WATCHLIST_LIST_ID, storageOrigin: 'mongodb' })
+    else map.set(key, { rowKey: key, walletId: m.walletId ?? null, trackedId: m.walletId ?? `list-${m.listId}-${m.address.slice(0, 8)}`, label: m.label?.trim() || `${m.address.slice(0, 6)}…${m.address.slice(-4)}`, batchId: null, batchTag: m.listId === WATCHLIST_LIST_ID ? 'Watch' : 'List', address: m.address.trim(), chain, chains: [chain], chainFamily: fam, listIds: [m.listId], storageOrigin: 'mongodb', derivationPath: 'watch:List', walletType: 'watch', secretState: 'watch-only', hasSecret: false, isSeedWallet: false, isTracked: m.listId === WATCHLIST_LIST_ID, trackedAt: null, createdAt: nowIso, updatedAt: nowIso, exportedAt: null, verifiedRestore: false, persistedBalance: null })
+  }
+  for (const ab of params.addressBookEntries ?? []) {
+    if (!ab.address?.trim() || isWalletMarkedDeleted({ address: ab.address })) continue
+    const fam = inferChainFamily({ address: ab.address }), chain = migrateWalletChainSlug({ chainFamily: fam, address: ab.address }), key = getFamilyAddressKey(fam, ab.address), ex = map.get(key)
+    if (ex) map.set(key, { ...ex, listIds: mergeListIds(ex.listIds, [ADDRESS_BOOK_LIST_ID]), storageOrigin: 'mongodb' })
+    else map.set(key, { rowKey: key, walletId: null, trackedId: ab.id, label: ab.label?.trim() || `${ab.address.slice(0, 6)}…${ab.address.slice(-4)}`, batchId: null, batchTag: ab.group?.trim() || 'Address Book', address: ab.address.trim(), chain, chains: [chain], chainFamily: fam, listIds: [ADDRESS_BOOK_LIST_ID], ...(ab.note ? { notes: ab.note } : {}), storageOrigin: 'mongodb', derivationPath: 'watch:AddressBook', walletType: 'watch', secretState: 'watch-only', hasSecret: false, isSeedWallet: false, isTracked: false, trackedAt: null, createdAt: ab.updatedAt || nowIso, updatedAt: ab.updatedAt || nowIso, exportedAt: null, verifiedRestore: false, persistedBalance: null })
+  }
   return Array.from(map.values())
 }
 
@@ -171,17 +174,15 @@ export const buildPickableWalletOptions = (
 
 export const optionMatchesNamedList = (opt: PickableWalletOption, listId: string, addressBookSet: ReadonlySet<string>): boolean => {
   if (!listId || listId === ALL_WALLETS_LIST_ID) return true
-  if (listId === WATCHLIST_LIST_ID) return (opt.serverListIds ?? []).includes(WATCHLIST_LIST_ID)
-  if (listId === ADDRESS_BOOK_LIST_ID) return addressBookSet.has(opt.address.trim().toLowerCase()) || opt.listIds.includes(ADDRESS_BOOK_LIST_ID)
-  return opt.listIds.includes(listId)
+  if (listId === WATCHLIST_LIST_ID) return opt.isTracked || opt.listIds.includes(WATCHLIST_LIST_ID) || (opt.serverListIds ?? []).includes(WATCHLIST_LIST_ID)
+  if (listId === ADDRESS_BOOK_LIST_ID) return addressBookSet.has(opt.address.trim().toLowerCase()) || opt.listIds.includes(ADDRESS_BOOK_LIST_ID) || (opt.serverListIds ?? []).includes(ADDRESS_BOOK_LIST_ID)
+  return opt.listIds.includes(listId) || (opt.serverListIds ?? []).includes(listId)
 }
 
 export const computePickableListCounts = (options: readonly PickableWalletOption[], lists: readonly NamedListDefinition[], addressBookSet: ReadonlySet<string>): Record<string, number> => {
   const counts: Record<string, number> = { [ALL_WALLETS_LIST_ID]: options.length }
   for (const l of lists) counts[l.id] = 0
-  for (const opt of options) {
-    for (const l of lists) if (optionMatchesNamedList(opt, l.id, addressBookSet)) counts[l.id] = (counts[l.id] ?? 0) + 1
-  }
+  for (const opt of options) for (const l of lists) if (optionMatchesNamedList(opt, l.id, addressBookSet)) counts[l.id] = (counts[l.id] ?? 0) + 1
   return counts
 }
 

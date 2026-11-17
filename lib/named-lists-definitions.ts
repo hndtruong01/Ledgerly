@@ -7,6 +7,7 @@ export const WATCHLIST_LIST_ID = 'watchlist'
 export const ADDRESS_BOOK_LIST_ID = 'address-book'
 export const NAMED_LISTS_STORAGE_KEY = 'ledgerly_named_lists_v1'
 export const LIST_MEMBERS_STORAGE_KEY = 'ledgerly_named_list_members_v1'
+export const LIST_MEMBER_RECORDS_STORAGE_KEY = 'ledgerly_named_list_member_records_v1'
 
 export interface NamedListDefinition {
   id: string
@@ -14,6 +15,14 @@ export interface NamedListDefinition {
   color: NamedListColor
   builtIn: boolean
   createdAt: string
+}
+
+export interface NamedListMemberRecord {
+  listId: string
+  address: string
+  chain: string
+  walletId?: string | null
+  label?: string
 }
 
 export interface NamedListTargetItem {

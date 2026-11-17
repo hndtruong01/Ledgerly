@@ -19,7 +19,7 @@ export { isValidEvmAddress }
 export const UNIFIED_CHAIN_REGISTRY: Record<string, ChainRegistryEntry> = SEEDED_CHAIN_ENTRIES
 
 const LEGACY_CHAIN_SLUG_ALIASES: Record<string, string> = {
-  eth: 'ethereum', mainnet: 'ethereum', '1': 'ethereum',
+  eth: 'ethereum', evm: 'ethereum', mainnet: 'ethereum', '1': 'ethereum',
   bsc: 'bnb', binance: 'bnb', 'bnb-chain': 'bnb', '56': 'bnb',
   matic: 'polygon', 'polygon-pos': 'polygon', '137': 'polygon', pol: 'polygon',
   arb: 'arbitrum', 'arbitrum-one': 'arbitrum', '42161': 'arbitrum',
@@ -69,6 +69,7 @@ export const normalizeChainSlug = (
   if (LEGACY_CHAIN_SLUG_ALIASES[clean]) return LEGACY_CHAIN_SLUG_ALIASES[clean]
 
   if (address) {
+    if (isValidEvmAddress(address)) return 'ethereum'
     if (isValidBitcoinAddress(address)) return 'bitcoin'
     if (isValidUtxoAddress('litecoin', address)) return 'litecoin'
     if (isValidUtxoAddress('dogecoin', address)) return 'dogecoin'

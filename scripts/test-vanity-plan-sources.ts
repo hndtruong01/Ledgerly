@@ -2,6 +2,8 @@
 import {
   buildPickableUnifiedRows,
   buildPickableWalletOptions,
+  computePickableListCounts,
+  filterPickableWallets,
   type PickableWalletOption,
 } from '../lib/pickable-wallets'
 import {
@@ -36,6 +38,7 @@ const makeOpt = (addr: string, label: string, storageOrigin?: 'mongodb' | 'sheet
 const A1 = '0xdeadbeefcafebabe111122223333444455556666'
 const A2 = '0x1234567890abcdef1234567890abcdef12345678'
 const A3 = '0xaaaa0000bbbb1111cccc2222dddd3333eeee4444'
+const A4 = '0xbbbb1111cccc2222dddd3333eeee4444ffff5555'
 
 const options: PickableWalletOption[] = [
   makeOpt(A1, 'Mongo-1', 'mongodb'),
@@ -62,22 +65,44 @@ const makeStoreWallet = (id: string, addr: string, label: string, storageOrigin:
   createdAt: '2026-01-01T00:00:00.000Z',
 })
 
+// Verify match-... wallet saved to MongoDB keeps storageOrigin: 'mongodb' and list/address-book records appear
 const mongoOnlyRows = buildPickableUnifiedRows({
   wallets: [
-    makeStoreWallet('w-mongo', A1, 'Mongo-Only', 'mongodb'),
+    makeStoreWallet('match-1700000000-1', A1, 'Mongo-Vanity-Match', 'mongodb'),
     makeStoreWallet('w-sheet', A2, 'Sheet-Excluded', 'sheet'),
   ],
   sheetWallets: [],
   trackedAddresses: [],
+  listMemberRecords: [
+    { listId: 'list-eth-address', address: A3, chain: 'ethereum', label: 'ETH List Member' },
+    { listId: 'watchlist', address: A1, chain: 'ethereum' },
+  ],
+  addressBookEntries: [
+    { id: 'ab-1', address: A4, label: 'AB Entry', group: 'Address Book', note: '', source: 'manual', updatedAt: '2026-01-01T00:00:00.000Z' },
+  ],
 })
 const mongoOnlyOptions = filterPickableBySource(
-  buildPickableWalletOptions(mongoOnlyRows, { evmOnly: true, ownWalletsOnly: true }),
+  buildPickableWalletOptions(mongoOnlyRows, { evmOnly: true }),
   'mongodb',
 )
 assert(
-  mongoOnlyOptions.length === 1 && mongoOnlyOptions[0]?.address.toLowerCase() === A1.toLowerCase(),
-  `Expected only MongoDB wallet when includeSheet=false, got ${mongoOnlyOptions.map((o) => o.label).join(',')}`,
+  mongoOnlyOptions.length === 3,
+  `Expected 3 MongoDB pickable options (match- wallet + list member + address book), got ${mongoOnlyOptions.map((o) => o.label).join(',')}`,
 )
+
+const listCounts = computePickableListCounts(
+  mongoOnlyOptions,
+  [
+    { id: 'watchlist', name: 'Watchlist', color: 'emerald', builtIn: true, createdAt: '2025-01-01T00:00:00.000Z' },
+    { id: 'address-book', name: 'Address Book', color: 'sky', builtIn: true, createdAt: '2025-01-01T00:00:00.000Z' },
+    { id: 'list-eth-address', name: 'ETH ADDRESS', color: 'violet', builtIn: false, createdAt: '2025-01-01T00:00:00.000Z' },
+  ],
+  new Set([A4.toLowerCase()]),
+)
+assert(listCounts['watchlist'] === 1, `Expected Watchlist count 1, got ${listCounts['watchlist']}`)
+assert(listCounts['address-book'] === 1, `Expected Address Book count 1, got ${listCounts['address-book']}`)
+assert(listCounts['list-eth-address'] === 1, `Expected ETH ADDRESS count 1, got ${listCounts['list-eth-address']}`)
+assert(filterPickableWallets(mongoOnlyOptions, '', 'list-eth-address').length === 1, 'Filtering by ETH ADDRESS list should return 1 item')
 
 const parsed = parsePastedEvmAddresses(`${A1}, badaddr ${A2.toUpperCase()}\n${A2} 0x123`, [A1], MAX_PLAN_ADDRESSES)
 assert(parsed.validAddresses.length === 1 && parsed.validAddresses[0] === `0x${A2.slice(2).toUpperCase()}`, 'Should accept 1 new valid 0x address')

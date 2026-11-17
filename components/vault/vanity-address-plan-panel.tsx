@@ -31,7 +31,7 @@ export const VanityAddressPlanPanel = ({
   const [groupByAddress, setGroupByAddress] = useState<boolean>(false)
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null)
   const { allOptions: knownOwnWallets, totalBeforeListCount } = usePickableWallets({
-    evmOnly: true, ownWalletsOnly: true, includeSheet: false, sourceFilter: 'mongodb', open: false,
+    evmOnly: true, includeSheet: false, sourceFilter: 'mongodb', open: false,
   })
   const knownLabelByAddr = useMemo(() => new Map(knownOwnWallets.map((w) => [w.address.trim().toLowerCase(), w.label])), [knownOwnWallets])
   const planResult = useMemo(
@@ -83,7 +83,7 @@ export const VanityAddressPlanPanel = ({
         </div>
         <div className="flex flex-wrap items-start gap-2">
           <PickFromWallets
-            ownWalletsOnly evmOnly mongoOnly multiSelect maxSelect={MAX_PLAN_ADDRESSES}
+            evmOnly mongoOnly multiSelect maxSelect={MAX_PLAN_ADDRESSES}
             selectedAddresses={addresses} disabled={disabled} buttonLabel="Pick from Wallets" onSelect={handlePickWallet}
           />
           <VanityAddressPlanPasteInput

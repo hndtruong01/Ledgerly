@@ -48,11 +48,20 @@ export const fetchUserListsAndMembers = async (
     getWalletListsCollection(),
     getWalletListMembersCollection(),
   ])
-  const [lists, memberships] = await Promise.all([
-    listsCol.find({ userId }, { projection: { _id: 0 } }).sort({ createdAt: 1 }).toArray(),
-    membersCol.find({ userId }, { projection: { _id: 0 } }).toArray(),
+  const userFilter = { $or: [{ userId }, { userId: 'site-owner' }, { userId: { $exists: false } }] }
+  const [rawLists, rawMemberships] = await Promise.all([
+    listsCol.find(userFilter, { projection: { _id: 0 } }).sort({ createdAt: 1 }).toArray(),
+    membersCol.find(userFilter, { projection: { _id: 0 } }).toArray(),
   ])
-  return { lists, memberships }
+  const listById = new Map<string, WalletListDocument>()
+  for (const l of rawLists) if (l.id) listById.set(l.id, l)
+  const memberByKey = new Map<string, WalletListMemberDocument>()
+  for (const m of rawMemberships) {
+    if (m.listId && (m.memberKey || m.addressLower || m.address)) {
+      memberByKey.set(`${m.listId}:${m.memberKey || m.addressLower || m.address}`, m)
+    }
+  }
+  return { lists: Array.from(listById.values()), memberships: Array.from(memberByKey.values()) }
 }
 
 export const upsertUserWalletList = async (
@@ -81,13 +90,13 @@ export const upsertUserWalletList = async (
 }
 
 const syncDerivedListIdsToWalletAddresses = async (
-  userId: string,
+  _userId: string,
   addrLowers: readonly string[],
 ): Promise<void> => {
   if (addrLowers.length === 0) return
   const membersCol = await getWalletListMembersCollection()
   const activeMembers = await membersCol
-    .find({ userId, addressLower: { $in: Array.from(addrLowers) } }, { projection: { addressLower: 1, listId: 1 } })
+    .find({ addressLower: { $in: Array.from(addrLowers) } }, { projection: { addressLower: 1, listId: 1 } })
     .toArray()
   const derivedMap = new Map<string, string[]>()
   for (const a of addrLowers) derivedMap.set(a, [])
@@ -104,7 +113,7 @@ const syncDerivedListIdsToWalletAddresses = async (
     actionType: 'metadata-update',
     execute: async (c) => {
       for (const [addressLower, listIds] of derivedMap.entries()) {
-        await c.updateMany({ userId, addressLower }, { $set: { listIds, updatedAt: now } })
+        await c.updateMany({ addressLower }, { $set: { listIds, updatedAt: now } })
       }
     },
   })

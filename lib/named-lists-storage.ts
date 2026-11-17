@@ -2,13 +2,23 @@
 import { z } from 'zod'
 import {
   CustomListSchema,
+  LIST_MEMBER_RECORDS_STORAGE_KEY,
   LIST_MEMBERS_STORAGE_KEY,
   NAMED_LISTS_STORAGE_KEY,
   type NamedListDefinition,
+  type NamedListMemberRecord,
 } from '@/lib/named-lists-definitions'
 
 export const makeMemberKey = (chain: string | undefined, address: string): string =>
   `${(chain ?? 'ethereum').trim().toLowerCase() || 'ethereum'}:${address.trim().toLowerCase()}`
+
+const MemberRecordSchema = z.object({
+  listId: z.string().min(1),
+  address: z.string().min(1),
+  chain: z.string().min(1),
+  walletId: z.string().nullable().optional(),
+  label: z.string().optional(),
+})
 
 export const loadLocalMembersMap = (): Map<string, Set<string>> => {
   const map = new Map<string, Set<string>>()
@@ -33,6 +43,25 @@ export const persistLocalMembersMap = (memberListsByKey: ReadonlyMap<string, Rea
       if (set.size > 0) obj[k] = Array.from(set)
     }
     window.localStorage.setItem(LIST_MEMBERS_STORAGE_KEY, JSON.stringify(obj))
+  } catch {}
+}
+
+export const loadLocalMemberRecords = (): NamedListMemberRecord[] => {
+  if (typeof window === 'undefined') return []
+  try {
+    const raw = window.localStorage.getItem(LIST_MEMBER_RECORDS_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = z.array(MemberRecordSchema).safeParse(JSON.parse(raw))
+    return parsed.success ? parsed.data : []
+  } catch {
+    return []
+  }
+}
+
+export const persistLocalMemberRecords = (records: readonly NamedListMemberRecord[]): void => {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(LIST_MEMBER_RECORDS_STORAGE_KEY, JSON.stringify(records.slice(0, 2000)))
   } catch {}
 }
 
