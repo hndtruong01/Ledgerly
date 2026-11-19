@@ -124,4 +124,13 @@ assert(applied.nextConfigs[A3.toLowerCase()]?.addressLabel === 'Pasted address',
 const plan = buildPlan(applied.nextAddresses, applied.nextConfigs, { speed: 100_000 })
 assert(plan.patterns.length > 0 && plan.patterns.every((p) => p.feasibility.positionCount <= 9 && !p.feasibility.blocked), 'Built plan must produce valid patterns obeying 9-pos block')
 
-console.log('PASS: Address Plan MongoDB-only sourcing & multi-address paste unit tests passed.')
+// Verify unlimited (>10) wallets can be added and included in buildPlan
+const twentyFiveAddrs = Array.from({ length: 25 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, 'a')}`)
+const parsedMany = parsePastedEvmAddresses(twentyFiveAddrs.join(' '), [])
+assert(parsedMany.validAddresses.length === 25 && parsedMany.cappedCount === 0, `Expected all 25 addresses accepted, got ${parsedMany.validAddresses.length}`)
+const appliedMany = applyAddressesToPlanState({ addressesToAdd: parsedMany.validAddresses, prevAddresses: [], prevConfigs: {} })
+assert(appliedMany.nextAddresses.length === 25, `Expected 25 addresses in plan state, got ${appliedMany.nextAddresses.length}`)
+const planMany = buildPlan(appliedMany.nextAddresses, appliedMany.nextConfigs, { speed: 100_000 })
+assert(Object.keys(planMany.chipFeasibilityByAddress).length === 25, 'Expected chip feasibility computed for all 25 selected wallets')
+
+console.log('PASS: Address Plan MongoDB-only sourcing, unlimited wallet selection (25+), & multi-address paste unit tests passed.')

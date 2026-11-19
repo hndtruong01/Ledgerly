@@ -32,10 +32,10 @@ export interface PickFromWalletsProps {
   className?: string
 }
 
-const MENU_WIDTH = 340, MENU_MAX_HEIGHT = 360, MAX_RENDERED_ITEMS = 150
+const MENU_WIDTH = 340, MENU_MAX_HEIGHT = 360, MAX_RENDERED_ITEMS = 500
 
 export const PickFromWallets = ({
-  value = '', onSelect, multiSelect = false, selectedAddresses = [], maxSelect = 10,
+  value = '', onSelect, multiSelect = false, selectedAddresses = [], maxSelect,
   evmOnly = false, ownWalletsOnly = false, showSourceFilter = false, mongoOnly = false, chainFilter, disabled = false,
   buttonLabel = 'Pick from Wallets', placeholder = 'Search label, 0x address, Funded, Watch…', className,
 }: PickFromWalletsProps): React.ReactElement => {
@@ -88,8 +88,9 @@ export const PickFromWallets = ({
     }
   }, [open, updatePosition])
 
+  const hasMaxSelect = typeof maxSelect === 'number' && Number.isFinite(maxSelect) && maxSelect > 0
   const displayLabel = multiSelect && selectedSet.size > 0
-    ? `${buttonLabel} (${selectedSet.size}/${maxSelect})`
+    ? (hasMaxSelect ? `${buttonLabel} (${selectedSet.size}/${maxSelect})` : `${buttonLabel} (${selectedSet.size})`)
     : selectedOption ? selectedOption.label : buttonLabel
 
   return (
@@ -168,7 +169,7 @@ export const PickFromWallets = ({
               visibleOptions.map((item) => {
                 const lower = item.address.toLowerCase()
                 const isSelected = multiSelect ? selectedSet.has(lower) : value.trim().toLowerCase() === lower
-                const capReached = multiSelect && !isSelected && selectedSet.size >= maxSelect
+                const capReached = hasMaxSelect && multiSelect && !isSelected && selectedSet.size >= (maxSelect ?? 0)
                 return (
                   <PickFromWalletsOptionRow
                     key={item.rowKey}

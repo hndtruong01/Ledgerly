@@ -12,7 +12,7 @@ import type {
   TypesPerAddressEntry, TypesPerAddressMap, VanityPlanBuildResult, VanityPlanKind,
 } from './types'
 
-export const MAX_PLAN_ADDRESSES = 10
+export const MAX_PLAN_ADDRESSES = Number.POSITIVE_INFINITY
 export const MAX_PLAN_PATTERNS = 30
 export const ALL_VANITY_PLAN_KINDS: readonly VanityPlanKind[] = ['prefix', 'suffix', 'both', 'fixed-positions', 'contains', 'traits']
 export const DEFAULT_ENABLED_PLAN_KINDS: readonly VanityPlanKind[] = ['prefix', 'suffix', 'traits']
@@ -136,7 +136,6 @@ export const buildPlan = (
     const body = normalizeAddressBody(raw)
     if (!isValidAddressBody(body) || seenAddr.has(body)) continue
     seenAddr.add(body); cleanAddrs.push(`0x${body}`)
-    if (cleanAddrs.length >= MAX_PLAN_ADDRESSES) break
   }
 
   const chipFeasibilityByAddress: Record<string, Record<VanityPlanKind, FeasibilityResult>> = {}

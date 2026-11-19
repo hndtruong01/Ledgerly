@@ -7,7 +7,7 @@ import { parsePastedEvmAddresses } from '@/lib/vanity-plan/address-input'
 
 export interface VanityAddressPlanPasteInputProps {
   selectedAddresses: readonly string[]
-  maxAddresses: number
+  maxAddresses?: number
   disabled?: boolean
   onAddAddresses: (validAddresses: readonly string[]) => void
 }
@@ -17,12 +17,12 @@ const buildPasteFeedback = (params: {
   invalidTokens: readonly string[]
   duplicateCount: number
   cappedCount: number
-  maxAddresses: number
+  maxAddresses?: number
 }): string => {
   const parts: string[] = []
   if (params.added > 0) parts.push(`Added ${params.added}`)
   if (params.duplicateCount > 0) parts.push(`${params.duplicateCount} already in plan`)
-  if (params.cappedCount > 0) parts.push(`${params.cappedCount} skipped (${params.maxAddresses} max)`)
+  if (params.cappedCount > 0 && params.maxAddresses !== undefined) parts.push(`${params.cappedCount} skipped (${params.maxAddresses} max)`)
   if (params.invalidTokens.length > 0) {
     const sample = params.invalidTokens[0] ?? ''
     const preview = sample.length > 14 ? `${sample.slice(0, 12)}…` : sample
@@ -39,7 +39,8 @@ export const VanityAddressPlanPasteInput = ({
 }: VanityAddressPlanPasteInputProps): React.ReactElement => {
   const [rawText, setRawText] = useState<string>('')
   const [feedback, setFeedback] = useState<string | null>(null)
-  const atLimit = selectedAddresses.length >= maxAddresses
+  const hasLimit = typeof maxAddresses === 'number' && Number.isFinite(maxAddresses)
+  const atLimit = hasLimit && selectedAddresses.length >= (maxAddresses ?? 0)
 
   const handleSubmit = (): void => {
     if (disabled || !rawText.trim()) return

@@ -48,7 +48,7 @@ export const isValidEvmAddressInput = (token: string): boolean =>
 export const parsePastedEvmAddresses = (
   rawInput: string,
   existingAddresses: readonly string[],
-  maxAddresses: number,
+  maxAddresses?: number,
 ): ParsedPasteAddressesResult => {
   const tokens = rawInput
     .split(/[\s,;]+/)
@@ -56,7 +56,8 @@ export const parsePastedEvmAddresses = (
     .filter((t) => t.length > 0)
 
   const seen = new Set(existingAddresses.map((a) => a.trim().toLowerCase()).filter(Boolean))
-  const remainingSlots = Math.max(0, maxAddresses - seen.size)
+  const hasLimit = typeof maxAddresses === 'number' && Number.isFinite(maxAddresses)
+  const remainingSlots = hasLimit ? Math.max(0, maxAddresses - seen.size) : Number.POSITIVE_INFINITY
   const validAddresses: string[] = []
   const invalidTokens: string[] = []
   let duplicateCount = 0
@@ -88,16 +89,17 @@ export const applyAddressesToPlanState = (params: {
   addressesToAdd: readonly string[]
   prevAddresses: readonly string[]
   prevConfigs: Record<string, AddressPlanItemConfig>
-  maxAddresses: number
+  maxAddresses?: number
   knownLabels?: ReadonlyMap<string, string>
 }): { nextAddresses: string[]; nextConfigs: Record<string, AddressPlanItemConfig> } => {
   const seen = new Set(params.prevAddresses.map((a) => a.toLowerCase()))
   const nextAddresses = [...params.prevAddresses]
   const nextConfigs: Record<string, AddressPlanItemConfig> = { ...params.prevConfigs }
+  const hasLimit = typeof params.maxAddresses === 'number' && Number.isFinite(params.maxAddresses)
   for (const rawAddr of params.addressesToAdd) {
     const clean = rawAddr.trim()
     const lower = clean.toLowerCase()
-    if (!clean || seen.has(lower) || nextAddresses.length >= params.maxAddresses) continue
+    if (!clean || seen.has(lower) || (hasLimit && nextAddresses.length >= (params.maxAddresses ?? 0))) continue
     seen.add(lower)
     nextAddresses.push(clean)
     if (!nextConfigs[lower]) {

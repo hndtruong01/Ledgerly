@@ -1,4 +1,4 @@
-// components/vault/vanity-address-plan-panel.tsx — Address plan panel: Pick own wallets (up to 10), per-address kind chips, summary, Apply to pattern rows, and Together / One-by-one run modes
+// components/vault/vanity-address-plan-panel.tsx — Address plan panel: Pick own wallets (unlimited), per-address kind chips, summary, Apply to pattern rows, and Together / One-by-one run modes
 'use client'
 
 import React, { useMemo, useState } from 'react'
@@ -8,7 +8,7 @@ import { VanityAddressPlanCard } from '@/components/vault/vanity-address-plan-ca
 import { VanityAddressPlanPasteInput } from '@/components/vault/vanity-address-plan-paste-input'
 import { usePickableWallets } from '@/hooks/use-pickable-wallets'
 import {
-  applyAddressesToPlanState, buildPlan, createDefaultAddressPlanConfig, MAX_PLAN_ADDRESSES, MAX_PLAN_PATTERNS,
+  applyAddressesToPlanState, buildPlan, createDefaultAddressPlanConfig, MAX_PLAN_PATTERNS,
   type AddressPlanItemConfig, type VanityPlanRunMode,
 } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityTargetGroup } from '@/lib/vanity-rules'
@@ -41,18 +41,14 @@ export const VanityAddressPlanPanel = ({
 
   const handlePickWallet = (picked: PickableWalletOption): void => {
     const clean = picked.address.trim(), lower = clean.toLowerCase()
-    setAddresses((prev) => {
-      if (prev.some((a) => a.toLowerCase() === lower)) return prev.filter((a) => a.toLowerCase() !== lower)
-      return prev.length >= MAX_PLAN_ADDRESSES ? prev : [...prev, clean]
-    })
+    setAddresses((prev) => (prev.some((a) => a.toLowerCase() === lower) ? prev.filter((a) => a.toLowerCase() !== lower) : [...prev, clean]))
     setConfigs((prev) => (prev[lower] ? prev : { ...prev, [lower]: createDefaultAddressPlanConfig(picked.label) }))
   }
 
   const handleAddPastedAddresses = (validAddresses: readonly string[]): void => {
     if (validAddresses.length === 0) return
     const next = applyAddressesToPlanState({
-      addressesToAdd: validAddresses, prevAddresses: addresses, prevConfigs: configs,
-      maxAddresses: MAX_PLAN_ADDRESSES, knownLabels: knownLabelByAddr,
+      addressesToAdd: validAddresses, prevAddresses: addresses, prevConfigs: configs, knownLabels: knownLabelByAddr,
     })
     setAddresses(next.nextAddresses)
     setConfigs(next.nextConfigs)
@@ -78,16 +74,16 @@ export const VanityAddressPlanPanel = ({
           <Sparkles className="w-4 h-4 text-sky-400 shrink-0" />
           <h3 className="text-xs font-semibold text-slate-100">Address plan</h3>
           <span className="text-[11px] font-mono text-slate-400 tabular-nums">
-            MongoDB ({totalBeforeListCount}) · Pasted 0x · {addresses.length}/{MAX_PLAN_ADDRESSES} selected · {MAX_PLAN_PATTERNS} pattern cap · 9-pos limit
+            MongoDB ({totalBeforeListCount}) · Pasted 0x · {addresses.length} selected · {MAX_PLAN_PATTERNS} pattern cap · 9-pos limit
           </span>
         </div>
         <div className="flex flex-wrap items-start gap-2">
           <PickFromWallets
-            evmOnly mongoOnly multiSelect maxSelect={MAX_PLAN_ADDRESSES}
+            evmOnly mongoOnly multiSelect
             selectedAddresses={addresses} disabled={disabled} buttonLabel="Pick from Wallets" onSelect={handlePickWallet}
           />
           <VanityAddressPlanPasteInput
-            selectedAddresses={addresses} maxAddresses={MAX_PLAN_ADDRESSES}
+            selectedAddresses={addresses}
             disabled={disabled} onAddAddresses={handleAddPastedAddresses}
           />
         </div>
@@ -95,10 +91,10 @@ export const VanityAddressPlanPanel = ({
 
       {addresses.length === 0 ? (
         <p className="text-xs text-slate-400 font-mono py-1">
-          Pick wallets from MongoDB via Pick from Wallets, or paste 0x address(es) to build up to {MAX_PLAN_ADDRESSES} targets.
+          Pick wallets from MongoDB via Pick from Wallets, or paste 0x address(es) to build targets (unlimited wallets).
         </p>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2 max-h-[480px] overflow-y-auto pr-1">
           {addresses.map((addr) => {
             const lower = addr.toLowerCase()
             return (
