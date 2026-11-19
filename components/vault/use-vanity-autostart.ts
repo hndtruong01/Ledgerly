@@ -8,6 +8,7 @@ import {
 } from '@/lib/autostart-manager'
 import {
   claimVanityAutostartOnLoad,
+  clearVanityAutostartStrictCache,
   markVanityAutostartInactive,
   verifyAuthAndLoadAutostartSettings,
 } from '@/lib/vanity-autostart-guard'
@@ -100,6 +101,7 @@ export const useVanityAutostart = (): VanityAutostartState => {
 
   const finishOrCancel = useCallback((): void => {
     clearAutostartFromUrl()
+    clearVanityAutostartStrictCache()
     markVanityAutostartInactive(signatureRef.current)
     setState((prev) => ({
       ...prev,

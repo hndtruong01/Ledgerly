@@ -193,7 +193,7 @@ export const parseWordlistQueryParams = (searchParams: URLSearchParams): Wordlis
 
 export const clearAutostartFromUrl = (): void => {
   if (typeof window === 'undefined') return
-  try { const url = new URL(window.location.href); url.searchParams.delete('autostart'); url.searchParams.delete('delay'); window.history.replaceState({}, '', url.pathname + (url.search ? url.search : '')) } catch {}
+  try { const url = new URL(window.location.href); url.searchParams.delete('autostart'); url.searchParams.delete('delay'); window.history.replaceState(window.history.state, '', url.pathname + (url.search ? url.search : '') + (url.hash || '')) } catch {}
 }
 
 export const acquireWakeLock = async (): Promise<(() => void) | null> => {

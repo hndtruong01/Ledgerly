@@ -15,20 +15,44 @@ const AUTH_SECRET_PARAM_KEYS = new Set<string>([
   ...SECRET_KEY_DENYLIST,
 ])
 
+const isSecretQueryEntry = (pathname: string, key: string, value: string): boolean => {
+  const lower = key.toLowerCase()
+  if (lower === 'words' && pathname === '/wordlist' && (value === '12' || value === '24')) {
+    return false
+  }
+  return AUTH_SECRET_PARAM_KEYS.has(lower)
+}
+
+export const hasSecretQueryParams = (parsed: URL): boolean => {
+  let found = false
+  parsed.searchParams.forEach((value, key) => {
+    if (isSecretQueryEntry(parsed.pathname, key, value)) found = true
+  })
+  return found
+}
+
 export const stripSecretsFromTargetUrl = (parsed: URL): void => {
   const keysToDelete: string[] = []
   parsed.searchParams.forEach((value, key) => {
-    const lower = key.toLowerCase()
-    if (lower === 'words' && parsed.pathname === '/wordlist' && (value === '12' || value === '24')) {
-      return
-    }
-    if (AUTH_SECRET_PARAM_KEYS.has(lower)) {
+    if (isSecretQueryEntry(parsed.pathname, key, value)) {
       keysToDelete.push(key)
     }
   })
   for (const key of keysToDelete) {
     parsed.searchParams.delete(key)
   }
+}
+
+const SECRET_HASH_PATTERN = /(?:^|[#&?])(?:token|passcode|session|auth|bearer|api_?key|wif|priv(?:ate)?key|xprv|seed|seeds|mnemonic|phrase|passphrase|secret)=/i
+
+export const isSafeHashFragment = (rawHash: string | null | undefined): boolean => {
+  if (!rawHash || !rawHash.startsWith('#')) return false
+  return !SECRET_HASH_PATTERN.test(rawHash)
+}
+
+export const appendSafeHashIfPresent = (target: string, rawHash: string | null | undefined): string => {
+  if (!rawHash || target.includes('#') || !isSafeHashFragment(rawHash)) return target
+  return `${target}${rawHash}`
 }
 
 export const sanitizeRedirectTarget = (rawNext: string | null | undefined): string => {
@@ -57,7 +81,8 @@ export const sanitizeRedirectTarget = (rawNext: string | null | undefined): stri
       return '/wallets'
     }
     stripSecretsFromTargetUrl(parsed)
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`
+    const safeHash = isSafeHashFragment(parsed.hash) ? parsed.hash : ''
+    return `${parsed.pathname}${parsed.search}${safeHash}`
   } catch {
     return '/wallets'
   }

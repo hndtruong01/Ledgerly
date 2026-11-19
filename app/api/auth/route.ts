@@ -16,9 +16,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
-    const cookieToken = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
-    const queryToken = req.nextUrl.searchParams.get('session')?.trim()
-    const rawToken = cookieToken || queryToken
+    const rawToken = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
     const sessionData = await validateSessionToken(rawToken)
     if (!sessionData) {
       return NextResponse.json(

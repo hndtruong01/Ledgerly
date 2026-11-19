@@ -1,7 +1,12 @@
 // middleware.ts — Global site authentication middleware protecting all pages and API routes except /login and /api/auth, with one-time login link redemption
 import { NextResponse, type NextRequest } from 'next/server'
 import { buildSessionCookieAttributes } from '@/lib/auth/cookie-policy'
-import { buildLoginRedirectUrl, sanitizeRedirectTarget } from '@/lib/auth/redirect-target'
+import {
+  buildLoginRedirectUrl,
+  hasSecretQueryParams,
+  sanitizeRedirectTarget,
+  stripSecretsFromTargetUrl,
+} from '@/lib/auth/redirect-target'
 
 const SESSION_COOKIE_NAME = 'ledgerly_session'
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -12,7 +17,7 @@ const isValidSessionTokenFormat = (val: string | undefined): val is string =>
 const verifySessionCookie = async (req: NextRequest, rawSession: string | undefined): Promise<boolean> => {
   if (!isValidSessionTokenFormat(rawSession)) return false
   try {
-    const verifyUrl = new URL(`/api/auth?session=${encodeURIComponent(rawSession)}`, req.url)
+    const verifyUrl = new URL('/api/auth', req.url)
     const verifyRes = await fetch(verifyUrl, {
       method: 'GET',
       headers: { cookie: `${SESSION_COOKIE_NAME}=${rawSession}` },
@@ -115,6 +120,12 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
       redirectRes.cookies.set(buildSessionCookieAttributes(req, '', 0))
     }
     return redirectRes
+  }
+
+  if (!isApiRoute && req.method === 'GET' && hasSecretQueryParams(req.nextUrl)) {
+    const cleanedUrl = new URL(pathname + (search || ''), req.url)
+    stripSecretsFromTargetUrl(cleanedUrl)
+    return NextResponse.redirect(cleanedUrl, 302)
   }
 
   const requestHeaders = new Headers(req.headers)

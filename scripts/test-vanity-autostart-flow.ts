@@ -1,11 +1,12 @@
 // scripts/test-vanity-autostart-flow.ts — Deterministic verification tests for login redirect preservation, secret URL stripping, auth gating, and one-shot autostart guard
 import assert from 'node:assert/strict'
 import { resolvePostLoginRedirectTarget } from '../components/vault/site-login-form'
-import { buildLoginRedirectUrl, sanitizeRedirectTarget } from '../lib/auth/redirect-target'
+import { buildLoginRedirectUrl, hasSecretQueryParams, sanitizeRedirectTarget } from '../lib/auth/redirect-target'
 import { clampAutostartDelay, parseAutostartQueryParams } from '../lib/autostart-manager'
 import { parseUrlStateForPage } from '../lib/url-state/parser'
 import {
   claimVanityAutostartOnLoad,
+  clearVanityAutostartStrictCache,
   markVanityAutostartInactive,
   resetVanityAutostartMemoryForTests,
   verifyAuthAndLoadAutostartSettings,
@@ -44,6 +45,10 @@ const run = async (): Promise<void> => {
   assert.equal(sanitizeRedirectTarget('//evil.com/vanity'), '/wallets')
   assert.equal(sanitizeRedirectTarget('/login?next=/vanity'), '/wallets')
   assert.equal(sanitizeRedirectTarget('/wordlist?words=12&autostart=1'), '/wordlist?words=12&autostart=1')
+  assert.equal(resolvePostLoginRedirectTarget(fullVanity, '#results'), `${fullVanity}#results`)
+  assert.equal(resolvePostLoginRedirectTarget(fullVanity, '#token=secret123'), fullVanity)
+  assert.equal(hasSecretQueryParams(new URL('https://ledgerly.local/vanity?v=1&session=deadbeef')), true)
+  assert.equal(hasSecretQueryParams(new URL('https://ledgerly.local/wordlist?words=12&autostart=1')), false)
 
   // 2. Delay clamping & configured default delay fallback
   assert.equal(clampAutostartDelay(0), 30)
@@ -92,17 +97,32 @@ const run = async (): Promise<void> => {
   assert.equal(firstClaim.delay, 5)
   assert.equal(clearedCount, 1)
 
-  // StrictMode immediate double-invoke within 20ms still returns claimed
-  const strictReplay = claimVanityAutostartOnLoad({
+  // StrictMode immediate double-invoke AFTER clearUrlFn stripped autostart & delay from search
+  markVanityAutostartInactive(firstClaim.signature, loc.store, baseTime + 10)
+  const strictReplayAfterStrip = claimVanityAutostartOnLoad({
     pathname: '/vanity',
-    search,
+    search: '?v=1&p=prefix:dead',
     navigationType: 'navigate',
     sessionStorage: sess1.store,
     localStorage: loc.store,
     nowMs: baseTime + 20,
     clearUrlFn: () => { clearedCount += 1 },
   })
-  assert.equal(strictReplay.requested, true)
+  assert.equal(strictReplayAfterStrip.requested, true)
+  assert.equal(strictReplayAfterStrip.delay, 5)
+
+  // Explicit cancel clears StrictMode cache so stripped URL never replays
+  clearVanityAutostartStrictCache()
+  const afterCancel = claimVanityAutostartOnLoad({
+    pathname: '/vanity',
+    search: '?v=1&p=prefix:dead',
+    navigationType: 'navigate',
+    sessionStorage: sess1.store,
+    localStorage: loc.store,
+    nowMs: baseTime + 30,
+    clearUrlFn: () => { clearedCount += 1 },
+  })
+  assert.equal(afterCancel.requested, false)
 
   // Simulated page refresh (new JS memory, reload navigation type) -> NEVER re-runs
   resetVanityAutostartMemoryForTests()

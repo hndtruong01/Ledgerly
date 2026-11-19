@@ -18,10 +18,19 @@ export interface AutostartClaimResult { requested: boolean; blockedReason: 'refr
 export interface VerifiedAutostartSettings { authenticated: boolean; allowLinkAutostart: boolean; autostartDelaySeconds: number }
 
 interface LocalClaimEntry { claimedAt: number; active: boolean }
-interface StrictModeCacheEntry { signature: string; rawSearch: string; decidedAt: number; result: AutostartClaimResult }
+interface StrictModeCacheEntry { pathname: string; signature: string; rawSearch: string; cleanedSearch: string; decidedAt: number; result: AutostartClaimResult }
 
 let strictModeCache: StrictModeCacheEntry | null = null
+export const clearVanityAutostartStrictCache = (): void => { strictModeCache = null }
 export const resetVanityAutostartMemoryForTests = (): void => { strictModeCache = null }
+
+const buildCleanedSearch = (pathname: string, search: string): string => {
+  const normalized = search.startsWith('?') || search === '' ? search : `?${search}`
+  const parsed = new URL(`${pathname}${normalized}`, 'https://ledgerly.local')
+  parsed.searchParams.delete('autostart')
+  parsed.searchParams.delete('delay')
+  return parsed.search
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
@@ -104,41 +113,55 @@ export const claimVanityAutostartOnLoad = (options?: {
 }): AutostartClaimResult => {
   const pathname = options?.pathname ?? (typeof window !== 'undefined' ? window.location.pathname : '/vanity')
   const search = options?.search ?? (typeof window !== 'undefined' ? window.location.search : '')
+  const nowMs = options?.nowMs ?? Date.now()
+  const sessStore = options?.sessionStorage !== undefined ? options.sessionStorage : (typeof window !== 'undefined' ? window.sessionStorage : null)
+  const locStore = options?.localStorage !== undefined ? options.localStorage : (typeof window !== 'undefined' ? window.localStorage : null)
   const parsedQuery = parseAutostartQueryParams(new URLSearchParams(search))
   const hasExplicitDelay = Boolean(parsedQuery.hasExplicitDelay)
 
   if (!parsedQuery.autostart) {
+    if (
+      strictModeCache &&
+      strictModeCache.pathname === pathname &&
+      strictModeCache.cleanedSearch === buildCleanedSearch(pathname, search) &&
+      strictModeCache.result.requested &&
+      nowMs - strictModeCache.decidedAt < STRICT_MODE_CACHE_WINDOW_MS
+    ) {
+      writeLocalClaim(locStore, strictModeCache.signature, { claimedAt: strictModeCache.decidedAt, active: true }, nowMs)
+      return strictModeCache.result
+    }
     return { requested: false, blockedReason: null, delay: parsedQuery.delay, hasExplicitDelay, signature: '' }
   }
 
-  const nowMs = options?.nowMs ?? Date.now()
   const signature = buildVanityAutostartSignature(pathname, search)
+  const cleanedSearch = buildCleanedSearch(pathname, search)
   if (strictModeCache && strictModeCache.signature === signature && strictModeCache.rawSearch === search && nowMs - strictModeCache.decidedAt < STRICT_MODE_CACHE_WINDOW_MS) {
+    if (strictModeCache.result.requested) {
+      writeLocalClaim(locStore, signature, { claimedAt: strictModeCache.decidedAt, active: true }, nowMs)
+    }
     return strictModeCache.result
   }
 
   ;(options?.clearUrlFn ?? clearAutostartFromUrl)()
   const navType = options?.navigationType ?? detectNavigationType()
-  const sessStore = options?.sessionStorage !== undefined ? options.sessionStorage : (typeof window !== 'undefined' ? window.sessionStorage : null)
-  const locStore = options?.localStorage !== undefined ? options.localStorage : (typeof window !== 'undefined' ? window.localStorage : null)
 
   if (navType === 'reload' || navType === 'back_forward' || signature in readSessionConsumed(sessStore)) {
     const blocked: AutostartClaimResult = { requested: false, blockedReason: 'refresh', delay: parsedQuery.delay, hasExplicitDelay, signature }
-    strictModeCache = { signature, rawSearch: search, decidedAt: nowMs, result: blocked }
+    strictModeCache = { pathname, signature, rawSearch: search, cleanedSearch, decidedAt: nowMs, result: blocked }
     return blocked
   }
 
   if (signature in readLocalClaims(locStore, nowMs)) {
     writeSessionConsumed(sessStore, signature, nowMs)
     const blocked: AutostartClaimResult = { requested: false, blockedReason: 'duplicate', delay: parsedQuery.delay, hasExplicitDelay, signature }
-    strictModeCache = { signature, rawSearch: search, decidedAt: nowMs, result: blocked }
+    strictModeCache = { pathname, signature, rawSearch: search, cleanedSearch, decidedAt: nowMs, result: blocked }
     return blocked
   }
 
   writeSessionConsumed(sessStore, signature, nowMs)
   writeLocalClaim(locStore, signature, { claimedAt: nowMs, active: true }, nowMs)
   const claimed: AutostartClaimResult = { requested: true, blockedReason: null, delay: parsedQuery.delay, hasExplicitDelay, signature }
-  strictModeCache = { signature, rawSearch: search, decidedAt: nowMs, result: claimed }
+  strictModeCache = { pathname, signature, rawSearch: search, cleanedSearch, decidedAt: nowMs, result: claimed }
   return claimed
 }
 
