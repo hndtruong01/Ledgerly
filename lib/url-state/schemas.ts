@@ -50,7 +50,8 @@ export const vanityPatternItemSchema = z.object({
 
 export const vanityUrlSchema = z.object({
   v: z.literal(1).default(1),
-  patterns: z.array(vanityPatternItemSchema).min(1).max(30),
+  plan: z.string().max(64).default(''),
+  patterns: z.array(vanityPatternItemSchema).min(1).max(100),
   workers: z.number().int().min(1).max(16),
   stop: z.enum(['matches', 'duration', 'manual']),
   n: z.number().int().min(1).max(50),
@@ -68,6 +69,7 @@ export type VanityUrlState = z.infer<typeof vanityUrlSchema>
 
 export const DEFAULT_VANITY_URL_STATE: VanityUrlState = {
   v: 1,
+  plan: '',
   patterns: [{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }],
   workers: 4, stop: 'matches', n: 5, secs: 30, t: 10, max: 50_000_000,
   preset: '', save: false, autostart: false, delay: 30,

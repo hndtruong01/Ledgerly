@@ -23,7 +23,14 @@ export interface VanityAutostartState {
   onBannerComplete: () => void
 }
 
-export const useVanityAutostart = (): VanityAutostartState => {
+export interface VanityAutostartOptions {
+  waitForPlanLoad?: boolean
+  planLoadFailed?: boolean
+}
+
+export const useVanityAutostart = (options?: VanityAutostartOptions): VanityAutostartState => {
+  const waitForPlanLoad = Boolean(options?.waitForPlanLoad)
+  const planLoadFailed = Boolean(options?.planLoadFailed)
   const [state, setState] = useState<{
     requested: boolean
     delay: number
@@ -110,11 +117,17 @@ export const useVanityAutostart = (): VanityAutostartState => {
     }))
   }, [])
 
+  useEffect(() => {
+    if (planLoadFailed && state.requested) {
+      finishOrCancel()
+    }
+  }, [planLoadFailed, state.requested, finishOrCancel])
+
   return {
     requested: state.requested,
     delay: state.delay,
     allowed: state.allowed,
-    isCheckingAuth: state.isCheckingAuth,
+    isCheckingAuth: state.isCheckingAuth || waitForPlanLoad,
     blockedReason: state.blockedReason,
     cancel: finishOrCancel,
     onBannerComplete: finishOrCancel,

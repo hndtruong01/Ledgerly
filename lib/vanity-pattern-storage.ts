@@ -123,7 +123,7 @@ export const shouldRestoreWorkingPatterns = (
   params: URLSearchParams
 ): stored is LoadedWorkingVanityPatterns => {
   if (!stored || stored.patterns.length === 0) return false
-  if (params.get('preset')?.trim()) return false
+  if (params.get('plan')?.trim() || params.get('preset')?.trim()) return false
   const urlP = params.get('patterns') ?? params.get('p')
   if (!urlP) return true
   return urlP === stored.lastUrlP || computePatternsUrlKey(stored.patterns) === urlP

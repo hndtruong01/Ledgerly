@@ -6,14 +6,14 @@ import {
   isValidAddressBody, normalizeAddressBody, selectPositions, type FeasibilityResult,
 } from '@/lib/vanity-positions'
 import { deriveNotableTraitList } from '@/lib/vanity-quick-use'
-import { MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityTargetGroup } from '@/lib/vanity-rules'
+import { MAX_VANITY_PATTERN_LABEL_LENGTH, type VanityPatternInput, type VanityTargetGroup } from '@/lib/vanity-rules'
 import type {
   AddressPlanItemConfig, BuildPlanOptions, PlannedVanityPattern,
   TypesPerAddressEntry, TypesPerAddressMap, VanityPlanBuildResult, VanityPlanKind,
 } from './types'
 
 export const MAX_PLAN_ADDRESSES = 10
-export const MAX_PLAN_PATTERNS = MAX_VANITY_PATTERNS
+export const MAX_PLAN_PATTERNS = 30
 export const ALL_VANITY_PLAN_KINDS: readonly VanityPlanKind[] = ['prefix', 'suffix', 'both', 'fixed-positions', 'contains', 'traits']
 export const DEFAULT_ENABLED_PLAN_KINDS: readonly VanityPlanKind[] = ['prefix', 'suffix', 'traits']
 

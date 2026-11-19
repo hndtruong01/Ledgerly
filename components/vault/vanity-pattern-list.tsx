@@ -1,15 +1,15 @@
-// components/vault/vanity-pattern-list.tsx — Pattern cards list header, per-pattern goal progress summary, and pattern cards
+// components/vault/vanity-pattern-list.tsx — Pattern cards list header, per-pattern goal progress summary, and 10-row paginated pattern cards
 'use client'
 
 import React, { useMemo, useState } from 'react'
-import { AlertTriangle, ChevronDown, ChevronUp, Layers, Plus } from 'lucide-react'
+import { AlertTriangle, ChevronLeft, ChevronRight, Layers, Plus } from 'lucide-react'
 import { VanityPatternRow } from '@/components/vault/vanity-pattern-row'
 import { VanityTargetGroupsBar } from '@/components/vault/vanity-target-groups-bar'
-import { formatDurationEta, MAX_VANITY_PATTERNS, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH, type VanityPatternInput, type VanityPerPatternCounters, type VanitySearchConfigValidation, type VanityTargetGroup } from '@/lib/vanity'
+import { formatDurationEta, MAX_VANITY_PATTERNS, WARN_EXPECTED_SECONDS, WARN_VANITY_HEX_LENGTH, type CompiledVanityPattern, type VanityPatternInput, type VanityPerPatternCounters, type VanitySearchConfigValidation, type VanityTargetGroup } from '@/lib/vanity'
 import { findGroupableLabelPrefixes, groupPatternsByLabelPrefix, MAX_TARGET_GROUPS } from '@/lib/vanity-target-groups'
 import { assignRowTargetGroup, createNewTargetGroup, ungroupTargetGroup, updateTargetGroupConfig } from '@/lib/vanity-target-ui-actions'
 
-const COLLAPSE_THRESHOLD = 8
+const PATTERNS_PER_PAGE = 10
 
 interface VanityPatternListProps {
   patterns: VanityPatternInput[]; targetGroups?: VanityTargetGroup[]
@@ -25,14 +25,17 @@ const VanityPatternListInner = ({
   onStartWithPatterns, onStartCurrent, validation, effectiveSpeed, confirmedOver9 = false,
   onChangeConfirmedOver9, patternStats = {}, disabled,
 }: VanityPatternListProps): React.ReactElement => {
-  const [isExpanded, setIsExpanded] = useState<boolean>(false)
+  const [page, setPage] = useState<number>(1)
   const meanSeconds = validation.valid ? validation.combinedExpectedAttempts / Math.max(1, effectiveSpeed) : 0
   const showRedWarning = validation.valid && (validation.exceedsWarningThreshold || meanSeconds > WARN_EXPECTED_SECONDS)
-  const canCollapse = patterns.length > COLLAPSE_THRESHOLD
-  const visiblePatterns = canCollapse && !isExpanded ? patterns.slice(0, COLLAPSE_THRESHOLD) : patterns
-  const hiddenCount = patterns.length - visiblePatterns.length
+  const totalPages = Math.max(1, Math.ceil(patterns.length / PATTERNS_PER_PAGE))
+  const currentPage = Math.min(page, totalPages)
+  const pageStart = (currentPage - 1) * PATTERNS_PER_PAGE
+  const visiblePatterns = patterns.slice(pageStart, pageStart + PATTERNS_PER_PAGE)
+  const showPagination = patterns.length > PATTERNS_PER_PAGE
   const groupablePrefixes = useMemo(() => findGroupableLabelPrefixes(patterns), [patterns])
 
+  const compiledById = useMemo(() => new Map<string, CompiledVanityPattern>(validation.compiledPatterns.map((c) => [c.id, c])), [validation.compiledPatterns])
   const perPatternProgressSummary = useMemo(() => {
     const items = patterns
       .filter((p) => typeof p.targetMatches === 'number' && p.targetMatches > 0)
@@ -62,13 +65,12 @@ const VanityPatternListInner = ({
               <Layers className="w-3.5 h-3.5 text-sky-400" /><span>New Target</span>
             </button>
           )}
-          {canCollapse && (
-            <button type="button" onClick={() => setIsExpanded((prev) => !prev)} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer">
-              {isExpanded ? <ChevronUp className="w-3.5 h-3.5 text-sky-400" /> : <ChevronDown className="w-3.5 h-3.5 text-sky-400" />}
-              <span>{isExpanded ? `Collapse (${COLLAPSE_THRESHOLD}/${patterns.length})` : `Expand all (${patterns.length})`}</span>
-            </button>
+          {showPagination && (
+            <span className="font-mono text-[11px] text-slate-400 px-2 py-1 rounded bg-slate-900 border border-slate-800 tabular-nums">
+              Page {currentPage}/{totalPages} ({pageStart + 1}–{pageStart + visiblePatterns.length} of {patterns.length})
+            </span>
           )}
-          <button type="button" disabled={disabled || patterns.length >= MAX_VANITY_PATTERNS} onClick={() => { if (patterns.length >= COLLAPSE_THRESHOLD) setIsExpanded(true); onAddPattern() }} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
+          <button type="button" disabled={disabled || patterns.length >= MAX_VANITY_PATTERNS} onClick={() => { setPage(Math.ceil((patterns.length + 1) / PATTERNS_PER_PAGE)); onAddPattern() }} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /><span>Add Pattern</span>
           </button>
         </div>
@@ -101,11 +103,12 @@ const VanityPatternListInner = ({
             </button>
           </div>
         )}
-        {visiblePatterns.map((pat, index) => {
-          const patId = pat.id || `pat-${index}`
+        {visiblePatterns.map((pat, localIdx) => {
+          const absIdx = pageStart + localIdx
+          const patId = pat.id || `pat-${absIdx}`
           return (
             <VanityPatternRow
-              key={patId} index={index} pattern={pat} compiled={validation.compiledPatterns.find((c) => c.id === patId)}
+              key={patId} index={absIdx} pattern={pat} compiled={compiledById.get(patId)}
               pStat={patternStats[patId] ?? { tested: 0, hits: 0 }} canRemove={true} disabled={disabled} effectiveSpeed={effectiveSpeed}
               confirmedOver9={confirmedOver9} targetGroups={targetGroups} onAssignTargetGroup={onUpdateTargetGroups ? handleAssignRowTarget : undefined}
               onChangeConfirmedOver9={onChangeConfirmedOver9} onChangePattern={onChangePattern} onRemovePattern={onRemovePattern}
@@ -113,10 +116,21 @@ const VanityPatternListInner = ({
             />
           )
         })}
-        {canCollapse && (
-          <button type="button" onClick={() => setIsExpanded((prev) => !prev)} className="w-full py-1.5 px-3 text-xs font-medium text-sky-300 bg-slate-950/80 border border-dashed border-slate-700 rounded-md hover:bg-slate-900 flex items-center justify-center gap-1.5 cursor-pointer">
-            {isExpanded ? <><ChevronUp className="w-3.5 h-3.5" /><span>Show fewer patterns (first {COLLAPSE_THRESHOLD})</span></> : <><ChevronDown className="w-3.5 h-3.5" /><span>Show {hiddenCount} more pattern{hiddenCount === 1 ? '' : 's'} ({patterns.length} total)</span></>}
-          </button>
+        {showPagination && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 px-3 py-2 rounded-md border border-slate-800 bg-slate-950/80 text-xs">
+            <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+              Showing {pageStart + 1}–{pageStart + visiblePatterns.length} of {patterns.length} patterns ({PATTERNS_PER_PAGE}/page)
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button type="button" disabled={currentPage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
+                <ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span>
+              </button>
+              <span className="font-mono text-[11px] text-sky-300 px-2 tabular-nums">Page {currentPage} / {totalPages}</span>
+              <button type="button" disabled={currentPage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer">
+                <span>Next</span><ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         )}
       </div>
 

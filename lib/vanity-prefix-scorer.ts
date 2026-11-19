@@ -26,12 +26,12 @@ const formatScorableLabel = (raw: { label: string; customLabel?: string }): stri
   raw.customLabel?.trim() ? `${raw.customLabel.trim()} (${raw.label})` : raw.label
 
 export const scoreDigestNibblePrefix = (digest: Uint8Array, compiled: ScorableCompiledNibblePattern[]): CandidateScoreResult => {
-  let bestLen = 0, bestTarget = 4, bestRange: [number, number] = [0, 0], bestRanges: Array<[number, number]> = []
-  let bestPatternId: string | undefined, bestPatternLabel: string | undefined, bestPatternIndex: number | undefined
+  let bestLen = -1, bestTarget = 4, bestStart = 0, bestEnd = 0, bestAltStart = -1, bestAltEnd = -1
+  let bestCp: ScorableCompiledNibblePattern | null = null, bestIdx = -1
 
   for (let i = 0; i < compiled.length; i += 1) {
-    const cp = compiled[i], mode = cp.raw.mode, patIdx = cp.patternIndex ?? i, patLabel = formatScorableLabel(cp.raw)
-    let m = 0, tLen = 0, primaryRange: [number, number] = [0, 0], ranges: Array<[number, number]> = []
+    const cp = compiled[i], mode = cp.raw.mode
+    let m = 0, tLen = 0, rStart = 0, rEnd = 0, altStart = -1, altEnd = -1
 
     if (mode === 'both' || ((mode === 'mirror' || mode === 'same-ends') && !cp.raw.freeChars)) {
       const pNibs = cp.prefixNibbles, sNibs = cp.suffixNibbles
@@ -41,53 +41,57 @@ export const scoreDigestNibblePrefix = (digest: Uint8Array, compiled: ScorableCo
       while (mp < pNibs.length && getNibble(digest, mp) === pNibs[mp]) mp += 1
       while (ms < sNibs.length && getNibble(digest, 39 - ms) === sNibs[sNibs.length - 1 - ms]) ms += 1
       m = mp + ms
-      if (mp > 0) ranges.push([0, mp])
-      if (ms > 0) ranges.push([40 - ms, 40])
-      primaryRange = mp >= ms ? [0, mp] : [40 - ms, 40]
+      if (mp >= ms) { rStart = 0; rEnd = mp; if (ms > 0) { altStart = 40 - ms; altEnd = 40 } }
+      else { rStart = 40 - ms; rEnd = 40; if (mp > 0) { altStart = 0; altEnd = mp } }
     } else if (mode === 'suffix') {
       const sNibs = cp.suffixNibbles; tLen = sNibs.length
       if (tLen === 0) continue
       while (m < tLen && getNibble(digest, 39 - m) === sNibs[tLen - 1 - m]) m += 1
-      primaryRange = [40 - m, 40]; if (m > 0) ranges = [[40 - m, 40]]
+      rStart = 40 - m; rEnd = 40
     } else if (mode === 'contains') {
       const pNibs = cp.prefixNibbles; tLen = pNibs.length
       if (tLen === 0) continue
       for (let st = 0; st <= 40 - tLen; st += 1) {
         let cur = 0
         while (cur < tLen && getNibble(digest, st + cur) === pNibs[cur]) cur += 1
-        if (cur > m) { m = cur; primaryRange = [st, st + cur] }
+        if (cur > m) { m = cur; rStart = st; rEnd = st + cur }
       }
-      if (m > 0) ranges = [primaryRange]
     } else if (mode === 'repeat-start' || mode === 'repeat-anywhere') {
       tLen = cp.length || 4
       const first = getNibble(digest, 0)
       if (cp.fixedNibble < 0 || first === cp.fixedNibble) {
         m = 1; while (m < tLen && getNibble(digest, m) === first) m += 1
       }
-      primaryRange = [0, m]; if (m > 0) ranges = [[0, m]]
+      rStart = 0; rEnd = m
     } else if ((mode === 'mirror' || mode === 'same-ends') && cp.raw.freeChars) {
       tLen = cp.length || 4
       while (m < tLen && getNibble(digest, m) === getNibble(digest, mode === 'mirror' ? 39 - m : 40 - tLen + m)) m += 1
-      primaryRange = [0, m]; if (m > 0) ranges = [[0, m], mode === 'mirror' ? [40 - m, 40] : [40 - tLen, 40 - tLen + m]]
+      rStart = 0; rEnd = m
+      if (m > 0) { altStart = mode === 'mirror' ? 40 - m : 40 - tLen; altEnd = mode === 'mirror' ? 40 : 40 - tLen + m }
     } else {
       const nibs = cp.prefixNibbles.length > 0 ? cp.prefixNibbles : cp.suffixNibbles; tLen = nibs.length
       if (tLen === 0) continue
       while (m < tLen && getNibble(digest, m) === nibs[m]) m += 1
-      primaryRange = [0, m]; if (m > 0) ranges = [[0, m]]
+      rStart = 0; rEnd = m
     }
 
-    if (m > bestLen || (m === bestLen && tLen < bestTarget) || bestPatternIndex === undefined) {
-      bestLen = m; bestTarget = tLen; bestRange = primaryRange; bestRanges = ranges
-      bestPatternId = cp.id; bestPatternLabel = patLabel; bestPatternIndex = patIdx
+    if (m > bestLen || (m === bestLen && tLen < bestTarget) || bestCp === null) {
+      bestLen = m; bestTarget = tLen; bestStart = rStart; bestEnd = rEnd
+      bestAltStart = altStart; bestAltEnd = altEnd; bestCp = cp; bestIdx = cp.patternIndex ?? i
     }
   }
 
+  const finalLen = bestLen < 0 ? 0 : bestLen
+  const bestRange: [number, number] = [bestStart, bestEnd]
+  const bestRanges: Array<[number, number]> = []
+  if (finalLen > 0) {
+    if (bestEnd > bestStart) bestRanges.push(bestRange)
+    if (bestAltEnd > bestAltStart) bestRanges.push([bestAltStart, bestAltEnd])
+  }
   return {
-    matchedPrefixLen: bestLen, targetLen: bestTarget, isNearMiss: bestTarget >= 2 && bestLen >= bestTarget - 1,
+    matchedPrefixLen: finalLen, targetLen: bestTarget, isNearMiss: bestTarget >= 2 && finalLen >= bestTarget - 1,
     highlightRange: bestRange, highlightRanges: bestRanges,
-    ...(bestPatternId ? { matchedPatternId: bestPatternId } : {}),
-    ...(bestPatternLabel ? { matchedPatternLabel: bestPatternLabel } : {}),
-    ...(bestPatternIndex !== undefined ? { matchedPatternIndex: bestPatternIndex } : {}),
+    ...(bestCp ? { matchedPatternId: bestCp.id, matchedPatternLabel: formatScorableLabel(bestCp.raw), matchedPatternIndex: bestIdx } : {}),
   }
 }
 

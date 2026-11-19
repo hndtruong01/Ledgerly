@@ -30,7 +30,7 @@ const isVanityPatternMode = (v: string): v is VanityUrlState['patterns'][number]
 const isWalletsSortValue = (v: string): v is WalletsUrlState['sort'] => WALLETS_SORT_VALUES.some((s) => s === v)
 
 export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => {
-  const chunks = raw.split(/[|,]/).map((s) => s.trim()).filter(Boolean).slice(0, 30), out: VanityUrlState['patterns'] = []
+  const chunks = raw.split(/[|,]/).map((s) => s.trim()).filter(Boolean).slice(0, 100), out: VanityUrlState['patterns'] = []
   for (let i = 0; i < chunks.length; i += 1) {
     const parts = chunks[i].split(':'); if (parts.length < 2) continue
     const rawMode = parts[0].trim().toLowerCase(); if (!isVanityPatternMode(rawMode)) continue
@@ -66,7 +66,7 @@ export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => 
 }
 
 export const serializeVanityPatterns = (patterns: VanityUrlState['patterns']): string =>
-  patterns.slice(0, 30).map((p) => {
+  patterns.slice(0, 100).map((p) => {
     const mode = p.mode || 'prefix', cs = p.caseSensitive ? ':cs' : '', pre = (p.prefix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12), suf = (p.suffix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12)
     const lbl = p.label?.trim() ? `:lbl=${encodeURIComponent(p.label.trim().slice(0, 30)).replace(/!/g, '%21').replace(/~/g, '%7E')}` : ''
     if (mode === 'palindrome-anywhere') return `palindrome-anywhere:${p.length ?? 7}${p.palindromeLengthMode === 'min' ? ':min' : ''}${cs}${lbl}`
@@ -102,8 +102,9 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
   }
 
   if (page === 'vanity') {
-    checkUnknownAndSecrets(new Set(['v', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay', 'sort', 'histSort']))
-    const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, delay: fallbackDelay, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }, rawP = params.get('patterns') ?? params.get('p'), rawW = params.get('workers') ?? params.get('w'), rawStop = params.get('stop'), rawPreset = params.get('preset'), rawSort = params.get('sort'), rawHistSort = params.get('histSort')
+    checkUnknownAndSecrets(new Set(['v', 'plan', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay', 'sort', 'histSort']))
+    const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, delay: fallbackDelay, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }, rawPlan = params.get('plan')?.trim() ?? '', rawP = params.get('patterns') ?? params.get('p'), rawW = params.get('workers') ?? params.get('w'), rawStop = params.get('stop'), rawPreset = params.get('preset'), rawSort = params.get('sort'), rawHistSort = params.get('histSort')
+    if (rawPlan) { st.plan = rawPlan.slice(0, 64) }
     if (rawP !== null) { const parsedP = parseVanityPatterns(rawP); if (parsedP.length > 0) { st.patterns = parsedP; applied.push(`patterns=${parsedP.length}`) } else ignored.push(`patterns=${rawP}`) }
     if (rawW !== null) { const c = clampInt(rawW, 1, 16, st.workers); if (c.valid) { st.workers = c.val; applied.push(`workers=${c.val}`); if (c.clamped) ignored.push(`workers=${rawW} (clamped to ${c.val})`) } else ignored.push(`workers=${rawW}`) }
     if (rawStop !== null) { if (rawStop === 'matches' || rawStop === 'duration' || rawStop === 'manual') { st.stop = rawStop; applied.push(`stop=${rawStop}`) } else if (rawStop === 'until') { st.stop = 'manual'; applied.push('stop=manual') } else ignored.push(`stop=${rawStop}`) }
