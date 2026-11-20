@@ -4,6 +4,7 @@ import { authenticateSecretRoute, checkSecretRateLimit } from '@/lib/auth/secret
 import type { BitcoinAddressType } from '@/lib/btc'
 import { getWalletSecretsCollection } from '@/lib/db/secrets-db'
 import { verifySecretMatchesAddress } from '@/lib/derive-verify'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily } from '@/types/wallet'
 
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     const col = await getWalletSecretsCollection()
-    const nowIso = new Date().toISOString()
+    const nowIso = nowVietnamIsoString()
     const ops = []
     const failures: Array<{ address?: string; error: string }> = []
     let succeededCount = 0

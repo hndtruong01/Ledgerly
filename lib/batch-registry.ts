@@ -1,5 +1,6 @@
 // lib/batch-registry.ts — Canonical "<prefix>-<batchId>-<index>" label formatter, Batches registry helpers (carrying chainFamily & addressType), and Watch-only batch cleanup
 
+import { toVietnamDateKey } from '@/lib/vietnam-time'
 import { hasPositiveBalance, type BitcoinAddressType, type ChainFamily, type RowBalanceState, type UnifiedWalletRow, type WalletBatchRecord, type WalletType } from '@/types/wallet'
 
 const sanitizeToken = (raw: string, fallback: string): string => {
@@ -175,7 +176,7 @@ export const downloadCleanupAddressesCsv = (rows: UnifiedWalletRow[]): void => {
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
   anchor.href = url
-  anchor.download = `ledgerly-cleanup-watch-addresses-${new Date().toISOString().slice(0, 10)}.csv`
+  anchor.download = `ledgerly-cleanup-watch-addresses-${toVietnamDateKey()}.csv`
   document.body.appendChild(anchor)
   anchor.click()
   document.body.removeChild(anchor)

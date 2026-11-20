@@ -1,6 +1,5 @@
 // components/vault/wallet-detail-drawer.tsx — Slide-in detail drawer with full address, character breakdown, distinctive traits, categories audit, and Quick Use
 'use client'
-
 import { useMemo, useState } from 'react'
 import { BookmarkCheck, Check, Copy, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { Eip8117Address, Eip8117ToggleButton } from '@/components/ui/eip8117-address'
@@ -12,6 +11,7 @@ import { WalletDetailCharCard } from '@/components/vault/wallet-detail-char-card
 import { WalletDetailDistinctiveCard } from '@/components/vault/wallet-detail-distinctive-card'
 import { WalletUniquenessLookup } from '@/components/vault/wallet-uniqueness-lookup'
 import { calculateExposureLevel, getWalletExposure } from '@/lib/exposure-ledger'
+import { formatVietnamDisplayDateTime } from '@/lib/vietnam-time'
 import { analyzeWalletCohort, type WalletAddressProfile } from '@/lib/wallet-analytics'
 
 export interface WalletDetailDrawerProps {
@@ -158,7 +158,7 @@ export const WalletDetailDrawer = ({
             <span className="text-[11px] font-mono text-slate-300">Exposure: {exposureInfo.level} ({exposureRecord?.events.length ?? 0})</span>
           </div>
           <div className="text-[11px] font-mono text-slate-400 space-y-1">
-            <div>Created: {new Date(row.createdAt).toLocaleString()}</div>
+            <div title={row.createdAt}>Created: {formatVietnamDisplayDateTime(row.createdAt)} (VN)</div>
             <div>Derivation Path: {row.derivationPath || 'watch-only'}</div>
             {row.chainTypes?.[row.chain] && <div>Address Classification: {row.chainTypes[row.chain]}</div>}
           </div>

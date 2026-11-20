@@ -4,6 +4,7 @@ import { authenticateSecretRoute, checkSecretRateLimit } from '@/lib/auth/secret
 import type { BitcoinAddressType } from '@/lib/btc'
 import { getWalletSecretsCollection, recordSecretAudit } from '@/lib/db/secrets-db'
 import { verifySecretMatchesAddress } from '@/lib/derive-verify'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import type { ChainFamily } from '@/types/wallet'
 
 export interface SecretRouteContext {
@@ -58,7 +59,7 @@ export async function PATCH(req: NextRequest, context: SecretRouteContext): Prom
       if (!check.matches) return NextResponse.json({ error: check.mismatchReason || 'Secret mismatch' }, { status: 400 })
     }
     const col = await getWalletSecretsCollection()
-    const nowIso = new Date().toISOString()
+    const nowIso = nowVietnamIsoString()
     await col.updateOne(
       { walletId: cleanId, userId: auth.ctx.userId },
       { $set: { secret, type, updatedAt: nowIso }, $setOnInsert: { walletId: cleanId, userId: auth.ctx.userId, createdAt: nowIso } },

@@ -14,6 +14,7 @@ import {
   type WordlistOrderingMode,
   type WordlistStreamPhase,
 } from '@/lib/wordlist-sequential'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 
 const CHECKPOINT_INTERVAL_MS = 5_000, CHECKPOINT_ATTEMPTS_DELTA = 50_000, UI_SYNC_INTERVAL_MS = 250
 const ORDERING_MODE_STORAGE_KEY = 'ledgerly.wordlist.ordering_mode.v1'
@@ -104,7 +105,7 @@ export const useWordlistShardRunner = (params: { wordCount: SequentialWordCount;
       ...(tick.cursor ? { cursor: tick.cursor } : {}),
       ...(tick.phase ? { phase: tick.phase } : {}),
       attempts: (baseAttemptsRef.current[tick.shardId] ?? 0) + tick.totalAttempts,
-      updatedAt: new Date().toISOString(),
+      updatedAt: formatVietnamIsoTimestamp(),
     }
     liveShardsRef.current[tick.shardId] = updated
     const now = performance.now()

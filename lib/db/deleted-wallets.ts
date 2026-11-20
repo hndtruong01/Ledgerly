@@ -1,6 +1,7 @@
 // lib/db/deleted-wallets.ts — MongoDB deleted_wallet_ids registry and address route helpers to prevent recreating deleted or migrated wallets
 import type { Collection } from 'mongodb'
 import { getMongoDb, type WalletAddressDocument } from '@/lib/db/mongo'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 
 export type DeletedWalletReason = 'deleted' | 'migrated_to_sheet'
 
@@ -45,7 +46,7 @@ export const recordDeletedWalletIds = async (params: {
   if (cleanIds.length === 0 && cleanAddrs.length === 0) return
 
   const col = await getDeletedWalletIdsCollection()
-  const nowIso = new Date().toISOString()
+  const nowIso = nowVietnamIsoString()
   const reason: DeletedWalletReason = params.reason ?? 'deleted'
   const ops = [
     ...cleanIds.map((id, idx) => {

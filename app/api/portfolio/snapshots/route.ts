@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getPortfolioSnapshotsCollection } from '@/lib/db/mongo'
+import { toVietnamDateKey, toVietnamIsoString } from '@/lib/time-vn'
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   Boolean(v && typeof v === 'object' && !Array.isArray(v))
@@ -38,7 +39,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     const col = await getPortfolioSnapshotsCollection()
     const now = new Date()
-    const dateKey = now.toISOString().slice(0, 10)
+    const dateKey = toVietnamDateKey(now)
     await col.updateOne(
       { userId: auth.ctx.userId, dateKey },
       {
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           byChain: {},
           byCoin: {},
           stale: false,
-          updatedAt: now.toISOString(),
+          updatedAt: toVietnamIsoString(now),
         },
       },
       { upsert: true },

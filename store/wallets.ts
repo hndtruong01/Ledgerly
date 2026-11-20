@@ -22,8 +22,8 @@ import { executeWatchlistBulkChunked } from '@/lib/watchlist-bulk'
 import { getStorageBackend } from '@/lib/storage-backend'
 import { buildOwnerFilteredLocalUploadItems, deleteWalletTargetsFromOwners, purgeDeletedWalletsFromClientCaches } from '@/lib/sheets/delete-wallets'
 import { isWalletMarkedDeleted, recordWalletOrigins, resolveWalletStorageOrigin } from '@/lib/sheets/wallet-origin'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import type { ChainConfig, ChainFamily, ChainRpcMap, CreateWalletInput, EncryptedSecretRecord, Erc20TokenConfig, PersistedWalletRecord, RemoteAddressDto, SoftDeletedWalletBatch, TrackedAddress, VaultBackupPayload, Wallet, WalletBatchRecord, WalletSecretPayload, WalletStoreState, WalletType, WatchlistBulkItemInput, WatchlistBulkSaveResult } from '@/types/wallet'
-
 export { DEFAULT_PRELOADED_TOKENS }
 export const WALLET_STORAGE_KEY = LEDGERLY_STORAGE_KEY
 export const DEFAULT_VAULT_PASSWORD = 'ledgerly-unlocked-vault-key'
@@ -53,7 +53,7 @@ const checkWalletAdditionGuard = (prevWallets: readonly Wallet[], nextWallets: r
 }
 
 const INITIAL_UPLOAD_DONE_KEY = 'ledgerly.initial_upload_done.v1'
-const recordLastSyncAt = (): void => { if (typeof window !== 'undefined') { try { window.localStorage.setItem(LAST_SYNC_STORAGE_KEY, new Date().toISOString()) } catch {} } }
+const recordLastSyncAt = (): void => { if (typeof window !== 'undefined') { try { window.localStorage.setItem(LAST_SYNC_STORAGE_KEY, nowVietnamIsoString()) } catch {} } }
 const hasCompletedInitialUpload = (stateFlag: boolean): boolean => {
   if (stateFlag) return true
   if (typeof window === 'undefined') return false
@@ -129,7 +129,7 @@ const toPublicWallet = (wallet: Partial<Wallet> & Pick<Wallet, 'id' | 'label' | 
   const defaultPath = defaultDerivationPathForFamily(chainFamily, wType, addressType, canonicalChain)
   const chains = wallet.chains && wallet.chains.length > 0 ? mergeChainsList(wallet.chains, undefined, canonicalChain) : chainFamily === 'evm' ? getAllEvmChainSlugs() : [canonicalChain]
   const balances = wallet.balances ?? (wallet.balance ? { [canonicalChain]: wallet.balance } : {})
-  const createdAt = wallet.createdAt && wallet.createdAt.trim() ? wallet.createdAt : new Date().toISOString()
+  const createdAt = wallet.createdAt && wallet.createdAt.trim() ? wallet.createdAt : nowVietnamIsoString()
   const updatedAt = wallet.updatedAt && wallet.updatedAt.trim() ? wallet.updatedAt : createdAt
   const cleanTags = sanitizeWalletTags(wallet.tags)
   const resolvedOrigin = resolveWalletStorageOrigin({ walletId: wallet.id, address: wallet.address, storageOrigin: wallet.storageOrigin })
@@ -266,7 +266,7 @@ export const useWalletStore = create<WalletStoreState>()(
           canonicalSecret = cleanPhrase
         }
 
-        const nowIso = new Date().toISOString()
+        const nowIso = nowVietnamIsoString()
         const cleanInputTags = sanitizeWalletTags(input.tags)
         const existingW = get().wallets.find((w) => getFamilyAddressKey(w.chainFamily ?? inferChainFamily(w), w.address) === familyKey)
 
@@ -354,7 +354,7 @@ export const useWalletStore = create<WalletStoreState>()(
         const cleanChain = migrateWalletChainSlug({ chain, chainFamily, address: cleanAddr })
         const addressType = inferBitcoinAddressType({ chainFamily, chain: cleanChain, address: cleanAddr, addressType: rawAddrType })
         const familyKey = getFamilyAddressKey(chainFamily, cleanAddr)
-        const nowIso = new Date().toISOString()
+        const nowIso = nowVietnamIsoString()
         const cleanTags = sanitizeWalletTags(tags)
         const resolvedTrackedAt = track ? (trackedAt ?? nowIso) : null
         const resolvedIsInternalBatch = isInternalBatch !== undefined ? isInternalBatch : !resolvedTrackedAt
@@ -425,7 +425,7 @@ export const useWalletStore = create<WalletStoreState>()(
 
       updateWalletLabel: async (id: string, label: string): Promise<void> => {
         const cleanLabel = label.trim(); if (!cleanLabel) return
-        const nowIso = new Date().toISOString()
+        const nowIso = nowVietnamIsoString()
         set((state) => ({
           wallets: state.wallets.map((w) => (w.id === id ? { ...w, label: cleanLabel, updatedAt: nowIso } : w)),
           trackedAddresses: state.trackedAddresses.map((t) => (t.id === id ? { ...t, label: cleanLabel, updatedAt: nowIso } : t)),
@@ -436,7 +436,7 @@ export const useWalletStore = create<WalletStoreState>()(
 
       updateWalletTags: async (id: string, tags: string[]): Promise<void> => {
         const cleanTags = sanitizeWalletTags(tags)
-        const nowIso = new Date().toISOString()
+        const nowIso = nowVietnamIsoString()
         let targetAddr = '', targetChain = '', targetFamily: ChainFamily = 'evm'
         const stateBefore = get()
         const matchW = stateBefore.wallets.find((w) => w.id === id)
@@ -470,7 +470,7 @@ export const useWalletStore = create<WalletStoreState>()(
       },
 
       updateAddressBalance: async ({ id, chain, address, label, storageOrigin, balance }): Promise<RemoteAddressDto | null> => {
-        const cleanChain = normalizeChainSlug(chain, undefined, address), cleanAddr = address.trim().toLowerCase(), nowIso = new Date().toISOString()
+        const cleanChain = normalizeChainSlug(chain, undefined, address), cleanAddr = address.trim().toLowerCase(), nowIso = nowVietnamIsoString()
         let targetId = id?.trim() || '', targetLabel = label?.trim() || '', targetOrigin = storageOrigin
         set((state) => ({
           wallets: state.wallets.map((w) => {
@@ -556,7 +556,7 @@ export const useWalletStore = create<WalletStoreState>()(
       toggleTrackedAddress: (input): void => {
         const cleanAddr = input.address.trim().toLowerCase(), cleanChain = normalizeChainSlug(input.chain, undefined, input.address)
         const existing = get().trackedAddresses.find((t) => t.address.toLowerCase() === cleanAddr && t.chain === cleanChain)
-        const nowIso = new Date().toISOString()
+        const nowIso = nowVietnamIsoString()
         const matchingWallet = get().wallets.find((w) => w.address.toLowerCase() === cleanAddr && (w.chain === cleanChain || w.chains?.includes(cleanChain)))
         const isInternalBatch = input.isInternalBatch ?? false
         const isVaultRecovery = input.isVaultRecovery ?? Boolean(matchingWallet?.isVaultRecovery)
@@ -593,7 +593,7 @@ export const useWalletStore = create<WalletStoreState>()(
       },
 
       untrackWatchlistIds: async (ids: readonly string[]): Promise<number> => {
-        const idSet = new Set(ids), nowIso = new Date().toISOString()
+        const idSet = new Set(ids), nowIso = nowVietnamIsoString()
         set((state) => ({
           trackedAddresses: state.trackedAddresses.map((t) => (idSet.has(t.id) ? { ...t, tracked: false, trackedAt: null, updatedAt: nowIso } : t)),
         }))

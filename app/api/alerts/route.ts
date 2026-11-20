@@ -8,6 +8,7 @@ import {
   runCronAlertChecks,
   type WalletAlertRuleDocument,
 } from '@/lib/db/alerts-db'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   Boolean(v && typeof v === 'object' && !Array.isArray(v))
@@ -52,7 +53,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     const rulesCol = await getAlertRulesCollection()
     const addressLower = address.toLowerCase()
-    const nowIso = new Date().toISOString()
+    const nowIso = nowVietnamIsoString()
     const doc: WalletAlertRuleDocument = {
       id: typeof rawBody.id === 'string' && rawBody.id.trim() ? rawBody.id.trim() : `alr-${addressLower.slice(0, 10)}-${chain}`,
       userId: auth.ctx.userId,

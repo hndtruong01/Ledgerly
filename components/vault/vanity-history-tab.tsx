@@ -1,6 +1,5 @@
 // components/vault/vanity-history-tab.tsx — Merged MongoDB & Sheet Vanity run history tab with in-memory cache, filters, pagination, and expandable run wallets
 'use client'
-
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Trash2 } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
@@ -11,6 +10,7 @@ import { getInMemorySheetRuns, getSheetRunsMeta, loadRunsFromSheetCached, markRu
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import type { VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { VanityStopReason } from '@/lib/vanity-rules'
+import { formatVietnamDisplayDateTime } from '@/lib/vietnam-time'
 import { selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
 type RunHistSortCol = 'time' | 'source' | 'pattern' | 'workers' | 'attempts' | 'duration' | 'speed' | 'reason' | 'matches'
@@ -66,7 +66,7 @@ export const VanityHistoryTab = ({
 
   const mergedRuns = useMemo(() => mergeMongoAndSheetRuns(history, sheetRuns, localSavedByRunId), [history, sheetRuns, localSavedByRunId])
   const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase(), fromMs = dateFrom ? Date.parse(`${dateFrom}T00:00:00`) : null, toMs = dateTo ? Date.parse(`${dateTo}T23:59:59.999`) : null
+    const q = searchQuery.trim().toLowerCase(), fromMs = dateFrom ? Date.parse(`${dateFrom}T00:00:00+07:00`) : null, toMs = dateTo ? Date.parse(`${dateTo}T23:59:59.999+07:00`) : null
     return mergedRuns.filter((item) => {
       const tMs = Date.parse(item.timestamp)
       if ((fromMs !== null && Number.isFinite(fromMs) && tMs < fromMs) || (toMs !== null && Number.isFinite(toMs) && tMs > toMs)) return false
@@ -142,7 +142,7 @@ export const VanityHistoryTab = ({
                   <tr className={`hover:bg-slate-900/70 ${selectedIds.has(entry.id) ? 'bg-sky-950/20' : ''}`}>
                     <td className="py-2.5 px-2 w-8"><input type="checkbox" aria-label={`Select run ${entry.patternSummary}`} checked={selectedIds.has(entry.id)} onChange={() => setSelectedIds((prev) => { const n = new Set(prev); if (n.has(entry.id)) n.delete(entry.id); else n.add(entry.id); return n })} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /></td>
                     <td className="py-2.5 px-2 w-8"><button type="button" onClick={() => toggleExpand(entry.id)} aria-label={`Expand run ${entry.id}`} className="p-1 text-slate-400 hover:text-sky-300 cursor-pointer">{expandedRunIds.has(entry.id) ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}</button></td>
-                    <td className="py-2.5 px-2.5 whitespace-nowrap text-slate-300">{new Date(entry.timestamp).toLocaleString()}</td>
+                    <td className="py-2.5 px-2.5 whitespace-nowrap text-slate-300" title={entry.timestamp}>{formatVietnamDisplayDateTime(entry.timestamp)}</td>
                     <td className="py-2.5 px-2.5"><span className={`px-1.5 py-0.5 rounded border text-[10px] uppercase ${entry.source === 'wordlist' ? 'border-purple-700/60 bg-purple-950/40 text-purple-300' : 'border-sky-700/60 bg-sky-950/40 text-sky-300'}`}>{entry.source}</span></td>
                     <td className="py-2.5 px-2.5"><button type="button" onClick={() => toggleExpand(entry.id)} className="text-slate-100 font-semibold hover:text-sky-300 text-left cursor-pointer">{entry.patternSummary}</button><div className="text-[10px] text-slate-400">Mode: {entry.mode} · ID: {entry.id}</div></td>
                     <td className="py-2.5 px-2.5 text-slate-300">{entry.workerCount}</td>

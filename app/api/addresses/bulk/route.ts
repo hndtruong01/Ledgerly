@@ -8,6 +8,7 @@ import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getDeletedWalletKeySets, isDeletedOrNonMongoTarget } from '@/lib/db/deleted-wallets'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord, type WalletWriteActionType } from '@/lib/db/wallet-addresses-write-guard'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import { mergeChainsList, mergeChainTypesMaps } from '@/lib/wallet-family-migration'
 import { createWalletEntityId, inferChainFamily, migrateWalletChainSlug } from '@/lib/wallet-store-helpers'
 
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const byAddressLower = new Map<string, WalletAddressDocument>()
     for (const d of existingDocs) byAddressLower.set(d.addressLower || d.address.toLowerCase(), d)
 
-    const nowIso = new Date().toISOString()
+    const nowIso = nowVietnamIsoString()
     const ops: Array<{ updateOne: { filter: { addressLower: string }; update: { $set: WalletAddressDocument }; upsert: boolean } }> = []
     const failures: Array<{ address?: string; error: string }> = []
     let succeededCount = 0

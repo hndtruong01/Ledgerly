@@ -1,6 +1,7 @@
 // lib/vanity-matches-bulk.ts — Sanitized bulk metadata upsert for vanity_matches (never stores secrets per RULES.md §5)
 import { getVanityMatchesCollection, type VanityMatchDocument } from '@/lib/db/mongo'
 import { enforceMatchCap } from '@/lib/vanity-db'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 
 export const MAX_VANITY_MATCH_META_BATCH = 200
 
@@ -43,8 +44,8 @@ export const sanitizeVanityMatchMetaDoc = (
   const targetQualified = typeof raw.targetQualified === 'boolean' ? raw.targetQualified : undefined
   const createdAt =
     typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
-      ? new Date(raw.createdAt).toISOString()
-      : new Date().toISOString()
+      ? formatVietnamIsoTimestamp(raw.createdAt)
+      : formatVietnamIsoTimestamp()
 
   return {
     id,

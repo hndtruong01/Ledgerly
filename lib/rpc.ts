@@ -1,6 +1,6 @@
 // lib/rpc.ts — Hardened multi-chain JSON-RPC client reading from lib/chains/registry.ts (EVM, Bitcoin, Solana, Tron) with failover, 429 cooldown, and checkAllEvmChainsForAddress
-
 import { decodeFunctionResult, encodeFunctionData, formatUnits, isAddress, parseAbi } from 'viem'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import { BITCOIN_ESPLORA_ENDPOINTS, fetchBitcoinEsploraBalance, formatSatsToBtc8, isBitcoinChain } from '@/lib/btc-esplora'
 import { getChainRegistryEntry, getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { fetchSolanaNativeBalance } from '@/lib/chains/solana'
@@ -142,7 +142,7 @@ export const fetchNativeBalance = async (params: {
   if (entry.family === 'bitcoin' || isBitcoinChain(slug)) {
     if (slug === 'litecoin' || slug === 'dogecoin' || slug === 'bitcoincash') {
       const u = await fetchUtxoBalance(slug, params.address)
-      return { rawWei: String(u.confirmedSats), formatted: u.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: u.confirmedSats > 0 ? 'Active' : 'Fresh' }
+      return { rawWei: String(u.confirmedSats), formatted: u.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: formatVietnamIsoTimestamp(), activityState: u.confirmedSats > 0 ? 'Active' : 'Fresh' }
     }
     return fetchBitcoinEsploraBalance({ address: params.address, timeoutMs: params.timeoutMs })
   }
@@ -158,16 +158,16 @@ export const fetchNativeBalance = async (params: {
     if (slug === 'aptos' || slug === 'sui' || slug === 'ton' || slug === 'near' || slug === 'stellar') {
       const res = await fetchEd25519Balance(slug, params.address)
       const ep = res.endpointUsed ?? entry.defaultRpcUrl, raw = res.rawUnits ?? '0'
-      return { rawWei: raw, formatted: res.balance, symbol: entry.symbol, rpcUrl: ep, endpointUsed: ep, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: BigInt(raw || '0') > BigInt(0) ? 'Active' : 'Fresh' }
+      return { rawWei: raw, formatted: res.balance, symbol: entry.symbol, rpcUrl: ep, endpointUsed: ep, blockNumber: 0, latencyMs: 50, fetchedAt: formatVietnamIsoTimestamp(), activityState: BigInt(raw || '0') > BigInt(0) ? 'Active' : 'Fresh' }
     }
   }
   if (entry.family === 'cosmos') {
     const res = await fetchCosmosBalance(params.address)
-    return { rawWei: String(res.uatom), formatted: res.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: res.uatom > 0 ? 'Active' : 'Fresh' }
+    return { rawWei: String(res.uatom), formatted: res.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: formatVietnamIsoTimestamp(), activityState: res.uatom > 0 ? 'Active' : 'Fresh' }
   }
   if (entry.family === 'xrp') {
     const res = await fetchXrpBalance(params.address)
-    return { rawWei: String(res.drops), formatted: res.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: new Date().toISOString(), activityState: res.drops > 0 ? 'Active' : 'Fresh' }
+    return { rawWei: String(res.drops), formatted: res.balance, symbol: entry.symbol, rpcUrl: entry.defaultRpcUrl, endpointUsed: entry.defaultRpcUrl, blockNumber: 0, latencyMs: 50, fetchedAt: formatVietnamIsoTimestamp(), activityState: res.drops > 0 ? 'Active' : 'Fresh' }
   }
   const cleanAddr = params.address.trim()
   if (!isPublicEvmAddress(cleanAddr)) throw new Error('Invalid 0x40-hex EVM address')
@@ -178,7 +178,7 @@ export const fetchNativeBalance = async (params: {
   })
   const wei = BigInt(resultHex), nonce = Number(BigInt(extraResults.get(4) ?? '0x0')), codeBody = (extraResults.get(5) ?? '0x').replace(/^0x/i, ''), hasCode = codeBody.length > 0 && !/^0+$/.test(codeBody)
   const activityState: 'Fresh' | 'Active' = wei === BigInt(0) && nonce === 0 && !hasCode ? 'Fresh' : 'Active'
-  return { rawWei: wei.toString(10), formatted: formatDecimalAmount(wei, entry.decimals ?? 18), symbol: params.symbol ?? entry.symbol, rpcUrl: endpointUsed, endpointUsed, blockNumber, latencyMs, fetchedAt: new Date().toISOString(), nonce, hasCode, txCount: nonce, activityState }
+  return { rawWei: wei.toString(10), formatted: formatDecimalAmount(wei, entry.decimals ?? 18), symbol: params.symbol ?? entry.symbol, rpcUrl: endpointUsed, endpointUsed, blockNumber, latencyMs, fetchedAt: formatVietnamIsoTimestamp(), nonce, hasCode, txCount: nonce, activityState }
 }
 
 export const checkAddressContractTypeOnChain = async (params: {
@@ -210,7 +210,7 @@ export const checkAllEvmChainsForAddress = async (params: { address: string; rpc
           return { chainId: chain.id, chainName: chain.name, symbol: chain.symbol, color: chain.color, formatted: res.formatted, rawWei: res.rawWei, status: res.rawWei === '0' ? 'zero' : 'ok', endpointUsed: res.endpointUsed ?? res.rpcUrl, blockNumber: res.blockNumber ?? 0, checkedAt: res.fetchedAt, error: null }
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : 'RPC failed'
-          return { chainId: chain.id, chainName: chain.name, symbol: chain.symbol, color: chain.color, formatted: '0.0000', rawWei: '0', status: isRateLimitError(msg) ? 'rate_limited' : 'error', endpointUsed: chain.defaultRpcUrl, blockNumber: 0, checkedAt: new Date().toISOString(), error: msg }
+          return { chainId: chain.id, chainName: chain.name, symbol: chain.symbol, color: chain.color, formatted: '0.0000', rawWei: '0', status: isRateLimitError(msg) ? 'rate_limited' : 'error', endpointUsed: chain.defaultRpcUrl, blockNumber: 0, checkedAt: formatVietnamIsoTimestamp(), error: msg }
         }
       })
     )

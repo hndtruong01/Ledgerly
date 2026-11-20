@@ -1,12 +1,11 @@
 // app/api/vanity/presets/route.ts — CRUD endpoint for saved vanity pattern presets with stable session userId scoping (never touches secrets)
 import { NextRequest, NextResponse } from 'next/server'
 import { getVanityPresetsCollection } from '@/lib/db/mongo'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import { enforcePresetCap, sanitizeAndClampPreset, toPresetDto } from '@/lib/vanity-db'
 import { resolveVanityPresetUserScope } from '@/lib/vanity-preset-db-helpers'
 import { hasSecretFieldsInPlanPayload } from '@/lib/vanity-shared-plan'
-
-const isRecord = (v: unknown): v is Record<string, unknown> =>
-  Boolean(v && typeof v === 'object' && !Array.isArray(v))
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
@@ -75,7 +74,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     const col = await getVanityPresetsCollection()
     await col.updateMany(
       { userId: { $in: scope.readUserIds }, id },
-      { $set: { name, userId: scope.writeUserId, updatedAt: new Date().toISOString() } }
+      { $set: { name, userId: scope.writeUserId, updatedAt: nowVietnamIsoString() } }
     )
     return NextResponse.json({ ok: true })
   } catch {

@@ -1,5 +1,6 @@
 // lib/address-api-helpers.ts — Sanitization, secret guarding, DTO mapping, and snapshot mergers for address API
 import type { WalletAddressDocument } from '@/lib/db/mongo'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { PersistedBalanceSnapshot, RemoteAddressDto, SeenInEntry } from '@/types/wallet'
 
 export const MAX_SEEN_IN_ENTRIES = 20
@@ -67,7 +68,7 @@ export const mergePersistedBalanceSnapshot = (
       endpoint: existing?.endpoint || incoming.endpoint,
       blockNumber: existing?.blockNumber ?? incoming.blockNumber,
       checkedAt: existing?.checkedAt || incoming.checkedAt,
-      lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString(),
+      lastErrorAt: incoming.lastErrorAt ?? formatVietnamIsoTimestamp(),
       ...(existing?.confirmedSats !== undefined ? { confirmedSats: existing.confirmedSats } : {}),
       ...(existing?.unconfirmedSats !== undefined ? { unconfirmedSats: existing.unconfirmedSats } : {}),
     }

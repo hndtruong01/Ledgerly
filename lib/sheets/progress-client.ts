@@ -10,6 +10,7 @@ import {
   type ShardCheckpoint,
   type WordlistStreamPhase,
 } from '@/lib/wordlist-sequential'
+import { nowVietnamIsoString, toVietnamIsoString } from '@/lib/time-vn'
 import { isRecord, postSheetStoreAction } from './client'
 
 export const WORDLIST_PROGRESS_STORAGE_KEY = 'ledgerly.wordlist.shard.progress.v2'
@@ -36,7 +37,7 @@ export const toShardCheckpoint = (raw: Record<string, unknown>): ShardCheckpoint
   const workerId = Math.max(0, Math.min(workerCount - 1, Math.floor(Number(raw.workerId) || 0)))
   const phase: WordlistStreamPhase = raw.phase === 'weak' ? 'weak' : 'main'
   const attempts = Math.max(0, Math.floor(Number(raw.attempts) || 0))
-  const updatedAt = typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt)) ? new Date(raw.updatedAt).toISOString() : new Date().toISOString()
+  const updatedAt = typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt)) ? toVietnamIsoString(raw.updatedAt) : nowVietnamIsoString()
   return {
     shardId, dateKey, daySlot, workerId, workerCount, mode, wordCount,
     rangeStart: sanitizeDigits(raw.rangeStart, '0'), rangeEnd: sanitizeDigits(raw.rangeEnd, '1'), rangeTotal: sanitizeDigits(raw.rangeTotal, '1'),
@@ -50,7 +51,7 @@ export const buildInitialShardCheckpoint = (shard: DateWorkerShardRange): ShardC
   return {
     shardId: shard.shardId, dateKey: shard.dateKey, daySlot: shard.daySlot, workerId: shard.workerId, workerCount: shard.workerCount,
     mode: shard.mode, wordCount: shard.wordCount, rangeStart: shard.start.toString(), rangeEnd: shard.end.toString(), rangeTotal: shard.size.toString(),
-    visitIndex: '0', cursor: step0.cursor.toString(), total: shard.totalSpace.toString(), attempts: 0, phase: step0.phase, updatedAt: new Date().toISOString(),
+    visitIndex: '0', cursor: step0.cursor.toString(), total: shard.totalSpace.toString(), attempts: 0, phase: step0.phase, updatedAt: nowVietnamIsoString(),
   }
 }
 

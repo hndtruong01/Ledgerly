@@ -1,6 +1,7 @@
 // lib/sheets/wallets-migrate.ts — 200-batch MongoDB-to-Sheet wallet migration with per-date index verification
 import { resolveSheetSpecialScore, sheetListIndex, sheetUpsertWallets, type SheetWalletItem } from '@/lib/sheets/client'
 import { isWalletOwnedByStore, recordWalletOrigins } from '@/lib/sheets/wallet-origin'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { Wallet } from '@/types/wallet'
 
 export interface SheetMigrationRefusedWallet { id: string; label: string; address: string; chain: string }
@@ -54,7 +55,7 @@ export const migrateMongoWalletsToSheet = async (
       continue
     }
     const secretType: 'seed' | 'key' | 'wif' = secretPayload?.wif ? 'wif' : secretPayload?.type === 'key' || w.type === 'key' ? 'key' : 'seed'
-    const createdAt = w.createdAt && w.createdAt.trim() ? w.createdAt.trim() : new Date().toISOString()
+    const createdAt = formatVietnamIsoTimestamp(w.createdAt && w.createdAt.trim() ? w.createdAt.trim() : undefined)
     eligibleItems.push({
       id: w.id, walletId: w.id, label: w.label, chain: w.chain, family: w.chainFamily, address: w.address,
       type: secretType === 'seed' ? 'seed' : 'key', secretType, secret: secretStr,

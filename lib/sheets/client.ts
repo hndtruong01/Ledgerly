@@ -3,6 +3,7 @@ import type { BitcoinAddressType } from '@/lib/btc'
 import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { ensureActiveSession, type RemoteSecretResponse } from '@/lib/secret-client'
 import { markSecretsPresentInCache } from '@/lib/secret-status-client'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import type { ChainFamily, PersistedBalanceSnapshot, RemoteAddressDto } from '@/types/wallet'
 import {
   resolveSheetSpecialScore,
@@ -172,7 +173,7 @@ export const sheetRevealSecret = async (walletId: string): Promise<RemoteSecretR
   const rawSecretType = typeof src.secretType === 'string' ? src.secretType.trim() : typeof src.type === 'string' ? src.type.trim() : 'seed'
   const type: 'seed' | 'key' | 'wif' = rawSecretType === 'key' || rawSecretType === 'wif' ? rawSecretType : 'seed'
   markSecretsPresentInCache([cleanId, rId])
-  return { walletId: rId, type, secret: secretStr, createdAt: typeof src.createdAt === 'string' ? src.createdAt : new Date().toISOString() }
+  return { walletId: rId, type, secret: secretStr, createdAt: typeof src.createdAt === 'string' ? src.createdAt : nowVietnamIsoString() }
 }
 
 export const sheetListForCheck = async (params: SheetListForCheckParams = {}): Promise<SheetCheckItem[]> => {

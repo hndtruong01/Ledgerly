@@ -12,6 +12,7 @@ import { persistSheetWalletBalance } from '@/lib/sheets/owner-balance-writer'
 import { recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import { getInMemorySheetWallets } from '@/lib/sheets/wallets-sync'
 import type { UpdateRemoteAddressInput } from '@/lib/sync'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { RemoteAddressDto, WalletSaveActionType } from '@/types/wallet'
 import type { StorageBackend, StorageSaveOptions } from './types'
 
@@ -48,6 +49,7 @@ const toSheetWalletItem = (
   ...(it.tags ? { tags: it.tags } : {}),
   ...(it.listIds ? { listIds: it.listIds } : {}),
   ...(it.note ? { note: it.note } : {}),
+  createdAt: formatVietnamIsoTimestamp(),
 })
 
 export const createSheetStorageBackend = (): StorageBackend => ({

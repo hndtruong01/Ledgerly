@@ -1,8 +1,8 @@
 // lib/address-book.ts — Address Book collection sync and EIP-8117 leading-zero + 4-6 suffix lookalike poison detector
 import { countLeadingZeroNibbles } from '@/lib/eip8117'
 import { ensureActiveSession } from '@/lib/secret-client'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { TrackedAddress, Wallet } from '@/types/wallet'
-
 export type AddressBookSource = 'wallets' | 'activity' | 'manual'
 
 export interface AddressBookEntry {
@@ -236,7 +236,7 @@ export const upsertAddressBookEntryClient = async (input: {
     group: input.group.trim() || 'General',
     note: input.note.trim(),
     source: input.source,
-    updatedAt: new Date().toISOString(),
+    updatedAt: formatVietnamIsoTimestamp(),
   }
   const next = [entry, ...loadLocalAddressBook().filter((e) => e.address.toLowerCase() !== entry.address.toLowerCase())]
   saveLocalAddressBook(next)
@@ -246,7 +246,7 @@ export const upsertAddressBookEntryClient = async (input: {
 export const syncWalletsToAddressBookClient = async (
   items: Array<{ address: string; label: string; group: string; note: string }>
 ): Promise<AddressBookEntry[]> => {
-  const nowIso = new Date().toISOString()
+  const nowIso = formatVietnamIsoTimestamp()
   const entries: AddressBookEntry[] = items.map((item, idx) => ({
     id: `ab-sync-${idx}-${item.address.slice(0, 8)}`,
     address: item.address.trim(),

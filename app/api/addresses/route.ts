@@ -8,6 +8,7 @@ import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { filterActiveMongoAddressDocs, recordDeletedWalletIds } from '@/lib/db/deleted-wallets'
 import { getWalletAddressesCollection, type WalletAddressDocument } from '@/lib/db/mongo'
 import { writeWalletAddressRecord, type WalletWriteActionType } from '@/lib/db/wallet-addresses-write-guard'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import { mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps } from '@/lib/wallet-family-migration'
 import { createWalletEntityId, inferChainFamily, migrateWalletChainSlug } from '@/lib/wallet-store-helpers'
 
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const chain = migrateWalletChainSlug({ chain: d.chain, chainFamily: d.chainFamily, address: d.address })
     const family = inferChainFamily({ chain, chainFamily: d.chainFamily, address: d.address })
     const addressLower = d.address.trim().toLowerCase()
-    const nowIso = new Date().toISOString()
+    const nowIso = nowVietnamIsoString()
     const col = await getWalletAddressesCollection()
     const ex = await col.findOne({ addressLower }, { projection: { _id: 0 } })
     if (ex && d.type === 'watch' && (ex.type === 'key' || ex.type === 'seed')) return NextResponse.json({ address: toPublicDto(ex) })
@@ -89,7 +90,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       ...(d.note !== undefined ? { note: d.note } : {}), ...(d.contractType !== undefined ? { contractType: d.contractType } : {}),
       chainTypes: mergeChainTypesMaps(ex.chainTypes, d.chainTypes, ex.contractType, ex.chain, d.contractType, targetChain),
       seenIn: mergeSeenInEntries(ex.seenIn, d.seenIn), balance: d.balance ? mergePersistedBalanceSnapshot(ex.balance, d.balance) : ex.balance,
-      balances: mergeBalancesMaps(ex.balances, d.balances, ex.balance, ex.chain, d.balance, targetChain), updatedAt: new Date().toISOString(),
+      balances: mergeBalancesMaps(ex.balances, d.balances, ex.balance, ex.chain, d.balance, targetChain), updatedAt: nowVietnamIsoString(),
     }
     await writeWalletAddressRecord(col, { actionType: 'metadata-update', execute: (c) => c.updateOne({ id: ex.id }, { $set: updated }, { upsert: false }) })
     return NextResponse.json({ address: toPublicDto(updated) })

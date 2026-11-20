@@ -1,4 +1,5 @@
 // lib/sheets/runs-mappers.ts — Payload mappers and MongoDB+Sheet merge helper for Sheet Runs
+import { toVietnamIsoString } from '@/lib/time-vn'
 import type { VanityPatternInput, VanityStopMode, VanityStopReason } from '@/lib/vanity-rules'
 import type { VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { ChainFamily, PersistedBalanceSnapshot, WalletStorageOrigin } from '@/types/wallet'
@@ -34,7 +35,7 @@ const toVanityStopReason = (raw: string): VanityStopReason => {
 }
 
 export const toSheetRunPayload = (item: SheetRunItem): SheetRunPayload => {
-  const runId = (item.runId ?? item.id).trim(), time = (item.time ?? item.timestamp).trim() || new Date().toISOString()
+  const runId = (item.runId ?? item.id).trim(), time = toVietnamIsoString(item.time ?? item.timestamp)
   const source: 'vanity' | 'wordlist' = item.source === 'wordlist' ? 'wordlist' : 'vanity'
   const patterns = (item.patterns ?? item.patternSummary ?? item.labelPrefix ?? '').trim() || (source === 'wordlist' ? 'Wordlist' : 'Vanity')
   const mode = item.mode.trim() || 'prefix', rawWorkers = typeof item.workers === 'number' && Number.isFinite(item.workers) ? item.workers : item.workerCount
@@ -50,7 +51,7 @@ export const toSheetRunPayload = (item: SheetRunItem): SheetRunPayload => {
 export const toSheetRunRecord = (r: Record<string, unknown>): SheetRunPayload | null => {
   const runId = typeof r.runId === 'string' && r.runId.trim() ? r.runId.trim() : typeof r.id === 'string' && r.id.trim() ? r.id.trim() : ''
   if (!runId) return null
-  const time = typeof r.time === 'string' && r.time.trim() ? r.time.trim() : typeof r.timestamp === 'string' && r.timestamp.trim() ? r.timestamp.trim() : new Date().toISOString()
+  const time = typeof r.time === 'string' && r.time.trim() ? r.time.trim() : typeof r.timestamp === 'string' && r.timestamp.trim() ? r.timestamp.trim() : toVietnamIsoString()
   const rawSource = typeof r.source === 'string' ? r.source.trim().toLowerCase() : '', source: 'vanity' | 'wordlist' = rawSource === 'wordlist' || runId.startsWith('wl-run-') ? 'wordlist' : 'vanity'
   const patterns = typeof r.patterns === 'string' && r.patterns.trim() ? r.patterns.trim() : typeof r.patternSummary === 'string' && r.patternSummary.trim() ? r.patternSummary.trim() : source === 'wordlist' ? 'Wordlist' : 'Vanity'
   const mode = typeof r.mode === 'string' && r.mode.trim() ? r.mode.trim() : 'prefix', workers = Math.max(1, Math.floor(Number(r.workers ?? r.workerCount ?? 1) || 1))

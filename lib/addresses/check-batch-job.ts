@@ -17,8 +17,8 @@ import {
 } from '@/lib/rpc-queue'
 import { mergeBalancesMaps } from '@/lib/wallet-family-migration'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import { hasPositiveBalance, type ChainConfig, type ChainRpcMap, type Erc20TokenConfig, type ShortBalanceStatus } from '@/types/wallet'
-
 export const checkBatchFilterSchema = z.object({
   q: z.string().optional(), searchQuery: z.string().optional(),
   chain: z.string().optional(), chainFilter: z.string().optional(),
@@ -137,7 +137,7 @@ export const cancelCheckBatchJob = (jobId: string): CheckBatchJobSnapshot | null
   if (!entry) return null
   entry.cancelled = true
   if (entry.snapshot.status === 'running') {
-    const nowIso = new Date().toISOString()
+    const nowIso = formatVietnamIsoTimestamp()
     entry.snapshot = { ...entry.snapshot, status: 'cancelled', updatedAt: nowIso, completedAt: nowIso, progressText: `Checked ${entry.snapshot.completed}/${entry.snapshot.total} (Cancelled)` }
   }
   return getCheckBatchJob(jobId)
@@ -167,7 +167,7 @@ export const startCheckBatchJob = async (input: StartCheckBatchInput): Promise<C
   const baseQuotaOpts = { customRpcUrl: explicitCustomRpc, customCap }
   const initialCap = resolveEffectiveHourlyCap(baseQuotaOpts)
 
-  const jobId = `chk_${randomUUID().replace(/-/g, '').slice(0, 16)}`, nowIso = new Date().toISOString()
+  const jobId = `chk_${randomUUID().replace(/-/g, '').slice(0, 16)}`, nowIso = formatVietnamIsoTimestamp()
   const total = targetDocs.length, totalChunks = Math.max(1, Math.ceil(total / MANAGED_CHECK_BATCH_SIZE))
   const jobEntry: InternalJobEntry = {
     cancelled: false, promise: null,
@@ -206,22 +206,22 @@ export const startCheckBatchJob = async (input: StartCheckBatchInput): Promise<C
           if (res.snapshot) {
             try {
               const mergedBalances = mergeBalancesMaps(doc.balances, undefined, doc.balance, doc.chain, res.snapshot, targetChain)
-              await writeWalletAddressRecord(col, { actionType: 'metadata-update', execute: (c) => c.updateOne({ id: doc.id }, { $set: { balance: res.snapshot, balances: mergedBalances, updatedAt: new Date().toISOString() } }) })
+              await writeWalletAddressRecord(col, { actionType: 'metadata-update', execute: (c) => c.updateOne({ id: doc.id }, { $set: { balance: res.snapshot, balances: mergedBalances, updatedAt: formatVietnamIsoTimestamp() } }) })
             } catch {}
           }
           jobEntry.snapshot.hourlyQuotaRemaining = getHourlyChecksRemaining(quotaOpts)
-          jobEntry.snapshot.updatedAt = new Date().toISOString()
+          jobEntry.snapshot.updatedAt = formatVietnamIsoTimestamp()
           jobEntry.snapshot.progressText = `Checked ${jobEntry.snapshot.completed}/${total}`
         }
         if (jobEntry.snapshot.status === 'quota_exhausted' || jobEntry.cancelled) break
       }
-      const endIso = new Date().toISOString()
+      const endIso = formatVietnamIsoTimestamp()
       jobEntry.snapshot.updatedAt = endIso; jobEntry.snapshot.completedAt = endIso; jobEntry.snapshot.hourlyQuotaRemaining = getHourlyChecksRemaining(baseQuotaOpts)
       if (jobEntry.cancelled) { jobEntry.snapshot.status = 'cancelled'; jobEntry.snapshot.progressText = `Checked ${jobEntry.snapshot.completed}/${total} (Cancelled)` }
       else if (jobEntry.snapshot.status === 'running') { jobEntry.snapshot.status = 'completed'; jobEntry.snapshot.progressText = `Checked ${jobEntry.snapshot.completed}/${total}` }
     } catch (err: unknown) {
       jobEntry.snapshot.status = 'failed'; jobEntry.snapshot.errorMessage = err instanceof Error ? err.message : 'Batch balance check failed'
-      jobEntry.snapshot.updatedAt = new Date().toISOString(); jobEntry.snapshot.completedAt = jobEntry.snapshot.updatedAt
+      jobEntry.snapshot.updatedAt = formatVietnamIsoTimestamp(); jobEntry.snapshot.completedAt = jobEntry.snapshot.updatedAt
     }
     return getCheckBatchJob(jobId)!
   }

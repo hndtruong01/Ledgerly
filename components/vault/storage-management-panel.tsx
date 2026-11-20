@@ -1,7 +1,7 @@
 // components/vault/storage-management-panel.tsx — Storage soft limits, database size breakdown, Cleanup Suggestions (50/page + Select All + 500-chunk delete), and Reset Watchlist
 'use client'
-
 import { useCallback, useMemo, useState } from 'react'
+import { formatVietnamDisplayDateTime } from '@/lib/vietnam-time'
 import { AlertTriangle, BookmarkX, CheckSquare, ChevronLeft, ChevronRight, Database, RotateCcw, Sliders, Square, Trash2 } from 'lucide-react'
 import { BulkDeleteDialog, BulkDeleteUndoToast } from '@/components/vault/bulk-delete-dialog'
 import { buildUnifiedRows, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
@@ -332,7 +332,7 @@ export const StorageManagementPanel = (): React.ReactElement => {
                     <td className="py-2 px-3 text-slate-200">{t.label}</td>
                     <td className="py-2 px-3 text-sky-300">{t.address}</td>
                     <td className="py-2 px-3 text-slate-400">{t.derivationPath ?? t.batchId ?? 'legacy-default'}</td>
-                    <td className="py-2 px-3 text-slate-400">{new Date(t.createdAt).toLocaleDateString()}</td>
+                    <td className="py-2 px-3 text-slate-400" title={t.createdAt}>{formatVietnamDisplayDateTime(t.createdAt)}</td>
                   </tr>
                 )
               })}

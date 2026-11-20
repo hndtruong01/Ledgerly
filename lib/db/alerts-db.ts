@@ -3,6 +3,7 @@ import { Collection, Db } from 'mongodb'
 import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
 import { getMongoDb, getWalletAddressesCollection } from '@/lib/db/mongo'
 import { enqueueBalanceRequest, fetchNativeBalance } from '@/lib/rpc'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 
 export const MAX_ALERT_RULES = 50
 export const MAX_CRON_CHECKS_PER_RUN = 50
@@ -97,7 +98,7 @@ export const runCronAlertChecks = async (userIdFilter?: string): Promise<{
       const balRes = await enqueueBalanceRequest(() =>
         fetchNativeBalance({ address: rule.address, chain: slug, timeoutMs: 7000 })
       )
-      const nowIso = new Date().toISOString()
+      const nowIso = nowVietnamIsoString()
       const walletDoc = await addrCol.findOne({ userId: rule.userId, addressLower: rule.addressLower })
       const snapshotEth = walletDoc?.balances?.[slug]?.eth?.formatted ?? walletDoc?.balance?.eth?.formatted ?? null
       const prevStr = rule.lastBalanceFormatted ?? snapshotEth ?? '0.0000'

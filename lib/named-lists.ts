@@ -9,6 +9,7 @@ import {
   loadCustomListsFromStorage, loadLocalMemberRecords, loadLocalMembersMap,
   makeMemberKey, persistLocalMemberRecords, persistLocalMembersMap, saveCustomListsToStorage,
 } from '@/lib/named-lists-storage'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import { useWalletStore } from '@/store/wallets'
 import type { NamedListColor, UnifiedWalletRow } from '@/types/wallet'
 
@@ -94,7 +95,7 @@ export const createNamedList = (name: string, color?: NamedListColor): NamedList
   if (existing) return existing
   const pickedColor = color ?? NAMED_LIST_COLOR_PALETTE[current.length % NAMED_LIST_COLOR_PALETTE.length] ?? 'violet'
   const slug = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'list'
-  const created: NamedListDefinition = { id: `list-${slug}-${Date.now().toString(36)}`, name: trimmed, color: pickedColor, builtIn: false, createdAt: new Date().toISOString() }
+  const created: NamedListDefinition = { id: `list-${slug}-${Date.now().toString(36)}`, name: trimmed, color: pickedColor, builtIn: false, createdAt: formatVietnamIsoTimestamp() }
   saveCustomNamedListsLocal([...current, created]); notify()
   void fetch('/api/lists', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'createList', id: created.id, name: created.name, color: created.color }) }).catch(() => {})
   return created
@@ -140,7 +141,7 @@ const applyListMembershipChange = async (params: { listId: string; mode: 'add' |
   const { listId, mode, items } = params
   if (items.length === 0) return { updatedCount: 0 }
   if (listId === ADDRESS_BOOK_LIST_ID) {
-    const existing = readAddressBookEntries(), seen = new Set(existing.map((e) => e.address.toLowerCase())), nowIso = new Date().toISOString()
+    const existing = readAddressBookEntries(), seen = new Set(existing.map((e) => e.address.toLowerCase())), nowIso = formatVietnamIsoTimestamp()
     const toAdd: AddressBookEntry[] = items
       .filter((it) => !seen.has(it.address.toLowerCase()))
       .map((it) => ({ id: crypto.randomUUID(), address: it.address, label: it.label || 'Wallet', group: 'Address Book', note: '', source: 'wallets', updatedAt: nowIso }))

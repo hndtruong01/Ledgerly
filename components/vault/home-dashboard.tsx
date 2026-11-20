@@ -1,7 +1,7 @@
 // components/vault/home-dashboard.tsx — Stored-data-only Home dashboard with Overview, Portfolio, Alerts, and Address Book tabs
 'use client'
-
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { formatVietnamDisplayDateTime, toVietnamDateKey } from '@/lib/vietnam-time'
 import Link from 'next/link'
 import { AlertTriangle, Bell, BookmarkCheck, BookOpen, Cloud, CloudOff, Coins, Database, Download, LayoutDashboard, PieChart, Plus, Sparkles, Wallet as WalletIcon, Wand2 } from 'lucide-react'
 import { AddWatchAddressDialog } from '@/components/vault/add-watch-address-dialog'
@@ -146,7 +146,7 @@ export const HomeDashboard = (): React.ReactElement => {
   const backupStatus = useMemo(() => {
     if (!lastBackupIso) return { daysSince: null, isOverdue: true, label: 'Never backed up' }
     const days = Math.max(0, Math.floor((Date.now() - new Date(lastBackupIso).getTime()) / (1000 * 60 * 60 * 24)))
-    return { daysSince: days, isOverdue: days >= BACKUP_REMINDER_DAYS, label: `${new Date(lastBackupIso).toLocaleDateString()} (${days}d ago)` }
+    return { daysSince: days, isOverdue: days >= BACKUP_REMINDER_DAYS, label: `${toVietnamDateKey(lastBackupIso)} (${days}d ago)` }
   }, [lastBackupIso])
 
   const wordlistBatches = useMemo((): WordlistBatchGroupItem[] => {
@@ -192,7 +192,7 @@ export const HomeDashboard = (): React.ReactElement => {
     const blob = new Blob([jsonString], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const anchor = document.createElement('a')
-    anchor.href = url; anchor.download = `ledgerly-backup-${new Date().toISOString().slice(0, 10)}.json`; anchor.click()
+    anchor.href = url; anchor.download = `ledgerly-backup-${toVietnamDateKey()}.json`; anchor.click()
     URL.revokeObjectURL(url)
   }
 
@@ -255,7 +255,7 @@ export const HomeDashboard = (): React.ReactElement => {
               </div>
               <div className="text-[11px] font-mono text-slate-400 tabular-nums space-y-0.5">
                 <div>Funded: <strong className="text-emerald-400">{storedBalancesSummary.fundedCount}</strong> ({storedBalancesSummary.checkedRowCount} checked)</div>
-                <div className="truncate">Checked: {storedBalancesSummary.latestCheckedAt ? new Date(storedBalancesSummary.latestCheckedAt).toLocaleTimeString() : 'Never'}</div>
+                <div className="truncate">Checked: {storedBalancesSummary.latestCheckedAt ? formatVietnamDisplayDateTime(storedBalancesSummary.latestCheckedAt) : 'Never'}</div>
               </div>
             </div>
 
@@ -284,7 +284,7 @@ export const HomeDashboard = (): React.ReactElement => {
               <div className="text-[11px] font-mono text-slate-400 tabular-nums">
                 Funded: {storedBalancesSummary.fundedCount} · Tracked: {watchlistCount} · Cleanup: <Link href="/settings#storage-management" className="text-amber-300 hover:underline">{storageSummary.cleanupEligibleCount}</Link>
               </div>
-              <div className="text-[10px] font-mono text-slate-500 truncate">Limit: {storageSummary.totalCount}/{storageSummary.softLimit} · Sync: {lastSyncIso ? new Date(lastSyncIso).toLocaleTimeString() : 'Local'}</div>
+              <div className="text-[10px] font-mono text-slate-500 truncate">Limit: {storageSummary.totalCount}/{storageSummary.softLimit} · Sync: {lastSyncIso ? formatVietnamDisplayDateTime(lastSyncIso) : 'Local'}</div>
             </div>
           </div>
 

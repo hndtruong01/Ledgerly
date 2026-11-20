@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getMongoDb } from '@/lib/db/mongo'
 import { resolveVanityUserId } from '@/lib/vanity-db'
+import { nowVietnamIsoString, toVietnamDateKey, toVietnamIsoString } from '@/lib/time-vn'
 import type { DeterministicMode, SequentialWordCount, ShardCheckpoint, WordlistStreamPhase } from '@/lib/wordlist-sequential'
 
 interface WordlistProgressDoc extends ShardCheckpoint {
@@ -23,15 +24,15 @@ const sanitizeShardDoc = (raw: Record<string, unknown>, userId: string): Wordlis
   const wordCount: SequentialWordCount = raw.wordCount === 24 ? 24 : 12
   const dateKey = typeof raw.dateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.dateKey.trim())
     ? raw.dateKey.trim()
-    : new Date().toISOString().slice(0, 10)
+    : toVietnamDateKey()
   const daySlot = Math.max(0, Math.min(364, Math.floor(Number(raw.daySlot) || 0)))
   const workerCount = Math.max(1, Math.min(64, Math.floor(Number(raw.workerCount) || 1)))
   const workerId = Math.max(0, Math.min(workerCount - 1, Math.floor(Number(raw.workerId) || 0)))
   const phase: WordlistStreamPhase = raw.phase === 'weak' ? 'weak' : 'main'
   const attempts = Math.max(0, Math.floor(Number(raw.attempts) || 0))
   const updatedAt = typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt))
-    ? new Date(raw.updatedAt).toISOString()
-    : new Date().toISOString()
+    ? toVietnamIsoString(raw.updatedAt)
+    : nowVietnamIsoString()
   return {
     userId,
     shardId,

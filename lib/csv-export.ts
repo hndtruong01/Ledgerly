@@ -1,5 +1,5 @@
 // lib/csv-export.ts — Client-side CSV export helpers for balances and transaction history
-
+import { toVietnamDateKey } from '@/lib/vietnam-time'
 import type { AddressChainBalanceRow } from '@/types/wallet'
 
 const escapeCsvCell = (value: string | number | null | undefined): string => {
@@ -34,7 +34,7 @@ export interface BalanceCsvExportItem {
 
 export const exportBalancesToCsv = (
   items: BalanceCsvExportItem[],
-  filename = `ledgerly-balances-${new Date().toISOString().slice(0, 10)}.csv`
+  filename = `ledgerly-balances-${toVietnamDateKey()}.csv`
 ): void => {
   const headers = ['Label', 'Chain', 'Address', 'Native Symbol', 'Native Balance', 'Tokens', 'Block Number', 'Updated At']
   const lines = [
@@ -91,7 +91,7 @@ export interface TransactionCsvExportItem {
 
 export const exportTransactionsToCsv = (
   items: TransactionCsvExportItem[],
-  filename = `ledgerly-transactions-${new Date().toISOString().slice(0, 10)}.csv`
+  filename = `ledgerly-transactions-${toVietnamDateKey()}.csv`
 ): void => {
   const headers = ['Timestamp', 'Chain', 'Wallet Label', 'Direction', 'Counterparty', 'Asset', 'Amount', 'Tx Hash']
   const lines = [

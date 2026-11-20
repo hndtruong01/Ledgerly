@@ -1,6 +1,6 @@
 // lib/chains/solana.ts — Solana SLIP-0010 ed25519 derivation (m/44'/501'/0'/0'), Base58 address/keypair utilities, and JSON-RPC getBalance
-
 import { ed25519 } from '@noble/curves/ed25519'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import { hmac } from '@noble/hashes/hmac'
 import { sha512 } from '@noble/hashes/sha2'
 import { base58 } from '@scure/base'
@@ -217,7 +217,7 @@ export const fetchSolanaNativeBalance = async (params: {
         endpointUsed: url,
         blockNumber: slot,
         latencyMs: Math.round(performance.now() - start),
-        fetchedAt: new Date().toISOString(),
+        fetchedAt: formatVietnamIsoTimestamp(),
       }
     } catch (err: unknown) {
       errors.push(`${url}: ${err instanceof Error ? err.message : 'failed'}`)

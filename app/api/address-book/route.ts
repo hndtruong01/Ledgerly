@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getAddressBookCollection, type AddressBookDocument } from '@/lib/db/mongo'
+import { nowVietnamIsoString, toVietnamIsoString } from '@/lib/time-vn'
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   Boolean(v && typeof v === 'object' && !Array.isArray(v))
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     const rawItems: unknown[] = Array.isArray(rawBody.items) ? rawBody.items : [rawBody]
     const col = await getAddressBookCollection()
-    const nowIso = new Date().toISOString()
+    const nowIso = nowVietnamIsoString()
 
     for (const item of rawItems.slice(0, 200)) {
       if (!isRecord(item) || typeof item.address !== 'string' || !item.address.trim()) continue
@@ -48,7 +49,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         group: typeof item.group === 'string' && item.group.trim() ? item.group.trim().slice(0, 60) : 'General',
         note: typeof item.note === 'string' ? item.note.trim().slice(0, 500) : '',
         source: item.source === 'wallets' || item.source === 'activity' ? item.source : 'manual',
-        updatedAt: typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : nowIso,
+        updatedAt: typeof item.updatedAt === 'string' && item.updatedAt ? toVietnamIsoString(item.updatedAt) : nowIso,
       }
       await col.updateOne(
         { userId: auth.ctx.userId, addressLower },

@@ -1,6 +1,6 @@
 // lib/chains/tron.ts — Tron secp256k1 derivation (m/44'/195'/0'/0/0), 0x41 Keccak-256 Base58Check address encoding, and native TRX balance lookup
-
 import { secp256k1 } from '@noble/curves/secp256k1'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import { sha256 } from '@noble/hashes/sha2'
 import { keccak_256 } from '@noble/hashes/sha3'
 import { createBase58check } from '@scure/base'
@@ -204,7 +204,7 @@ export const fetchTronNativeBalance = async (params: {
         endpointUsed: cleanUrl,
         blockNumber,
         latencyMs: Math.round(performance.now() - start),
-        fetchedAt: new Date().toISOString(),
+        fetchedAt: formatVietnamIsoTimestamp(),
       }
     } catch (err: unknown) {
       errors.push(`${cleanUrl}: ${err instanceof Error ? err.message : 'failed'}`)

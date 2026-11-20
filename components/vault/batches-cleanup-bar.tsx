@@ -1,7 +1,7 @@
 // components/vault/batches-cleanup-bar.tsx — Batches registry sortable table (count, funded count, backup status, Export backup) and Watch-only batch Cleanup dialog
 'use client'
-
 import { useMemo, useState } from 'react'
+import { formatVietnamDisplayDateTime, toVietnamDateKey } from '@/lib/vietnam-time'
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Layers, ShieldAlert, Sparkles, Trash2, X } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
 import { hasPositiveBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
@@ -205,7 +205,7 @@ export const BatchesCleanupBar = ({
                       {isExported && b.exportedAt ? (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/40">
                           <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                          <span>Exported {new Date(b.exportedAt).toLocaleDateString()}</span>
+                          <span>Exported {toVietnamDateKey(b.exportedAt)}</span>
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
@@ -213,7 +213,7 @@ export const BatchesCleanupBar = ({
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3 text-slate-400">{new Date(b.createdAt).toLocaleDateString()}</td>
+                    <td className="py-2.5 px-3 text-slate-400" title={b.createdAt}>{formatVietnamDisplayDateTime(b.createdAt)}</td>
                     <td className="py-2.5 px-3 text-right">
                       <button
                         type="button"

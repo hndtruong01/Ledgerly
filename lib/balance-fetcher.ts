@@ -19,6 +19,7 @@ import {
   resolveEffectiveHourlyCap,
   setCachedWalletBalance,
 } from '@/lib/rpc'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type {
   ChainConfig,
   ChainRpcMap,
@@ -99,7 +100,7 @@ export const fetchAddressBalanceQueued = (params: {
     }
 
     if (consumeQuota && !hasAddressCheckQuota(chain, address, quotaOpts)) {
-      const fb = buildFallbackState(prevBalance, cached ?? undefined), nowIso = new Date().toISOString()
+      const fb = buildFallbackState(prevBalance, cached ?? undefined), nowIso = formatVietnamIsoTimestamp()
       const cap = resolveEffectiveHourlyCap(quotaOpts)
       const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '', formatted: fb.eth ?? '' }, usdt: { raw: fb.usdt ?? '', formatted: fb.usdt ?? '' }, usdc: { raw: fb.usdc ?? '', formatted: fb.usdc ?? '' }, symbol: entry.symbol, status: 'rate_limited', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? nowIso, lastErrorAt: nowIso }
       return { ...fb, symbol: entry.symbol, status: 'Rate limited', isRefreshing: false, errorTooltip: `HTTP 429: Hourly limit of ${cap === 'unlimited' ? 60 : cap} address checks reached`, snapshot: snap }
@@ -108,7 +109,7 @@ export const fetchAddressBalanceQueued = (params: {
     const candidateUrls = isBtc ? [...BITCOIN_ESPLORA_ENDPOINTS] : isEvm ? getChainRpcUrls(chain, rpcUrls, customChains) : entry.rpcUrls
     const cdStatus = checkEndpointsCooldown(candidateUrls)
     if (cdStatus.allCoolingDown) {
-      const fb = buildFallbackState(prevBalance, cached ?? undefined), nowIso = new Date().toISOString()
+      const fb = buildFallbackState(prevBalance, cached ?? undefined), nowIso = formatVietnamIsoTimestamp()
       const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '', formatted: fb.eth ?? '' }, usdt: { raw: fb.usdt ?? '', formatted: fb.usdt ?? '' }, usdc: { raw: fb.usdc ?? '', formatted: fb.usdc ?? '' }, symbol: entry.symbol, status: 'rate_limited', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? nowIso, lastErrorAt: nowIso }
       return { ...fb, symbol: entry.symbol, status: 'Rate limited', isRefreshing: false, retryTime: cdStatus.retryTimeFormatted, errorTooltip: `HTTP 429 Rate limited: All ${entry.name} endpoints in cooldown. Retry at ${cdStatus.retryTimeFormatted}.`, snapshot: snap }
     }
@@ -163,7 +164,7 @@ export const fetchAddressBalanceQueued = (params: {
         const errInfo = classifyRpcError(rawMsg)
         const is429 = errInfo.cause === 'rate_limited' || isRateLimitError(rawMsg)
         const afterCheck = checkEndpointsCooldown(candidateUrls)
-        const fb = buildFallbackState(prevBalance, cached ?? undefined), nowIso = new Date().toISOString()
+        const fb = buildFallbackState(prevBalance, cached ?? undefined), nowIso = formatVietnamIsoTimestamp()
         const formattedMsg = errInfo.statusCode && !rawMsg.includes(String(errInfo.statusCode)) ? `HTTP ${errInfo.statusCode}: ${rawMsg}` : rawMsg
         const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '', formatted: fb.eth ?? '' }, usdt: { raw: fb.usdt ?? '', formatted: fb.usdt ?? '' }, usdc: { raw: fb.usdc ?? '', formatted: fb.usdc ?? '' }, symbol: entry.symbol, status: is429 ? 'rate_limited' : 'error', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? nowIso, lastErrorAt: nowIso }
         return { ...fb, symbol: entry.symbol, status: is429 ? 'Rate limited' : 'Offline', isRefreshing: false, retryTime: is429 ? afterCheck.retryTimeFormatted : null, errorTooltip: formattedMsg, snapshot: snap }

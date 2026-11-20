@@ -4,11 +4,12 @@
 import { VanityBenchmarkPanel } from '@/components/vault/vanity-benchmark-panel'
 import { VanityDesignWizard } from '@/components/vault/vanity-design-wizard'
 import { VanityHistoryTab } from '@/components/vault/vanity-history-tab'
-import { VanityLinkBar, type VanityLinkShareState } from '@/components/vault/vanity-link-bar'
+import type { VanityLinkShareState } from '@/components/vault/vanity-link-bar'
 import { VanityMyPresets } from '@/components/vault/vanity-my-presets'
 import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
 import type { VanitySectionTab } from '@/components/vault/vanity-section-tabs'
 import { VanityWordToHex } from '@/components/vault/vanity-word-to-hex'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import type { compileVanityConfig, VanityPatternInput, VanityStopMode, VanityTargetGroup } from '@/lib/vanity'
 import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { VanitySeedScanMode } from '@/lib/vanity-seed-core'
@@ -43,9 +44,8 @@ export const VanitySecondaryPanels = (p: VanitySecondaryPanelsProps): React.Reac
   if (p.activeTab === 'presets-history') {
     return (
       <div className="space-y-5">
-        <VanityLinkBar mode="controls" shareState={p.shareState} savedPresets={p.presets} onApplyParsedUrl={() => {}} />
-        <VanityMyPresets disabled={false} presets={p.presets} patternCount={p.patterns.length} onSavePreset={(name) => p.onCreatePreset({ id: `pr-${Date.now()}`, name, patterns: p.patterns, ...(p.targetGroups.length > 0 ? { targetGroups: p.targetGroups } : {}), workerCount: p.workerCount, stopMode: p.stopMode, targetMatches: p.targetMatches, targetSeconds: p.targetSeconds, maxRunMinutes: p.maxRunMinutes, maxAttemptsCap: p.maxAttemptsCap, updatedAt: new Date().toISOString() })} onApplyPreset={p.onApplyPreset} onStartPreset={p.onStartPreset} onRenamePreset={p.onRenamePreset} onDeletePreset={p.onDeletePreset} onSyncPresets={p.onSyncMongo} syncStatus={p.syncNotice} />
-        <VanityHistoryTab autoLoadSheet history={p.history} sortParam={p.histSortParam} onSortParamChange={p.onChangeHistSortParam} onRerunEntry={p.onRerunEntry} onSaveEntryAsPreset={(e) => p.onCreatePreset({ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32), patterns: e.patterns, ...(e.targetGroups?.length ? { targetGroups: e.targetGroups } : {}), workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: new Date().toISOString() })} onDeleteEntry={p.onDeleteRun} onClearHistory={p.onClearHistory} />
+        <VanityMyPresets disabled={false} presets={p.presets} patternCount={p.patterns.length} onSavePreset={(name) => p.onCreatePreset({ id: `pr-${Date.now()}`, name, patterns: p.patterns, ...(p.targetGroups.length > 0 ? { targetGroups: p.targetGroups } : {}), workerCount: p.workerCount, stopMode: p.stopMode, targetMatches: p.targetMatches, targetSeconds: p.targetSeconds, maxRunMinutes: p.maxRunMinutes, maxAttemptsCap: p.maxAttemptsCap, updatedAt: nowVietnamIsoString() })} onApplyPreset={p.onApplyPreset} onStartPreset={p.onStartPreset} onRenamePreset={p.onRenamePreset} onDeletePreset={p.onDeletePreset} onSyncPresets={p.onSyncMongo} syncStatus={p.syncNotice} />
+        <VanityHistoryTab autoLoadSheet history={p.history} sortParam={p.histSortParam} onSortParamChange={p.onChangeHistSortParam} onRerunEntry={p.onRerunEntry} onSaveEntryAsPreset={(e) => p.onCreatePreset({ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32), patterns: e.patterns, ...(e.targetGroups?.length ? { targetGroups: e.targetGroups } : {}), workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: nowVietnamIsoString() })} onDeleteEntry={p.onDeleteRun} onClearHistory={p.onClearHistory} />
       </div>
     )
   }

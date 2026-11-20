@@ -1,6 +1,5 @@
 // components/vault/vanity-panel.tsx — 4-Tab Vanity generator (Search, Quick Start, Presets & History, Diagnostics) with collapsible live activity log and 4Hz throttled UI updates
 'use client'
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle } from 'lucide-react'
 import { AutostartCountdownBanner } from '@/components/vault/autostart-countdown-banner'
@@ -25,6 +24,7 @@ import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, D
 import { saveMeasuredVanitySpeed } from '@/lib/address-traits/speed-store'
 import type { BulkSaveProgress } from '@/lib/storage-backend'
 import { readStorageManagementConfig } from '@/lib/storage-management'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import { addPatternToVanityList, compileVanityConfig, CONFIRM_EXPECTED_SECONDS, formatProbabilityReadout, getDefaultWorkerCount, MAX_ALLOWED_EXPECTED_SECONDS, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPerPatternCounters, type VanityStopMode, type VanityStopReason, type VanityTargetGroup } from '@/lib/vanity'
 import { mergePlanPatternsIntoRows, type VanityPlanRunMode } from '@/lib/vanity-plan'
 import { runVanityBenchmark } from '@/lib/vanity-pool'
@@ -149,7 +149,7 @@ export const VanityPanel = (): React.ReactElement => {
     setHasPendingChanges(false); setConfirmedSavesCount(0); setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setLogLines([]); setBestMatch(null); setNearMissCount(0); setSeedsPerSec(0); setPerWorkerSpeeds([]); setPatternStats({}); setAutoSaveCapped(false); setLowSpecialnessModalOpen(false); setLowSpecialnessCount(0); setBulkProgress(null); setStatus('running')
     void acquireWakeLock().then((rel) => { wakeLockReleaseRef.current = rel })
     const summaryText = activeValidation.compiledPatterns.map((c) => (c.customLabel ? `${c.customLabel} (${c.label})` : c.label)).join(' | ')
-    const baseRun = { id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, timestamp: new Date().toISOString(), patterns: [...activePatterns], ...(activeGroups.length > 0 ? { targetGroups: [...activeGroups] } : {}), patternSummary: summaryText, mode: generationMode === 'seed-12' ? 'seed' : Array.from(new Set(activeValidation.compiledPatterns.map((c) => c.mode))).join(', '), workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: 0, durationMs: 0, speed: effectiveSpeed, matchCount: 0 }
+    const baseRun = { id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, timestamp: nowVietnamIsoString(), patterns: [...activePatterns], ...(activeGroups.length > 0 ? { targetGroups: [...activeGroups] } : {}), patternSummary: summaryText, mode: generationMode === 'seed-12' ? 'seed' : Array.from(new Set(activeValidation.compiledPatterns.map((c) => c.mode))).join(', '), workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: 0, durationMs: 0, speed: effectiveSpeed, matchCount: 0 }
     activeRunRef.current = baseRun; saveInProgressVanityRun(baseRun)
 
     poolRef.current = startVanityPool({
@@ -208,7 +208,7 @@ export const VanityPanel = (): React.ReactElement => {
       <StorageLimitBanner />
       <LowSpecialnessAutoSavePauseModal open={lowSpecialnessModalOpen} lowSpecialnessCount={lowSpecialnessCount} thresholdCount={readStorageManagementConfig().autoSaveLowSpecialnessLimit} specialnessCutoff={readStorageManagementConfig().cleanupSpecialnessThreshold} onContinueAutoSave={() => { lowSpecConfirmedRef.current = true; setLowSpecialnessModalOpen(false); setAutoSaveCapped(false) }} onDisableAutoSave={() => { handleToggleAutoSave(false); setLowSpecialnessModalOpen(false) }} />
       <AutostartCountdownBanner isAutostartRequested={autostart.requested} delaySeconds={autostart.delay} isAllowed={autostart.allowed} isCheckingAuth={autostart.isCheckingAuth} isRunning={status === 'running'} onStartNow={() => handleStart(true)} onCancel={autostart.cancel} />
-      <VanityLinkBar mode="banner" sharedPlan={sharedPlan} pauseUrlSync={autostart.requested || autostart.isCheckingAuth || Boolean(sharedPlan.planId)} shareState={shareState} savedPresets={presets} onApplyParsedUrl={(p) => { if (p.patterns?.length) applyPatternsChange(p.patterns); if (p.workers) setWorkerCount(p.workers); if (p.stop) setStopMode(p.stop); if (p.n) setTargetMatches(p.n); if (p.secs) setTargetSeconds(p.secs); if (p.t) setMaxRunMinutes(p.t); if (p.max !== undefined) setMaxAttemptsCap(p.max); if (p.sort) setSortParam(p.sort); if (p.histSort) setHistSortParam(p.histSort) }} />
+      <VanityLinkBar mode="both" sharedPlan={sharedPlan} pauseUrlSync={autostart.requested || autostart.isCheckingAuth || sharedPlan.isLoading} shareState={shareState} savedPresets={presets} onApplyParsedUrl={(p) => { if (p.patterns?.length) applyPatternsChange(p.patterns); if (p.workers) setWorkerCount(p.workers); if (p.stop) setStopMode(p.stop); if (p.n) setTargetMatches(p.n); if (p.secs) setTargetSeconds(p.secs); if (p.t) setMaxRunMinutes(p.t); if (p.max !== undefined) setMaxAttemptsCap(p.max); if (p.sort) setSortParam(p.sort); if (p.histSort) setHistSortParam(p.histSort) }} />
       <BulkSaveProgressBar progress={bulkProgress} label="Vanity Auto-Save Bulk Sync" />
       <VanitySearchHeader chainMode={chainMode} onChangeChainMode={(m) => { setChainMode(m); if (m === 'base58') setActiveTab('search') }} workerCount={workerCount} onChangeWorkerCount={(w) => { markEditedDuringRun(); setIsBenchmarking(true); setWorkerCount(w) }} vanitySyncState={vanitySyncState} onSyncMongo={() => void runMongoSync()} status={status} base58Running={base58Running} bulkProgress={bulkProgress} savedCount={confirmedSavesCount} measuredSpeed={measuredModeSpeed} isBenchmarking={isBenchmarking} onRunBenchmark={handleRunBenchmark} onResetCounters={handleResetCounters} onResetNewPattern={handleResetToNewPattern} />
       <VanitySectionTabs activeTab={activeTab} patternCount={patterns.length} presetCount={presets.length} historyCount={history.length} onSelectTab={setActiveTab} />

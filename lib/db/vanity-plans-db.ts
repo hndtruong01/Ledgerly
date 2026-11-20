@@ -5,6 +5,7 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 import { SESSION_COOKIE_NAME, validateSessionToken } from '@/lib/auth/session'
 import { getMongoDb } from '@/lib/db/mongo'
+import { toVietnamIsoString } from '@/lib/time-vn'
 import {
   hasSecretFieldsInPlanPayload,
   sanitizeVanitySharedPlanPayload,
@@ -83,7 +84,7 @@ export const createVanitySharedPlan = async (
     expiresAt,
   }
   await col.insertOne(doc)
-  return { id, createdAt: now.toISOString(), expiresAt: expiresAt.toISOString() }
+  return { id, createdAt: toVietnamIsoString(now), expiresAt: toVietnamIsoString(expiresAt) }
 }
 
 export const findVanitySharedPlanById = async (
@@ -110,7 +111,7 @@ export const findVanitySharedPlanById = async (
     patterns: sanitized.payload.patterns,
     targetGroups: sanitized.payload.targetGroups,
     options: sanitized.payload.options,
-    createdAt: doc.createdAt instanceof Date ? doc.createdAt.toISOString() : String(doc.createdAt),
-    expiresAt: doc.expiresAt instanceof Date ? doc.expiresAt.toISOString() : String(doc.expiresAt),
+    createdAt: toVietnamIsoString(doc.createdAt),
+    expiresAt: toVietnamIsoString(doc.expiresAt),
   }
 }

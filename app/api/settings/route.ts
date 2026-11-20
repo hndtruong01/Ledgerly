@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { clampAutostartDelay, DEFAULT_AUTOSTART_DELAY_SECONDS } from '@/lib/autostart-manager'
 import { getAppSettingsCollection, type AppSettingsDocument } from '@/lib/db/mongo'
 import { getDefaultRpcUrls } from '@/lib/rpc'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   Boolean(v && typeof v === 'object' && !Array.isArray(v))
@@ -25,7 +26,7 @@ const buildDefaultSettings = (): AppSettingsDocument => ({
   autostartDelaySeconds: DEFAULT_AUTOSTART_DELAY_SECONDS,
   rollingBufferCap: 10000,
   saveResultsToSheet: true,
-  updatedAt: new Date().toISOString(),
+  updatedAt: nowVietnamIsoString(),
 })
 
 export async function GET(): Promise<NextResponse> {
@@ -75,7 +76,7 @@ export async function PUT(req: NextRequest): Promise<NextResponse> {
         typeof rawBody.rollingBufferCap === 'number' ? rawBody.rollingBufferCap : existing?.rollingBufferCap ?? 10000,
       saveResultsToSheet:
         typeof rawBody.saveResultsToSheet === 'boolean' ? rawBody.saveResultsToSheet : existing?.saveResultsToSheet ?? true,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowVietnamIsoString(),
     }
 
     await col.updateOne({ key: 'global' }, { $set: nextDoc }, { upsert: true })

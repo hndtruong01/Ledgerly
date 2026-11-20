@@ -7,6 +7,7 @@ import {
   type VanityPresetDocument,
   type VanityRunDocument,
 } from '@/lib/db/mongo'
+import { toVietnamIsoString } from '@/lib/time-vn'
 import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { sanitizeStoredVanityPatterns } from '@/lib/vanity-preset-db-helpers'
 import type { VanityPatternInput, VanityStopMode, VanityStopReason } from '@/lib/vanity-rules'
@@ -65,7 +66,7 @@ export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: str
     workerCount: clampInt(raw.workerCount, 1, 16, 4), stopMode,
     targetMatches: clampInt(raw.targetMatches, 1, 50, 5), targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
     maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10), maxAttemptsCap: clampInt(raw.maxAttemptsCap, 0, 1_000_000_000, 50_000_000),
-    updatedAt: typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt)) ? new Date(raw.updatedAt).toISOString() : new Date().toISOString(),
+    updatedAt: typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt)) ? toVietnamIsoString(raw.updatedAt) : toVietnamIsoString(),
   }
 }
 
@@ -91,7 +92,7 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     userId,
-    timestamp: typeof raw.timestamp === 'string' && !Number.isNaN(Date.parse(raw.timestamp)) ? new Date(raw.timestamp).toISOString() : new Date().toISOString(),
+    timestamp: typeof raw.timestamp === 'string' && !Number.isNaN(Date.parse(raw.timestamp)) ? toVietnamIsoString(raw.timestamp) : toVietnamIsoString(),
     patterns: patterns.map((p) => ({
       id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
       ...(p.length !== undefined ? { length: p.length } : {}), ...(p.charCounts ? { charCounts: p.charCounts } : {}),
@@ -161,7 +162,7 @@ export const sanitizeVanityMatch = (raw: Record<string, unknown>, userId: string
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `match-${Date.now()}-${address.slice(2, 8).toLowerCase()}`,
     userId, ...(runId ? { runId } : {}), address, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}),
     highlightRanges, attempts: clampInt(raw.attempts, 0, 100_000_000_000, 1), elapsedMs: clampInt(raw.elapsedMs, 0, 864_000_000, 0),
-    createdAt: typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt)) ? new Date(raw.createdAt).toISOString() : new Date().toISOString(),
+    createdAt: typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt)) ? toVietnamIsoString(raw.createdAt) : toVietnamIsoString(),
   }
 }
 

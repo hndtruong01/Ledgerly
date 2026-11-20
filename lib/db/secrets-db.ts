@@ -1,6 +1,7 @@
 // lib/db/secrets-db.ts — Typed MongoDB collections for wallet_secrets (upserted by userId+family+address) and wallet_secret_audit
 import type { Collection, Db } from 'mongodb'
 import { getMongoDb } from '@/lib/db/mongo'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import type { ChainFamily } from '@/types/wallet'
 
 export interface WalletSecretDocument {
@@ -48,7 +49,7 @@ export const recordSecretAudit = async (walletId: string, ip: string): Promise<v
   try {
     const col = await getWalletSecretAuditCollection()
     await col.insertOne({
-      time: new Date().toISOString(),
+      time: nowVietnamIsoString(),
       walletId: walletId.trim(),
       ip: ip.trim().slice(0, 80) || 'unknown',
     })

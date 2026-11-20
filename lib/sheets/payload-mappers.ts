@@ -1,6 +1,7 @@
 // lib/sheets/payload-mappers.ts — Payload mappers, source/specialScore enrichment, and migration scope filtering for Sheet store
 import { markSecretsPresentInCache } from '@/lib/secret-status-client'
 import { computeAddressSpecialnessScore } from '@/lib/storage-management'
+import { nowVietnamIsoString, toVietnamIsoString } from '@/lib/time-vn'
 import type { ChainFamily, PersistedBalanceSnapshot, RemoteAddressDto, Wallet } from '@/types/wallet'
 import type { SheetCheckItem, SheetIndexItem, SheetPriceItem, SheetWalletItem } from './client'
 
@@ -91,7 +92,7 @@ export const toSheetWalletPayload = (it: SheetWalletItem): Record<string, unknow
     ...(secretType ? { secretType } : {}), ...(it.secret ? { secret: it.secret.trim() } : {}),
     ...(it.addressType ? { addressType: it.addressType } : {}), ...(it.derivationPath ? { derivationPath: it.derivationPath } : {}),
     ...(it.batchId ? { batchId: it.batchId } : {}), ...(it.runId ? { runId: it.runId } : {}), tracked: Boolean(it.tracked),
-    ...(it.tags ? { tags: it.tags } : {}), ...(it.listIds ? { listIds: it.listIds } : {}), ...(it.note ? { note: it.note } : {}), ...(it.createdAt ? { createdAt: it.createdAt } : {}),
+    ...(it.tags ? { tags: it.tags } : {}), ...(it.listIds ? { listIds: it.listIds } : {}), ...(it.note ? { note: it.note } : {}), createdAt: toVietnamIsoString(it.createdAt),
   }
 }
 
@@ -105,7 +106,7 @@ export const toRemoteAddressDto = (r: Record<string, unknown>): RemoteAddressDto
   const type: 'watch' | 'seed' | 'key' = rawType === 'key' || rawType === 'seed' ? rawType : 'watch'
   const derivationPath = typeof r.derivationPath === 'string' && r.derivationPath.trim() ? r.derivationPath.trim() : undefined
   if (type === 'key' || type === 'seed' || r.hasSecret === true || typeof r.secretType === 'string') markSecretsPresentInCache([walletId, address])
-  const nowIso = new Date().toISOString(), balStr = typeof r.balance === 'number' ? String(r.balance) : typeof r.balance === 'string' ? r.balance.trim() : ''
+  const nowIso = nowVietnamIsoString(), balStr = typeof r.balance === 'number' ? String(r.balance) : typeof r.balance === 'string' ? r.balance.trim() : ''
   const rawCheckedAt = typeof r.lastCheckedAt === 'string' ? r.lastCheckedAt.trim() : '', rawStatus = typeof r.checkStatus === 'string' ? r.checkStatus.trim() : ''
   const isErrStatus = rawStatus === 'rate_limited' || rawStatus === 'timeout' || rawStatus === 'bad_rpc'
   const hasBeenChecked = rawCheckedAt.length > 0 || rawStatus === 'ok' || isErrStatus
@@ -140,5 +141,5 @@ export const toSheetCheckItem = (r: Record<string, unknown>): SheetCheckItem | n
 }
 
 export const toSheetPricePayload = (p: SheetPriceItem): { chain: string; price: number; at: string } => ({
-  chain: p.chain.trim().toLowerCase(), price: Number.isFinite(p.price) ? p.price : 0, at: p.at.trim() || new Date().toISOString(),
+  chain: p.chain.trim().toLowerCase(), price: Number.isFinite(p.price) ? p.price : 0, at: toVietnamIsoString(p.at),
 })

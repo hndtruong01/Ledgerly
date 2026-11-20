@@ -3,8 +3,8 @@ import { saveWalletsChunkedBulk, WATCHLIST_BULK_CHUNK_SIZE, type BulkSaveProgres
 import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeListIds, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
 import { sanitizeWalletTags } from '@/lib/wallet-naming'
 import { createWalletEntityId, inferBitcoinAddressType, inferChainFamily, mergeSeenInList, migrateWalletChainSlug } from '@/lib/wallet-store-helpers'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { ChainFamily, TrackedAddress, WatchlistBulkItemInput, WatchlistBulkSaveResult } from '@/types/wallet'
-
 export { WATCHLIST_BULK_CHUNK_SIZE }
 
 export interface WatchlistBulkSelectionSummary<T> {
@@ -58,7 +58,7 @@ export const validateWatchlistBulkCap = <
 export const applyWatchlistChunkToState = (
   currentTrackedAddresses: readonly TrackedAddress[],
   chunkItems: readonly WatchlistBulkItemInput[],
-  nowIso: string = new Date().toISOString(),
+  nowIso: string = formatVietnamIsoTimestamp(),
 ): {
   nextTrackedAddresses: TrackedAddress[]; upsertedRecords: TrackedAddress[]; bulkSaveItems: BulkWalletSaveItem[]
 } => {

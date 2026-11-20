@@ -13,8 +13,8 @@ import {
 } from '@/lib/sheets/client'
 import { applySheetBalanceUpdateToCache } from '@/lib/sheets/owner-balance-writer'
 import { updateWalletBalanceInSheetCache } from '@/lib/sheets/wallets-sync'
+import { nowVietnamIsoString, toVietnamIsoString } from '@/lib/time-vn'
 import type { RowBalanceState } from '@/types/wallet'
-
 export type { SheetBalanceUpdateItem, SheetCheckItem, SheetCheckScopeMode, SheetCheckStatus }
 
 const SYMBOL_TO_CHAINS: Readonly<Record<string, readonly string[]>> = {
@@ -31,7 +31,7 @@ const SYMBOL_TO_CHAINS: Readonly<Record<string, readonly string[]>> = {
 export const defaultFetchSheetPrices = async (): Promise<readonly SheetPriceItem[]> => {
   const snap = getLatestMarketSnapshot() ?? (await fetchMarketDataClient().catch(() => null))
   if (!snap?.coins) return []
-  const at = snap.updatedAt || new Date().toISOString()
+  const at = snap.updatedAt ? toVietnamIsoString(snap.updatedAt) : nowVietnamIsoString()
   const out: SheetPriceItem[] = []
   const seen = new Set<string>()
   for (const c of snap.coins) {
@@ -139,7 +139,7 @@ export const runSheetBalanceFlowLoop = async (
       if (shouldCancel()) break
       checkedWalletIds.add(item.walletId)
 
-      const classified = classifySheetCheckStatus(res), isOk = classified.status === 'ok', nowIso = new Date().toISOString(), symbol = res.symbol || 'ETH'
+      const classified = classifySheetCheckStatus(res), isOk = classified.status === 'ok', nowIso = nowVietnamIsoString(), symbol = res.symbol || 'ETH'
       const evaluated = evaluateWalletBalanceState({ ...res, updatedAt: nowIso }, chainToUse, { freshHours: olderThanHours })
       if (isOk) {
         if (evaluated.valueClass === 'funded') funded += 1

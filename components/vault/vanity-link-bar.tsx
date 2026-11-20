@@ -46,9 +46,33 @@ export const useVanityUrlSync = (
   pauseUrlSync?: boolean
 ) => {
   const [hasPlanQuery, setHasPlanQuery] = useState<boolean>(false)
+  const [planStateKey, setPlanStateKey] = useState<string | null>(null)
+  const currentStateKey = useMemo(() => JSON.stringify({
+    p: shareState.patterns, g: shareState.targetGroups ?? [], w: shareState.workerCount,
+    s: shareState.stopMode, n: shareState.targetMatches, sc: shareState.targetSeconds ?? 30,
+    t: shareState.maxRunMinutes, m: shareState.maxAttemptsCap, sv: Boolean(shareState.autoSaveMatches),
+  }), [shareState])
+
   useEffect(() => {
     setHasPlanQuery(Boolean(new URLSearchParams(window.location.search).get('plan')?.trim()))
   }, [])
+
+  useEffect(() => {
+    if (!hasPlanQuery || pauseUrlSync) return
+    if (planStateKey === null) { setPlanStateKey(currentStateKey); return }
+    if (planStateKey !== currentStateKey) {
+      setHasPlanQuery(false)
+      setPlanStateKey(null)
+      if (typeof window !== 'undefined') {
+        const cur = new URLSearchParams(window.location.search)
+        if (cur.has('plan')) {
+          cur.delete('plan')
+          const qs = cur.toString()
+          window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname)
+        }
+      }
+    }
+  }, [hasPlanQuery, pauseUrlSync, planStateKey, currentStateKey])
 
   const inlineAllowed = useMemo(() => canUseInlineVanityQuery(shareState), [shareState])
   const urlStateInput = useMemo<Partial<VanityUrlState>>(
@@ -68,6 +92,17 @@ export const useVanityUrlSync = (
   )
 
   const effectivePause = Boolean(pauseUrlSync) || !inlineAllowed || hasPlanQuery
+  useEffect(() => {
+    if (inlineAllowed || hasPlanQuery || pauseUrlSync || typeof window === 'undefined') return
+    const cur = new URLSearchParams(window.location.search)
+    if (cur.has('p') || cur.has('patterns')) {
+      cur.delete('p')
+      cur.delete('patterns')
+      if (Array.from(cur.keys()).every((k) => k === 'v')) cur.delete('v')
+      const qs = cur.toString()
+      window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname)
+    }
+  }, [inlineAllowed, hasPlanQuery, pauseUrlSync])
   const result = useUrlState(
     'vanity',
     urlStateInput,
@@ -92,7 +127,6 @@ export const useVanityUrlSync = (
           return
         }
       }
-
       const patch: Partial<VanityUrlState> = {}
       if (hasAppliedKey(applied, 'patterns=')) patch.patterns = s.patterns
       if (hasAppliedKey(applied, 'workers=')) patch.workers = s.workers
@@ -104,14 +138,19 @@ export const useVanityUrlSync = (
       if (hasAppliedKey(applied, 'sort=')) patch.sort = s.sort
       if (hasAppliedKey(applied, 'histSort=')) patch.histSort = s.histSort
       if (hasAppliedKey(applied, 'save=')) patch.save = s.save
-      if (Object.keys(patch).length > 0) {
-        onApplyParsedUrl(patch)
-      }
+      if (Object.keys(patch).length > 0) onApplyParsedUrl(patch)
     },
     { pauseUrlSync: effectivePause }
   )
 
-  return { ...result, hasPlanQuery }
+  const markPlanSaved = (planId: string): void => {
+    setHasPlanQuery(true)
+    setPlanStateKey(currentStateKey)
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', `${window.location.pathname}?plan=${encodeURIComponent(planId)}`)
+    }
+  }
+  return { ...result, hasPlanQuery, markPlanSaved }
 }
 
 const SharedPlanStatusBanner = ({ sharedPlan }: { sharedPlan: VanitySharedPlanState }): React.ReactElement | null => {
@@ -146,7 +185,7 @@ const SharedPlanStatusBanner = ({ sharedPlan }: { sharedPlan: VanitySharedPlanSt
 }
 
 export const VanityLinkBar = ({ shareState, savedPresets, onApplyParsedUrl, mode = 'both', pauseUrlSync, sharedPlan }: VanityLinkBarProps): React.ReactElement => {
-  const { loadedFromLink, appliedParts, ignoredParts, dismissBanner, shareUrl, hasPlanQuery } = useVanityUrlSync(shareState, savedPresets, onApplyParsedUrl, pauseUrlSync)
+  const { loadedFromLink, appliedParts, ignoredParts, dismissBanner, shareUrl, hasPlanQuery, markPlanSaved } = useVanityUrlSync(shareState, savedPresets, onApplyParsedUrl, pauseUrlSync)
 
   return (
     <>
@@ -154,7 +193,7 @@ export const VanityLinkBar = ({ shareState, savedPresets, onApplyParsedUrl, mode
       {mode !== 'controls' && !hasPlanQuery && loadedFromLink && (
         <LoadedFromLinkBanner visible={loadedFromLink} appliedParts={appliedParts} ignoredParts={ignoredParts} onDismiss={dismissBanner} />
       )}
-      {mode !== 'banner' && <VanityLinkShareCard shareUrl={shareUrl} shareState={shareState} />}
+      {mode !== 'banner' && <VanityLinkShareCard shareUrl={shareUrl} shareState={shareState} onPlanSaved={markPlanSaved} />}
     </>
   )
 }

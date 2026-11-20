@@ -1,5 +1,5 @@
 // lib/wallet-naming.ts — Standardized wallet source prefixes (W-, V-, R-, I-, A-), tag sanitization, colored chip styles, and Created date formatting
-
+import { toVietnamDateKey, VIETNAM_TIME_ZONE } from '@/lib/vietnam-time'
 export type WalletCreationSource = 'wordlist' | 'vanity' | 'recover' | 'import' | 'add'
 
 export const SOURCE_PREFIX_STORAGE_KEY = 'ledgerly.source_prefixes.v1'
@@ -128,11 +128,12 @@ export const formatWalletCreatedDate = (iso: string | undefined): string => {
   if (Number.isNaN(parsed)) return iso.slice(0, 10) || 'Unknown'
   try {
     return new Date(parsed).toLocaleDateString('en-US', {
+      timeZone: VIETNAM_TIME_ZONE,
       month: 'short',
       day: 'numeric',
       year: 'numeric',
     })
   } catch {
-    return new Date(parsed).toISOString().slice(0, 10)
+    return toVietnamDateKey(parsed)
   }
 }

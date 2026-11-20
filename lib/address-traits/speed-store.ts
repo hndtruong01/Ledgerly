@@ -1,5 +1,6 @@
 // lib/address-traits/speed-store.ts — Persists and resolves Vanity benchmark speed with safe run-history and hardware baseline fallback
 import { loadVanityHistory } from '@/lib/vanity-presets'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { TraitSpeedCalibration } from './types'
 
 export const MEASURED_SPEED_STORAGE_KEY = 'ledgerly.vanity.measured_speed.v1'
@@ -26,7 +27,7 @@ export const saveMeasuredVanitySpeed = (
     const payload: StoredSpeedPayload = {
       speed: Math.round(speed),
       source,
-      updatedAt: new Date().toISOString(),
+      updatedAt: formatVietnamIsoTimestamp(),
     }
     window.localStorage.setItem(MEASURED_SPEED_STORAGE_KEY, JSON.stringify(payload))
   } catch {

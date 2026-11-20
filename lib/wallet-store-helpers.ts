@@ -6,11 +6,11 @@ import { isWalletSecretInDatabase } from '@/lib/secret-status-client'
 import { isWalletMarkedDeleted, isWalletOwnedByStore, recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import { patchRemoteAddress } from '@/lib/sync'
 import { HARDCODED_CHAIN_TOKENS } from '@/lib/token-metadata'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import { getFamilyAddressKey, mergeChainsList, mergeChainTypesMaps, mergeListIds, mergeNotes } from '@/lib/wallet-family-migration'
 import type {
   BitcoinAddressType, ChainFamily, Erc20TokenConfig, PersistedBalanceSnapshot, RemoteAddressDto, SeenInEntry, TrackedAddress, Wallet,
 } from '@/types/wallet'
-
 export const DEFAULT_PRELOADED_TOKENS: Erc20TokenConfig[] = Object.values(HARDCODED_CHAIN_TOKENS).flat()
 export const MAX_SEEN_IN_CAP = 20
 
@@ -91,7 +91,7 @@ export const applyLocalBalanceSnapshot = (
       endpoint: existing?.endpoint || incoming.endpoint,
       blockNumber: existing?.blockNumber ?? incoming.blockNumber,
       checkedAt: existing?.checkedAt || incoming.checkedAt,
-      lastErrorAt: incoming.lastErrorAt ?? new Date().toISOString(),
+      lastErrorAt: incoming.lastErrorAt ?? formatVietnamIsoTimestamp(),
       ...(existing?.confirmedSats !== undefined ? { confirmedSats: existing.confirmedSats } : {}),
       ...(existing?.unconfirmedSats !== undefined ? { unconfirmedSats: existing.unconfirmedSats } : {}),
     }
@@ -217,7 +217,7 @@ export const mergeRemoteDocsIntoState = (params: {
     const existingT = trackedByFamilyAddr.get(familyKey)
     const mergedBalance = pickNewerBalanceSnapshot(existingW?.balance ?? existingT?.balance, doc.balance)
     const addressType = inferBitcoinAddressType({ chainFamily, chain: chainSlug, address: doc.address, addressType: existingW?.addressType ?? existingT?.addressType })
-    const canonicalCreatedAt = doc.createdAt || existingW?.createdAt || existingT?.createdAt || new Date().toISOString()
+    const canonicalCreatedAt = doc.createdAt || existingW?.createdAt || existingT?.createdAt || formatVietnamIsoTimestamp()
     const canonicalUpdatedAt = doc.updatedAt ?? existingW?.updatedAt ?? existingT?.updatedAt ?? canonicalCreatedAt
 
     const hasRemoteSecret = isWalletSecretInDatabase({ walletId: doc.id, address: doc.address })

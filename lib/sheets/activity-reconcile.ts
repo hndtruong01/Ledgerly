@@ -1,4 +1,5 @@
 // lib/sheets/activity-reconcile.ts — In-memory Sheet activity log (last 50 calls), unknown_action/busy toast bus, and per-date Sheet vs Ledgerly reconciliation
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { Wallet } from '@/types/wallet'
 import { sheetList, sheetListIndex } from './client'
 import { isVanityOrWordlistWallet } from './payload-mappers'
@@ -68,7 +69,7 @@ export const recordSheetCallActivity = (params: {
   busy?: boolean
   raw?: Record<string, unknown> | null
 }): void => {
-  const nowIso = new Date().toISOString()
+  const nowIso = formatVietnamIsoTimestamp()
   const isUnknownAction = !params.ok && detectUnknownActionError(params.errorText, params.raw ?? null)
   const isBusy = Boolean(params.busy) || (!params.ok && Boolean(params.errorText && params.errorText.toLowerCase().includes('busy')))
   const statusText = params.ok
@@ -180,7 +181,7 @@ export const reconcileLedgerlyWithSheet = async (
     })
   }
   return {
-    ranAt: new Date().toISOString(), rows,
+    ranAt: formatVietnamIsoTimestamp(), rows,
     totalExpected: rows.reduce((s, r) => s + r.expectedCount, 0),
     totalSheetIndex: rows.reduce((s, r) => s + r.sheetIndexCount, 0),
     totalMissingInSheet: rows.reduce((s, r) => s + r.missingInSheet.length, 0),

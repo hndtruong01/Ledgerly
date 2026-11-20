@@ -3,6 +3,7 @@ import { sheetList, sheetListIndex, sheetPing, type SheetIndexItem } from '@/lib
 import { createInFlightDeduplicator } from '@/lib/sheets/in-flight-dedup'
 import { isWalletMarkedDeleted, recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import { toHoChiMinhDateKey } from '@/lib/sheets/wallets-migrate'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { RemoteAddressDto } from '@/types/wallet'
 
 export {
@@ -98,7 +99,7 @@ export const loadWalletsFromSheet = async (
         }
         loadedWalletsByDate.set(targetDate, collected); inMemorySheetSyncState.activeDate = targetDate
       }
-      inMemorySheetWalletsCache = collected; inMemorySheetSyncState.totalItems = collected.length; inMemorySheetSyncState.lastSyncedAt = new Date().toISOString()
+      inMemorySheetWalletsCache = collected; inMemorySheetSyncState.totalItems = collected.length; inMemorySheetSyncState.lastSyncedAt = formatVietnamIsoTimestamp()
       inMemorySheetSyncState.lastStatus = `OK · Loaded ${collected.length} wallets (${inMemorySheetSyncState.activeDate ?? 'none'})`; inMemorySheetSyncState.isLoading = false
       return { items: [...collected], state: getInMemorySheetSyncState() }
     } catch (err: unknown) {

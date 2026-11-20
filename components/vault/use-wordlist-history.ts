@@ -9,6 +9,7 @@ import { isRunDeletedInCache, markRunsDeletedInCache } from '@/lib/sheets/runs-c
 import { loadVanityHistory, saveVanityHistory, type VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { VanityStopReason } from '@/lib/vanity-rules'
 import { writeThroughClearRuns, writeThroughDeleteRun } from '@/lib/vanity-sync'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import { recordWordlistRunToServices, WORDLIST_RUNS_STORAGE_KEY, type WordlistBatchRunSummary } from '@/lib/wordlist-run-recorder'
 import type { ChainFamily } from '@/types/wallet'
 
@@ -69,7 +70,7 @@ export const useWordlistHistory = () => {
   }, [])
 
   const recordFinishedRun = useCallback((meta: Omit<LastWordlistRunMeta, 'timestamp'>, savedCount: number): void => {
-    const fullMeta: LastWordlistRunMeta = { ...meta, timestamp: new Date().toISOString() }
+    const fullMeta: LastWordlistRunMeta = { ...meta, timestamp: formatVietnamIsoTimestamp() }
     lastRunRef.current = fullMeta
     lastAckedSentRef.current = { runId: fullMeta.runId, savedCount }
     const histEntry = toVanityHistoryEntry(fullMeta, savedCount)

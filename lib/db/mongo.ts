@@ -1,8 +1,8 @@
 // lib/db/mongo.ts — Cached MongoDB client, typed collections, and startup index creation (no TTL on wallet_addresses)
 import { Collection, Db, MongoClient } from 'mongodb'
 import { wrapWalletAddressesCollectionWithGuard, writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, PersistedBalanceSnapshot, SeenInEntry, StoredContractType } from '@/types/wallet'
-
 export interface WalletAddressDocument {
   id: string; userId?: string; family?: ChainFamily; chainFamily?: ChainFamily; batchId?: string; runId?: string
   label: string; chain: string; chains?: string[]; address: string; addressLower: string
@@ -114,7 +114,7 @@ export const ensureWalletAddressStartupIndexes = async (col: Collection<WalletAd
     for (const doc of missingDocs) {
       const fallbackCreated = doc.createdAt && doc.createdAt.trim().length > 0
         ? doc.createdAt
-        : doc._id.getTimestamp().toISOString()
+        : formatVietnamIsoTimestamp(doc._id.getTimestamp())
       const fallbackUpdated = doc.updatedAt && doc.updatedAt.trim().length > 0
         ? doc.updatedAt
         : fallbackCreated

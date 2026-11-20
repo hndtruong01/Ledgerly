@@ -2,6 +2,7 @@
 import { GoogleGenAI } from '@google/genai'
 import { getAlertRulesCollection } from '@/lib/db/alerts-db'
 import { getWalletAddressesCollection } from '@/lib/db/mongo'
+import { toVietnamDateKey } from '@/lib/vietnam-time'
 
 export interface WeeklyDigestResult {
   source: 'ai-synthesized' | 'template-fallback'
@@ -25,7 +26,7 @@ export const generateWeeklyDigest = async (userIdFilter?: string): Promise<Weekl
   const aggregatedStats = {
     totalTrackedWallets: totalWallets,
     activeAlertRules: enabledAlerts,
-    reportDate: now.toISOString().slice(0, 10),
+    reportDate: toVietnamDateKey(now),
     summarySample: wallets.slice(0, 5).map((w, idx) => ({
       alias: `A${idx + 1}`,
       chain: w.chain,

@@ -1,6 +1,7 @@
 // lib/wordlist-run-recorder.ts — Wordlist batch run history summary recorder (Sheet + /api/vanity/runs write-through)
 import { sheetUpsertRuns } from '@/lib/sheets/client'
 import { isRunDeletedInCache } from '@/lib/sheets/runs-client'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { BatchRunMode, BatchSecretType } from '@/lib/batch-generator-worker'
 import type { BitcoinAddressType } from '@/lib/btc'
 import type { ChainFamily } from '@/types/wallet'
@@ -35,7 +36,7 @@ export const recordWordlistRunToServices = async (params: RecordWordlistRunParam
     labelPrefix, recordHistory, onAddRun,
   } = params
   if (isRunDeletedInCache(runId)) return false
-  const nowIso = timestamp ?? new Date().toISOString()
+  const nowIso = formatVietnamIsoTimestamp(timestamp)
   const speed = elapsed > 0 ? Math.round((genCount / elapsed) * 1000) : 0
   const patternSummary = `Wordlist (${chainFamily} · ${secretType})`
   const mappedReason = mapWordlistStopReason(stopReason)

@@ -63,6 +63,7 @@ export const useVanitySharedPlan = (
   }, [])
 
   const dismiss = useCallback((): void => {
+    setPlanId(null)
     setLoadedPlan(null)
     setError(null)
   }, [])

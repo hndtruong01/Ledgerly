@@ -2,6 +2,7 @@
 import type { Collection } from 'mongodb'
 import { getMongoDb, getWalletAddressesCollection } from '@/lib/db/mongo'
 import { writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import type {
   ListMemberTargetInput,
   WalletListDocument,
@@ -69,7 +70,7 @@ export const upsertUserWalletList = async (
   input: { id: string; name: string; color: WalletListDocument['color'] },
 ): Promise<WalletListDocument> => {
   const col = await getWalletListsCollection()
-  const now = new Date().toISOString()
+  const now = nowVietnamIsoString()
   const doc: WalletListDocument = {
     userId,
     id: input.id.trim(),
@@ -107,7 +108,7 @@ const syncDerivedListIdsToWalletAddresses = async (
       derivedMap.set(doc.addressLower, cur)
     }
   }
-  const now = new Date().toISOString()
+  const now = nowVietnamIsoString()
   const walletCol = await getWalletAddressesCollection()
   await writeWalletAddressRecord(walletCol, {
     actionType: 'metadata-update',
@@ -147,7 +148,7 @@ export const assignUserWalletListMembers = async (
   const valid = members.filter((m) => m.address.trim().length > 0)
   if (valid.length === 0) return 0
   const membersCol = await getWalletListMembersCollection()
-  const now = new Date().toISOString()
+  const now = nowVietnamIsoString()
   const memberKeys = valid.map((m) => buildListMemberKey(m.chain, m.address))
 
   if (mode === 'move') {

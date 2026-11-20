@@ -9,6 +9,7 @@ import {
 import { recordWalletOrigins, resolveWalletStorageOrigin } from '@/lib/sheets/wallet-origin'
 import { getInMemorySheetWallets, updateWalletBalanceInSheetCache } from '@/lib/sheets/wallets-sync'
 import { patchRemoteAddress, type UpdateRemoteAddressInput } from '@/lib/sync'
+import { nowVietnamIsoString, toVietnamIsoString } from '@/lib/time-vn'
 import type { PersistedBalanceSnapshot, RemoteAddressDto, WalletStorageOrigin } from '@/types/wallet'
 
 export interface OwnerBalanceWriteInput extends UpdateRemoteAddressInput {
@@ -40,7 +41,7 @@ export const sanitizeFailureBalanceSnapshot = (
   const eth = hasExisting && existing ? { raw: existing.eth.raw, formatted: existing.eth.formatted } : keepIncomingNonZero ? { raw: incoming.eth.raw, formatted: incoming.eth.formatted } : { raw: '', formatted: '' }
   const usdt = hasExisting && existing ? { raw: existing.usdt.raw, formatted: existing.usdt.formatted } : keepIncomingNonZero ? { raw: incoming.usdt.raw, formatted: incoming.usdt.formatted } : { raw: '', formatted: '' }
   const usdc = hasExisting && existing ? { raw: existing.usdc.raw, formatted: existing.usdc.formatted } : keepIncomingNonZero ? { raw: incoming.usdc.raw, formatted: incoming.usdc.formatted } : { raw: '', formatted: '' }
-  const nowIso = incoming.lastErrorAt ?? incoming.checkedAt ?? new Date().toISOString()
+  const nowIso = incoming.lastErrorAt ? toVietnamIsoString(incoming.lastErrorAt) : incoming.checkedAt ? toVietnamIsoString(incoming.checkedAt) : nowVietnamIsoString()
   return {
     eth, usdt, usdc,
     ...(chainSlug ? { chain: chainSlug } : existing?.chain ? { chain: existing.chain } : {}),
@@ -105,7 +106,7 @@ export const buildSheetBalanceUpdatePayload = (params: {
   const cleanChain = params.chain ? normalizeChainSlug(params.chain, undefined, params.address) : undefined
   const symbol = params.balance?.symbol ?? (cleanChain ? getChainRegistryEntry(cleanChain).symbol : undefined)
   const checkStatus = toSheetCheckStatus(params.balance, params.errorText)
-  const lastCheckedAt = params.balance?.checkedAt ?? new Date().toISOString()
+  const lastCheckedAt = params.balance?.checkedAt ? toVietnamIsoString(params.balance.checkedAt) : nowVietnamIsoString()
 
   if (checkStatus !== 'ok' || !params.balance) {
     return {
@@ -170,7 +171,7 @@ export const persistSheetWalletBalance = async (input: OwnerBalanceWriteInput): 
   const mergedBalance = input.balance
     ? applySheetBalanceUpdateToCache({ walletId: resolvedId, address: cleanAddress, chain: cleanChain, incoming: input.balance })
     : existingSheetDto?.balance
-  const nowIso = new Date().toISOString()
+  const nowIso = nowVietnamIsoString()
   return {
     id: resolvedId, label: input.label ?? existingSheetDto?.label ?? resolvedId,
     chain: cleanChain, address: cleanAddress, type: input.type ?? existingSheetDto?.type ?? 'key',

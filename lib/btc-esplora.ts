@@ -8,6 +8,7 @@ import {
   recordEndpointSuccess,
   recordRpcHttpRequest,
 } from '@/lib/rpc-queue'
+import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { FetchBalanceResult } from '@/types/wallet'
 
 export const BITCOIN_ESPLORA_ENDPOINTS: readonly string[] = [
@@ -121,7 +122,7 @@ export const fetchBitcoinEsploraBalance = async (params: {
         endpointUsed: cleanBase,
         blockNumber: 0,
         latencyMs,
-        fetchedAt: new Date().toISOString(),
+        fetchedAt: formatVietnamIsoTimestamp(),
         confirmedSats,
         unconfirmedSats,
         totalSats,

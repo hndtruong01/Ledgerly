@@ -1,8 +1,8 @@
 // lib/backup.ts — Vault backup export, download helper, and Zod schema import carrying wallet type ('seed' | 'key'), chainFamily, and addressType
-
 import { z } from 'zod'
 import { detectBitcoinAddressType, isValidBitcoinAddress } from '@/lib/btc'
 import { isPublicEvmAddress } from '@/lib/rpc'
+import { nowVietnamIsoString, toVietnamIsoString } from '@/lib/time-vn'
 import type { BackupPreviewSummary, BitcoinAddressType, ChainFamily, VaultBackupPayload, Wallet, WalletType } from '@/types/wallet'
 
 export const LAST_BACKUP_STORAGE_KEY = 'ledgerly.last_backup_at'
@@ -13,7 +13,7 @@ export const getLastBackupDateIso = (): string | null => {
 }
 
 export const recordBackupExportedNow = (iso?: string): string => {
-  const ts = iso ?? new Date().toISOString()
+  const ts = iso ? toVietnamIsoString(iso) : nowVietnamIsoString()
   if (typeof window !== 'undefined') {
     try { window.localStorage.setItem(LAST_BACKUP_STORAGE_KEY, ts) } catch {}
   }
@@ -151,7 +151,7 @@ export const downloadVaultBackupFile = (
   filenameSuffix?: string
 ): string => {
   const jsonString = buildBackupJson(input)
-  const exportedAt = getLastBackupDateIso() ?? new Date().toISOString()
+  const exportedAt = getLastBackupDateIso() ?? nowVietnamIsoString()
   if (typeof window !== 'undefined') {
     const blob = new Blob([jsonString], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
