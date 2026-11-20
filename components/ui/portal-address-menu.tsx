@@ -97,7 +97,7 @@ export const PortalAddressMenu = ({
       itemRefs.current[targetIdx]?.focus()
     })
 
-    const handleScrollOrResize = (): void => updatePosition()
+    const handleScrollOrResize = (e: Event): void => { if (e.target instanceof Node && menuRef.current?.contains(e.target)) return; updatePosition() }
     const handleOutside = (e: MouseEvent): void => {
       const target = e.target as Node
       if (anchorRef.current?.contains(target) || menuRef.current?.contains(target)) return

@@ -60,8 +60,7 @@ export const PickFromWallets = ({
     if (!anchorRef.current || typeof window === 'undefined') return
     const rect = anchorRef.current.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight
     if (isAnchorOutOfView(rect, vw, vh)) { setOpen(false); return }
-    const measuredHeight = popoverRef.current?.scrollHeight || MENU_MAX_HEIGHT
-    setCoords(computePortalMenuPosition(rect, MENU_WIDTH, Math.min(MENU_MAX_HEIGHT, measuredHeight), vw, vh))
+    setCoords(computePortalMenuPosition(rect, MENU_WIDTH, MENU_MAX_HEIGHT, vw, vh))
   }, [])
 
   useEffect(() => { setOpen(false) }, [pathname])
@@ -70,7 +69,8 @@ export const PickFromWallets = ({
     if (!open) return
     updatePosition()
     const raf = requestAnimationFrame(() => { updatePosition(); searchInputRef.current?.focus() })
-    const handleScrollOrResize = (): void => updatePosition()
+    const handleScroll = (e: Event): void => { if (!(e.target instanceof Node && popoverRef.current?.contains(e.target))) updatePosition() }
+    const handleResize = (): void => updatePosition()
     const handleOutside = (e: MouseEvent): void => {
       const target = e.target
       if (target instanceof Node && (anchorRef.current?.contains(target) || popoverRef.current?.contains(target))) return
@@ -79,11 +79,11 @@ export const PickFromWallets = ({
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') { e.preventDefault(); setOpen(false); anchorRef.current?.focus() }
     }
-    window.addEventListener('scroll', handleScrollOrResize, true); window.addEventListener('resize', handleScrollOrResize)
+    window.addEventListener('scroll', handleScroll, true); window.addEventListener('resize', handleResize)
     document.addEventListener('mousedown', handleOutside); document.addEventListener('keydown', handleKeyDown)
     return () => {
       cancelAnimationFrame(raf)
-      window.removeEventListener('scroll', handleScrollOrResize, true); window.removeEventListener('resize', handleScrollOrResize)
+      window.removeEventListener('scroll', handleScroll, true); window.removeEventListener('resize', handleResize)
       document.removeEventListener('mousedown', handleOutside); document.removeEventListener('keydown', handleKeyDown)
     }
   }, [open, updatePosition])
@@ -143,7 +143,7 @@ export const PickFromWallets = ({
             )}
           </div>
 
-          <div role="listbox" aria-multiselectable={multiSelect} className="overflow-y-auto divide-y divide-slate-800/70 max-h-[240px]">
+          <div role="listbox" aria-multiselectable={multiSelect} className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-800/70 max-h-[260px]">
             {visibleOptions.length === 0 ? (
               <div className="p-4 text-center text-slate-400 font-mono text-[11px] space-y-2">
                 {isLoading && (mongoOnly ? totalBeforeListCount === 0 : sourceCounts.total === 0) ? (
