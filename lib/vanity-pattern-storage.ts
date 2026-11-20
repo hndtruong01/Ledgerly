@@ -29,7 +29,7 @@ const VALID_MODES: ReadonlyArray<VanityPatternMode> = [
   'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere',
   'mirror', 'same-ends', 'char-count', 'palindrome-anywhere', 'multi-substring-and', 'fixed-positions',
 ]
-const VALID_B58_CHAINS: ReadonlyArray<Base58VanityChain> = ['bitcoin-p2pkh', 'bitcoin-p2sh', 'solana', 'tron']
+const VALID_B58_CHAINS: ReadonlyArray<Base58VanityChain> = ['bitcoin-p2wpkh', 'bitcoin-p2tr', 'bitcoin-p2pkh', 'bitcoin-p2sh', 'solana', 'tron']
 const VALID_B58_MODES: ReadonlyArray<Base58PlacementMode> = ['prefix', 'suffix', 'contains']
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)

@@ -4,7 +4,9 @@
 import React, { useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
 import {
+  BASE58_CHAIN_SPECS,
   BASE58_DICTIONARY_WORDS,
+  BECH32_DICTIONARY_WORDS,
   validateBase58Pattern,
   type Base58PlacementMode,
   type Base58VanityChain,
@@ -30,15 +32,17 @@ export const VanityBase58DictionaryBrowser = ({
 }: VanityBase58DictionaryBrowserProps): React.ReactElement => {
   const [wordSearch, setWordSearch] = useState<string>('')
   const [wordLengthFilter, setWordLengthFilter] = useState<number | 'all'>('all')
+  const isBech32 = BASE58_CHAIN_SPECS[chain].encoding === 'bech32'
 
   const filteredWords = useMemo(() => {
     const q = wordSearch.trim().toLowerCase()
-    return BASE58_DICTIONARY_WORDS.filter(
+    const sourceWords = isBech32 ? BECH32_DICTIONARY_WORDS : BASE58_DICTIONARY_WORDS
+    return sourceWords.filter(
       (w) =>
         (wordLengthFilter === 'all' || w.length === wordLengthFilter) &&
         (!q || w.toLowerCase().includes(q)),
     )
-  }, [wordSearch, wordLengthFilter])
+  }, [isBech32, wordSearch, wordLengthFilter])
 
   return (
     <div className="p-3 rounded border border-slate-800 bg-slate-950/90 space-y-2.5">
@@ -49,7 +53,7 @@ export const VanityBase58DictionaryBrowser = ({
             type="text"
             value={wordSearch}
             onChange={(e) => setWordSearch(e.target.value)}
-            placeholder="Search valid Base58 dictionary words (no 0, O, I, l)…"
+            placeholder={isBech32 ? 'Search valid Bech32 words (no 1, b, i, o)…' : 'Search valid Base58 dictionary words (no 0, O, I, l)…'}
             className="w-full pl-8 pr-2.5 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
           />
         </div>

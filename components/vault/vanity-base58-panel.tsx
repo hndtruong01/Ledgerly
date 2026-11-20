@@ -4,9 +4,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, BookOpen, Check, Gauge, Loader2, Play, RefreshCw, ShieldCheck, Square, Wallet } from 'lucide-react'
 import {
-  BASE58_ALPHABET, BASE58_CHAIN_SPECS, BASE58_DICTIONARY_WORDS, deriveBase58CandidateFromBytes, matchBase58Address,
+  BASE58_ALPHABET, BASE58_CHAIN_SPECS, BASE58_DICTIONARY_WORDS, BECH32_ALPHABET, BECH32_DICTIONARY_WORDS, deriveBase58CandidateFromBytes, matchBase58Address,
   validateBase58Pattern, verifyBase58MatchByRederivation, type Base58PlacementMode, type Base58VanityChain, type Base58VerifiedMatch,
 } from '@/lib/vanity-base58'
+import type { BitcoinAddressType } from '@/lib/btc'
 import { getStorageBackend } from '@/lib/storage-backend'
 import { feasibilityForPattern } from '@/lib/vanity-positions'
 import { formatDurationEta } from '@/lib/vanity-rules'
@@ -17,8 +18,9 @@ import { useBase58WorkingState } from '@/hooks/use-base58-working-state'
 import { DEFAULT_BASE58_WORKING_STATE } from '@/lib/vanity-reset'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 
-const isBase58Chain = (v: string): v is Base58VanityChain => v === 'bitcoin-p2pkh' || v === 'bitcoin-p2sh' || v === 'solana' || v === 'tron'
+const isBase58Chain = (v: string): v is Base58VanityChain => v === 'bitcoin-p2wpkh' || v === 'bitcoin-p2tr' || v === 'bitcoin-p2pkh' || v === 'bitcoin-p2sh' || v === 'solana' || v === 'tron'
 const isBase58Mode = (v: string): v is Base58PlacementMode => v === 'prefix' || v === 'suffix' || v === 'contains'
+const btcAddressTypeForChain = (c: Base58VanityChain): BitcoinAddressType | undefined => c === 'bitcoin-p2wpkh' ? 'p2wpkh' : c === 'bitcoin-p2tr' ? 'p2tr' : c === 'bitcoin-p2pkh' ? 'p2pkh' : c === 'bitcoin-p2sh' ? 'p2sh-p2wpkh' : undefined
 
 export interface VanityBase58PanelProps { resetNonce?: number; onRunningChange?: (running: boolean) => void }
 
@@ -95,38 +97,32 @@ export const VanityBase58Panel = ({ resetNonce = 0, onRunningChange }: VanityBas
     timerRef.current = window.setTimeout(step, 4)
   }
   const handleSaveMatch = async (m: Base58VerifiedMatch): Promise<void> => {
-    const label = `Base58-${m.matchedPattern}`, derivationPath = `vanity/base58/${m.chain}`
+    const mSpec = BASE58_CHAIN_SPECS[m.chain], btcType = btcAddressTypeForChain(m.chain)
+    const label = `Vanity-${m.matchedPattern}`, derivationPath = `vanity/${mSpec.encoding}/${m.chain}`
     try {
       const prog = await getStorageBackend('vanity').save([
-        { id: m.id, label, chain: spec.walletChain, family: m.chain === 'solana' ? 'solana' : m.chain === 'tron' ? 'tron' : 'bitcoin', address: m.address, batchId: m.id, runId: m.id, tracked: false, type: 'key', secretType: 'key', secret: m.secretFormatted, derivationPath },
+        { id: m.id, label, chain: mSpec.walletChain, family: mSpec.family, ...(btcType ? { addressType: btcType } : {}), address: m.address, batchId: m.id, runId: m.id, tracked: false, type: 'key', secretType: mSpec.family === 'bitcoin' ? 'wif' : 'key', secret: m.secretFormatted, derivationPath },
       ], undefined, { source: 'vanity', actionType: 'manual-save' })
       if (prog.failed > 0 || prog.succeeded === 0) throw new Error(prog.failures[0]?.error ?? 'Not saved, retry')
       setFailedIds((prev) => ({ ...prev, [m.id]: false })); setSavedIds((prev) => ({ ...prev, [m.id]: true }))
-    } catch {
-      setFailedIds((prev) => ({ ...prev, [m.id]: true }))
-    }
+    } catch { setFailedIds((prev) => ({ ...prev, [m.id]: true })) }
   }
   const handleCheckMatchBalance = async (m: Base58VerifiedMatch): Promise<void> => {
     const mSpec = BASE58_CHAIN_SPECS[m.chain]
     setBalances((p) => ({
       ...p,
-      [m.id]: {
-        eth: p[m.id]?.eth ?? null, usdt: p[m.id]?.usdt ?? null, usdc: p[m.id]?.usdc ?? null,
-        status: p[m.id]?.status ?? 'Not checked', isRefreshing: true,
-        errorTooltip: 'Checking balance…', updatedAt: p[m.id]?.updatedAt ?? null,
-        isStale: Boolean(p[m.id]?.eth), endpointUsed: null, blockNumber: null,
-      },
+      [m.id]: { eth: p[m.id]?.eth ?? null, usdt: p[m.id]?.usdt ?? null, usdc: p[m.id]?.usdc ?? null, status: p[m.id]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking balance…', updatedAt: p[m.id]?.updatedAt ?? null, isStale: Boolean(p[m.id]?.eth), endpointUsed: null, blockNumber: null },
     }))
     const res = await fetchAddressBalanceQueued({ address: m.address, chain: mSpec.walletChain, customChains, tokens, rpcUrls, prevBalance: balances[m.id], bypassCache: true })
     setBalances((p) => ({ ...p, [m.id]: res }))
   }
-
+  const isBech32 = spec.encoding === 'bech32', encLabel = isBech32 ? 'Bech32' : 'Base58'
   return (
     <section className="p-5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-100">Parallel Base58 Vanity Generator (Bitcoin / Solana / Tron)</h3>
-          <p className="text-[11px] text-slate-400">Alphabet: <code className="text-sky-300 font-mono">{BASE58_ALPHABET}</code> (excludes 0, O, I, l)</p>
+          <h3 className="text-sm font-semibold text-slate-100">Non-EVM Vanity Generator (Bitcoin / Solana / Tron)</h3>
+          <p className="text-[11px] text-slate-400">Alphabet: <code className="text-sky-300 font-mono">{isBech32 ? BECH32_ALPHABET : BASE58_ALPHABET}</code> {isBech32 ? '(Bech32 lowercase · excludes 1, b, i, o)' : '(Base58 · excludes 0, O, I, l)'}</p>
         </div>
         <div className="flex items-center gap-2 text-xs font-mono">
           <span className="px-2.5 py-1 rounded border border-slate-800 bg-slate-950 text-slate-300"><Gauge className="w-3.5 h-3.5 inline mr-1 text-sky-400" />{isBenchmarking ? 'Benchmarking…' : `${effectiveSpeed.toLocaleString()} keys/s`}</span>
@@ -137,7 +133,7 @@ export const VanityBase58Panel = ({ resetNonce = 0, onRunningChange }: VanityBas
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <div>
           <label className="block text-[11px] text-slate-400 mb-1">Address Family</label>
-          <select value={chain} onChange={(e) => { if (isBase58Chain(e.target.value)) { setChain(e.target.value); setConfirmedOver24h(false) } }} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
+          <select value={chain} onChange={(e) => { if (isBase58Chain(e.target.value)) { setChain(e.target.value); if (BASE58_CHAIN_SPECS[e.target.value].encoding === 'bech32') setCaseSensitive(false); setConfirmedOver24h(false) } }} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
             {Object.values(BASE58_CHAIN_SPECS).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
         </div>
@@ -150,10 +146,10 @@ export const VanityBase58Panel = ({ resetNonce = 0, onRunningChange }: VanityBas
           </select>
         </div>
         <div className="md:col-span-2">
-          <label className="block text-[11px] text-slate-400 mb-1">Base58 Target Pattern {spec.fixedLeadingChar && mode === 'prefix' ? `(starts with ${spec.fixedLeadingChar})` : ''}</label>
+          <label className="block text-[11px] text-slate-400 mb-1">{encLabel} Target Pattern {spec.fixedLeadingChar && mode === 'prefix' ? `(after ${spec.fixedLeadingChar})` : ''}</label>
           <div className="flex items-center gap-2">
-            <input type="text" value={pattern} onChange={(e) => { setPattern(e.target.value); setConfirmedOver24h(false) }} placeholder="e.g. Ace or 777" className={`flex-1 px-3 py-1.5 text-xs font-mono bg-slate-950 border rounded text-slate-100 focus:outline-none ${!validation.valid && pattern.trim().length > 0 ? 'border-rose-500' : 'border-slate-800 focus:border-sky-400'}`} />
-            <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer"><input type="checkbox" checked={caseSensitive} onChange={(e) => { setCaseSensitive(e.target.checked); setConfirmedOver24h(false) }} className="rounded border-slate-700 bg-slate-900 text-sky-400" /><span>Case-sensitive</span></label>
+            <input type="text" value={pattern} onChange={(e) => { setPattern(e.target.value); setConfirmedOver24h(false) }} placeholder={isBech32 ? 'e.g. sat or 777' : 'e.g. Ace or 777'} className={`flex-1 px-3 py-1.5 text-xs font-mono bg-slate-950 border rounded text-slate-100 focus:outline-none ${!validation.valid && pattern.trim().length > 0 ? 'border-rose-500' : 'border-slate-800 focus:border-sky-400'}`} />
+            {isBech32 ? <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap">Lowercase</span> : <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer"><input type="checkbox" checked={caseSensitive} onChange={(e) => { setCaseSensitive(e.target.checked); setConfirmedOver24h(false) }} className="rounded border-slate-700 bg-slate-900 text-sky-400" /><span>Case-sensitive</span></label>}
           </div>
           {!validation.valid && <p className="mt-1 flex items-center gap-1 text-[11px] text-rose-400 font-mono"><AlertCircle className="w-3.5 h-3.5 shrink-0" /><span>{validation.error}</span></p>}
         </div>
@@ -162,7 +158,7 @@ export const VanityBase58Panel = ({ resetNonce = 0, onRunningChange }: VanityBas
       {b58Feasibility && <VanityFeasibilityBar feasibility={b58Feasibility} speed={effectiveSpeed} confirmed={confirmedOver24h} onChangeConfirmed={setConfirmedOver24h} disabled={isRunning} />}
       {validation.valid && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded border border-slate-800 bg-slate-950/80 text-xs font-mono">
-          <div><span className="text-slate-400 block text-[10px]">Exact Base58 Odds</span><span className="text-sky-300 font-semibold">1 in {validation.oddsOneIn.toLocaleString()}</span></div>
+          <div><span className="text-slate-400 block text-[10px]">Exact {encLabel} Odds</span><span className="text-sky-300 font-semibold">1 in {validation.oddsOneIn.toLocaleString()}</span></div>
           <div><span className="text-slate-400 block text-[10px]">Expected Time (@ {effectiveSpeed.toLocaleString()}/s)</span><span className={validation.exceeds30d ? 'text-rose-400 font-semibold' : validation.exceeds24h ? 'text-amber-300 font-semibold' : 'text-emerald-300 font-semibold'}>~{formatDurationEta(validation.expectedSeconds)}</span></div>
           <div><span className="text-slate-400 block text-[10px]">Completed Progress</span><span className="text-slate-200">{attempts.toLocaleString()} tries ({(elapsedMs / 1000).toFixed(1)}s)</span></div>
         </div>
@@ -175,17 +171,17 @@ export const VanityBase58Panel = ({ resetNonce = 0, onRunningChange }: VanityBas
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <button type="button" disabled={startDisabled || isRunning} onClick={handleStart} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-sky-400 text-slate-950 text-xs font-semibold hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start Base58 Search</span></button>
+          <button type="button" disabled={startDisabled || isRunning} onClick={handleStart} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-sky-400 text-slate-950 text-xs font-semibold hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start {encLabel} Search</span></button>
           <button type="button" disabled={!isRunning} onClick={stopLoop} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-700 bg-slate-950 text-slate-200 text-xs hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Square className="w-3.5 h-3.5 text-amber-400" /><span>Stop</span></button>
         </div>
-        <button type="button" onClick={() => setShowWords((p) => !p)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-800 bg-slate-950 text-xs text-sky-300 hover:border-sky-500/40 cursor-pointer"><BookOpen className="w-3.5 h-3.5" /><span>{showWords ? 'Hide' : 'Browse'} Base58 Dictionary Words ({BASE58_DICTIONARY_WORDS.length})</span></button>
+        <button type="button" onClick={() => setShowWords((p) => !p)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-800 bg-slate-950 text-xs text-sky-300 hover:border-sky-500/40 cursor-pointer"><BookOpen className="w-3.5 h-3.5" /><span>{showWords ? 'Hide' : 'Browse'} {encLabel} Words ({(isBech32 ? BECH32_DICTIONARY_WORDS : BASE58_DICTIONARY_WORDS).length})</span></button>
       </div>
       {showWords && (
         <VanityBase58DictionaryBrowser chain={chain} mode={mode} caseSensitive={caseSensitive} effectiveSpeed={effectiveSpeed} onSelectWord={(w) => { setPattern(w); setConfirmedOver24h(false) }} />
       )}
       {matches.length > 0 && (
         <div className="space-y-2.5 pt-2 border-t border-slate-800">
-          <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /><span>Verified Base58 Matches ({matches.length})</span></h4>
+          <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /><span>Verified Matches ({matches.length})</span></h4>
           {matches.map((m) => {
             const [s, e] = m.highlightRange
             const mSpec = BASE58_CHAIN_SPECS[m.chain]

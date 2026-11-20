@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ChevronDown, ChevronRight, ExternalLink, Sparkles, X } from 'lucide-react'
+import { QuickUseNonEvmPanel } from '@/components/vault/quick-use-non-evm-panel'
 import { QuickUsePickPositionsCard } from '@/components/vault/quick-use-pick-positions-card'
 import { QuickUseRankedList } from '@/components/vault/quick-use-ranked-list'
 import { QuickUseVanityModeList } from '@/components/vault/quick-use-vanity-mode-list'
@@ -12,6 +13,7 @@ import {
   buildVanityQuickUseUrl, computeAddressCharCounts, deriveAllVanityQuickUseCandidates,
   deriveCharCountPattern, deriveDefaultCharCountTargets, deriveRankedQuickUseTraits, type CharCountEntry,
 } from '@/lib/vanity-quick-use'
+import { detectNonEvmVanityAddress } from '@/lib/vanity-quick-use-non-evm'
 import type { VanityCharCountComparator, VanityPatternInput } from '@/lib/vanity-rules'
 
 interface QuickUseVanityDialogProps {
@@ -23,9 +25,10 @@ export const QuickUseVanityDialog = ({
 }: QuickUseVanityDialogProps): React.ReactElement | null => {
   const router = useRouter()
   const { cohortIndex, speedCalibration, totalCohortWallets } = useAddressTraitContext()
-  const rankedHits = useMemo(() => deriveRankedQuickUseTraits(address, { cohortIndex, speedCalibration }), [address, cohortIndex, speedCalibration])
-  const candidates = useMemo(() => deriveAllVanityQuickUseCandidates(address, { cohortIndex, speedCalibration }), [address, cohortIndex, speedCalibration])
-  const allCharCounts = useMemo(() => computeAddressCharCounts(address), [address])
+  const nonEvmInfo = useMemo(() => detectNonEvmVanityAddress(address), [address])
+  const rankedHits = useMemo(() => (nonEvmInfo ? [] : deriveRankedQuickUseTraits(address, { cohortIndex, speedCalibration })), [nonEvmInfo, address, cohortIndex, speedCalibration])
+  const candidates = useMemo(() => (nonEvmInfo ? [] : deriveAllVanityQuickUseCandidates(address, { cohortIndex, speedCalibration })), [nonEvmInfo, address, cohortIndex, speedCalibration])
+  const allCharCounts = useMemo(() => (nonEvmInfo ? [] : computeAddressCharCounts(address)), [nonEvmInfo, address])
   const defaultTargets = useMemo(() => deriveDefaultCharCountTargets(allCharCounts), [allCharCounts])
 
   const [selectedChars, setSelectedChars] = useState<Record<string, number>>(() => {
@@ -54,20 +57,14 @@ export const QuickUseVanityDialog = ({
   const updateCharCount = (char: string, count: number): void => {
     setSelectedChars((prev) => ({ ...prev, [char]: Math.max(1, Math.min(40, Math.floor(count || 1))) }))
   }
-  const openSameTab = (pattern: VanityPatternInput): void => {
-    const href = buildVanityQuickUseUrl(pattern)
-    onClose()
-    router.push(href)
-  }
-  const openNewTab = (pattern: VanityPatternInput): void => {
-    const href = buildVanityQuickUseUrl(pattern)
+  const openHrefSameTab = (href: string): void => { onClose(); router.push(href) }
+  const openHrefNewTab = (href: string): void => {
     onClose()
     const link = document.createElement('a')
-    link.href = href
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    link.click()
+    link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.click()
   }
+  const openSameTab = (pattern: VanityPatternInput): void => openHrefSameTab(buildVanityQuickUseUrl(pattern))
+  const openNewTab = (pattern: VanityPatternInput): void => openHrefNewTab(buildVanityQuickUseUrl(pattern))
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4" onClick={onClose}>
@@ -76,23 +73,30 @@ export const QuickUseVanityDialog = ({
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-sky-400"><Sparkles className="w-4 h-4" /></div>
             <div>
-              <h3 className="text-sm font-semibold text-slate-100">Quick Use → Vanity</h3>
+              <h3 className="text-sm font-semibold text-slate-100 flex items-center gap-2">
+                <span>Quick Use → Vanity</span>
+                {nonEvmInfo && <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-500/40 text-[10px] font-mono text-sky-300">{nonEvmInfo.chainBadge}</span>}
+              </h3>
               <p className="text-[11px] font-mono text-slate-400">{displayLabel ? `${displayLabel} · ` : ''}{address.slice(0, 10)}…{address.slice(-6)}</p>
             </div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close Quick Use Vanity modal" className="p-1 rounded text-slate-400 hover:text-slate-200 hover:bg-slate-900 cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
 
-        <QuickUseRankedList rankedHits={rankedHits} totalCohortWallets={totalCohortWallets} speedCalibration={speedCalibration} onOpenSameTab={openSameTab} onNewTabClick={onClose} />
+        {nonEvmInfo ? (
+          <QuickUseNonEvmPanel info={nonEvmInfo} onOpenSameTab={openHrefSameTab} onOpenNewTab={openHrefNewTab} />
+        ) : (
+          <>
+            <QuickUseRankedList rankedHits={rankedHits} totalCohortWallets={totalCohortWallets} speedCalibration={speedCalibration} onOpenSameTab={openSameTab} onNewTabClick={onClose} />
 
-        <div className="border border-slate-800 rounded-lg divide-y divide-slate-800 bg-slate-900/40">
-          <div>
-            <button type="button" onClick={() => setShowPositions((v) => !v)} aria-expanded={showPositions} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-200 hover:bg-slate-900/70 cursor-pointer">
-              <span className="flex items-center gap-1.5">{showPositions ? <ChevronDown className="w-3.5 h-3.5 text-sky-400" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}<span>Pick Exact Positions (Own Wallet Slots)</span></span>
-              <span className="text-[11px] text-slate-400">{showPositions ? 'Hide' : 'Expand'}</span>
-            </button>
-            {showPositions && <div className="p-3 pt-1"><QuickUsePickPositionsCard address={address} onOpenSameTab={openSameTab} onOpenNewTab={openNewTab} /></div>}
-          </div>
+            <div className="border border-slate-800 rounded-lg divide-y divide-slate-800 bg-slate-900/40">
+              <div>
+                <button type="button" onClick={() => setShowPositions((v) => !v)} aria-expanded={showPositions} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-200 hover:bg-slate-900/70 cursor-pointer">
+                  <span className="flex items-center gap-1.5">{showPositions ? <ChevronDown className="w-3.5 h-3.5 text-sky-400" /> : <ChevronRight className="w-3.5 h-3.5 text-slate-400" />}<span>Pick Exact Positions (Own Wallet Slots)</span></span>
+                  <span className="text-[11px] text-slate-400">{showPositions ? 'Hide' : 'Expand'}</span>
+                </button>
+                {showPositions && <div className="p-3 pt-1"><QuickUsePickPositionsCard address={address} onOpenSameTab={openSameTab} onOpenNewTab={openNewTab} /></div>}
+              </div>
 
           <div>
             <button type="button" onClick={() => setShowCharPicker((v) => !v)} aria-expanded={showCharPicker} className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-200 hover:bg-slate-900/70 cursor-pointer">
@@ -137,6 +141,8 @@ export const QuickUseVanityDialog = ({
             {showAllModes && <div className="p-3 pt-1"><QuickUseVanityModeList candidates={candidates} onOpenSameTab={openSameTab} onOpenNewTab={openNewTab} /></div>}
           </div>
         </div>
+          </>
+        )}
       </div>
     </div>
   )

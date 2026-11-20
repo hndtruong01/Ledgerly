@@ -3,6 +3,7 @@
 
 import { useEffect, useRef } from 'react'
 import { loadWorkingBase58State, saveWorkingBase58State, type Base58WorkingPatternState } from '@/lib/vanity-pattern-storage'
+import { parseNonEvmVanityQueryParams } from '@/lib/vanity-quick-use-non-evm'
 import { DEFAULT_BASE58_WORKING_STATE } from '@/lib/vanity-reset'
 import type { Base58PlacementMode, Base58VanityChain } from '@/lib/vanity-base58'
 
@@ -18,8 +19,9 @@ export const useBase58WorkingState = (params: {
   const isRunningRef = useRef<boolean>(isRunning); isRunningRef.current = isRunning
 
   useEffect(() => {
-    const saved = loadWorkingBase58State()
-    if (saved) { latestRef.current = saved; onHydrateOrResetRef.current(saved, false) }
+    const fromUrl = parseNonEvmVanityQueryParams(window.location.search)
+    const initial = fromUrl ?? loadWorkingBase58State()
+    if (initial) { latestRef.current = initial; onHydrateOrResetRef.current(initial, false) }
     hydratedRef.current = true
     const flush = (): void => { if (hydratedRef.current && dirtyRef.current) { dirtyRef.current = false; saveWorkingBase58State(latestRef.current) } }
     window.addEventListener('pagehide', flush)
