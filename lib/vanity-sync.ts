@@ -4,20 +4,10 @@ import { sheetUpsertRuns } from '@/lib/sheets/client'
 import { isRunDeletedInCache, markRunsDeletedInCache } from '@/lib/sheets/runs-client'
 import { readStorageBackendMode } from '@/lib/storage-backend'
 import {
-  loadVanityHistory,
-  loadVanityPresets,
-  LOCAL_IMPORTED_FLAG_KEY,
-  MAX_HISTORY_ENTRIES,
-  MAX_SAVED_PRESETS,
-  recoverInterruptedVanityRun,
-  sanitizePatternListForStorage,
-  saveVanityHistory,
-  saveVanityPresets,
-  type SavedVanityPreset,
-  type VanityRunHistoryEntry,
-  type VanitySyncStatus,
+  loadVanityHistory, loadVanityPresets, LOCAL_IMPORTED_FLAG_KEY, MAX_HISTORY_ENTRIES, MAX_SAVED_PRESETS,
+  recoverInterruptedVanityRun, sanitizePatternListForStorage, saveVanityHistory, saveVanityPresets,
+  type SavedVanityPreset, type VanityRunHistoryEntry, type VanitySyncStatus,
 } from '@/lib/vanity-presets'
-
 import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
 
 export interface VanityMatchEntry {
@@ -40,7 +30,9 @@ const mergeById = <T extends { id: string }>(remote: T[], local: T[], cap: numbe
   return merged
 }
 
-export const hydrateAndSyncVanityPersistence = async (): Promise<{
+export const hydrateAndSyncVanityPersistence = async (options?: {
+  pushLocalPresets?: boolean
+}): Promise<{
   presets: SavedVanityPreset[]
   runs: VanityRunHistoryEntry[]
   matches: VanityMatchEntry[]
@@ -94,6 +86,18 @@ export const hydrateAndSyncVanityPersistence = async (): Promise<{
     const remoteRuns = (Array.isArray(runsData.runs) ? runsData.runs : []).filter((r) => !isRunDeletedInCache(r.id))
     const remoteMatches = Array.isArray(matchesData.matches) ? matchesData.matches : []
 
+    if (options?.pushLocalPresets && localPresets.length > 0) {
+      const remoteIds = new Set(remotePresets.map((p) => p.id))
+      const unsynced = localPresets.filter((p) => p.patterns.length > 0 && !remoteIds.has(p.id))
+      if (unsynced.length > 0) {
+        const pushRes = await fetch('/api/vanity/presets', {
+          method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: unsynced }),
+        })
+        if (!pushRes.ok) throw new Error(`Preset sync HTTP ${pushRes.status}`)
+      }
+    }
+
     localPresets = saveVanityPresets(mergeById(remotePresets, localPresets, MAX_SAVED_PRESETS))
     localRuns = saveVanityHistory(mergeById(remoteRuns, localRuns.filter((r) => !isRunDeletedInCache(r.id)), MAX_HISTORY_ENTRIES))
 
@@ -126,16 +130,22 @@ export const writeThroughClearVanityMatches = async (): Promise<boolean> => {
   }
 }
 
-export const writeThroughCreatePreset = async (preset: SavedVanityPreset): Promise<boolean> => {
+export const writeThroughCreatePresetResult = async (preset: SavedVanityPreset): Promise<{ ok: boolean; error?: string }> => {
   try {
     const clean = { ...preset, patterns: sanitizePatternListForStorage(preset.patterns), ...(preset.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(preset.targetGroups) } : {}) }
     const res = await fetch('/api/vanity/presets', {
       method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(clean),
     })
-    return res.ok
-  } catch { return false }
+    if (res.ok) return { ok: true }
+    const raw: unknown = await res.json().catch(() => null)
+    const err = raw && typeof raw === 'object' && 'error' in raw && typeof raw.error === 'string' ? raw.error : `HTTP ${res.status}`
+    return { ok: false, error: err }
+  } catch { return { ok: false, error: 'Network error' } }
 }
+
+export const writeThroughCreatePreset = async (preset: SavedVanityPreset): Promise<boolean> =>
+  (await writeThroughCreatePresetResult(preset)).ok
 
 export const writeThroughRenamePreset = async (id: string, name: string): Promise<boolean> => {
   try {

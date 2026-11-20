@@ -34,7 +34,7 @@ import { getAddressesPerSeedForScanMode, type VanitySeedScanMode } from '@/lib/v
 import { clearInProgressVanityRun, loadVanityHistory, loadVanityPresets, saveInProgressVanityRun, saveVanityHistory, saveVanityPresets, type SavedVanityPreset, type VanityRunHistoryEntry, type VanitySyncStatus } from '@/lib/vanity-presets'
 import { loadWorkingVanityPatterns, saveWorkingVanityPatterns, shouldRestoreWorkingPatterns } from '@/lib/vanity-pattern-storage'
 import { clearWorkingVanityState, createDefaultVanityPatterns, VANITY_DEFAULT_CHAIN_MODE, VANITY_DEFAULT_DROP_FULFILLED, VANITY_DEFAULT_GENERATION_MODE, VANITY_DEFAULT_HIST_SORT_PARAM, VANITY_DEFAULT_MAX_ATTEMPTS_CAP, VANITY_DEFAULT_MAX_RUN_MINUTES, VANITY_DEFAULT_PLAN_RUN_MODE, VANITY_DEFAULT_SEED_SCAN_MODE, VANITY_DEFAULT_SORT_PARAM, VANITY_DEFAULT_STOP_MODE, VANITY_DEFAULT_TARGET_MATCHES, VANITY_DEFAULT_TARGET_SECONDS } from '@/lib/vanity-reset'
-import { hydrateAndSyncVanityPersistence, writeThroughClearRuns, writeThroughClearVanityMatches, writeThroughCreatePreset, writeThroughDeletePreset, writeThroughDeleteRun, writeThroughRecordRun, writeThroughRenamePreset } from '@/lib/vanity-sync'
+import { hydrateAndSyncVanityPersistence, writeThroughClearRuns, writeThroughClearVanityMatches, writeThroughCreatePresetResult, writeThroughDeletePreset, writeThroughDeleteRun, writeThroughRecordRun, writeThroughRenamePreset } from '@/lib/vanity-sync'
 type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
 export type { VanitySectionTab }
 const DEFAULT_BASELINE_SPEED = 45000, DEFAULT_SEED_BASELINE_MAIN = 400, UI_NUMBER_INTERVAL_MS = 250
@@ -71,9 +71,9 @@ export const VanityPanel = (): React.ReactElement => {
   const markEditedDuringRun = useCallback((): void => { if (statusRef.current === 'running') setHasPendingChanges(true) }, [])
   const spawnWorker = useCallback(() => new Worker(new URL('@/lib/vanity-worker.ts', import.meta.url), { type: 'module' }), [])
   const spawnSeedWorker = useCallback(() => new Worker(new URL('@/lib/vanity-seed-worker.ts', import.meta.url), { type: 'module' }), [])
-  const runMongoSync = useCallback(async (): Promise<void> => {
-    setVanitySyncState('syncing'); const res = await hydrateAndSyncVanityPersistence()
-    setPresets(res.presets); setHistory(res.runs); if (res.matches.length > 0) setResults((prev) => { const seen = new Set(prev.map((m) => m.address.toLowerCase())); return [...prev, ...res.matches.filter((m) => !seen.has(m.address.toLowerCase()))] }); setVanitySyncState(res.syncState)
+  const runMongoSync = useCallback(async (pushLocalPresets: boolean = false): Promise<boolean> => {
+    setVanitySyncState('syncing'); const res = await hydrateAndSyncVanityPersistence({ pushLocalPresets })
+    setPresets(res.presets); setHistory(res.runs); if (res.matches.length > 0) setResults((prev) => { const seen = new Set(prev.map((m) => m.address.toLowerCase())); return [...prev, ...res.matches.filter((m) => !seen.has(m.address.toLowerCase()))] }); setVanitySyncState(res.syncState); return res.syncState === 'synced'
   }, [])
   useEffect(() => {
     let active = true
@@ -132,8 +132,9 @@ export const VanityPanel = (): React.ReactElement => {
   const probReadout = useMemo(() => formatProbabilityReadout(attempts, expectedAttempts), [attempts, expectedAttempts]), expectedMatches = attempts / Math.max(1, expectedAttempts)
   const shareState = useMemo(() => ({ patterns, targetGroups, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, autoSaveMatches, generationMode, seedScanMode, planRunMode, dropFulfilledPatterns, sort: sortParam, histSort: histSortParam }), [patterns, targetGroups, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, autoSaveMatches, generationMode, seedScanMode, planRunMode, dropFulfilledPatterns, sortParam, histSortParam])
   const handleCreatePreset = async (preset: SavedVanityPreset): Promise<void> => {
+    if (preset.patterns.length === 0) { setSyncNotice('Add or apply at least 1 pattern first'); setTimeout(() => setSyncNotice(null), 4000); return }
     setPresets((prev) => saveVanityPresets([preset, ...prev.filter((p) => p.id !== preset.id)]))
-    setVanitySyncState('syncing'); const ok = await writeThroughCreatePreset(preset); setVanitySyncState(ok ? 'synced' : 'offline')
+    setVanitySyncState('syncing'); setSyncNotice('Saving…'); const res = await writeThroughCreatePresetResult(preset); setVanitySyncState(res.ok ? 'synced' : 'offline'); setSyncNotice(res.ok ? `Saved "${preset.name}"` : `Saved locally (${res.error ?? 'MongoDB offline'})`); setTimeout(() => setSyncNotice(null), 4000)
   }
 
   const handleStart = (bypassConfirm: boolean = false, overridePatterns?: VanityPatternInput[], overrideRunMode?: VanityPlanRunMode, overrideDrop?: boolean, overrideGroups?: VanityTargetGroup[]): void => {
@@ -232,7 +233,7 @@ export const VanityPanel = (): React.ReactElement => {
         onApplyPreset={(pr) => { applyPatternsChange(pr.patterns, pr.targetGroups ?? []); setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap); showFunnelToSearch(`Loaded preset "${pr.name}" into Search`) }}
         onStartPreset={(pr) => { setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap); showFunnelToSearch(`Started preset "${pr.name}"`); handleStart(true, pr.patterns, undefined, undefined, pr.targetGroups ?? []) }}
         onRenamePreset={(id, name) => { setPresets((p) => saveVanityPresets(p.map((x) => x.id === id ? { ...x, name } : x))); void writeThroughRenamePreset(id, name) }} onDeletePreset={(id) => { setPresets((p) => saveVanityPresets(p.filter((x) => x.id !== id))); void writeThroughDeletePreset(id) }}
-        onSyncMongo={async () => { await runMongoSync(); setSyncNotice('Synced'); setTimeout(() => setSyncNotice(null), 2500) }}
+        onSyncMongo={async () => { const ok = await runMongoSync(true); setSyncNotice(ok ? 'Synced' : 'Sync failed (offline)'); setTimeout(() => setSyncNotice(null), 3000) }}
         onRerunEntry={(e) => { setWorkerCount(e.workerCount); setStopMode(e.stopMode); setTargetMatches(e.targetMatches); showFunnelToSearch(`Rerunning "${e.patternSummary}"`); handleStart(true, e.patterns, undefined, undefined, e.targetGroups ?? []) }}
         onDeleteRun={(id) => { setHistory((prev) => saveVanityHistory(prev.filter((h) => h.id !== id))); void writeThroughDeleteRun(id) }} onClearHistory={() => { setHistory(saveVanityHistory([])); void writeThroughClearRuns() }}
       />

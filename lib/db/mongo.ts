@@ -23,14 +23,14 @@ export interface AppSettingsDocument {
 
 export interface VanityPresetDocument {
   id: string; userId: string; name: string
-  patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; freeChars: boolean; caseSensitive: boolean; label?: string; targetGroupId?: string; targetGroupLabel?: string }>
+  patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; charCounts?: Array<{ char: string; count: number }>; charCountComparator?: 'at-least' | 'exact'; palindromeLengthMode?: 'exact' | 'min'; fixedPositions?: Record<number, string>; substrings?: string[]; targetMatches?: number; patternKind?: string; batchTag?: string; freeChars: boolean; caseSensitive: boolean; label?: string; targetGroupId?: string; targetGroupLabel?: string }>
   targetGroups?: Array<{ id: string; label: string; mode: 'and-all' | 'min-k'; minRules: number; enforcement: 'worker' | 'save-gate' }>
   workerCount: number; stopMode: 'matches' | 'duration' | 'manual'; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; updatedAt: string
 }
 
 export interface VanityRunDocument {
   id: string; userId: string; timestamp: string
-  patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; freeChars: boolean; caseSensitive: boolean; label?: string; targetGroupId?: string; targetGroupLabel?: string }>
+  patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; charCounts?: Array<{ char: string; count: number }>; charCountComparator?: 'at-least' | 'exact'; palindromeLengthMode?: 'exact' | 'min'; fixedPositions?: Record<number, string>; substrings?: string[]; targetMatches?: number; patternKind?: string; batchTag?: string; freeChars: boolean; caseSensitive: boolean; label?: string; targetGroupId?: string; targetGroupLabel?: string }>
   targetGroups?: Array<{ id: string; label: string; mode: 'and-all' | 'min-k'; minRules: number; enforcement: 'worker' | 'save-gate' }>
   patternSummary: string; mode: string; workerCount: number; stopMode: 'matches' | 'duration' | 'manual'
   targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; attempts: number; durationMs: number; speed: number

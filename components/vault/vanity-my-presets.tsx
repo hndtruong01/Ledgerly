@@ -7,27 +7,15 @@ import { formatVanityPatternSummary, MAX_SAVED_PRESETS, type SavedVanityPreset }
 import { buildVanityShareUrl } from '@/lib/vanity-url'
 
 interface VanityMyPresetsProps {
-  disabled: boolean
-  presets: SavedVanityPreset[]
-  onSavePreset: (name: string) => void
-  onApplyPreset: (preset: SavedVanityPreset) => void
-  onStartPreset: (preset: SavedVanityPreset) => void
-  onRenamePreset: (id: string, newName: string) => void
-  onDeletePreset: (id: string) => void
-  onSyncPresets: () => Promise<void>
-  syncStatus: string | null
+  disabled: boolean; presets: SavedVanityPreset[]; patternCount?: number
+  onSavePreset: (name: string) => void; onApplyPreset: (preset: SavedVanityPreset) => void
+  onStartPreset: (preset: SavedVanityPreset) => void; onRenamePreset: (id: string, newName: string) => void
+  onDeletePreset: (id: string) => void; onSyncPresets: () => Promise<void>; syncStatus: string | null
 }
 
 export const VanityMyPresets = ({
-  disabled,
-  presets,
-  onSavePreset,
-  onApplyPreset,
-  onStartPreset,
-  onRenamePreset,
-  onDeletePreset,
-  onSyncPresets,
-  syncStatus,
+  disabled, presets, patternCount = 1, onSavePreset, onApplyPreset, onStartPreset,
+  onRenamePreset, onDeletePreset, onSyncPresets, syncStatus,
 }: VanityMyPresetsProps): React.ReactElement => {
   const [presetName, setPresetName] = useState<string>('')
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -60,23 +48,24 @@ export const VanityMyPresets = ({
     const clean = presetName.trim()
     if (!clean || presets.length >= MAX_SAVED_PRESETS) return
     onSavePreset(clean)
-    setPresetName('')
+    if (patternCount > 0) setPresetName('')
   }
+  const isErrorNotice = Boolean(syncStatus && /failed|offline|add |error/i.test(syncStatus))
 
   return (
     <div className="p-4 rounded-lg border border-slate-800 bg-slate-950/60 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold text-slate-200">My Presets ({presets.length}/{MAX_SAVED_PRESETS})</span>
-          <span className="text-[11px] text-slate-400">Save current patterns &amp; settings or copy shareable preset link</span>
+          <span className="text-[11px] text-slate-400">
+            {patternCount === 0 ? 'Add or apply at least 1 pattern in Search before saving a preset' : 'Save current patterns & settings or copy shareable preset link'}
+          </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input
-            type="text"
-            maxLength={40}
-            disabled={disabled}
-            value={presetName}
+            type="text" maxLength={40} disabled={disabled} value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSave() } }}
             placeholder="Preset name (e.g. Vault Suffixes)"
             className="w-48 px-2.5 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
           />
@@ -84,21 +73,20 @@ export const VanityMyPresets = ({
             type="button"
             disabled={disabled || !presetName.trim() || presets.length >= MAX_SAVED_PRESETS}
             onClick={handleSave}
+            title={patternCount === 0 ? 'Add or apply at least 1 pattern in Search first' : 'Save current patterns as preset'}
             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save Preset</span>
           </button>
           <button
-            type="button"
-            disabled={disabled || presets.length === 0}
-            onClick={() => void onSyncPresets()}
+            type="button" disabled={disabled || presets.length === 0} onClick={() => void onSyncPresets()}
             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-sky-300 bg-slate-900 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
           >
             <CloudUpload className="w-3.5 h-3.5" />
             <span>Sync Presets</span>
           </button>
-          {syncStatus && <span className="text-[11px] font-mono text-emerald-300">{syncStatus}</span>}
+          {syncStatus && <span role="status" className={`text-[11px] font-mono ${isErrorNotice ? 'text-amber-300' : 'text-emerald-300'}`}>{syncStatus}</span>}
         </div>
       </div>
 

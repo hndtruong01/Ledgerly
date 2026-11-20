@@ -7,19 +7,14 @@ import {
   type VanityPresetDocument,
   type VanityRunDocument,
 } from '@/lib/db/mongo'
-import { parseCharCountSpec, serializeCharCountSpec, type VanityCharCountComparator, type VanityCharCountTarget } from '@/lib/vanity-char-count'
-import { clampPalindromeOddLength, type VanityPalindromeLengthMode } from '@/lib/vanity-palindrome'
 import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
-import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPatternMode, type VanityStopMode, type VanityStopReason } from '@/lib/vanity-rules'
+import { sanitizeStoredVanityPatterns } from '@/lib/vanity-preset-db-helpers'
+import type { VanityPatternInput, VanityStopMode, VanityStopReason } from '@/lib/vanity-rules'
 import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
 
 export const MAX_VANITY_PRESETS_PER_USER = 100
 export const MAX_VANITY_RUNS_PER_USER = 200
 export const MAX_VANITY_MATCHES_PER_USER = 500
-
-const VALID_MODES = new Set<VanityPatternMode>([
-  'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count', 'palindrome-anywhere', 'multi-substring-and', 'fixed-positions',
-])
 const VALID_STOP_MODES = new Set<VanityStopMode>(['matches', 'duration', 'manual'])
 const VALID_STOP_REASONS = new Set<VanityStopReason>([
   'Target matches reached', 'Time limit reached', 'Attempts limit reached', 'User stop', 'Interrupted by reload',
@@ -44,53 +39,7 @@ const clampInt = (val: unknown, min: number, max: number, fallback: number): num
   return Math.min(max, Math.max(min, Math.floor(n)))
 }
 
-export const sanitizeVanityPatterns = (raw: unknown): VanityPatternInput[] => {
-  if (!Array.isArray(raw)) return []
-  const out: VanityPatternInput[] = []
-  for (let i = 0; i < Math.min(MAX_VANITY_PATTERNS, raw.length); i += 1) {
-    const item = raw[i] as Record<string, unknown> | null
-    if (!item || typeof item !== 'object') continue
-    const modeRaw = typeof item.mode === 'string' && VALID_MODES.has(item.mode as VanityPatternMode)
-      ? (item.mode as VanityPatternMode)
-      : 'prefix'
-    const caseSensitive = Boolean(item.caseSensitive)
-    const rawPre = typeof item.prefix === 'string'
-      ? modeRaw === 'char-count'
-        ? item.prefix.slice(0, 64)
-        : item.prefix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH)
-      : ''
-    const rawSuf = typeof item.suffix === 'string' ? item.suffix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH) : ''
-    const rawLabel = typeof item.label === 'string' ? item.label.trim().slice(0, 30) : ''
-    const charCounts = modeRaw === 'char-count'
-      ? parseCharCountSpec(rawPre, Array.isArray(item.charCounts) ? (item.charCounts as VanityCharCountTarget[]) : undefined, caseSensitive)
-      : undefined
-    const charCountComparator: VanityCharCountComparator | undefined = modeRaw === 'char-count'
-      ? (item.charCountComparator === 'exact' ? 'exact' : 'at-least')
-      : undefined
-    const palindromeLengthMode: VanityPalindromeLengthMode | undefined = modeRaw === 'palindrome-anywhere'
-      ? (item.palindromeLengthMode === 'min' ? 'min' : 'exact')
-      : undefined
-    const length = modeRaw === 'palindrome-anywhere'
-      ? clampPalindromeOddLength(typeof item.length === 'number' ? item.length : Number(item.prefix) || 7)
-      : item.length !== undefined ? clampInt(item.length, 1, 8, 4) : undefined
-    out.push({
-      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `pat-${i}`,
-      mode: modeRaw,
-      prefix: modeRaw === 'char-count' && charCounts ? serializeCharCountSpec(charCounts) : caseSensitive ? rawPre : rawPre.toLowerCase(),
-      suffix: caseSensitive ? rawSuf : rawSuf.toLowerCase(),
-      ...(length !== undefined ? { length } : {}),
-      ...(charCounts ? { charCounts } : {}),
-      ...(charCountComparator ? { charCountComparator } : {}),
-      ...(palindromeLengthMode ? { palindromeLengthMode } : {}),
-      freeChars: Boolean(item.freeChars),
-      caseSensitive,
-      ...(rawLabel ? { label: rawLabel } : {}),
-      ...(typeof item.targetGroupId === 'string' && item.targetGroupId.trim() ? { targetGroupId: item.targetGroupId.trim().slice(0, 48) } : {}),
-      ...(typeof item.targetGroupLabel === 'string' && item.targetGroupLabel.trim() ? { targetGroupLabel: item.targetGroupLabel.trim().slice(0, 30) } : {}),
-    })
-  }
-  return out
-}
+export const sanitizeVanityPatterns = (raw: unknown): VanityPatternInput[] => sanitizeStoredVanityPatterns(raw)
 
 export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: string): VanityPresetDocument | null => {
   const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 80) : ''
@@ -107,13 +56,15 @@ export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: str
       id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
       ...(p.length !== undefined ? { length: p.length } : {}), ...(p.charCounts ? { charCounts: p.charCounts } : {}),
       ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}), ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
-      freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
+      ...(p.fixedPositions ? { fixedPositions: p.fixedPositions } : {}), ...(p.substrings ? { substrings: p.substrings } : {}),
+      ...(p.targetMatches !== undefined ? { targetMatches: p.targetMatches } : {}), ...(p.patternKind ? { patternKind: p.patternKind } : {}),
+      ...(p.batchTag ? { batchTag: p.batchTag } : {}), freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive),
       ...(p.label ? { label: p.label } : {}), ...(p.targetGroupId ? { targetGroupId: p.targetGroupId } : {}), ...(p.targetGroupLabel ? { targetGroupLabel: p.targetGroupLabel } : {}),
     })),
     ...(targetGroups.length > 0 ? { targetGroups } : {}),
-    workerCount: clampInt(raw.workerCount, 1, 8, 4), stopMode,
+    workerCount: clampInt(raw.workerCount, 1, 16, 4), stopMode,
     targetMatches: clampInt(raw.targetMatches, 1, 50, 5), targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
-    maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10), maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
+    maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10), maxAttemptsCap: clampInt(raw.maxAttemptsCap, 0, 1_000_000_000, 50_000_000),
     updatedAt: typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt)) ? new Date(raw.updatedAt).toISOString() : new Date().toISOString(),
   }
 }
