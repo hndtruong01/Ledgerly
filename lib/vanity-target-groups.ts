@@ -5,7 +5,7 @@ import {
   type VanityPatternInput, type VanityTargetGroup, type VanityTargetGroupEnforcement, type VanityTargetGroupMode,
 } from '@/lib/vanity-rules'
 
-export const MAX_TARGET_GROUPS = 20
+export const MAX_TARGET_GROUPS = 100
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
@@ -22,7 +22,7 @@ export const sanitizeTargetGroups = (raw: unknown): VanityTargetGroup[] => {
     const mode: VanityTargetGroupMode = item.mode === 'min-k' ? 'min-k' : 'and-all'
     const enforcement: VanityTargetGroupEnforcement = item.enforcement === 'save-gate' ? 'save-gate' : 'worker'
     const rawMin = typeof item.minRules === 'number' && Number.isFinite(item.minRules) ? Math.floor(item.minRules) : 2
-    out.push({ id, label: labelRaw || `Target ${out.length + 1}`, mode, minRules: Math.max(1, Math.min(30, rawMin)), enforcement })
+    out.push({ id, label: labelRaw || `Target ${out.length + 1}`, mode, minRules: Math.max(1, Math.min(MAX_TARGET_GROUPS, rawMin)), enforcement })
   }
   return out
 }

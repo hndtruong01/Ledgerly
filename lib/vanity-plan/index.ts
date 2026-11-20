@@ -32,3 +32,4 @@ export {
   type AddressPlanSourceFilter,
   type ParsedPasteAddressesResult,
 } from './address-input'
+export { mergePlanPatternsIntoRows, type MergePlanPatternsResult } from './merge-plan'

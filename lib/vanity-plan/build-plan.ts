@@ -1,4 +1,4 @@
-// lib/vanity-plan/build-plan.ts — Pure buildPlan(addresses, typesPerAddress) with deduplication, 30-pattern cap, 9-position block, and combined estimate
+// lib/vanity-plan/build-plan.ts — Pure buildPlan(addresses, typesPerAddress) with deduplication, 100-pattern cap, 9-position block, and combined estimate
 import { compileVanityConfig } from '@/lib/vanity-compile'
 import { serializeFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
 import {
@@ -6,14 +6,14 @@ import {
   isValidAddressBody, normalizeAddressBody, selectPositions, type FeasibilityResult,
 } from '@/lib/vanity-positions'
 import { deriveNotableTraitList } from '@/lib/vanity-quick-use'
-import { MAX_VANITY_PATTERN_LABEL_LENGTH, type VanityPatternInput, type VanityTargetGroup } from '@/lib/vanity-rules'
+import { MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityTargetGroup } from '@/lib/vanity-rules'
 import type {
   AddressPlanItemConfig, BuildPlanOptions, PlannedVanityPattern,
   TypesPerAddressEntry, TypesPerAddressMap, VanityPlanBuildResult, VanityPlanKind,
 } from './types'
 
 export const MAX_PLAN_ADDRESSES = Number.POSITIVE_INFINITY
-export const MAX_PLAN_PATTERNS = 30
+export const MAX_PLAN_PATTERNS = MAX_VANITY_PATTERNS
 export const ALL_VANITY_PLAN_KINDS: readonly VanityPlanKind[] = ['prefix', 'suffix', 'both', 'fixed-positions', 'contains', 'traits']
 export const DEFAULT_ENABLED_PLAN_KINDS: readonly VanityPlanKind[] = ['prefix', 'suffix', 'traits']
 

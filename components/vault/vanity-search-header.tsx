@@ -110,8 +110,8 @@ export const VanitySearchHeader = ({
           )}
         </div>
 
-        <button type="button" disabled={isSearchActive} title={isSearchActive ? 'Stop active search first' : 'Reset all pattern selections & options to defaults (keeps saved results)'} onClick={onResetNewPattern} className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-sky-700/60 bg-sky-950/50 text-sky-200 hover:bg-sky-900/60 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
-          <RotateCcw className="w-3.5 h-3.5" /><span>New</span>
+        <button type="button" disabled={base58Running} title={base58Running ? 'Stop active Base58 search first' : 'Stop active search and clear patterns, Address plan, counters, logs & on-screen results (keeps saved Vault wallets & presets)'} onClick={onResetNewPattern} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-amber-500/50 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50 font-sans font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer">
+          <RotateCcw className="w-3.5 h-3.5" /><span>New Run (Clear)</span>
         </button>
 
         <span className="inline-flex items-center gap-1.5 text-slate-300">

@@ -5,6 +5,7 @@ import {
   ALL_VANITY_PLAN_KINDS,
   buildPlan,
   MAX_PLAN_PATTERNS,
+  mergePlanPatternsIntoRows,
   type TypesPerAddressMap,
 } from '../lib/vanity-plan'
 
@@ -83,10 +84,14 @@ const runUnitTests = (): void => {
   assert(Boolean(chipFeas?.prefix.blocked && chipFeas.prefix.band === 'red'), '10-char prefix chip must be red and blocked')
   assert(over9Plan.patterns.length === 1 && over9Plan.patterns[0]?.patternKind === 'suffix', 'Over-9 prefix must be excluded from active plan')
 
-  // 4. 30-pattern cap keeping easiest first + combined estimate (~1 / sum of probabilities)
+  // 4. 100-pattern cap keeping easiest first + combined estimate (~1 / sum of probabilities)
+  const manyWallets: string[] = [
+    ...SAMPLE_WALLETS,
+    ...Array.from({ length: 18 }, (_, i) => `0x${(0x2000 + i * 17).toString(16).padStart(4, '0')}${'abcdef1234567890abcdef1234567890'.slice(0, 32)}${(0x5000 + i * 29).toString(16).padStart(4, '0')}`),
+  ]
   const manyMap: TypesPerAddressMap = {}
-  for (let i = 0; i < SAMPLE_WALLETS.length; i += 1) {
-    const w = SAMPLE_WALLETS[i]
+  for (let i = 0; i < manyWallets.length; i += 1) {
+    const w = manyWallets[i]
     if (!w) continue
     manyMap[w] = {
       enabledKinds: [...ALL_VANITY_PLAN_KINDS],
@@ -97,12 +102,12 @@ const runUnitTests = (): void => {
       fixedCount: 3 + (i % 3),
       fixedStrategy: i % 2 === 0 ? 'ends' : 'smart',
       containsLen: 3,
-      containsOffset: 4 + i,
+      containsOffset: 4 + (i % 20),
     }
   }
-  const cappedPlan = buildPlan(SAMPLE_WALLETS, manyMap, { speed: 100_000 })
-  assert(cappedPlan.dedupedCount > MAX_PLAN_PATTERNS, `Expected >30 deduped patterns to test cap, got ${cappedPlan.dedupedCount}`)
-  assert(cappedPlan.cappedCount === MAX_PLAN_PATTERNS && cappedPlan.wasCapped, `Expected cappedCount === 30, got ${cappedPlan.cappedCount}`)
+  const cappedPlan = buildPlan(manyWallets, manyMap, { speed: 100_000 })
+  assert(cappedPlan.dedupedCount > MAX_PLAN_PATTERNS, `Expected >${MAX_PLAN_PATTERNS} deduped patterns to test cap, got ${cappedPlan.dedupedCount}`)
+  assert(cappedPlan.cappedCount === MAX_PLAN_PATTERNS && cappedPlan.wasCapped, `Expected cappedCount === ${MAX_PLAN_PATTERNS}, got ${cappedPlan.cappedCount}`)
   for (let i = 1; i < cappedPlan.patterns.length; i += 1) {
     const prev = cappedPlan.patterns[i - 1]
     const curr = cappedPlan.patterns[i]
@@ -117,7 +122,18 @@ const runUnitTests = (): void => {
     `Combined estimate mismatch: got ${cappedPlan.combined.combinedExpectedAttempts}, expected ${expectedCombined}`
   )
 
-  // 5. Source address, patternKind, and batchTag propagation through compileVanityConfig + matchAddressAgainstRules
+  // 5. Appending plan patterns beyond 30 up to 100 with deduplication
+  const firstThirty = cappedPlan.patterns.slice(0, 30)
+  const nextTwenty = cappedPlan.patterns.slice(25, 45)
+  const merged = mergePlanPatternsIntoRows({
+    existingPatterns: firstThirty,
+    existingGroups: [],
+    incomingPatterns: nextTwenty,
+    incomingGroups: [],
+  })
+  assert(merged.patterns.length === 45 && merged.addedCount === 15 && merged.skippedDuplicates === 5, `Expected 45 merged patterns (15 added, 5 dupes), got len=${merged.patterns.length}, added=${merged.addedCount}, dupes=${merged.skippedDuplicates}`)
+
+  // 6. Source address, patternKind, and batchTag propagation through compileVanityConfig + matchAddressAgainstRules
   const compiled = compileVanityConfig({ patterns: singlePlan.patterns })
   assert(compiled.valid, 'Compiled plan patterns should be valid')
   const matchHit = matchAddressAgainstRules(addr0, compiled.compiledPatterns)
@@ -128,7 +144,7 @@ const runUnitTests = (): void => {
     assert(Boolean(matchHit.batchTag), `Matched batchTag missing: ${matchHit.batchTag}`)
   }
 
-  console.log('PASS: All lib/vanity-plan unit tests passed (6 kinds, dedupe, 9-pos block, 30-cap easiest first, combined estimate, source tagging).')
+  console.log(`PASS: All lib/vanity-plan unit tests passed (6 kinds, dedupe, 9-pos block, ${MAX_PLAN_PATTERNS}-cap easiest first, append >30, combined estimate, source tagging).`)
 }
 
 const benchmarkMatcherSpeed = (): void => {

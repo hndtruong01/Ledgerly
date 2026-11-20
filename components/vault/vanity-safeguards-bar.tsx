@@ -2,7 +2,7 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Ban, Play, RefreshCw, SlidersHorizontal, Square } from 'lucide-react'
+import { AlertTriangle, Ban, Play, RefreshCw, RotateCcw, SlidersHorizontal, Square } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { CONFIRM_EXPECTED_SECONDS, formatDurationEta, MAX_ALLOWED_EXPECTED_SECONDS, type VanityStopMode } from '@/lib/vanity'
 
@@ -27,6 +27,7 @@ export interface VanitySafeguardsBarProps {
   onStart: () => void
   onStop: () => void
   onApplyChanges: () => void
+  onNewRun?: () => void
   autoSaveMatches: boolean
   onToggleAutoSave: (checked: boolean) => void
   probBarPct: number
@@ -46,7 +47,7 @@ export const VanitySafeguardsBar = ({
   stopMode, onChangeStopMode, targetMatches, onChangeTargetMatches, targetSeconds, onChangeTargetSeconds,
   maxRunMinutes, onChangeMaxRunMinutes, maxAttemptsCap, onChangeMaxAttemptsCap,
   meanSeconds, medianSeconds, confirmedOver24h, onChangeConfirmedOver24h,
-  isRunning, startDisabled, hasPendingChanges, onStart, onStop, onApplyChanges,
+  isRunning, startDisabled, hasPendingChanges, onStart, onStop, onApplyChanges, onNewRun,
   autoSaveMatches, onToggleAutoSave, probBarPct, elapsedMs, attempts,
 }: VanitySafeguardsBarProps): React.ReactElement => {
   const [limitsOpen, setLimitsOpen] = useState<boolean>(false)
@@ -93,6 +94,9 @@ export const VanitySafeguardsBar = ({
           )}
           {isRunning && hasPendingChanges && (
             <button type="button" disabled={startDisabled} onClick={onApplyChanges} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-950 bg-emerald-400 hover:bg-emerald-300 disabled:opacity-40 rounded-lg cursor-pointer"><RefreshCw className="w-3.5 h-3.5" /><span>Apply changes</span></button>
+          )}
+          {onNewRun && (
+            <button type="button" onClick={onNewRun} title="Clear patterns, Address plan, counters, logs & on-screen results for a fresh run (keeps saved Vault wallets & presets)" className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-amber-200 bg-amber-950/40 hover:bg-amber-900/50 border border-amber-500/50 rounded-lg cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /><span>New Run (Clear All)</span></button>
           )}
           <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-emerald-700/50 bg-emerald-950/30 text-xs text-emerald-300 cursor-pointer select-none">
             <input type="checkbox" checked={autoSaveMatches} onChange={(e) => onToggleAutoSave(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-emerald-400 cursor-pointer" /><span>Auto-save matches</span>
