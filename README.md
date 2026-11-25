@@ -23,23 +23,23 @@ First-time self-hosters and forkers should follow the step-by-step tutorial in [
   gh repo sync <your-user>/<your-fork> -b main
   ```
 
-### Option 1 — Automated GitHub Actions sync (`docs/sync-fork.yml.example`)
+### Option 1 — Automated GitHub Actions sync (`.github/workflows/sync-fork.yml`)
 
-By default this workflow uses `GITHUB_TOKEN` only, fetches public upstreams without authentication, merges strictly with `git merge --ff-only` (never creating merge commits or force-pushing), and fails cleanly if histories diverge.
+The sync workflow is already included in the repository at `.github/workflows/sync-fork.yml`. It is guarded by `github.event.repository.fork == true` (so it runs **only** on forks, never on the original repository), automatically derives `UPSTREAM_REPO` from your fork's parent via `gh api` using `GITHUB_TOKEN`, fetches public upstreams without auth, merges strictly with `git merge --ff-only` (never creating merge commits or force-pushing), and fails cleanly if histories diverge.
 
-1. Copy `docs/sync-fork.yml.example` to `.github/workflows/sync.yml` in your fork.
-2. Edit the three variables at the top of `.github/workflows/sync.yml`:
-   - `UPSTREAM_REPO`: upstream `<owner>/<repo>` (replace `OWNER/REPO`).
-   - `UPSTREAM_BRANCH`: upstream branch to track (default: `main`).
-   - `TARGET`: `main` (direct fast-forward push) or `upstream-sync` (pushes `upstream-sync` and opens a PR into `main` via `gh`).
-3. Enable GitHub Actions in your fork (**Settings → Actions → General → Workflow permissions**): select **Read and write permissions** (`contents: write`, `pull-requests: write`), and if `TARGET` is `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
-4. Go to **Actions → Sync Fork with Upstream** and click **Run workflow** once to test manually.
+To activate it in your fork (no file copying needed):
+
+1. Enable GitHub Actions in your fork (**Actions** tab or **Settings → Actions → General**).
+2. Under **Settings → Actions → General → Workflow permissions**, select **Read and write permissions** (`contents: write`, `pull-requests: write`). If you change `TARGET` to `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
+3. Go to **Actions → Sync Fork with Upstream** and click **Run workflow** once to test manually.
+
+Optional overrides in `.github/workflows/sync-fork.yml` (`env:`): `UPSTREAM_BRANCH` (default `main`) and `TARGET` (`main` for direct fast-forward push, or `upstream-sync` to push a branch and open a PR into `main`).
 
 ### Optional PAT (`UPSTREAM_PAT`)
 
-You do **not** need a Personal Access Token for a normal public upstream. `UPSTREAM_PAT` is **only** for fetching a **private upstream repository**. In `docs/sync-fork.yml.example`, `UPSTREAM_PAT` is scoped strictly to the fetch step and is **never** used for pushing or printed to logs (pushes always use `GITHUB_TOKEN`).
+You do **not** need a Personal Access Token for a normal public upstream. `UPSTREAM_PAT` is **only** for fetching a **private upstream repository**. In `.github/workflows/sync-fork.yml`, `UPSTREAM_PAT` is scoped strictly to the fetch step and is **never** used for pushing or printed to logs (pushes always use `GITHUB_TOKEN`).
 
-> **Upstream `.github/workflows/` changes**: Because `docs/sync-fork.yml.example` always pushes with `GITHUB_TOKEN` (never a PAT), GitHub refuses automated pushes that modify workflow files. Sync those commits manually using **Option 0** (`Sync fork` / `gh repo sync`) or push from a local clone.
+> **Upstream `.github/workflows/` changes**: Because `.github/workflows/sync-fork.yml` always pushes with `GITHUB_TOKEN` (never a PAT), GitHub refuses automated pushes that modify workflow files. Sync those commits manually using **Option 0** (`Sync fork` / `gh repo sync`) or push from a local clone.
 
 PAT configuration guidelines (private upstream fetch only):
 - **Scopes**: Prefer a Fine-Grained PAT with **Contents: Read-only** on the upstream repository (or Classic PAT with `repo` read).
@@ -61,8 +61,8 @@ GitHub Actions `schedule` triggers run in **UTC**:
 | Error | Cause | Fix |
 | --- | --- | --- |
 | **Auth failed** (401 / 403) | Private upstream missing/expired `UPSTREAM_PAT`, insufficient PAT scope, fork Actions lacks write permission, or PR creation is disabled for `upstream-sync` | Verify `UPSTREAM_PAT` secret & expiry for private upstreams; ensure workflow permissions allow `contents: write`, `pull-requests: write`, and **Allow GitHub Actions to create and approve pull requests** when using `TARGET=upstream-sync` |
-| **Missing ref** (`couldn't find remote ref`) | Typo in `UPSTREAM_REPO` or `UPSTREAM_BRANCH` does not exist upstream | Check `UPSTREAM_REPO` (`owner/repo`) and confirm the branch name exists in the upstream repo |
-| **Workflow-file refusal** (`refusing to allow a GitHub App to create or update workflow`) | Upstream commit modified `.github/workflows/*`, which `GITHUB_TOKEN` cannot push (the sync template never pushes with a PAT) | Run **Option 0** (`Sync fork` / `gh repo sync`) or push locally from a clone |
+| **Missing ref** (`couldn't find remote ref`) | `UPSTREAM_BRANCH` does not exist in the parent upstream repository | Confirm `UPSTREAM_BRANCH` in `.github/workflows/sync-fork.yml` matches an existing branch in the parent repo |
+| **Workflow-file refusal** (`refusing to allow a GitHub App to create or update workflow`) | Upstream commit modified `.github/workflows/*`, which `GITHUB_TOKEN` cannot push (the sync workflow never pushes with a PAT) | Run **Option 0** (`Sync fork` / `gh repo sync`) or push locally from a clone |
 | **Not fast-forward** (`Cannot fast-forward ... History has diverged`) | Your fork's target branch has commits not in upstream; merge commits and force-pushes are disabled | Reconcile locally (`git fetch upstream && git rebase upstream/main`) or align `main` before re-running |
 | **Schedule disabled after inactivity** | GitHub automatically disables scheduled workflows after 60 days without repository activity | Open **Actions → Sync Fork with Upstream**, click **Enable workflow**, and run once manually |
 

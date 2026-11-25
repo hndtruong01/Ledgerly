@@ -96,13 +96,12 @@ Skip this step if you only use MongoDB storage.
 
 ## 6. Enable GitHub Actions for Fork Sync
 
-Keep your fork updated with upstream using the fast-forward-only workflow template:
+The fast-forward-only sync workflow is already included at `.github/workflows/sync-fork.yml` (runs only on forks via `github.event.repository.fork == true` and derives the parent upstream repository automatically):
 
-1. Copy `docs/sync-fork.yml.example` to `.github/workflows/sync.yml` in your fork.
-2. Edit the three variables at the top of `.github/workflows/sync.yml`: `UPSTREAM_REPO`, `UPSTREAM_BRANCH`, and `TARGET`.
-3. In your fork on GitHub, open **Settings → Actions → General → Workflow permissions**, enable **Read and write permissions** (`contents: write`, `pull-requests: write`), and if `TARGET` is `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
-4. Open **Actions → Sync Fork with Upstream** and click **Run workflow** once manually.
-5. See **Keep your fork in sync** in [`README.md`](../README.md#keep-your-fork-in-sync) for cron schedules, optional `UPSTREAM_PAT` (private upstreams only), and troubleshooting.
+1. Enable GitHub Actions in your fork (**Actions** tab or **Settings → Actions → General**).
+2. Open **Settings → Actions → General → Workflow permissions**, enable **Read and write permissions** (`contents: write`, `pull-requests: write`), and if you switch `TARGET` to `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
+3. Open **Actions → Sync Fork with Upstream** and click **Run workflow** once manually.
+4. See **Keep your fork in sync** in [`README.md`](../README.md#keep-your-fork-in-sync) for optional `UPSTREAM_BRANCH`/`TARGET` overrides, cron schedules, optional `UPSTREAM_PAT` (private upstreams only), and troubleshooting.
 
 ---
 
