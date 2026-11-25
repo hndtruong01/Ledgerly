@@ -10,14 +10,14 @@ export const WORDLIST_RUNS_STORAGE_KEY = 'ledgerly.wordlist.runs.v1'
 
 export interface WordlistBatchRunSummary {
   id: string; timestamp: string; runMode: BatchRunMode; secretType: BatchSecretType
-  chainFamily?: ChainFamily; addressType?: BitcoinAddressType; generated: number
+  chainFamily?: ChainFamily; chainSlug?: string; addressType?: BitcoinAddressType; generated: number
   valid: number; savedCount?: number; elapsedMs: number; labelPrefix: string
 }
 
 export interface RecordWordlistRunParams {
   runId: string; timestamp?: string; genCount: number; validCount: number; savedCount?: number
   elapsed: number; stopReason?: string; runMode: BatchRunMode; secretType: BatchSecretType
-  chainFamily: ChainFamily; addressType?: BitcoinAddressType; labelPrefix: string
+  chainFamily: ChainFamily; chainSlug?: string; addressType?: BitcoinAddressType; labelPrefix: string
   recordHistory: boolean; onAddRun?: (entry: WordlistBatchRunSummary) => void
 }
 
@@ -32,19 +32,19 @@ const mapWordlistStopReason = (raw: string): string => {
 export const recordWordlistRunToServices = async (params: RecordWordlistRunParams): Promise<boolean> => {
   const {
     runId, timestamp, genCount, validCount, savedCount = 0, elapsed,
-    stopReason = 'User stop', runMode, secretType, chainFamily, addressType,
+    stopReason = 'User stop', runMode, secretType, chainFamily, chainSlug, addressType,
     labelPrefix, recordHistory, onAddRun,
   } = params
   if (isRunDeletedInCache(runId)) return false
   const nowIso = formatVietnamIsoTimestamp(timestamp)
   const speed = elapsed > 0 ? Math.round((genCount / elapsed) * 1000) : 0
-  const patternSummary = `Wordlist (${chainFamily} · ${secretType})`
+  const patternSummary = `Wordlist (${chainSlug ?? chainFamily} · ${secretType})`
   const mappedReason = mapWordlistStopReason(stopReason)
 
   if (recordHistory) {
     const entry: WordlistBatchRunSummary = {
       id: runId, timestamp: nowIso, runMode, secretType, chainFamily,
-      ...(addressType ? { addressType } : {}), generated: genCount, valid: validCount,
+      ...(chainSlug ? { chainSlug } : {}), ...(addressType ? { addressType } : {}), generated: genCount, valid: validCount,
       savedCount, elapsedMs: elapsed, labelPrefix,
     }
     onAddRun?.(entry)

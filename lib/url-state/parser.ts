@@ -102,7 +102,7 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
   }
 
   if (page === 'vanity') {
-    checkUnknownAndSecrets(new Set(['v', 'plan', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay', 'sort', 'histSort', 'chainMode', 'b58Chain', 'b58Mode', 'b58Pat', 'b58Cs']))
+    checkUnknownAndSecrets(new Set(['v', 'plan', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay', 'sort', 'histSort', 'chainMode', 'b58Chain', 'b58Mode', 'b58Pat', 'b58Cs', 'b58Secret']))
     const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, delay: fallbackDelay, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }, rawPlan = params.get('plan')?.trim() ?? '', rawP = params.get('patterns') ?? params.get('p'), rawW = params.get('workers') ?? params.get('w'), rawStop = params.get('stop'), rawPreset = params.get('preset'), rawSort = params.get('sort'), rawHistSort = params.get('histSort')
     if (rawPlan) { st.plan = rawPlan.slice(0, 64) }
     if (rawP !== null) { const parsedP = parseVanityPatterns(rawP); if (parsedP.length > 0) { st.patterns = parsedP; applied.push(`patterns=${parsedP.length}`) } else ignored.push(`patterns=${rawP}`) }

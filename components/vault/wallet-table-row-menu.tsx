@@ -181,6 +181,7 @@ export const WalletTableRowMenu = ({
       {quickUseOpen && (
         <QuickUseVanityDialog
           address={row.address}
+          chain={activeChainKey}
           label={row.label}
           isOpen={quickUseOpen}
           onClose={() => setQuickUseOpen(false)}

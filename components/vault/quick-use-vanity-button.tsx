@@ -7,6 +7,7 @@ import { QuickUseVanityDialog } from '@/components/vault/quick-use-vanity-dialog
 
 interface QuickUseVanityButtonProps {
   address: string
+  chain?: string
   label?: string
   compact?: boolean
   className?: string
@@ -15,6 +16,7 @@ interface QuickUseVanityButtonProps {
 
 export const QuickUseVanityButton = ({
   address,
+  chain,
   label,
   compact = false,
   className = '',
@@ -55,6 +57,7 @@ export const QuickUseVanityButton = ({
       {open && (
         <QuickUseVanityDialog
           address={address}
+          chain={chain}
           label={label}
           isOpen={open}
           onClose={() => setOpen(false)}

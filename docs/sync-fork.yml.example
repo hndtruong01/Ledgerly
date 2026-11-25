@@ -1,0 +1,146 @@
+# docs/sync-fork.yml.example
+# Copy this file to .github/workflows/sync.yml in your fork and set UPSTREAM_REPO below.
+#
+# Behavior:
+#   - Syncs from UPSTREAM_REPO/UPSTREAM_BRANCH on a 6-hour schedule or manual dispatch.
+#   - Uses GITHUB_TOKEN by default; public upstreams are fetched without any auth header.
+#   - Fast-forward only (`git merge --ff-only`). Never creates merge commits or force-pushes.
+#   - If TARGET is `upstream-sync`, pushes that branch and opens a PR into `main` via `gh`.
+#   - Optional secret UPSTREAM_PAT is used ONLY to fetch a private upstream, never for pushing.
+
+name: Sync Fork with Upstream
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+env:
+  # Required: set to "<owner>/<repo>" of the upstream repository.
+  UPSTREAM_REPO: 'OWNER/REPO'
+  UPSTREAM_BRANCH: 'main'
+  # Target branch in this fork: 'main' (direct fast-forward) or 'upstream-sync' (push + PR).
+  TARGET: 'main'
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-fork-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO_RE='^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'
+          if [[ -z "${UPSTREAM_REPO}" || "${UPSTREAM_REPO}" == "OWNER/REPO" || ! "${UPSTREAM_REPO}" =~ ${REPO_RE} ]]; then
+            echo "::error::Set env.UPSTREAM_REPO to a valid 'owner/repo' before running this workflow." >&2
+            exit 1
+          fi
+          if [[ "${TARGET}" != "main" && "${TARGET}" != "upstream-sync" ]]; then
+            echo "::error::Invalid TARGET '${TARGET}'. Allowed values: 'main' or 'upstream-sync'." >&2
+            exit 1
+          fi
+
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch upstream branch
+        shell: bash
+        env:
+          # Optional: set repository secret UPSTREAM_PAT only when UPSTREAM_REPO is private.
+          # Scoped to this fetch step only; never exposed to push or PR steps.
+          UPSTREAM_PAT: ${{ secrets.UPSTREAM_PAT }}
+        run: |
+          set -euo pipefail
+          set +x
+          UPSTREAM_URL="https://github.com/${UPSTREAM_REPO}.git"
+
+          if [[ -n "${UPSTREAM_PAT:-}" ]]; then
+            AUTH_HEADER="$(printf 'x-access-token:%s' "${UPSTREAM_PAT}" | base64 | tr -d '\n')"
+            unset UPSTREAM_PAT
+            # Reset actions/checkout's GITHUB_TOKEN extraheader before supplying UPSTREAM_PAT for fetch only.
+            git \
+              -c "http.https://github.com/.extraheader=" \
+              -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
+              fetch --no-tags --quiet "${UPSTREAM_URL}" "${UPSTREAM_BRANCH}"
+            unset AUTH_HEADER
+          else
+            # Clear actions/checkout extraheader so public upstream is fetched with zero auth.
+            git -c "http.https://github.com/.extraheader=" \
+              fetch --no-tags --quiet "${UPSTREAM_URL}" "${UPSTREAM_BRANCH}"
+          fi
+
+          git update-ref refs/remotes/upstream-sync/fetched FETCH_HEAD
+
+      - name: Fast-forward target branch and push
+        id: sync
+        shell: bash
+        run: |
+          set -euo pipefail
+          UPSTREAM_SHA="$(git rev-parse refs/remotes/upstream-sync/fetched)"
+
+          if [[ "${TARGET}" == "upstream-sync" ]]; then
+            if git ls-remote --exit-code --heads origin upstream-sync >/dev/null 2>&1; then
+              git fetch --no-tags --quiet origin upstream-sync
+              git checkout -B upstream-sync FETCH_HEAD
+            else
+              git checkout -B upstream-sync main
+            fi
+          else
+            git checkout main
+          fi
+
+          BEFORE_SHA="$(git rev-parse HEAD)"
+          if ! git merge --ff-only "${UPSTREAM_SHA}"; then
+            echo "::error::Cannot fast-forward '${TARGET}' to ${UPSTREAM_REPO}@${UPSTREAM_BRANCH}." >&2
+            echo "::error::History has diverged. Merge commits and force-pushes are disabled; reconcile manually." >&2
+            exit 1
+          fi
+
+          AFTER_SHA="$(git rev-parse HEAD)"
+          if [[ "${BEFORE_SHA}" == "${AFTER_SHA}" ]]; then
+            echo "Branch '${TARGET}' is already up to date with ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} (${AFTER_SHA})."
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          # Push uses actions/checkout's GITHUB_TOKEN only; never force-pushes.
+          git push origin "HEAD:refs/heads/${TARGET}"
+          echo "changed=true" >> "${GITHUB_OUTPUT}"
+          echo "upstream_sha=${UPSTREAM_SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Open pull request for upstream-sync
+        if: env.TARGET == 'upstream-sync'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          AHEAD_COUNT="$(git rev-list --count "origin/main..refs/heads/upstream-sync")"
+          if [[ "${AHEAD_COUNT}" -eq 0 ]]; then
+            echo "No commits ahead of main on upstream-sync; skipping PR creation."
+            exit 0
+          fi
+
+          OPEN_PR_COUNT="$(gh pr list --head upstream-sync --base main --state open --json number --jq 'length')"
+          if [[ "${OPEN_PR_COUNT}" -gt 0 ]]; then
+            echo "An open PR from upstream-sync to main already exists."
+            exit 0
+          fi
+
+          gh pr create \
+            --base main \
+            --head upstream-sync \
+            --title "Sync upstream (${UPSTREAM_REPO}@${UPSTREAM_BRANCH})" \
+            --body "Fast-forward sync from \`${UPSTREAM_REPO}@${UPSTREAM_BRANCH}\` (${AHEAD_COUNT} commit(s) ahead of \`main\`)."

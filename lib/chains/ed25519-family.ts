@@ -3,9 +3,9 @@ import { ed25519 } from '@noble/curves/ed25519'
 import { hmac } from '@noble/hashes/hmac'
 import { sha512 } from '@noble/hashes/sha512'
 import { sha3_256 } from '@noble/hashes/sha3'
-import { blake2b } from '@noble/hashes/blake2b'
 import { mnemonicToSeedSync } from '@scure/bip39'
 import { base58, base32 } from '@scure/base'
+import { deriveSuiAddressFromPublicKey, encodeSuiPrivateKeyBech32 } from '@/lib/chains/sui-aptos'
 import {
   crc16XModem,
   deriveTonAccount,
@@ -117,11 +117,8 @@ export function deriveEd25519Account(
   }
 
   if (chain === 'sui') {
-    const authData = new Uint8Array(33)
-    authData[0] = 0x00 // ed25519 flag
-    authData.set(pubKey, 1)
-    const addr = '0x' + bytesToHex(blake2b(authData, { dkLen: 32 }))
-    return { address: addr, privateKeyExport: `0x${bytesToHex(privKey32)}`, path, publicKeyHex: pubHex }
+    const addr = deriveSuiAddressFromPublicKey(pubKey)
+    return { address: addr, privateKeyExport: encodeSuiPrivateKeyBech32(privKey32), path, publicKeyHex: pubHex }
   }
 
   // Stellar StrKey (G... address, S... secret)

@@ -104,7 +104,7 @@ export const AddressBookTable = ({
                 <td className="py-2.5 px-3 font-mono text-slate-400 whitespace-nowrap">{new Date(e.updatedAt).toLocaleDateString()}</td>
                 <td className="py-2.5 px-3 text-right whitespace-nowrap">
                   <div className="inline-flex items-center gap-1">
-                    <QuickUseVanityButton address={e.address} label={e.label} compact />
+                    <QuickUseVanityButton address={e.address} chain={entryChain} label={e.label} compact />
                     <button type="button" onClick={() => onShowQr({ address: e.address, label: e.label })} className="p-1.5 text-slate-300 hover:text-sky-300 hover:bg-slate-800 rounded cursor-pointer" title="Show QR Code"><QrCode className="w-3.5 h-3.5" /></button>
                     <button type="button" onClick={() => onDeleteEntry(e.id)} className="p-1.5 text-rose-400 hover:bg-rose-950/50 rounded cursor-pointer" title="Delete entry"><Trash2 className="w-3.5 h-3.5" /></button>
                   </div>

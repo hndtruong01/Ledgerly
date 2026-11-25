@@ -61,7 +61,7 @@ export const WalletAnalyticsBreakdownTable = ({
   const [lookupState, setLookupState] = useState<{ profileId: string; start: number; length: number } | null>(null)
   const [dragRowState, setDragRowState] = useState<{ profileId: string; anchor: number } | null>(null)
   const [expandedRowIds, setExpandedRowIds] = useState<Record<string, boolean>>({})
-  const [quickUseTarget, setQuickUseTarget] = useState<{ address: string; label: string } | null>(null)
+  const [quickUseTarget, setQuickUseTarget] = useState<{ address: string; label: string; chain?: string } | null>(null)
   const { enabled: eip8117Enabled } = useEip8117Format()
 
   const toggleRowTraits = (id: string): void => setExpandedRowIds((prev) => ({ ...prev, [id]: !prev[id] }))
@@ -98,7 +98,7 @@ export const WalletAnalyticsBreakdownTable = ({
 
   return (
     <div className="w-full min-w-0 max-w-full rounded-lg border border-slate-800 bg-slate-900/60 overflow-hidden" onMouseUp={() => setDragRowState(null)}>
-      {quickUseTarget && <QuickUseVanityDialog isOpen={Boolean(quickUseTarget)} address={quickUseTarget.address} label={quickUseTarget.label} onClose={() => setQuickUseTarget(null)} />}
+      {quickUseTarget && <QuickUseVanityDialog isOpen={Boolean(quickUseTarget)} address={quickUseTarget.address} chain={quickUseTarget.chain} label={quickUseTarget.label} onClose={() => setQuickUseTarget(null)} />}
       <div className="p-4 border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <h3 className="text-sm font-semibold text-slate-100">Per-Wallet Address &amp; Character Breakdown ({filteredProfiles.length})</h3>
@@ -178,7 +178,7 @@ export const WalletAnalyticsBreakdownTable = ({
                   onSetLookupState={setLookupState}
                   onSetDragRowState={setDragRowState}
                   onToggleRowTraits={toggleRowTraits}
-                  onQuickUse={(addr, lbl) => setQuickUseTarget({ address: addr, label: lbl })}
+                  onQuickUse={(addr, lbl, chain) => setQuickUseTarget({ address: addr, label: lbl, chain })}
                 />
               )
             })}

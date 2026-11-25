@@ -50,13 +50,13 @@ export const BatchResultRow = React.memo(function BatchResultRow({
   useEffect(() => { setRowChain(defaultChain) }, [defaultChain])
 
   const effectiveFamily = item.chainFamily ?? chainFamily, isBitcoin = effectiveFamily === 'bitcoin', isEvm = effectiveFamily === 'evm'
-  const activeChainKey = isEvm ? rowChain : effectiveFamily, entry = getChainRegistryEntry(activeChainKey, evmChains)
+  const activeChainKey = isEvm ? rowChain : (item.chainSlug ?? defaultChain ?? effectiveFamily), entry = getChainRegistryEntry(activeChainKey, evmChains)
   const activeSymbol = entry.symbol, resolvedAddrType = item.addressType ?? addressType
   const activeBalance = chainBalancesMap?.[`${activeChainKey}:${item.address.toLowerCase()}`] ?? balance
   const isFunded = hasPositiveBalance(activeBalance), isMatched = Boolean(item.matchedTarget)
   const isRawKey = item.secretType === 'private-key', isChecking = Boolean(activeBalance?.isRefreshing)
   const balDisplay = formatBalanceCell(activeBalance, activeSymbol, isBitcoin)
-  const secretBadgeLabel = isRawKey ? (isBitcoin ? 'WIF' : effectiveFamily === 'solana' ? 'Base58' : 'Key') : 'Seed'
+  const secretBadgeLabel = isRawKey ? (isBitcoin ? 'WIF' : effectiveFamily === 'solana' ? 'Base58' : activeChainKey === 'sui' ? 'Bech32' : 'Key') : 'Seed'
   const chainBadgeLabel = isBitcoin ? `BTC · ${resolvedAddrType}` : `${entry.name} · ${activeSymbol}`
   const checkAllMenuItem: PortalAddressMenuItem = { id: 'check-all', label: 'Check all chains', icon: <Layers className="w-3.5 h-3.5 text-emerald-400 shrink-0" />, tone: 'emerald', onSelect: () => onCheckAllChains(item) }
   const saveMenuItem: PortalAddressMenuItem = isSaved

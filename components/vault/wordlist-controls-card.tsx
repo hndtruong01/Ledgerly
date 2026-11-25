@@ -6,14 +6,16 @@ import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import type { BatchRunMode, BatchSecretType, BatchThrottle } from '@/lib/batch-generator-worker'
 import { BITCOIN_ADDRESS_TYPE_LABELS, BITCOIN_DEFAULT_PATHS, type BitcoinAddressType } from '@/lib/btc'
 import { SOLANA_DEFAULT_PATH } from '@/lib/chains/solana'
+import { APTOS_DEFAULT_PATH, SUI_DEFAULT_PATH } from '@/lib/chains/sui-aptos'
 import { TRON_DEFAULT_PATH } from '@/lib/chains/tron'
 import type { WordlistOrderingMode } from '@/lib/wordlist-sequential'
-import type { ChainFamily, MnemonicWordCount } from '@/types/wallet'
+import type { MnemonicWordCount } from '@/types/wallet'
 
 export type BatchGeneratorStatus = 'Idle' | 'Running' | 'Done' | 'Stopped'
+export type WordlistChainTarget = 'evm' | 'bitcoin' | 'solana' | 'tron' | 'sui' | 'aptos'
 
 export interface WordlistControlsCardProps {
-  chainFamily: ChainFamily; setChainFamily: (cf: ChainFamily) => void
+  chainTarget: WordlistChainTarget; setChainTarget: (ct: WordlistChainTarget) => void
   addressType: BitcoinAddressType; setAddressType: (at: BitcoinAddressType) => void
   orderingMode: WordlistOrderingMode; setOrderingMode: (m: WordlistOrderingMode) => void
   secretType: BatchSecretType; setSecretType: (st: BatchSecretType) => void
@@ -27,7 +29,9 @@ export interface WordlistControlsCardProps {
 }
 
 const WORD_COUNTS: ReadonlyArray<MnemonicWordCount> = [12, 24]
-const CHAIN_OPTIONS: ReadonlyArray<{ id: ChainFamily; label: string }> = [{ id: 'evm', label: 'EVM' }, { id: 'bitcoin', label: 'BTC' }, { id: 'solana', label: 'SOL' }, { id: 'tron', label: 'TRX' }]
+const CHAIN_OPTIONS: ReadonlyArray<{ id: WordlistChainTarget; label: string }> = [
+  { id: 'evm', label: 'EVM' }, { id: 'bitcoin', label: 'BTC' }, { id: 'solana', label: 'SOL' }, { id: 'tron', label: 'TRX' }, { id: 'sui', label: 'SUI' }, { id: 'aptos', label: 'APT' },
+]
 const ORDERING_MODES: ReadonlyArray<{ id: WordlistOrderingMode; label: string }> = [
   { id: 'random', label: 'Random' }, { id: 'sequential', label: 'Sequential' }, { id: 'permuted', label: 'Permuted (recommended)' },
 ]
@@ -39,27 +43,31 @@ const SECS_PRESETS: ReadonlyArray<{ label: string; value: number }> = [{ label: 
 const findBitcoinAddressType = (value: string): BitcoinAddressType | null => BTC_ADDRESS_TYPES.find((t) => t === value) ?? null
 
 export const WordlistControlsCard = ({
-  chainFamily, setChainFamily, addressType, setAddressType, orderingMode, setOrderingMode,
+  chainTarget, setChainTarget, addressType, setAddressType, orderingMode, setOrderingMode,
   secretType, setSecretType, effectiveEntropyBits, wordCount, setWordCount, runMode, setRunMode,
   targetQuantity, setTargetQuantity, targetDuration, setTargetDuration, throttle, setThrottle,
   labelPrefix, setLabelPrefix, status, canStart = true, onStart, onStop,
 }: WordlistControlsCardProps): React.ReactElement => {
   const isRunning = status === 'Running'
-  const rawKeyLabel = chainFamily === 'bitcoin' ? 'WIF key' : chainFamily === 'solana' ? 'Base58 keypair' : 'Raw key'
-  const pathText = chainFamily === 'bitcoin'
+  const rawKeyLabel = chainTarget === 'bitcoin' ? 'WIF key' : chainTarget === 'solana' ? 'Base58 keypair' : chainTarget === 'sui' ? 'suiprivkey1…' : chainTarget === 'aptos' ? 'Ed25519 key' : 'Raw key'
+  const pathText = chainTarget === 'bitcoin'
     ? (secretType === 'private-key' ? `WIF · ${addressType}` : BITCOIN_DEFAULT_PATHS[addressType].replace('{index}', '0'))
-    : chainFamily === 'solana' ? (secretType === 'private-key' ? 'Ed25519 Base58' : SOLANA_DEFAULT_PATH)
-      : chainFamily === 'tron' ? (secretType === 'private-key' ? 'Tron hex' : TRON_DEFAULT_PATH) : (secretType === 'private-key' ? 'secp256k1' : "m/44'/60'/0'/0/0")
-  const formatChip = `${chainFamily === 'bitcoin' ? `BTC (${addressType})` : chainFamily.toUpperCase()} · ${pathText} · ${effectiveEntropyBits.toFixed(0)}b`
+    : chainTarget === 'solana' ? (secretType === 'private-key' ? 'Ed25519 Base58' : SOLANA_DEFAULT_PATH)
+      : chainTarget === 'tron' ? (secretType === 'private-key' ? 'Tron hex' : TRON_DEFAULT_PATH)
+        : chainTarget === 'sui' ? (secretType === 'private-key' ? 'suiprivkey1…' : SUI_DEFAULT_PATH)
+          : chainTarget === 'aptos' ? (secretType === 'private-key' ? 'ed25519-priv-0x…' : APTOS_DEFAULT_PATH)
+            : (secretType === 'private-key' ? 'secp256k1' : "m/44'/60'/0'/0/0")
+  const chipLabel = chainTarget === 'bitcoin' ? `BTC (${addressType})` : chainTarget === 'aptos' ? 'APT' : chainTarget.toUpperCase()
+  const formatChip = `${chipLabel} · ${pathText} · ${effectiveEntropyBits.toFixed(0)}b`
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-[175px]">
+        <div className="min-w-[260px]">
           <label className="block text-xs font-medium text-slate-300 mb-1">Chain</label>
-          <div className="grid grid-cols-4 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+          <div className="grid grid-cols-6 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {CHAIN_OPTIONS.map((item) => (
-              <button key={item.id} type="button" disabled={isRunning} onClick={() => setChainFamily(item.id)} className={`text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${chainFamily === item.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{item.label}</button>
+              <button key={item.id} type="button" disabled={isRunning} onClick={() => setChainTarget(item.id)} className={`text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${chainTarget === item.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{item.label}</button>
             ))}
           </div>
         </div>
@@ -90,7 +98,7 @@ export const WordlistControlsCard = ({
             </div>
           </div>
         )}
-        {chainFamily === 'bitcoin' && (
+        {chainTarget === 'bitcoin' && (
           <div className="min-w-[165px]">
             <label htmlFor="btc-address-type-select" className="block text-xs font-medium text-slate-300 mb-1">Bitcoin Format</label>
             <select id="btc-address-type-select" disabled={isRunning} value={addressType} onChange={(e) => { const next = findBitcoinAddressType(e.target.value); if (next) setAddressType(next) }} className="w-full h-9 px-2.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50 cursor-pointer">

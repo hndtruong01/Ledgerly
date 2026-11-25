@@ -15,7 +15,7 @@ import type { ChainFamily } from '@/types/wallet'
 
 interface LastWordlistRunMeta {
   runId: string; timestamp: string; genCount: number; validCount: number; elapsed: number; stopReason: string
-  runMode: BatchRunMode; secretType: BatchSecretType; chainFamily: ChainFamily; addressType?: BitcoinAddressType; labelPrefix: string; recordHistory: boolean
+  runMode: BatchRunMode; secretType: BatchSecretType; chainFamily: ChainFamily; chainSlug?: string; addressType?: BitcoinAddressType; labelPrefix: string; recordHistory: boolean
 }
 
 const mapToVanityStopReason = (raw: string): VanityStopReason => {
@@ -29,7 +29,7 @@ const mapToVanityStopReason = (raw: string): VanityStopReason => {
 const toVanityHistoryEntry = (meta: LastWordlistRunMeta, savedCount: number): VanityRunHistoryEntry => ({
   id: meta.runId, timestamp: meta.timestamp, source: 'wordlist',
   patterns: [{ id: 'wl-0', mode: 'prefix', prefix: '0', suffix: '', label: (meta.labelPrefix || 'Wordlist').slice(0, 30) }],
-  patternSummary: `Wordlist (${meta.chainFamily} · ${meta.secretType})`,
+  patternSummary: `Wordlist (${meta.chainSlug ?? meta.chainFamily} · ${meta.secretType})`,
   mode: meta.runMode, workerCount: 1, stopMode: 'manual',
   targetMatches: Math.min(50, Math.max(1, meta.validCount || 1)),
   targetSeconds: Math.max(1, Math.round(meta.elapsed / 1000)),

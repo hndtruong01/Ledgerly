@@ -1,7 +1,7 @@
 // lib/vanity-pattern-storage.ts — Debounce-friendly localStorage persistence for working EVM pattern rows and Base58 pattern state
 
 import { serializeVanityPatterns } from '@/lib/url-state/parser'
-import type { Base58PlacementMode, Base58VanityChain } from '@/lib/vanity-base58'
+import type { Base58PlacementMode, Base58VanityChain, NonEvmSecretMode } from '@/lib/vanity-base58'
 import { parseFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
 import {
   MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, type VanityCharCountComparator,
@@ -13,10 +13,7 @@ export const VANITY_WORKING_PATTERNS_KEY = 'ledgerly.vanity.working_patterns.v1'
 export const VANITY_BASE58_STATE_KEY = 'ledgerly.vanity.base58_state.v1'
 
 export interface Base58WorkingPatternState {
-  chain: Base58VanityChain
-  mode: Base58PlacementMode
-  pattern: string
-  caseSensitive: boolean
+  chain: Base58VanityChain; mode: Base58PlacementMode; pattern: string; caseSensitive: boolean; secretMode?: NonEvmSecretMode
 }
 
 export interface LoadedWorkingVanityPatterns {
@@ -29,7 +26,7 @@ const VALID_MODES: ReadonlyArray<VanityPatternMode> = [
   'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere',
   'mirror', 'same-ends', 'char-count', 'palindrome-anywhere', 'multi-substring-and', 'fixed-positions',
 ]
-const VALID_B58_CHAINS: ReadonlyArray<Base58VanityChain> = ['bitcoin-p2wpkh', 'bitcoin-p2tr', 'bitcoin-p2pkh', 'bitcoin-p2sh', 'solana', 'tron']
+const VALID_B58_CHAINS: ReadonlyArray<Base58VanityChain> = ['bitcoin-p2wpkh', 'bitcoin-p2tr', 'bitcoin-p2pkh', 'bitcoin-p2sh', 'solana', 'tron', 'sui', 'aptos']
 const VALID_B58_MODES: ReadonlyArray<Base58PlacementMode> = ['prefix', 'suffix', 'contains']
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -178,21 +175,18 @@ export const loadWorkingBase58State = (): Base58WorkingPatternState | null => {
     const mode = VALID_B58_MODES.find((m) => m === parsed.mode) ?? null
     const pattern = typeof parsed.pattern === 'string' ? parsed.pattern.slice(0, 24) : null
     const caseSensitive = typeof parsed.caseSensitive === 'boolean' ? parsed.caseSensitive : true
+    const secretMode: NonEvmSecretMode = parsed.secretMode === 'seed-12' ? 'seed-12' : 'raw-key'
     if (!chain || !mode || pattern === null) return null
-    return { chain, mode, pattern, caseSensitive }
-  } catch {
-    return null
-  }
+    return { chain, mode, pattern, caseSensitive, secretMode }
+  } catch { return null }
 }
 
 export const saveWorkingBase58State = (state: Base58WorkingPatternState): void => {
   if (typeof window === 'undefined') return
   try {
     window.localStorage.setItem(VANITY_BASE58_STATE_KEY, JSON.stringify({
-      chain: state.chain,
-      mode: state.mode,
-      pattern: state.pattern.slice(0, 24),
-      caseSensitive: Boolean(state.caseSensitive),
+      chain: state.chain, mode: state.mode, pattern: state.pattern.slice(0, 24),
+      caseSensitive: Boolean(state.caseSensitive), secretMode: state.secretMode === 'seed-12' ? 'seed-12' : 'raw-key',
     }))
   } catch { /* ignore */ }
 }

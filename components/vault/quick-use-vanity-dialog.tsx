@@ -17,15 +17,15 @@ import { detectNonEvmVanityAddress } from '@/lib/vanity-quick-use-non-evm'
 import type { VanityCharCountComparator, VanityPatternInput } from '@/lib/vanity-rules'
 
 interface QuickUseVanityDialogProps {
-  address: string; label?: string; walletLabel?: string; isOpen?: boolean; onClose: () => void
+  address: string; chain?: string; label?: string; walletLabel?: string; isOpen?: boolean; onClose: () => void
 }
 
 export const QuickUseVanityDialog = ({
-  address, label, walletLabel, isOpen = true, onClose,
+  address, chain, label, walletLabel, isOpen = true, onClose,
 }: QuickUseVanityDialogProps): React.ReactElement | null => {
   const router = useRouter()
   const { cohortIndex, speedCalibration, totalCohortWallets } = useAddressTraitContext()
-  const nonEvmInfo = useMemo(() => detectNonEvmVanityAddress(address), [address])
+  const nonEvmInfo = useMemo(() => detectNonEvmVanityAddress(address, chain), [address, chain])
   const rankedHits = useMemo(() => (nonEvmInfo ? [] : deriveRankedQuickUseTraits(address, { cohortIndex, speedCalibration })), [nonEvmInfo, address, cohortIndex, speedCalibration])
   const candidates = useMemo(() => (nonEvmInfo ? [] : deriveAllVanityQuickUseCandidates(address, { cohortIndex, speedCalibration })), [nonEvmInfo, address, cohortIndex, speedCalibration])
   const allCharCounts = useMemo(() => (nonEvmInfo ? [] : computeAddressCharCounts(address)), [nonEvmInfo, address])

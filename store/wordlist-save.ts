@@ -6,6 +6,7 @@ import { formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import { BITCOIN_DEFAULT_PATHS, isValidWif, type BitcoinAddressType } from '@/lib/btc'
 import { getStorageBackend, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/storage-backend'
 import { SOLANA_DEFAULT_PATH } from '@/lib/chains/solana'
+import { APTOS_DEFAULT_PATH, SUI_DEFAULT_PATH } from '@/lib/chains/sui-aptos'
 import { TRON_DEFAULT_PATH } from '@/lib/chains/tron'
 import { applySourcePrefixToLabel } from '@/lib/wallet-naming'
 import type { ChainFamily, PersistedBalanceSnapshot } from '@/types/wallet'
@@ -13,7 +14,7 @@ import type { ChainFamily, PersistedBalanceSnapshot } from '@/types/wallet'
 export interface SaveWordlistWalletsInput {
   items: readonly GeneratedWalletResult[]; trigger: 'auto' | 'manual'
   getAutoSaveToggle: () => boolean; autoSaveQueue?: AutoSaveQueueManager
-  chainFamily: ChainFamily; selectedEvmChain?: string; addressType?: BitcoinAddressType
+  chainFamily: ChainFamily; chainSlug?: string; selectedEvmChain?: string; addressType?: BitcoinAddressType
   labelPrefix: string; batchId: string; runId?: string
   isAlreadySaved?: (item: GeneratedWalletResult) => boolean
   getBalanceSnapshot?: (item: GeneratedWalletResult) => PersistedBalanceSnapshot | null
@@ -29,7 +30,10 @@ export const resolveDefaultDerivationPath = (
   family: ChainFamily,
   isKey: boolean,
   addressType: BitcoinAddressType = 'p2wpkh',
+  chainSlug?: string,
 ): string => {
+  if (chainSlug === 'sui') return isKey ? 'key/sui-ed25519' : SUI_DEFAULT_PATH
+  if (chainSlug === 'aptos') return isKey ? 'key/aptos-ed25519' : APTOS_DEFAULT_PATH
   if (family === 'bitcoin') return isKey ? `wif/${addressType}` : BITCOIN_DEFAULT_PATHS[addressType].replace('{index}', '0')
   if (family === 'solana') return isKey ? 'key/ed25519' : SOLANA_DEFAULT_PATH
   if (family === 'tron') return isKey ? 'key/tron-secp256k1' : TRON_DEFAULT_PATH
@@ -69,11 +73,12 @@ export const saveWordlistWallets = async (
     }
 
     const rowFamily = item.chainFamily ?? input.chainFamily
+    const rowChainSlug = item.chainSlug ?? input.chainSlug
     const rowAddrType = rowFamily === 'bitcoin' ? (item.addressType ?? input.addressType ?? 'p2wpkh') : undefined
     const isKey = item.secretType === 'private-key'
-    const dPath = item.derivationPath ?? resolveDefaultDerivationPath(rowFamily, isKey, rowAddrType)
+    const dPath = item.derivationPath ?? resolveDefaultDerivationPath(rowFamily, isKey, rowAddrType, rowChainSlug)
     const canonicalLabel = formatCanonicalWalletLabel(cleanPrefix, input.batchId, item.index)
-    const chainSlug = rowFamily === 'evm' ? (input.selectedEvmChain || 'ethereum') : rowFamily
+    const chainSlug = rowFamily === 'evm' ? (input.selectedEvmChain || 'ethereum') : (rowChainSlug ?? rowFamily)
     const snap = input.getBalanceSnapshot?.(item) ?? null
     const id = `wlt-${Date.now()}-${item.index}`
 

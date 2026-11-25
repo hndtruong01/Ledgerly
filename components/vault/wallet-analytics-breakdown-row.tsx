@@ -28,11 +28,11 @@ export interface WalletAnalyticsBreakdownRowProps {
   onSetLookupState?: (st: { profileId: string; start: number; length: number } | null) => void
   onSetDragRowState?: (st: { profileId: string; anchor: number } | null) => void
   onToggleRowTraits?: (id: string) => void
-  onQuickUse?: (address: string, label: string) => void
+  onQuickUse?: (address: string, label: string, chain?: string) => void
 }
 
 const toChainFamily = (f: string): ChainFamily => {
-  if (f === 'bitcoin' || f === 'solana' || f === 'tron') return f
+  if (f === 'bitcoin' || f === 'solana' || f === 'tron' || f === 'ed25519') return f
   return 'evm'
 }
 
@@ -85,7 +85,7 @@ export const WalletAnalyticsBreakdownRow = ({
             {onQuickUse && (
               <button
                 type="button" title="Quick Use in Vanity search"
-                onClick={() => onQuickUse(p.address, p.label)}
+                onClick={() => onQuickUse(p.address, p.label, p.chain)}
                 className="p-1 rounded text-amber-400/80 hover:text-amber-300 cursor-pointer"
               >
                 <Sparkles className="w-3 h-3" />

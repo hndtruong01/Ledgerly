@@ -25,11 +25,13 @@ export const DEFAULT_BASE58_WORKING_STATE: {
   mode: Base58PlacementMode
   pattern: string
   caseSensitive: boolean
+  secretMode: 'raw-key' | 'seed-12'
 } = {
   chain: 'solana',
   mode: 'prefix',
   pattern: 'ace',
   caseSensitive: true,
+  secretMode: 'raw-key',
 }
 
 export const createDefaultVanityPatterns = (): VanityPatternInput[] => [

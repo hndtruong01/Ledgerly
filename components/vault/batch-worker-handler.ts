@@ -39,6 +39,7 @@ export interface ProcessBatchProgressItemsParams {
   bufferCap: number
   pinnedIndices: ReadonlySet<number>
   chainFamily: ChainFamily
+  chainSlug?: string
   addressType?: BitcoinAddressType
   labelPrefix: string
   batchId: string
@@ -57,7 +58,7 @@ export interface ProcessBatchProgressItemsParams {
 export const processBatchProgressItems = (params: ProcessBatchProgressItemsParams): boolean => {
   const {
     items, getAutoSaveToggle, targetSet, soundAlert, playTone, stopOnMatch, bufferCap, pinnedIndices,
-    chainFamily, addressType, labelPrefix, batchId, runId, lowSpecCountRef, lowSpecConfirmedRef,
+    chainFamily, chainSlug, addressType, labelPrefix, batchId, runId, lowSpecCountRef, lowSpecConfirmedRef,
     autoSaveQueue, onNewMatches, onUpdateResults, onIncrementDropped, onSpecialnessPause, onSaveProgress, onItemsSaved,
   } = params
   if (items.length === 0) return false
@@ -91,7 +92,7 @@ export const processBatchProgressItems = (params: ProcessBatchProgressItemsParam
     }
     void saveWordlistWallets({
       items: tagged, trigger: 'auto', getAutoSaveToggle, autoSaveQueue,
-      chainFamily, addressType, labelPrefix, batchId, runId, onBulkProgress: onSaveProgress,
+      chainFamily, ...(chainSlug ? { chainSlug } : {}), addressType, labelPrefix, batchId, runId, onBulkProgress: onSaveProgress,
     }).then((res) => {
       const savedSet = new Set(res.savedIndices), failedSet = new Set(res.failedIndices)
       if (res.savedIndices.length > 0) onItemsSaved(res.savedIndices)
@@ -107,6 +108,7 @@ export interface SaveUnsavedWordlistResultsParams {
   results: GeneratedWalletResult[]
   ackedIndices: ReadonlySet<number>
   chainFamily: ChainFamily
+  chainSlug?: string
   addressType: BitcoinAddressType
   labelPrefix: string
   batchId: string
@@ -121,7 +123,7 @@ export const saveUnsavedWordlistResults = async (params: SaveUnsavedWordlistResu
   if (unsaved.length === 0) return
   const res = await saveWordlistWallets({
     items: unsaved, trigger: 'manual', getAutoSaveToggle: () => true,
-    chainFamily: params.chainFamily, addressType: params.addressType, labelPrefix: params.labelPrefix,
+    chainFamily: params.chainFamily, ...(params.chainSlug ? { chainSlug: params.chainSlug } : {}), addressType: params.addressType, labelPrefix: params.labelPrefix,
     batchId: params.batchId, runId: params.runId, onBulkProgress: params.onBulkProgress,
   })
   const savedSet = new Set(res.savedIndices), failedSet = new Set(res.failedIndices)

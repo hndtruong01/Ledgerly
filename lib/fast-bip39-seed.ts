@@ -7,6 +7,7 @@ import { HDKey } from '@scure/bip32'
 import { getAddress } from 'viem'
 import { addressFromPrivateKeyBytes, BITCOIN_DEFAULT_PATHS, type BitcoinAddressType } from '@/lib/btc'
 import { deriveSlip0010Ed25519Seed, SOLANA_DEFAULT_PATH, solanaAccountFromSeedBytes } from '@/lib/chains/solana'
+import { APTOS_DEFAULT_PATH, aptosAccountFromPrivateKeyBytes, deriveSlip0010Ed25519Key, SUI_DEFAULT_PATH, suiAccountFromPrivateKeyBytes } from '@/lib/chains/sui-aptos'
 import { TRON_DEFAULT_PATH, tronAccountFromPrivateKeyBytes } from '@/lib/chains/tron'
 import type { ChainFamily } from '@/types/wallet'
 
@@ -38,13 +39,7 @@ const setFlatCache = <K, V>(map: Map<K, V>, key: K, val: V): void => {
 
 export const getBitcoinSeedHmacKey = (): Promise<CryptoKey> => {
   if (!cachedBitcoinSeedHmacKeyPromise) {
-    cachedBitcoinSeedHmacKeyPromise = globalThis.crypto.subtle.importKey(
-      'raw',
-      BITCOIN_SEED_KEY_BYTES,
-      { name: 'HMAC', hash: 'SHA-512' },
-      false,
-      ['sign']
-    )
+    cachedBitcoinSeedHmacKeyPromise = globalThis.crypto.subtle.importKey('raw', BITCOIN_SEED_KEY_BYTES, { name: 'HMAC', hash: 'SHA-512' }, false, ['sign'])
   }
   return cachedBitcoinSeedHmacKeyPromise
 }
@@ -157,46 +152,42 @@ export const evmAddressFromPrivateKeyBytes = (privKey32: Uint8Array): string => 
 }
 
 export const deriveChainWalletFromSeed64 = (
-  seed64: Uint8Array,
-  chainFamily: ChainFamily = 'evm',
-  addressType: BitcoinAddressType = 'p2wpkh',
-  index = 0
+  seed64: Uint8Array, chainFamily: ChainFamily = 'evm', addressType: BitcoinAddressType = 'p2wpkh', index = 0, chainSlug?: string
 ): { address: string; derivationPath: string } => {
+  if (chainSlug === 'sui') {
+    const sui = suiAccountFromPrivateKeyBytes(deriveSlip0010Ed25519Key(seed64, SUI_DEFAULT_PATH), SUI_DEFAULT_PATH)
+    return { address: sui.address, derivationPath: SUI_DEFAULT_PATH }
+  }
+  if (chainSlug === 'aptos') {
+    const apt = aptosAccountFromPrivateKeyBytes(deriveSlip0010Ed25519Key(seed64, APTOS_DEFAULT_PATH), APTOS_DEFAULT_PATH)
+    return { address: apt.address, derivationPath: APTOS_DEFAULT_PATH }
+  }
   if (chainFamily === 'solana') {
-    const seed32 = deriveSlip0010Ed25519Seed(seed64, SOLANA_DEFAULT_PATH)
-    const sol = solanaAccountFromSeedBytes(seed32, SOLANA_DEFAULT_PATH)
+    const sol = solanaAccountFromSeedBytes(deriveSlip0010Ed25519Seed(seed64, SOLANA_DEFAULT_PATH), SOLANA_DEFAULT_PATH)
     return { address: sol.address, derivationPath: SOLANA_DEFAULT_PATH }
   }
   if (chainFamily === 'tron') {
-    const parent = getCachedParentHdKey(seed64, "m/44'/195'/0'/0")
-    const child = parent.deriveChild(index)
+    const child = getCachedParentHdKey(seed64, "m/44'/195'/0'/0").deriveChild(index)
     if (!child.privateKey) throw new Error('Missing Tron child private key')
-    const trx = tronAccountFromPrivateKeyBytes(child.privateKey, TRON_DEFAULT_PATH)
-    return { address: trx.address, derivationPath: TRON_DEFAULT_PATH }
+    return { address: tronAccountFromPrivateKeyBytes(child.privateKey, TRON_DEFAULT_PATH).address, derivationPath: TRON_DEFAULT_PATH }
   }
   if (chainFamily === 'bitcoin') {
     const fullPath = BITCOIN_DEFAULT_PATHS[addressType].replace('{index}', String(index))
-    const parentPath = fullPath.split('/').slice(0, 5).join('/')
-    const parent = getCachedParentHdKey(seed64, parentPath)
-    const child = parent.deriveChild(index)
+    const child = getCachedParentHdKey(seed64, fullPath.split('/').slice(0, 5).join('/')).deriveChild(index)
     if (!child.privateKey) throw new Error('Missing Bitcoin child private key')
-    const btc = addressFromPrivateKeyBytes(child.privateKey, addressType)
-    return { address: btc.address, derivationPath: fullPath }
+    return { address: addressFromPrivateKeyBytes(child.privateKey, addressType).address, derivationPath: fullPath }
   }
-  const parent = getCachedParentHdKey(seed64, "m/44'/60'/0'/0")
-  const child = parent.deriveChild(index)
+  const child = getCachedParentHdKey(seed64, "m/44'/60'/0'/0").deriveChild(index)
   if (!child.privateKey) throw new Error('Missing EVM child private key')
   return { address: evmAddressFromPrivateKeyBytes(child.privateKey), derivationPath: `m/44'/60'/0'/0/${index}` }
 }
 
 export const deriveBatchWalletsWebCrypto32 = async (
-  phrases: readonly string[],
-  chainFamily: ChainFamily = 'evm',
-  addressType: BitcoinAddressType = 'p2wpkh'
+  phrases: readonly string[], chainFamily: ChainFamily = 'evm', addressType: BitcoinAddressType = 'p2wpkh', chainSlug?: string
 ): Promise<Array<{ phrase: string; address: string; derivationPath: string }>> => {
   const seeds = await deriveBip39SeedsBatch32(phrases)
   return seeds.map((seed64, idx) => {
-    const derived = deriveChainWalletFromSeed64(seed64, chainFamily, addressType, 0)
+    const derived = deriveChainWalletFromSeed64(seed64, chainFamily, addressType, 0, chainSlug)
     return { phrase: phrases[idx], address: derived.address, derivationPath: derived.derivationPath }
   })
 }

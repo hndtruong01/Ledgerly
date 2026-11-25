@@ -27,14 +27,14 @@ type WordlistSortCol = 'index' | 'address' | 'balance' | 'secret'
 const WORDLIST_SORT_COLS: readonly WordlistSortCol[] = ['index', 'address', 'balance', 'secret']
 
 export interface BatchGeneratorResultsProps {
-  items: GeneratedWalletResult[]; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
+  items: GeneratedWalletResult[]; chainFamily?: ChainFamily; chainSlug?: string; addressType?: BitcoinAddressType
   totalGeneratedCount?: number; isGeneratorRunning?: boolean; labelPrefix?: string; batchId?: string; runId?: string
   sortParam?: string; onSortParamChange?: (next: string) => void
   onPinnedIndicesChange?: (pinned: ReadonlySet<number>) => void; onItemsSaved?: (indices: number[]) => void; onDeleteItem?: (index: number) => void; onClear: () => void
 }
 
 export const BatchGeneratorResults = ({
-  items, chainFamily = 'evm', addressType = 'p2wpkh', totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', batchId, runId, sortParam, onSortParamChange, onPinnedIndicesChange, onItemsSaved, onDeleteItem, onClear,
+  items, chainFamily = 'evm', chainSlug, addressType = 'p2wpkh', totalGeneratedCount = 0, isGeneratorRunning = false, labelPrefix = 'Batch-Wallet-', batchId, runId, sortParam, onSortParamChange, onPinnedIndicesChange, onItemsSaved, onDeleteItem, onClear,
 }: BatchGeneratorResultsProps): React.ReactElement => {
   const isUnlocked = useWalletStore((state) => state.isUnlocked), storedWallets = useWalletStore((state) => state.wallets)
   const customChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
@@ -53,7 +53,7 @@ export const BatchGeneratorResults = ({
 
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
 
-  const effectiveChain = chainFamily === 'evm' ? selectedChain : chainFamily
+  const effectiveChain = chainFamily === 'evm' ? selectedChain : (chainSlug ?? chainFamily)
   const chains = useMemo(() => getEvmRegistryChains(customChains), [customChains]), chainMeta = useMemo(() => getChainRegistryEntry(effectiveChain, customChains), [effectiveChain, customChains])
   const effectiveSymbol = chainMeta.symbol, effectiveChainName = chainMeta.name
   const visibleItems = useMemo(() => items.filter((i) => !deletedIndices.has(i.index)), [items, deletedIndices])
@@ -62,8 +62,8 @@ export const BatchGeneratorResults = ({
 
   const storedAddressSet = useMemo(() => {
     const chainNorm = effectiveChain.toLowerCase()
-    return new Set(storedWallets.filter((w) => w.chain.toLowerCase() === chainNorm || (w.chainFamily && w.chainFamily === chainFamily)).map((w) => w.address.toLowerCase()))
-  }, [storedWallets, effectiveChain, chainFamily])
+    return new Set(storedWallets.filter((w) => w.chain.toLowerCase() === chainNorm || (!chainSlug && w.chainFamily && w.chainFamily === chainFamily)).map((w) => w.address.toLowerCase()))
+  }, [storedWallets, effectiveChain, chainFamily, chainSlug])
 
   const isRowSaved = useCallback((item: GeneratedWalletResult): boolean => item.syncStatus === 'Saved' || savedIndices.has(item.index) || storedAddressSet.has(item.address.toLowerCase()), [savedIndices, storedAddressSet])
   const isRowFailed = useCallback((item: GeneratedWalletResult): boolean => !isRowSaved(item) && (item.syncStatus === 'Not saved, retry' || item.syncStatus === 'Local only' || failedIndices.has(item.index)), [isRowSaved, failedIndices])
@@ -162,11 +162,11 @@ export const BatchGeneratorResults = ({
   }
 
   const persistRowsBulkToVault = useCallback(async (rows: GeneratedWalletResult[]): Promise<{ savedNow: number; skipped: number; failedCount: number }> => {
-    const res = await saveWordlistWallets({ items: rows, trigger: 'manual', getAutoSaveToggle: () => true, chainFamily, selectedEvmChain: selectedChain, addressType, labelPrefix, batchId: resolvedBatchId, ...(runId ? { runId } : {}), isAlreadySaved: isRowSaved, getBalanceSnapshot: (item) => resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null, onBulkProgress: setBulkProgress })
+    const res = await saveWordlistWallets({ items: rows, trigger: 'manual', getAutoSaveToggle: () => true, chainFamily, ...(chainSlug ? { chainSlug } : {}), selectedEvmChain: selectedChain, addressType, labelPrefix, batchId: resolvedBatchId, ...(runId ? { runId } : {}), isAlreadySaved: isRowSaved, getBalanceSnapshot: (item) => resolvedBalances[rowKeyFor(item.address)]?.snapshot ?? null, onBulkProgress: setBulkProgress })
     if (res.savedIndices.length > 0) { setSavedIndices((prev) => { const n = new Set(prev); for (const idx of res.savedIndices) n.add(idx); return n }); setFailedIndices((prev) => { const n = new Set(prev); for (const idx of res.savedIndices) n.delete(idx); return n }); onItemsSaved?.(res.savedIndices) }
     if (res.failedIndices.length > 0) setFailedIndices((prev) => { const n = new Set(prev); for (const idx of res.failedIndices) n.add(idx); return n })
     return { savedNow: res.savedNow, skipped: res.skipped, failedCount: res.failedIndices.length }
-  }, [isRowSaved, labelPrefix, resolvedBatchId, runId, chainFamily, addressType, selectedChain, resolvedBalances, rowKeyFor, onItemsSaved])
+  }, [isRowSaved, labelPrefix, resolvedBatchId, runId, chainFamily, chainSlug, addressType, selectedChain, resolvedBalances, rowKeyFor, onItemsSaved])
 
   const handleSaveSingleWallet = useCallback(async (item: GeneratedWalletResult): Promise<void> => {
     try { const { savedNow, failedCount } = await persistRowsBulkToVault([item]); showToast(failedCount > 0 ? 'Not saved, retry — Key stays in memory only' : savedNow > 0 ? `Saved ${formatCanonicalWalletLabel(labelPrefix, resolvedBatchId, item.index)} to Wallets` : `Wallet #${item.index} is already saved`, failedCount > 0) }
@@ -199,7 +199,7 @@ export const BatchGeneratorResults = ({
     return (
       <div className="mt-4 rounded-lg border border-dashed border-slate-800 bg-slate-950/50 p-6 text-center">
         <Sparkles className="w-5 h-5 text-sky-400/80 mx-auto mb-2" /><p className="text-xs font-semibold text-slate-200">No batch wallets generated yet</p>
-        <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">Select your chain family (EVM, Bitcoin, Solana, or Tron), secret type, and run mode above, then click <span className="text-sky-400 font-medium">Start</span>.</p>
+        <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">Select your chain (EVM, Bitcoin, Solana, Tron, Sui, or Aptos), secret type, and run mode above, then click <span className="text-sky-400 font-medium">Start</span>.</p>
       </div>
     )
   }
@@ -221,7 +221,7 @@ export const BatchGeneratorResults = ({
       )}
       <div className="w-full max-w-full overflow-hidden border border-slate-800 rounded-lg bg-slate-950">
         <BatchGeneratorToolbar
-          chainFamily={chainFamily} addressType={addressType} totalCount={visibleItems.length} totalGeneratedCount={totalGeneratedCount} filteredCount={sortedItems.length}
+          chainFamily={chainFamily} chainSlug={chainSlug} addressType={addressType} totalCount={visibleItems.length} totalGeneratedCount={totalGeneratedCount} filteredCount={sortedItems.length}
           selectedCount={selectedIndices.size} unsavedSelectedCount={unsavedSelectedCount} savedRowCount={savedRowCount} showBalance={showBalance} searchQuery={searchQuery} selectedChain={selectedChain} chains={chains}
           includeTokens={includeTokens} hasActiveReveal={revealedIndex !== null} copiedId={copiedId} isUnlocked={isUnlocked} isGeneratorRunning={isGeneratorRunning}
           isCheckingBalances={isCheckingBalances} hourlyRemaining={hourlyRemaining} pendingExportAction={pendingExportAction}

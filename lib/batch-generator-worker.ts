@@ -3,6 +3,7 @@ import { generate, validate } from '@/lib/bip39'
 import { drawFixedLastWordBatchStep, isValidBip39EnglishWord } from '@/lib/bip39-fixed-last-word'
 import { addressFromPrivateKeyBytes, type BitcoinAddressType, hexToBytes } from '@/lib/btc'
 import { solanaAccountFromSeedBytes } from '@/lib/chains/solana'
+import { aptosAccountFromPrivateKeyBytes, suiAccountFromPrivateKeyBytes } from '@/lib/chains/sui-aptos'
 import { tronAccountFromPrivateKeyHex } from '@/lib/chains/tron'
 import { samplePhraseFromCustomPool, type WordPoolSourceMode } from '@/lib/custom-pool'
 import { deriveBatchWalletsWebCrypto32, SEED_CONCURRENCY } from '@/lib/fast-bip39-seed'
@@ -14,7 +15,7 @@ export type BatchThrottle = 'Low' | 'Medium' | 'High'
 export type BatchRunMode = 'quantity' | 'duration' | 'until-stopped'
 export interface GeneratedWalletResult {
   index: number; address: string; phrase: string; secretType?: BatchSecretType
-  chainFamily?: ChainFamily; addressType?: BitcoinAddressType; derivationPath?: string
+  chainFamily?: ChainFamily; chainSlug?: string; addressType?: BitcoinAddressType; derivationPath?: string
   attempts?: number; matchedTarget?: boolean
   syncStatus?: 'Saved' | 'Pending' | 'Local only' | 'Not saved' | 'Not saved, retry'
 }
@@ -25,7 +26,7 @@ export interface BatchSampleEvent {
 }
 export type BatchGeneratorCommand =
   | {
-      type: 'start'; chainFamily?: ChainFamily; addressType?: BitcoinAddressType; secretType?: BatchSecretType
+      type: 'start'; chainFamily?: ChainFamily; chainSlug?: string; addressType?: BitcoinAddressType; secretType?: BatchSecretType
       wordCount: MnemonicWordCount; runMode: BatchRunMode; targetQuantity: number; targetDurationSeconds: number
       throttle: BatchThrottle; sourceMode?: WordPoolSourceMode; customPool?: string[]; allowRepeats?: boolean
       targetAddresses?: string[]; includeSeedsInSample?: boolean; fixedLastWord?: string
@@ -52,7 +53,7 @@ export const THROTTLE_PAUSE_MS: Record<BatchThrottle, number> = { Low: 2, Medium
 let isRunning = false, runId = 0, loopTimer: ReturnType<typeof setTimeout> | null = null
 let currentCount = 0, totalAttempts = 0, sinceLastValidAttempts = 0, startTimeMs = 0, lastSampleMs = 0
 let pendingItems: GeneratedWalletResult[] = []
-let activeChainFamily: ChainFamily = 'evm', activeAddressType: BitcoinAddressType = 'p2wpkh', activeSecretType: BatchSecretType = 'seed'
+let activeChainFamily: ChainFamily = 'evm', activeChainSlug: string | undefined, activeAddressType: BitcoinAddressType = 'p2wpkh', activeSecretType: BatchSecretType = 'seed'
 let activeWordCount: MnemonicWordCount = 12, activeRunMode: BatchRunMode = 'quantity', activeOrderingMode: WordlistOrderingMode = 'random'
 let activeTargetQuantity = 100, activeTargetDurationSeconds = 10, activePauseMs = THROTTLE_PAUSE_MS.Medium
 let activeSourceMode: WordPoolSourceMode = 'full-bip39', activeCustomPool: string[] = [], activeAllowRepeats = true
@@ -97,25 +98,20 @@ const runBatchStep = async (expectedRunId: number): Promise<void> => {
   if (activeSecretType === 'private-key' && activeOrderingMode === 'random') {
     for (let i = 0; i < remainingAllowed && isRunning; i += 1) {
       let outAddress = '', outSecret = '', derivationPath = 'key/secp256k1', keyAttempts = 1
-      if (activeChainFamily === 'solana') {
-        const seed32 = new Uint8Array(32); crypto.getRandomValues(seed32)
-        const solKey = solanaAccountFromSeedBytes(seed32, 'key/ed25519')
-        outAddress = solKey.address; outSecret = solKey.secretKeyBase58; derivationPath = 'key/ed25519'; totalAttempts += 1
+      if (activeChainFamily === 'solana' || (activeChainFamily === 'ed25519' && (activeChainSlug === 'sui' || activeChainSlug === 'aptos'))) {
+        const seed32 = new Uint8Array(32); crypto.getRandomValues(seed32); totalAttempts += 1
+        if (activeChainSlug === 'sui') { const acc = suiAccountFromPrivateKeyBytes(seed32, 'key/sui-ed25519'); outAddress = acc.address; outSecret = acc.privateKeyExport; derivationPath = 'key/sui-ed25519' }
+        else if (activeChainSlug === 'aptos') { const acc = aptosAccountFromPrivateKeyBytes(seed32, 'key/aptos-ed25519'); outAddress = acc.address; outSecret = acc.privateKeyExport; derivationPath = 'key/aptos-ed25519' }
+        else { const solKey = solanaAccountFromSeedBytes(seed32, 'key/ed25519'); outAddress = solKey.address; outSecret = solKey.secretKeyBase58; derivationPath = 'key/ed25519' }
       } else {
-        const drawn = drawRandomSecp256k1PrivateKey()
-        keyAttempts = drawn.attempts; totalAttempts += drawn.attempts; outAddress = drawn.address; outSecret = drawn.privateKey
-        if (activeChainFamily === 'bitcoin') {
-          const btcKey = addressFromPrivateKeyBytes(hexToBytes(drawn.privateKey), activeAddressType)
-          outAddress = btcKey.address; outSecret = btcKey.wif; derivationPath = `wif/${activeAddressType}`
-        } else if (activeChainFamily === 'tron') {
-          const trxKey = tronAccountFromPrivateKeyHex(drawn.privateKey, 'key/tron-secp256k1')
-          outAddress = trxKey.address; outSecret = trxKey.privateKeyHex; derivationPath = 'key/tron-secp256k1'
-        }
+        const drawn = drawRandomSecp256k1PrivateKey(); keyAttempts = drawn.attempts; totalAttempts += drawn.attempts; outAddress = drawn.address; outSecret = drawn.privateKey
+        if (activeChainFamily === 'bitcoin') { const btcKey = addressFromPrivateKeyBytes(hexToBytes(drawn.privateKey), activeAddressType); outAddress = btcKey.address; outSecret = btcKey.wif; derivationPath = `wif/${activeAddressType}` }
+        else if (activeChainFamily === 'tron') { const trxKey = tronAccountFromPrivateKeyHex(drawn.privateKey, 'key/tron-secp256k1'); outAddress = trxKey.address; outSecret = trxKey.privateKeyHex; derivationPath = 'key/tron-secp256k1' }
       }
       const isMatch = activeTargetSet.has(outAddress.toLowerCase())
       if (isMatch) foundTargetInStep = true
       currentCount += 1
-      pendingItems.push({ index: currentCount, address: outAddress, phrase: outSecret, secretType: 'private-key', chainFamily: activeChainFamily, ...(activeChainFamily === 'bitcoin' ? { addressType: activeAddressType } : {}), derivationPath, attempts: keyAttempts, ...(isMatch ? { matchedTarget: true } : {}) })
+      pendingItems.push({ index: currentCount, address: outAddress, phrase: outSecret, secretType: 'private-key', chainFamily: activeChainFamily, ...(activeChainSlug ? { chainSlug: activeChainSlug } : {}), ...(activeChainFamily === 'bitcoin' ? { addressType: activeAddressType } : {}), derivationPath, attempts: keyAttempts, ...(isMatch ? { matchedTarget: true } : {}) })
       maybeEmitSample(performance.now(), currentCount, outAddress, 'valid', outSecret)
     }
   } else {
@@ -143,14 +139,14 @@ const runBatchStep = async (expectedRunId: number): Promise<void> => {
       }
     }
     if (validBatch.length > 0 && isRunning && expectedRunId === runId) {
-      const derivedList = await deriveBatchWalletsWebCrypto32(validBatch.map((v) => v.phrase), activeChainFamily, activeAddressType)
+      const derivedList = await deriveBatchWalletsWebCrypto32(validBatch.map((v) => v.phrase), activeChainFamily, activeAddressType, activeChainSlug)
       if (!isRunning || expectedRunId !== runId) return
       const nowSample = performance.now()
       for (let i = 0; i < derivedList.length; i += 1) {
         const d = derivedList[i], isMatch = activeTargetSet.has(d.address.toLowerCase())
         if (isMatch) foundTargetInStep = true
         currentCount += 1
-        pendingItems.push({ index: currentCount, address: d.address, phrase: d.phrase, secretType: 'seed', chainFamily: activeChainFamily, ...(activeChainFamily === 'bitcoin' ? { addressType: activeAddressType } : {}), derivationPath: d.derivationPath, attempts: validBatch[i].attempts, ...(isMatch ? { matchedTarget: true } : {}) })
+        pendingItems.push({ index: currentCount, address: d.address, phrase: d.phrase, secretType: 'seed', chainFamily: activeChainFamily, ...(activeChainSlug ? { chainSlug: activeChainSlug } : {}), ...(activeChainFamily === 'bitcoin' ? { addressType: activeAddressType } : {}), derivationPath: d.derivationPath, attempts: validBatch[i].attempts, ...(isMatch ? { matchedTarget: true } : {}) })
         maybeEmitSample(nowSample, currentCount, d.address, 'valid', d.phrase, endedWeakPhaseInStep && i === derivedList.length - 1)
       }
     }
@@ -169,7 +165,7 @@ globalThis.onmessage = (e: MessageEvent<BatchGeneratorCommand>): void => {
   if (cmd.type === 'stop') { runId += 1; if (loopTimer) { clearTimeout(loopTimer); loopTimer = null } finishRun(startTimeMs ? Math.round(performance.now() - startTimeMs) : 0, 'stopped'); return }
   if (cmd.type === 'start') {
     runId += 1; const myRunId = runId; if (loopTimer) { clearTimeout(loopTimer); loopTimer = null }
-    activeChainFamily = cmd.chainFamily ?? 'evm'; activeAddressType = cmd.addressType ?? 'p2wpkh'
+    activeChainFamily = cmd.chainFamily ?? 'evm'; activeChainSlug = cmd.chainSlug; activeAddressType = cmd.addressType ?? 'p2wpkh'
     activeOrderingMode = cmd.orderingMode ?? 'random'; activeSecretType = activeOrderingMode !== 'random' ? 'seed' : (cmd.secretType ?? 'seed')
     activeWordCount = cmd.wordCount; activeRunMode = cmd.runMode
     activeTargetQuantity = Math.min(MAX_QUANTITY_CAP, Math.max(1, cmd.targetQuantity)); activeTargetDurationSeconds = Math.min(MAX_DURATION_SECONDS_CAP, Math.max(1, cmd.targetDurationSeconds))

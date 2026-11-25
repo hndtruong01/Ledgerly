@@ -70,7 +70,7 @@ export const VanitySearchHeader = ({
       <div className="flex flex-wrap items-center gap-3">
         <div className="inline-flex rounded-md border border-slate-800 bg-slate-950 p-0.5 gap-0.5">
           <button type="button" onClick={() => onChangeChainMode('evm')} className={`px-2.5 py-1 text-xs font-medium rounded cursor-pointer ${chainMode === 'evm' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}><Sparkles className="w-3.5 h-3.5 inline mr-1" />EVM Hex (0x)</button>
-          <button type="button" onClick={() => onChangeChainMode('base58')} className={`px-2.5 py-1 text-xs font-medium rounded cursor-pointer ${chainMode === 'base58' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}><Coins className="w-3.5 h-3.5 inline mr-1" />BTC / SOL / TRX</button>
+          <button type="button" onClick={() => onChangeChainMode('base58')} className={`px-2.5 py-1 text-xs font-medium rounded cursor-pointer ${chainMode === 'base58' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}><Coins className="w-3.5 h-3.5 inline mr-1" />BTC / SOL / TRX / SUI / APT</button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300 font-mono">

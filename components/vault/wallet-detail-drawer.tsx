@@ -168,6 +168,7 @@ export const WalletDetailDrawer = ({
       {quickUseOpen && (
         <QuickUseVanityDialog
           address={row.address}
+          chain={row.chain}
           label={row.label}
           isOpen={quickUseOpen}
           onClose={() => setQuickUseOpen(false)}

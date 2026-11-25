@@ -92,6 +92,6 @@ const url = buildNonEvmVanityQuickUseUrl({
 })
 assert.ok(url.startsWith('/vanity?') && url.includes('chainMode=base58') && url.includes('b58Chain=bitcoin-p2wpkh'))
 const parsed = parseNonEvmVanityQueryParams(url.split('?')[1] ?? '')
-assert.deepEqual(parsed, { chain: 'bitcoin-p2wpkh', mode: 'prefix', pattern: 'sat', caseSensitive: false })
+assert.deepEqual(parsed, { chain: 'bitcoin-p2wpkh', mode: 'prefix', pattern: 'sat', caseSensitive: false, secretMode: 'raw-key' })
 
 process.stdout.write('PASS: test-vanity-quick-use-non-evm (6 suites)\n')

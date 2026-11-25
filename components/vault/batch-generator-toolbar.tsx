@@ -12,7 +12,7 @@ export type BatchExportAction = 'csv' | 'txt' | 'copy'
 
 export interface BatchGeneratorToolbarProps {
   toolbarRef?: React.RefObject<HTMLDivElement | null>
-  chainFamily?: ChainFamily; addressType?: BitcoinAddressType
+  chainFamily?: ChainFamily; chainSlug?: string; addressType?: BitcoinAddressType
   totalCount: number; totalGeneratedCount: number; filteredCount: number; selectedCount: number
   unsavedSelectedCount: number; savedRowCount: number; showBalance: boolean; searchQuery: string
   selectedChain: string; chains: ChainConfig[]; includeTokens: boolean; hasActiveReveal: boolean
@@ -31,7 +31,7 @@ export interface BatchGeneratorToolbarProps {
 const BTN_FOCUS = 'transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/70'
 
 export const BatchGeneratorToolbar = ({
-  toolbarRef, chainFamily = 'evm', addressType = 'p2wpkh',
+  toolbarRef, chainFamily = 'evm', chainSlug, addressType = 'p2wpkh',
   totalCount, totalGeneratedCount, filteredCount, selectedCount, unsavedSelectedCount, savedRowCount,
   showBalance, searchQuery, selectedChain, chains, includeTokens, hasActiveReveal, copiedId, isUnlocked,
   isGeneratorRunning, isCheckingBalances, pendingExportAction,
@@ -44,7 +44,9 @@ export const BatchGeneratorToolbar = ({
   const totalGenerated = Math.max(totalCount, totalGeneratedCount)
   const checkBatchCount = Math.min(selectedCount, MAX_GENERATE_CHECK_PER_CLICK)
   const checkDisabled = selectedCount === 0 || isGeneratorRunning || isCheckingBalances
-  const isBitcoin = chainFamily === 'bitcoin'
+  const isEvm = chainFamily === 'evm'
+  const chainBadgeText = chainFamily === 'bitcoin' ? `Bitcoin · ${addressType}` : chainFamily === 'solana' ? 'Solana · Ed25519' : chainFamily === 'tron' ? 'Tron · secp256k1' : chainSlug === 'sui' ? 'Sui · Ed25519' : chainSlug === 'aptos' ? 'Aptos · Ed25519' : 'EVM · secp256k1'
+  const nonEvmNetworkChip = chainFamily === 'bitcoin' ? 'Bitcoin (BTC · Esplora)' : chainFamily === 'solana' ? 'Solana (SOL · Mainnet)' : chainFamily === 'tron' ? 'Tron (TRX · Mainnet)' : chainSlug === 'sui' ? 'Sui (SUI · Mainnet)' : 'Aptos (APT · Mainnet)'
   const checkTooltip = selectedCount === 0 ? 'Tick rows to check' : isGeneratorRunning ? 'Stop generator before checking balances' : `Check balances for ${checkBatchCount} ticked row(s) (max 20 per click)`
 
   const handleSelectFirstN = (): void => {
@@ -62,8 +64,8 @@ export const BatchGeneratorToolbar = ({
           <span className="px-2 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-sky-300 tabular-nums">
             {selectedCount} ticked (pinned)
           </span>
-          <span className={`px-2 py-0.5 rounded border font-mono text-[11px] font-semibold ${isBitcoin ? 'bg-amber-950/60 border-amber-500/40 text-amber-300' : 'bg-sky-950/60 border-sky-500/40 text-sky-300'}`}>
-            {isBitcoin ? `Bitcoin · ${addressType}` : 'EVM · secp256k1'}
+          <span className={`px-2 py-0.5 rounded border font-mono text-[11px] font-semibold ${!isEvm ? 'bg-amber-950/60 border-amber-500/40 text-amber-300' : 'bg-sky-950/60 border-sky-500/40 text-sky-300'}`}>
+            {chainBadgeText}
           </span>
           {savedRowCount > 0 && (
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-emerald-500/40 bg-emerald-950/50 text-[11px] font-medium text-emerald-300">
@@ -111,8 +113,8 @@ export const BatchGeneratorToolbar = ({
             <span>Show balance</span>
           </label>
 
-          {isBitcoin ? (
-            <span className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-amber-300">Bitcoin (BTC · Esplora)</span>
+          {!isEvm ? (
+            <span className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-amber-300">{nonEvmNetworkChip}</span>
           ) : (
             <select aria-label="Select chain for balance checks and saving" value={selectedChain} onChange={(e) => onSelectChain(e.target.value)} className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 cursor-pointer">
               {chains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
@@ -135,7 +137,7 @@ export const BatchGeneratorToolbar = ({
             </button>
           )}
 
-          {showBalance && !isBitcoin && (
+          {showBalance && isEvm && (
             <label title="Default is native only (1 JSON-RPC batch POST). Tick to also query ERC-20 tokens via 1 Multicall3 aggregate3 eth_call." className="inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded cursor-pointer select-none">
               <input type="checkbox" checked={includeTokens} onChange={(e) => onToggleIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" />
               <span>Include tokens</span>

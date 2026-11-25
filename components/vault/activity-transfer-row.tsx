@@ -180,6 +180,7 @@ export const ActivityTransferRow = ({
         {quickUseAddr && (
           <QuickUseVanityDialog
             address={quickUseAddr}
+            chain={chain}
             isOpen={Boolean(quickUseAddr)}
             onClose={() => setQuickUseAddr(null)}
           />
