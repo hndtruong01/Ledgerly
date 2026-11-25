@@ -9,6 +9,10 @@
 3. **Auto-Lock & 15-Second Ephemeral Reveal**: The vault auto-locks after 5 minutes of inactivity or immediately when the browser tab is hidden, wiping all decrypted secrets from volatile memory. Revealing a mnemonic requires an unlocked vault and auto-hides after 15 seconds.
 4. **Write-Through MongoDB Address Sync (`app/api/addresses`)**: Public addresses (`id`, `label`, `chain`, `address`, `tracked`, `createdAt`) synchronize with MongoDB (`wallet_addresses` collection) behind an `APP_ACCESS_KEY` `httpOnly, secure, sameSite` session cookie and per-IP rate limiting, with automatic offline fallback to `localStorage`.
 
+## Setup
+
+First-time self-hosters and forkers should follow the step-by-step tutorial in [`docs/SETUP.md`](docs/SETUP.md) (fork & clone, environment variable names, MongoDB, Google Apps Script web app, Vercel deployment, GitHub Actions sync, and first-run checklist).
+
 ## Keep your fork in sync
 
 ### Option 0 — Built-in GitHub sync (recommended for manual updates)
