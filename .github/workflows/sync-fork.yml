@@ -17,11 +17,6 @@ on:
     - cron: '0 */6 * * *'
   workflow_dispatch:
 
-env:
-  UPSTREAM_BRANCH: 'main'
-  # Target branch in this fork: 'main' (direct fast-forward) or 'upstream-sync' (push + PR).
-  TARGET: 'main'
-
 permissions:
   contents: write
   pull-requests: write
@@ -34,6 +29,10 @@ jobs:
   sync:
     if: github.event.repository.fork == true
     runs-on: ubuntu-latest
+    env:
+      UPSTREAM_BRANCH: ${{ vars.UPSTREAM_BRANCH || 'main' }}
+      # Target branch in this fork: 'main' (direct fast-forward) or 'upstream-sync' (push + PR).
+      TARGET: ${{ vars.TARGET || 'main' }}
     steps:
       - name: Resolve upstream parent and validate
         id: config

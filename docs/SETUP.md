@@ -100,8 +100,9 @@ The fast-forward-only sync workflow is already included at `.github/workflows/sy
 
 1. Enable GitHub Actions in your fork (**Actions** tab or **Settings → Actions → General**).
 2. Open **Settings → Actions → General → Workflow permissions**, enable **Read and write permissions** (`contents: write`, `pull-requests: write`), and if you switch `TARGET` to `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
-3. Open **Actions → Sync Fork with Upstream** and click **Run workflow** once manually.
-4. See **Keep your fork in sync** in [`README.md`](../README.md#keep-your-fork-in-sync) for optional `UPSTREAM_BRANCH`/`TARGET` overrides, cron schedules, optional `UPSTREAM_PAT` (private upstreams only), and troubleshooting.
+3. *(Optional)* To switch `TARGET` to `upstream-sync` or change `UPSTREAM_BRANCH` (both default to `main`), set them under **Settings → Secrets and variables → Actions → Variables**. **Never edit `.github/workflows/sync-fork.yml` in a fork** (local edits diverge history and break fast-forward sync).
+4. Open **Actions → Sync Fork with Upstream** and click **Run workflow** once manually.
+5. See **Keep your fork in sync** in [`README.md`](../README.md#keep-your-fork-in-sync) for cron schedules, optional `UPSTREAM_PAT` (private upstreams only), and troubleshooting.
 
 ---
 

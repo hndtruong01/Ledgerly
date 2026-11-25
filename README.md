@@ -30,10 +30,10 @@ The sync workflow is already included in the repository at `.github/workflows/sy
 To activate it in your fork (no file copying needed):
 
 1. Enable GitHub Actions in your fork (**Actions** tab or **Settings → Actions → General**).
-2. Under **Settings → Actions → General → Workflow permissions**, select **Read and write permissions** (`contents: write`, `pull-requests: write`). If you change `TARGET` to `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
+2. Under **Settings → Actions → General → Workflow permissions**, select **Read and write permissions** (`contents: write`, `pull-requests: write`). If you switch `TARGET` to `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
 3. Go to **Actions → Sync Fork with Upstream** and click **Run workflow** once to test manually.
 
-Optional overrides in `.github/workflows/sync-fork.yml` (`env:`): `UPSTREAM_BRANCH` (default `main`) and `TARGET` (`main` for direct fast-forward push, or `upstream-sync` to push a branch and open a PR into `main`).
+To switch to `upstream-sync` (or track a different `UPSTREAM_BRANCH`), set repository variables under **Settings → Secrets and variables → Actions → Variables** (`TARGET` = `upstream-sync`, `UPSTREAM_BRANCH` = `<branch>`; both default to `main` when unset). **Never edit `.github/workflows/sync-fork.yml` in a fork** — committing local workflow edits diverges your branch from upstream and breaks fast-forward sync.
 
 ### Optional PAT (`UPSTREAM_PAT`)
 
@@ -61,7 +61,7 @@ GitHub Actions `schedule` triggers run in **UTC**:
 | Error | Cause | Fix |
 | --- | --- | --- |
 | **Auth failed** (401 / 403) | Private upstream missing/expired `UPSTREAM_PAT`, insufficient PAT scope, fork Actions lacks write permission, or PR creation is disabled for `upstream-sync` | Verify `UPSTREAM_PAT` secret & expiry for private upstreams; ensure workflow permissions allow `contents: write`, `pull-requests: write`, and **Allow GitHub Actions to create and approve pull requests** when using `TARGET=upstream-sync` |
-| **Missing ref** (`couldn't find remote ref`) | `UPSTREAM_BRANCH` does not exist in the parent upstream repository | Confirm `UPSTREAM_BRANCH` in `.github/workflows/sync-fork.yml` matches an existing branch in the parent repo |
+| **Missing ref** (`couldn't find remote ref`) | `UPSTREAM_BRANCH` does not exist in the parent upstream repository | Confirm repository variable `UPSTREAM_BRANCH` (**Settings → Secrets and variables → Actions → Variables**, defaults to `main`) matches an existing branch in the parent repo |
 | **Workflow-file refusal** (`refusing to allow a GitHub App to create or update workflow`) | Upstream commit modified `.github/workflows/*`, which `GITHUB_TOKEN` cannot push (the sync workflow never pushes with a PAT) | Run **Option 0** (`Sync fork` / `gh repo sync`) or push locally from a clone |
 | **Not fast-forward** (`Cannot fast-forward ... History has diverged`) | Your fork's target branch has commits not in upstream; merge commits and force-pushes are disabled | Reconcile locally (`git fetch upstream && git rebase upstream/main`) or align `main` before re-running |
 | **Schedule disabled after inactivity** | GitHub automatically disables scheduled workflows after 60 days without repository activity | Open **Actions → Sync Fork with Upstream**, click **Enable workflow**, and run once manually |
