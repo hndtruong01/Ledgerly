@@ -32,7 +32,6 @@ Define your own private values for the variables below. Names match `.env.exampl
 - `MONGODB_URI` — MongoDB connection string read exclusively by `lib/db/mongo.ts`.
 - `MONGODB_DB` — MongoDB database name read exclusively by `lib/db/mongo.ts`.
 - `APP_URL` — origin of your hosted Ledgerly deployment.
-- `GEMINI_API_KEY` — server-side Gemini API key.
 - `LOGIN_LINK_SECRET` — separate HMAC-SHA256 secret for one-time login links (`scripts/make-login-link.ts`).
 
 ### Google Sheets Storage Backend (Optional — Server-Only)
@@ -44,6 +43,7 @@ Required only if you use **Sheet** or **Both** storage mode. Both variables live
 
 ### Optional APIs & Runtime Overrides
 
+- `GEMINI_API_KEY` — optional server-side Gemini API key (`app/api/ai/route.ts` and `lib/db/alerts-digest.ts` both fall back gracefully to static/template output when unset).
 - `ETHERSCAN_API_KEY` — optional Etherscan V2 API key for `app/api/explorer/route.ts`.
 - `COINGECKO_API_KEY` — optional CoinGecko API key for `app/api/market/route.ts` fallback.
 - `FRED_API_KEY` — optional St. Louis Fed FRED API key.
@@ -62,13 +62,15 @@ Required only if you use **Sheet** or **Both** storage mode. Both variables live
 
 ---
 
-## 4. Deploy Google Apps Script Web App (Optional Sheet Storage)
+## 4. Deploy Google Apps Script Web App (Optional Sheet Storage — Needs Apps Script Source)
 
 Skip this step if you only use MongoDB storage.
 
+> **Status — Source Not Yet Committed**: This repository currently contains only the Next.js proxy and client (`app/api/sheet-store/route.ts`, `lib/sheets/*`) and does **not** include the Google Apps Script `.gs` source file. You must obtain or add the Apps Script `doPost` source matching `POST /api/sheet-store` before completing this step.
+
 1. Create a **private** Google Spreadsheet in your own Google account.
 2. Open **Extensions → Apps Script** from the spreadsheet menu.
-3. Paste your Apps Script backend code (`doPost` handler expecting the JSON actions supported by `POST /api/sheet-store` and verifying the shared `token` field) into the script editor.
+3. Paste the Apps Script backend source (`doPost` handler implementing the JSON actions sent by `POST /api/sheet-store` and verifying the shared `token` field) into the script editor.
 4. Configure your own strong, random token in the script (or Script Properties) and save the exact same value in your server's `SHEETS_TOKEN` environment variable.
 5. **Deploy once** (initial deployment):
    - Click **Deploy → New deployment**.
@@ -98,7 +100,7 @@ Keep your fork updated with upstream using the fast-forward-only workflow templa
 
 1. Copy `docs/sync-fork.yml.example` to `.github/workflows/sync.yml` in your fork.
 2. Edit the three variables at the top of `.github/workflows/sync.yml`: `UPSTREAM_REPO`, `UPSTREAM_BRANCH`, and `TARGET`.
-3. In your fork on GitHub, open **Settings → Actions → General**, enable Actions, and grant workflow permissions (`contents: write`, `pull-requests: write`).
+3. In your fork on GitHub, open **Settings → Actions → General → Workflow permissions**, enable **Read and write permissions** (`contents: write`, `pull-requests: write`), and if `TARGET` is `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
 4. Open **Actions → Sync Fork with Upstream** and click **Run workflow** once manually.
 5. See **Keep your fork in sync** in [`README.md`](../README.md#keep-your-fork-in-sync) for cron schedules, optional `UPSTREAM_PAT` (private upstreams only), and troubleshooting.
 
