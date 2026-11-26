@@ -101,8 +101,9 @@ The fast-forward-only sync workflow is already included at `.github/workflows/sy
 1. Enable GitHub Actions in your fork (**Actions** tab or **Settings → Actions → General**).
 2. Open **Settings → Actions → General → Workflow permissions**, enable **Read and write permissions** (`contents: write`, `pull-requests: write`), and if you switch `TARGET` to `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
 3. *(Optional)* To switch `TARGET` to `upstream-sync` or change `UPSTREAM_BRANCH` (both default to `main`), set them under **Settings → Secrets and variables → Actions → Variables**. **Never edit `.github/workflows/sync-fork.yml` in a fork** (local edits diverge history and break fast-forward sync).
-4. Open **Actions → Sync Fork with Upstream** and click **Run workflow** once manually.
-5. See **Keep your fork in sync** in [`README.md`](../README.md#keep-your-fork-in-sync) for cron schedules, optional `UPSTREAM_PAT` (private upstreams only), and troubleshooting.
+4. *(Private upstream only)* Public upstreams need no token. If the parent upstream is a **private personal repository**, ensure the forker is an **accepted collaborator**, create a **Classic PAT** with **`repo` scope** and a **90-day** expiry on the **forker's account** (fine-grained tokens cannot select another user's personal repo), and save it **only** as repository secret `UPSTREAM_PAT` (**Settings → Secrets and variables → Actions → Secrets**). For an **organization-owned** private upstream, a **Fine-Grained PAT** (`Contents: Read-only`, 90-day expiry) also works. If fetch fails with `"could not read Username"` and **exit code 128**, `UPSTREAM_PAT` is missing, invalid, or lacks private upstream access.
+5. Open **Actions → Sync Fork with Upstream** and click **Run workflow** once manually. *(Note: whenever upstream changes the workflow `cron` schedule, press **Sync fork** once manually in GitHub because `GITHUB_TOKEN` cannot push workflow-file updates.)*
+6. See **Keep your fork in sync** in [`README.md`](../README.md#keep-your-fork-in-sync) for cron schedules and troubleshooting.
 
 ---
 

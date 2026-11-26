@@ -42,25 +42,30 @@ You do **not** need a Personal Access Token for a normal public upstream. `UPSTR
 > **Upstream `.github/workflows/` changes**: Because `.github/workflows/sync-fork.yml` always pushes with `GITHUB_TOKEN` (never a PAT), GitHub refuses automated pushes that modify workflow files. Sync those commits manually using **Option 0** (`Sync fork` / `gh repo sync`) or push from a local clone.
 
 PAT configuration guidelines (private upstream fetch only):
-- **Scopes**: Prefer a Fine-Grained PAT with **Contents: Read-only** on the upstream repository (or Classic PAT with `repo` read).
+- **Private personal upstream (user-owned repo)**: Create a **Classic PAT** with **`repo` scope** on the **forker's own GitHub account**, and make sure the forker is an **accepted collaborator** on the private upstream repository. *(GitHub fine-grained tokens cannot select another user's personal repository.)*
+- **Organization-owned private upstream**: You may use a **Fine-Grained PAT** with **Contents: Read-only** on the upstream organization repository (or a Classic PAT with `repo` scope).
 - **Expiry**: Set a **90-day** expiration and rotate before it expires.
-- **Storage**: Save **only** as repository secret `UPSTREAM_PAT` (**Settings → Secrets and variables → Actions → New repository secret**).
+- **Storage**: Save **only** as repository secret `UPSTREAM_PAT` in the fork (**Settings → Secrets and variables → Actions → New repository secret**).
+- **Failure symptom**: `"could not read Username"` with **exit code 128** during fetch means `UPSTREAM_PAT` is missing, expired, invalid, lacks collaborator/`repo` access on the private upstream.
 
 ### Cron Schedule Reference (UTC)
 
-GitHub Actions `schedule` triggers run in **UTC**:
+GitHub Actions `schedule` triggers run in **UTC** (workflow defaults to every 10 minutes with a fast preflight SHA check that exits in seconds when no new upstream commits exist):
 
 | Frequency | Cron Expression | Notes |
 | --- | --- | --- |
+| Every 10 minutes (default) | `*/10 * * * *` | Runs every 10 minutes (`preflight` skips in seconds if up to date) |
 | Hourly | `0 * * * *` | Runs at minute 0 every hour |
-| Every 6 hours (default) | `0 */6 * * *` | Runs at 00:00, 06:00, 12:00, 18:00 UTC |
+| Every 6 hours | `0 */6 * * *` | Runs at 00:00, 06:00, 12:00, 18:00 UTC |
 | Daily 02:00 VN (UTC+7) | `0 19 * * *` | 19:00 UTC = 02:00 Asia/Ho_Chi_Minh |
+
+> **Schedule updates require one manual sync**: Because GitHub Actions only applies a new `cron` schedule after `.github/workflows/sync-fork.yml` is updated on the fork's default branch (and `GITHUB_TOKEN` cannot push workflow-file changes), changing the schedule upstream requires forkers to press **Sync fork** once manually (Option 0).
 
 ### Common Errors & Fixes
 
 | Error | Cause | Fix |
 | --- | --- | --- |
-| **Auth failed** (401 / 403) | Private upstream missing/expired `UPSTREAM_PAT`, insufficient PAT scope, fork Actions lacks write permission, or PR creation is disabled for `upstream-sync` | Verify `UPSTREAM_PAT` secret & expiry for private upstreams; ensure workflow permissions allow `contents: write`, `pull-requests: write`, and **Allow GitHub Actions to create and approve pull requests** when using `TARGET=upstream-sync` |
+| **Auth failed** (401 / 403, or `"could not read Username"` with exit code `128`) | Private upstream missing/expired `UPSTREAM_PAT`, forker is not an accepted collaborator, fine-grained PAT used against another user's personal repo, insufficient scope, fork Actions lacks write permission, or PR creation is disabled for `upstream-sync` | For a personal private upstream, confirm the forker is an accepted collaborator and save a **Classic PAT (`repo` scope, 90-day expiry)** on the forker's account as secret `UPSTREAM_PAT` (use a Fine-Grained PAT `Contents: Read-only` only for org-owned upstreams). Ensure Actions workflow permissions allow `contents: write`, `pull-requests: write`, and **Allow GitHub Actions to create and approve pull requests** when using `TARGET=upstream-sync` |
 | **Missing ref** (`couldn't find remote ref`) | `UPSTREAM_BRANCH` does not exist in the parent upstream repository | Confirm repository variable `UPSTREAM_BRANCH` (**Settings → Secrets and variables → Actions → Variables**, defaults to `main`) matches an existing branch in the parent repo |
 | **Workflow-file refusal** (`refusing to allow a GitHub App to create or update workflow`) | Upstream commit modified `.github/workflows/*`, which `GITHUB_TOKEN` cannot push (the sync workflow never pushes with a PAT) | Run **Option 0** (`Sync fork` / `gh repo sync`) or push locally from a clone |
 | **Not fast-forward** (`Cannot fast-forward ... History has diverged`) | Your fork's target branch has commits not in upstream; merge commits and force-pushes are disabled | Reconcile locally (`git fetch upstream && git rebase upstream/main`) or align `main` before re-running |
