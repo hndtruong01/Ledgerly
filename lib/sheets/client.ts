@@ -37,12 +37,12 @@ export const SHEET_CHUNK_SIZE = 200, SHEET_TIMEOUT_MS = 30_000, SHEET_MAX_BUSY_R
 export type SheetStoreAction = 'ping' | 'upsertWallets' | 'upsertRuns' | 'listRuns' | 'listByRun' | 'listIndex' | 'list' | 'revealSecret' | 'revealSecretsBatch' | 'listForCheck' | 'updateBalances' | 'setPrices' | 'deleteWallets' | 'rollup' | 'saveProgress' | 'loadProgress'
 export const SHEET_STORE_ACTIONS: readonly SheetStoreAction[] = ['ping', 'upsertWallets', 'upsertRuns', 'listRuns', 'listByRun', 'listIndex', 'list', 'revealSecret', 'revealSecretsBatch', 'listForCheck', 'updateBalances', 'setPrices', 'deleteWallets', 'rollup', 'saveProgress', 'loadProgress']
 export interface SheetWalletItem {
-  id: string; walletId: string; label: string; chain: string; family: ChainFamily; address: string; type: 'watch' | 'seed' | 'key'
+  id: string; walletId: string; label: string; chain: string; family: ChainFamily; address: string; type: 'watch' | 'seed' | 'key'; wordCount?: 12 | 24
   secretType?: 'seed' | 'key' | 'wif'; secret?: string; addressType?: BitcoinAddressType; derivationPath?: string; batchId?: string; runId?: string
   tracked?: boolean; tags?: string[]; listIds?: string[]; note?: string; balance?: PersistedBalanceSnapshot | null; source?: SheetWalletSource | string; specialScore?: number; createdAt?: string
 }
 export interface SheetRunItem {
-  id: string; runId?: string; source: 'vanity' | 'wordlist'; timestamp: string; time?: string; mode: string; workers?: number; workerCount?: number; attempts: number
+  id: string; runId?: string; source: 'vanity' | 'wordlist'; timestamp: string; time?: string; mode: string; seedWordCount?: 12 | 24; workers?: number; workerCount?: number; attempts: number
   valid?: number; matchCount?: number; savedCount?: number; durationMs: number; durationSec?: number; speed?: number; stopReason?: string; patterns?: string; patternSummary?: string; chainFamily?: string; labelPrefix?: string
 }
 export interface SheetPriceItem { chain: string; price: number; at: string }

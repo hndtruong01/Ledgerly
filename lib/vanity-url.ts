@@ -4,7 +4,7 @@ import { MAX_VANITY_HEX_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, ty
 import type { SavedVanityPreset } from '@/lib/vanity-presets'
 
 export const WARN_URL_LENGTH = 1500
-const KNOWN_PARAMS = new Set(['p', 'w', 'stop', 'n', 't', 'max', 'preset', 'autostart', 'delay', 'save'])
+const KNOWN_PARAMS = new Set(['p', 'w', 'stop', 'n', 't', 'max', 'preset', 'autostart', 'delay', 'save', 'gen', 'scan', 'wc'])
 const VALID_MODES = new Set(['prefix', 'suffix', 'contains', 'both', 'repeat-start', 'repeat-anywhere', 'mirror', 'same-ends', 'char-count'])
 
 export const VANITY_URL_DEFAULTS = {
@@ -12,27 +12,17 @@ export const VANITY_URL_DEFAULTS = {
 }
 
 export interface VanityShareableState {
-  patterns: VanityPatternInput[]
-  workerCount: number
-  stopMode: VanityStopMode
-  targetMatches: number
-  maxRunMinutes: number
-  maxAttemptsCap: number
-  presetName?: string
-  defaultWorkerCount?: number
+  patterns: VanityPatternInput[]; workerCount: number; stopMode: VanityStopMode
+  targetMatches: number; maxRunMinutes: number; maxAttemptsCap: number
+  generationMode?: 'raw-key' | 'seed-12'; seedScanMode?: 'main' | 'fast' | 'wide'; seedWordCount?: 12 | 24
+  presetName?: string; defaultWorkerCount?: number
 }
 
 export interface VanityUrlParseResult {
-  hasAnyParam: boolean
-  patterns?: VanityPatternInput[]
-  workerCount?: number
-  stopMode?: VanityStopMode
-  targetMatches?: number
-  maxRunMinutes?: number
-  maxAttemptsCap?: number
-  presetName?: string
-  applied: string[]
-  ignored: string[]
+  hasAnyParam: boolean; patterns?: VanityPatternInput[]; workerCount?: number; stopMode?: VanityStopMode
+  targetMatches?: number; maxRunMinutes?: number; maxAttemptsCap?: number
+  generationMode?: 'raw-key' | 'seed-12'; seedScanMode?: 'main' | 'fast' | 'wide'; seedWordCount?: 12 | 24
+  presetName?: string; applied: string[]; ignored: string[]
 }
 
 const cleanHex = (raw: string): string => {
@@ -69,6 +59,9 @@ export const parseVanitySearchParams = (
       result.targetMatches = Math.min(50, Math.max(1, Math.floor(found.targetMatches || VANITY_URL_DEFAULTS.targetMatches)))
       result.maxRunMinutes = Math.min(1440, Math.max(1, Math.floor(found.maxRunMinutes || VANITY_URL_DEFAULTS.maxRunMinutes)))
       result.maxAttemptsCap = Math.min(1_000_000_000, Math.max(10_000, Math.floor(found.maxAttemptsCap || VANITY_URL_DEFAULTS.maxAttemptsCap)))
+      if (found.generationMode) result.generationMode = found.generationMode
+      if (found.seedScanMode) result.seedScanMode = found.seedScanMode
+      if (found.seedWordCount) result.seedWordCount = found.seedWordCount
       result.presetName = found.name
       applied.push(`preset="${found.name}"`)
     } else ignored.push(`preset="${cleanName || '(empty)'}" (not found)`)
@@ -158,6 +151,10 @@ export const parseVanitySearchParams = (
     if (!Number.isFinite(num) || num <= 0 || rawMax.trim() === '') ignored.push(`max=${rawMax}`)
     else { const c = Math.min(1_000_000_000, Math.max(10_000, Math.floor(num))); result.maxAttemptsCap = c; applied.push(`max=${c.toLocaleString()}`) }
   }
+  const rawGen = searchParams.get('gen')?.trim() ?? null, rawScan = searchParams.get('scan')?.trim() ?? null, rawWc = searchParams.get('wc')?.trim() ?? null
+  if (rawGen !== null) { if (rawGen === 'raw-key' || rawGen === 'seed-12') { result.generationMode = rawGen; applied.push(`gen=${rawGen}`) } else ignored.push(`gen=${rawGen}`) }
+  if (rawScan !== null) { if (rawScan === 'main' || rawScan === 'fast' || rawScan === 'wide') { result.seedScanMode = rawScan; applied.push(`scan=${rawScan}`) } else ignored.push(`scan=${rawScan}`) }
+  if (rawWc !== null) { if (rawWc === '12' || rawWc === '24') { result.seedWordCount = rawWc === '24' ? 24 : 12; applied.push(`wc=${result.seedWordCount}`) } else ignored.push(`wc=${rawWc}`) }
   return result
 }
 
@@ -198,6 +195,9 @@ export const buildVanityShareQuery = (state: VanityShareableState): string => {
   if (t !== VANITY_URL_DEFAULTS.maxRunMinutes) params.set('t', String(t))
   const max = Math.min(1_000_000_000, Math.max(10_000, Math.floor(state.maxAttemptsCap)))
   if (max !== VANITY_URL_DEFAULTS.maxAttemptsCap) params.set('max', String(max))
+  if (state.generationMode && state.generationMode !== 'raw-key') params.set('gen', state.generationMode)
+  if (state.seedScanMode && state.seedScanMode !== 'main') params.set('scan', state.seedScanMode)
+  if (state.seedWordCount === 24) params.set('wc', '24')
   if (state.presetName?.trim()) params.set('preset', state.presetName.trim())
   return params.toString().replace(/%3A/gi, ':').replace(/%2C/gi, ',').replace(/%7E/gi, '~').replace(/%21/gi, '!')
 }

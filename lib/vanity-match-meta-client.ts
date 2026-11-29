@@ -10,6 +10,7 @@ export interface VanityMatchMetaPayloadItem {
   address: string
   matchedPattern: string
   matchedLabel?: string
+  wordCount?: 12 | 24
   runId?: string
   attempts: number
   elapsedMs: number
@@ -25,6 +26,7 @@ export const toVanityMatchMetaPayload = (match: VanityMatchEntry): VanityMatchMe
   address: match.address,
   matchedPattern: match.matchedPattern,
   ...(match.matchedLabel ? { matchedLabel: match.matchedLabel } : {}),
+  ...(match.wordCount ? { wordCount: match.wordCount } : {}),
   ...(match.runId ? { runId: match.runId } : {}),
   ...(match.targetGroupId ? { targetGroupId: match.targetGroupId } : {}),
   ...(match.targetGroupLabel ? { targetGroupLabel: match.targetGroupLabel } : {}),

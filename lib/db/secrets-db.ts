@@ -10,6 +10,7 @@ export interface WalletSecretDocument {
   family?: ChainFamily
   address?: string
   type: 'seed' | 'key' | 'wif'
+  wordCount?: 12 | 24
   secret: string
   createdAt: string
   updatedAt?: string

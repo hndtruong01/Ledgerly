@@ -13,12 +13,13 @@ import { nowVietnamIsoString } from '@/lib/time-vn'
 import type { compileVanityConfig, VanityPatternInput, VanityStopMode, VanityTargetGroup } from '@/lib/vanity'
 import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { VanitySeedScanMode } from '@/lib/vanity-seed-core'
+import type { VanityGenerationMode, VanitySeedWordCount } from '@/lib/vanity-seed-words'
 
 export interface VanitySecondaryPanelsProps {
   activeTab: VanitySectionTab; resetNonce: number; validation: ReturnType<typeof compileVanityConfig>
   effectiveSpeed: number; meanSeconds: number; medianSeconds: number; confirmedOver24h: boolean
   onChangeConfirmedOver24h: (val: boolean) => void; isRunning: boolean; patterns: VanityPatternInput[]
-  targetGroups: VanityTargetGroup[]; seedScanMode: VanitySeedScanMode; results: VanityMatchEntry[]
+  targetGroups: VanityTargetGroup[]; generationMode: VanityGenerationMode; seedScanMode: VanitySeedScanMode; seedWordCount: VanitySeedWordCount; results: VanityMatchEntry[]
   presets: SavedVanityPreset[]; history: VanityRunHistoryEntry[]; shareState: VanityLinkShareState
   histSortParam: string; onChangeHistSortParam: (s: string) => void; syncNotice: string | null
   workerCount: number; stopMode: VanityStopMode; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
@@ -44,13 +45,13 @@ export const VanitySecondaryPanels = (p: VanitySecondaryPanelsProps): React.Reac
   if (p.activeTab === 'presets-history') {
     return (
       <div className="space-y-5">
-        <VanityMyPresets disabled={false} presets={p.presets} patternCount={p.patterns.length} onSavePreset={(name) => p.onCreatePreset({ id: `pr-${Date.now()}`, name, patterns: p.patterns, ...(p.targetGroups.length > 0 ? { targetGroups: p.targetGroups } : {}), workerCount: p.workerCount, stopMode: p.stopMode, targetMatches: p.targetMatches, targetSeconds: p.targetSeconds, maxRunMinutes: p.maxRunMinutes, maxAttemptsCap: p.maxAttemptsCap, updatedAt: nowVietnamIsoString() })} onApplyPreset={p.onApplyPreset} onStartPreset={p.onStartPreset} onRenamePreset={p.onRenamePreset} onDeletePreset={p.onDeletePreset} onSyncPresets={p.onSyncMongo} syncStatus={p.syncNotice} />
-        <VanityHistoryTab autoLoadSheet history={p.history} sortParam={p.histSortParam} onSortParamChange={p.onChangeHistSortParam} onRerunEntry={p.onRerunEntry} onSaveEntryAsPreset={(e) => p.onCreatePreset({ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32), patterns: e.patterns, ...(e.targetGroups?.length ? { targetGroups: e.targetGroups } : {}), workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, updatedAt: nowVietnamIsoString() })} onDeleteEntry={p.onDeleteRun} onClearHistory={p.onClearHistory} />
+        <VanityMyPresets disabled={false} presets={p.presets} patternCount={p.patterns.length} onSavePreset={(name) => p.onCreatePreset({ id: `pr-${Date.now()}`, name, patterns: p.patterns, ...(p.targetGroups.length > 0 ? { targetGroups: p.targetGroups } : {}), workerCount: p.workerCount, stopMode: p.stopMode, targetMatches: p.targetMatches, targetSeconds: p.targetSeconds, maxRunMinutes: p.maxRunMinutes, maxAttemptsCap: p.maxAttemptsCap, generationMode: p.generationMode, seedScanMode: p.seedScanMode, ...(p.generationMode === 'seed-12' ? { seedWordCount: p.seedWordCount } : {}), updatedAt: nowVietnamIsoString() })} onApplyPreset={p.onApplyPreset} onStartPreset={p.onStartPreset} onRenamePreset={p.onRenamePreset} onDeletePreset={p.onDeletePreset} onSyncPresets={p.onSyncMongo} syncStatus={p.syncNotice} />
+        <VanityHistoryTab autoLoadSheet history={p.history} sortParam={p.histSortParam} onSortParamChange={p.onChangeHistSortParam} onRerunEntry={p.onRerunEntry} onSaveEntryAsPreset={(e) => p.onCreatePreset({ id: `pr-${Date.now()}`, name: e.patternSummary.slice(0, 32), patterns: e.patterns, ...(e.targetGroups?.length ? { targetGroups: e.targetGroups } : {}), workerCount: e.workerCount, stopMode: e.stopMode, targetMatches: e.targetMatches, targetSeconds: e.targetSeconds, maxRunMinutes: e.maxRunMinutes, maxAttemptsCap: e.maxAttemptsCap, ...(e.generationMode ? { generationMode: e.generationMode } : e.mode === 'seed' ? { generationMode: 'seed-12' } : {}), ...(e.seedScanMode ? { seedScanMode: e.seedScanMode } : {}), ...(e.seedWordCount ? { seedWordCount: e.seedWordCount } : e.mode === 'seed' ? { seedWordCount: 12 } : {}), updatedAt: nowVietnamIsoString() })} onDeleteEntry={p.onDeleteRun} onClearHistory={p.onClearHistory} />
       </div>
     )
   }
   if (p.activeTab === 'diagnostics') {
-    return <div className="space-y-5"><VanityBenchmarkPanel patterns={p.validation.compiledPatterns} seedScanMode={p.seedScanMode} disabled={p.isRunning} /></div>
+    return <div className="space-y-5"><VanityBenchmarkPanel patterns={p.validation.compiledPatterns} seedScanMode={p.seedScanMode} seedWordCount={p.seedWordCount} disabled={p.isRunning} /></div>
   }
   return null
 }

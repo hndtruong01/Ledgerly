@@ -13,7 +13,7 @@ import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
 export interface VanityMatchEntry {
   id: string; address: string; privateKey?: `0x${string}`; matchedPattern: string; matchedLabel?: string
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: MatchSyncStatus
-  secretType?: 'key' | 'seed'; seedPhrase?: string; derivationPath?: string; accountIndex?: number; runId?: string
+  secretType?: 'key' | 'seed'; wordCount?: 12 | 24; seedPhrase?: string; derivationPath?: string; accountIndex?: number; runId?: string
   sourceAddress?: string; patternKind?: string; batchTag?: string
   targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
 }
@@ -172,7 +172,7 @@ export const writeThroughRecordRun = async (run: VanityRunHistoryEntry, keepaliv
     id: run.id, runId: run.id, source: run.source === 'wordlist' ? 'wordlist' : 'vanity', timestamp: run.timestamp, time: run.timestamp,
     patterns: run.patternSummary, patternSummary: run.patternSummary, mode: run.mode, workers: run.workerCount, workerCount: run.workerCount,
     attempts: run.attempts, durationMs: run.durationMs, durationSec: Number((run.durationMs / 1000).toFixed(2)), speed: run.speed,
-    stopReason: run.stopReason, matchCount: run.matchCount, savedCount: run.savedCount ?? 0,
+    stopReason: run.stopReason, matchCount: run.matchCount, savedCount: run.savedCount ?? 0, ...(run.seedWordCount ? { seedWordCount: run.seedWordCount } : {}),
   }]).then((r) => r.ok).catch(() => false)
   try {
     const clean = { ...run, patterns: sanitizePatternListForStorage(run.patterns), ...(run.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(run.targetGroups) } : {}) }

@@ -5,6 +5,7 @@ import type { BitcoinAddressType } from '@/lib/btc'
 import { getWalletSecretsCollection } from '@/lib/db/secrets-db'
 import { verifySecretMatchesAddress } from '@/lib/derive-verify'
 import { nowVietnamIsoString } from '@/lib/time-vn'
+import { inferSeedWordCountFromSecret, parseOptionalVanitySeedWordCount } from '@/lib/vanity-seed-words'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily } from '@/types/wallet'
 
@@ -65,14 +66,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         }
       }
 
+      const wordCount = type === 'seed' ? (parseOptionalVanitySeedWordCount(raw.wordCount) ?? inferSeedWordCountFromSecret(secret)) : undefined
       ops.push({
         updateOne: {
           filter: { walletId, userId: auth.ctx.userId },
           update: {
             $set: {
-              type, secret, family: chainFamily,
-              ...(address ? { address } : {}),
-              updatedAt: nowIso,
+              type, secret, family: chainFamily, ...(wordCount ? { wordCount } : {}),
+              ...(address ? { address } : {}), updatedAt: nowIso,
             },
             $setOnInsert: { walletId, userId: auth.ctx.userId, createdAt: nowIso },
           },
@@ -86,12 +87,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       await col.bulkWrite(ops, { ordered: false })
     }
 
-    return NextResponse.json({
-      ok: failures.length === 0,
-      succeededCount,
-      failedCount: failures.length,
-      failures,
-    })
+    return NextResponse.json({ ok: failures.length === 0, succeededCount, failedCount: failures.length, failures })
   } catch {
     return NextResponse.json({ error: 'Bulk secret save failed' }, { status: 500 })
   }

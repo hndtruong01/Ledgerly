@@ -6,12 +6,10 @@ import { mnemonicToSeedSync } from '@scure/bip39'
 import { writeFieldElementBytes32 } from '@/lib/vanity-batch-affine'
 import { matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
 import {
-  createSeedDeriverState,
-  deriveSeedFromMnemonic,
-  generateRandom12WordMnemonic,
-  getMaxIndexForScanMode,
-  type VanitySeedScanMode,
+  createSeedDeriverState, deriveSeedFromMnemonic, generateRandomMnemonic,
+  getMaxIndexForScanMode, type VanitySeedScanMode,
 } from '@/lib/vanity-seed-core'
+import { VANITY_DEFAULT_SEED_WORD_COUNT, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 import type { ActiveWorkerPattern } from '@/lib/vanity'
 
 export interface VanitySeedStageMetric {
@@ -25,6 +23,7 @@ export interface VanitySeedStageMetric {
 
 export interface VanitySeedStageBenchmarkReport {
   scanMode: VanitySeedScanMode
+  wordCount: VanitySeedWordCount
   durationMs: number
   seeds: number
   addresses: number
@@ -54,6 +53,7 @@ const bytes32ToScalar = (b: Uint8Array, offset = 0): bigint => {
 
 export const INITIAL_SEED_STAGE_REPORT: VanitySeedStageBenchmarkReport = {
   scanMode: 'fast',
+  wordCount: 12,
   durationMs: 2500,
   seeds: 960,
   addresses: 19200,
@@ -73,7 +73,8 @@ export const INITIAL_SEED_STAGE_REPORT: VanitySeedStageBenchmarkReport = {
 export const runSeedStageBenchmarkAsync = async (
   durationMs = 2500,
   scanMode: VanitySeedScanMode = 'fast',
-  patterns: ActiveWorkerPattern[] = DEFAULT_BENCH_PATTERNS
+  patterns: ActiveWorkerPattern[] = DEFAULT_BENCH_PATTERNS,
+  wordCount: VanitySeedWordCount = VANITY_DEFAULT_SEED_WORD_COUNT,
 ): Promise<VanitySeedStageBenchmarkReport> => {
   const activePatterns = patterns.length > 0 ? patterns : DEFAULT_BENCH_PATTERNS
   const maxIndex = getMaxIndexForScanMode(scanMode)
@@ -89,7 +90,7 @@ export const runSeedStageBenchmarkAsync = async (
   while (performance.now() - start < durationMs) {
     const t0 = performance.now()
     const mnemonics: string[] = new Array(batchSize)
-    for (let i = 0; i < batchSize; i += 1) mnemonics[i] = generateRandom12WordMnemonic(state)
+    for (let i = 0; i < batchSize; i += 1) mnemonics[i] = generateRandomMnemonic(state, wordCount)
     const t1 = performance.now()
     const seedList = await Promise.all(mnemonics.map((m) => deriveSeedFromMnemonic(m)))
     const t2 = performance.now()
@@ -159,7 +160,7 @@ export const runSeedStageBenchmarkAsync = async (
 
   const pureStart = performance.now()
   const pureSampleCount = 10
-  for (let i = 0; i < pureSampleCount; i += 1) mnemonicToSeedSync(generateRandom12WordMnemonic(state), '')
+  for (let i = 0; i < pureSampleCount; i += 1) mnemonicToSeedSync(generateRandomMnemonic(state, wordCount), '')
   totals.pbkdf2PureJs = performance.now() - pureStart
   const pureJsSeedsPerSecond = Math.round((pureSampleCount / Math.max(0.001, totals.pbkdf2PureJs)) * 1000)
 
@@ -176,6 +177,7 @@ export const runSeedStageBenchmarkAsync = async (
 
   return {
     scanMode,
+    wordCount,
     durationMs: Math.round(elapsed),
     seeds,
     addresses,
@@ -183,7 +185,7 @@ export const runSeedStageBenchmarkAsync = async (
     addressesPerSecond: Math.round((addresses / elapsed) * 1000),
     pureJsSeedsPerSecond,
     stages: [
-      mk('entropyMnemonic', 'Entropy → 12-word BIP-39 mnemonic', totals.entropyMnemonic, seeds, addresses),
+      mk('entropyMnemonic', `Entropy → ${wordCount}-word BIP-39 mnemonic`, totals.entropyMnemonic, seeds, addresses),
       mk('pbkdf2WebCrypto', 'PBKDF2-HMAC-SHA512 (WebCrypto pipelined)', totals.pbkdf2WebCrypto, seeds, addresses),
       mk('bip32Parent', "BIP-32 parent m/44'/60'/0'/0 (once/seed)", totals.bip32Parent, seeds, addresses),
       mk('childPointAdd', `Child HMAC + point addition (0..${maxIndex})`, totals.childPointAdd, seeds, addresses),

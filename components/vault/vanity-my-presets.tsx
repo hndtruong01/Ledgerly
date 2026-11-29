@@ -27,12 +27,11 @@ export const VanityMyPresets = ({
 
   const handleCopyPresetLink = async (pr: SavedVanityPreset): Promise<void> => {
     const url = buildVanityShareUrl(getBaseUrl(), {
-      patterns: pr.patterns,
-      workerCount: pr.workerCount,
-      stopMode: pr.stopMode,
-      targetMatches: pr.targetMatches,
-      maxRunMinutes: pr.maxRunMinutes,
-      maxAttemptsCap: pr.maxAttemptsCap,
+      patterns: pr.patterns, workerCount: pr.workerCount, stopMode: pr.stopMode,
+      targetMatches: pr.targetMatches, maxRunMinutes: pr.maxRunMinutes, maxAttemptsCap: pr.maxAttemptsCap,
+      ...(pr.generationMode ? { generationMode: pr.generationMode } : {}),
+      ...(pr.seedScanMode ? { seedScanMode: pr.seedScanMode } : {}),
+      ...(pr.seedWordCount ? { seedWordCount: pr.seedWordCount } : {}),
       presetName: pr.name,
     })
     try {
@@ -126,7 +125,7 @@ export const VanityMyPresets = ({
                     >
                       {pr.name}
                     </button>
-                    <span className="text-[10px] font-mono text-slate-500">({pr.patterns.length})</span>
+                    <span className="text-[10px] font-mono text-slate-500">({pr.patterns.length}{pr.generationMode === 'seed-12' ? ` · ${pr.seedWordCount ?? 12}w` : ''})</span>
                     <button
                       type="button"
                       onClick={() => onStartPreset(pr)}

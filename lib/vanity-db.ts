@@ -11,6 +11,7 @@ import { toVietnamIsoString } from '@/lib/time-vn'
 import type { SavedVanityPreset, VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import { sanitizeStoredVanityPatterns } from '@/lib/vanity-preset-db-helpers'
 import type { VanityPatternInput, VanityStopMode, VanityStopReason } from '@/lib/vanity-rules'
+import { parseOptionalGenerationMode, parseOptionalSeedScanMode, parseOptionalVanitySeedWordCount } from '@/lib/vanity-seed-words'
 import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
 
 export const MAX_VANITY_PRESETS_PER_USER = 100
@@ -64,6 +65,9 @@ export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: str
     })),
     ...(targetGroups.length > 0 ? { targetGroups } : {}),
     workerCount: clampInt(raw.workerCount, 1, 16, 4), stopMode,
+    ...(parseOptionalGenerationMode(raw.generationMode) ? { generationMode: parseOptionalGenerationMode(raw.generationMode) } : {}),
+    ...(parseOptionalSeedScanMode(raw.seedScanMode) ? { seedScanMode: parseOptionalSeedScanMode(raw.seedScanMode) } : {}),
+    ...(parseOptionalVanitySeedWordCount(raw.seedWordCount) ? { seedWordCount: parseOptionalVanitySeedWordCount(raw.seedWordCount) } : {}),
     targetMatches: clampInt(raw.targetMatches, 1, 50, 5), targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
     maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10), maxAttemptsCap: clampInt(raw.maxAttemptsCap, 0, 1_000_000_000, 50_000_000),
     updatedAt: typeof raw.updatedAt === 'string' && !Number.isNaN(Date.parse(raw.updatedAt)) ? toVietnamIsoString(raw.updatedAt) : toVietnamIsoString(),
@@ -102,6 +106,9 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
     })),
     ...(targetGroups.length > 0 ? { targetGroups } : {}),
     patternSummary, mode, workerCount: clampInt(raw.workerCount, 1, 8, 4), stopMode,
+    ...(parseOptionalGenerationMode(raw.generationMode) ? { generationMode: parseOptionalGenerationMode(raw.generationMode) } : {}),
+    ...(parseOptionalSeedScanMode(raw.seedScanMode) ? { seedScanMode: parseOptionalSeedScanMode(raw.seedScanMode) } : {}),
+    ...(parseOptionalVanitySeedWordCount(raw.seedWordCount) ? { seedWordCount: parseOptionalVanitySeedWordCount(raw.seedWordCount) } : {}),
     targetMatches: clampInt(raw.targetMatches, 1, 50, 5), targetSeconds: clampInt(raw.targetSeconds, 1, 86_400, 30),
     maxRunMinutes: clampInt(raw.maxRunMinutes, 1, 1440, 10), maxAttemptsCap: clampInt(raw.maxAttemptsCap, 10_000, 1_000_000_000, 50_000_000),
     attempts: clampInt(raw.attempts, 0, 100_000_000_000, 0), durationMs: clampInt(raw.durationMs, 0, 864_000_000, 0),
@@ -114,7 +121,11 @@ export const sanitizeAndClampRun = (raw: Record<string, unknown>, userId: string
 export const toPresetDto = (doc: VanityPresetDocument): SavedVanityPreset => ({
   id: doc.id, name: doc.name, patterns: sanitizeVanityPatterns(doc.patterns),
   ...(doc.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(doc.targetGroups) } : {}),
-  workerCount: doc.workerCount, stopMode: doc.stopMode, targetMatches: doc.targetMatches,
+  workerCount: doc.workerCount, stopMode: doc.stopMode,
+  ...(doc.generationMode ? { generationMode: doc.generationMode } : {}),
+  ...(doc.seedScanMode ? { seedScanMode: doc.seedScanMode } : {}),
+  ...(doc.seedWordCount ? { seedWordCount: doc.seedWordCount } : {}),
+  targetMatches: doc.targetMatches,
   targetSeconds: doc.targetSeconds, maxRunMinutes: doc.maxRunMinutes, maxAttemptsCap: doc.maxAttemptsCap, updatedAt: doc.updatedAt,
 })
 
@@ -122,6 +133,9 @@ export const toRunDto = (doc: VanityRunDocument): VanityRunHistoryEntry => ({
   id: doc.id, timestamp: doc.timestamp, patterns: sanitizeVanityPatterns(doc.patterns),
   ...(doc.targetGroups?.length ? { targetGroups: sanitizeTargetGroups(doc.targetGroups) } : {}),
   patternSummary: doc.patternSummary, mode: doc.mode, workerCount: doc.workerCount,
+  ...(doc.generationMode ? { generationMode: doc.generationMode } : {}),
+  ...(doc.seedScanMode ? { seedScanMode: doc.seedScanMode } : {}),
+  ...(doc.seedWordCount ? { seedWordCount: doc.seedWordCount } : {}),
   stopMode: doc.stopMode, targetMatches: doc.targetMatches, targetSeconds: doc.targetSeconds,
   maxRunMinutes: doc.maxRunMinutes, maxAttemptsCap: doc.maxAttemptsCap, attempts: doc.attempts,
   durationMs: doc.durationMs, speed: doc.speed, stopReason: doc.stopReason,
@@ -158,9 +172,11 @@ export const sanitizeVanityMatch = (raw: Record<string, unknown>, userId: string
         .filter((r): r is [number, number] => Array.isArray(r) && r.length === 2 && Number.isFinite(Number(r[0])) && Number.isFinite(Number(r[1])))
         .map((r) => [clampInt(r[0], 0, 40, 0), clampInt(r[1], 0, 40, 0)])
     : []
+  const wordCount = parseOptionalVanitySeedWordCount(raw.wordCount)
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `match-${Date.now()}-${address.slice(2, 8).toLowerCase()}`,
     userId, ...(runId ? { runId } : {}), address, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}),
+    ...(wordCount ? { wordCount } : {}),
     highlightRanges, attempts: clampInt(raw.attempts, 0, 100_000_000_000, 1), elapsedMs: clampInt(raw.elapsedMs, 0, 864_000_000, 0),
     createdAt: typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt)) ? toVietnamIsoString(raw.createdAt) : toVietnamIsoString(),
   }

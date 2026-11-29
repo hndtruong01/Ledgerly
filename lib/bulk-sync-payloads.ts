@@ -16,6 +16,7 @@ export interface BulkWalletSaveItem {
   type: 'watch' | 'seed' | 'key'
   secretType?: 'seed' | 'key' | 'wif'
   secret?: string
+  wordCount?: 12 | 24
   addressType?: BitcoinAddressType
   derivationPath?: string
   tags?: string[]
@@ -67,6 +68,7 @@ export const buildSecretChunkPayload = (secretChunk: readonly BulkWalletSaveItem
     addressType: it.addressType,
     derivationPath: it.derivationPath,
     type: it.secretType ?? (it.type === 'key' ? 'key' : 'seed'),
+    ...(it.wordCount ? { wordCount: it.wordCount } : {}),
     secret: it.secret ? it.secret.trim() : '',
   }))
 
@@ -82,6 +84,7 @@ export const buildAddressChunkPayload = (eligibleItems: readonly BulkWalletSaveI
     tracked: Boolean(it.tracked),
     ...(it.trackedAt ? { trackedAt: it.trackedAt } : {}),
     type: it.type,
+    ...(it.wordCount ? { wordCount: it.wordCount } : {}),
     ...(it.tags ? { tags: it.tags } : {}),
     ...(it.listIds?.length ? { listIds: it.listIds } : {}),
     ...(it.note ? { note: it.note } : {}),

@@ -5,6 +5,7 @@ import { clampPalindromeOddLength, type VanityPalindromeLengthMode } from '@/lib
 import type { VanityPlanRunMode } from '@/lib/vanity-plan'
 import { MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, type VanityPatternInput, type VanityPatternMode, type VanityStopMode, type VanityTargetGroup } from '@/lib/vanity-rules'
 import type { VanitySeedScanMode } from '@/lib/vanity-seed-core'
+import { normalizeVanitySeedWordCount, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
 
 export const VANITY_SHARED_PLAN_TTL_DAYS = 30
@@ -22,7 +23,7 @@ export interface VanitySharedPlanOptions {
   maxAttemptsCap: number
   autoSaveMatches: boolean
   generationMode: 'raw-key' | 'seed-12'
-  seedScanMode: VanitySeedScanMode
+  seedScanMode: VanitySeedScanMode; seedWordCount: VanitySeedWordCount
   planRunMode: VanityPlanRunMode
   dropFulfilledPatterns: boolean
   sort?: string
@@ -164,22 +165,17 @@ export const sanitizeVanitySharedPlanPayload = (
   const seedScanMode: VanitySeedScanMode = optsRaw.seedScanMode === 'fast' || optsRaw.seedScanMode === 'wide' ? optsRaw.seedScanMode : 'main'
   const planRunMode: VanityPlanRunMode = optsRaw.planRunMode === 'one-by-one' ? 'one-by-one' : 'together'
   const generationMode = optsRaw.generationMode === 'seed-12' ? 'seed-12' : 'raw-key'
-  const sort = readOptStr(optsRaw.sort, 40)
-  const histSort = readOptStr(optsRaw.histSort, 40)
+  const seedWordCount = normalizeVanitySeedWordCount(optsRaw.seedWordCount)
+  const sort = readOptStr(optsRaw.sort, 40), histSort = readOptStr(optsRaw.histSort, 40)
   const options: VanitySharedPlanOptions = {
-    workerCount: clampInt(optsRaw.workerCount, 1, 16, 4),
-    stopMode,
+    workerCount: clampInt(optsRaw.workerCount, 1, 16, 4), stopMode,
     targetMatches: clampInt(optsRaw.targetMatches, 1, 50, 5),
     targetSeconds: clampInt(optsRaw.targetSeconds, 1, 86_400, 30),
     maxRunMinutes: clampInt(optsRaw.maxRunMinutes, 1, 1440, 10),
     maxAttemptsCap: clampInt(optsRaw.maxAttemptsCap, 0, 1_000_000_000, 50_000_000),
-    autoSaveMatches: Boolean(optsRaw.autoSaveMatches),
-    generationMode,
-    seedScanMode,
-    planRunMode,
-    dropFulfilledPatterns: optsRaw.dropFulfilledPatterns !== false,
-    ...(sort ? { sort } : {}),
-    ...(histSort ? { histSort } : {}),
+    autoSaveMatches: Boolean(optsRaw.autoSaveMatches), generationMode, seedScanMode, seedWordCount,
+    planRunMode, dropFulfilledPatterns: optsRaw.dropFulfilledPatterns !== false,
+    ...(sort ? { sort } : {}), ...(histSort ? { histSort } : {}),
   }
   return { ok: true, payload: { patterns, targetGroups, options } }
 }

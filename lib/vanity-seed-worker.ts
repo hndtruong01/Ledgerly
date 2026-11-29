@@ -1,21 +1,16 @@
-// lib/vanity-seed-worker.ts — Dedicated Web Worker for BIP-39 12-word vanity search with <=10 samples/s live log and viem verification
+// lib/vanity-seed-worker.ts — Dedicated Web Worker for BIP-39 12/24-word vanity search with <=10 samples/s live log and viem verification
 import {
-  createSeedDeriverState,
-  deriveSeedAccounts,
-  deriveSeedBatchPipelined,
-  getMaxIndexForScanMode,
-  verifySeedMatchWithViem,
-  type Bip44DerivationPath,
-  type SeedDeriverState,
-  type VanitySeedScanMode,
+  createSeedDeriverState, deriveSeedAccounts, deriveSeedBatchPipelined, getMaxIndexForScanMode,
+  verifySeedMatchWithViem, type Bip44DerivationPath, type SeedDeriverState, type VanitySeedScanMode,
 } from '@/lib/vanity-seed-core'
+import { normalizeVanitySeedWordCount, VANITY_DEFAULT_SEED_WORD_COUNT, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 import { createPatternCounters, matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
 import type { ActiveWorkerPattern, VanityCandidateSample, VanityPerPatternCounters } from '@/lib/vanity'
 
-export type { VanitySeedScanMode }
+export type { VanitySeedScanMode, VanitySeedWordCount }
 
 export type VanitySeedWorkerCommand =
-  | { type: 'start'; patterns: ActiveWorkerPattern[]; scanMode: VanitySeedScanMode }
+  | { type: 'start'; patterns: ActiveWorkerPattern[]; scanMode: VanitySeedScanMode; wordCount?: VanitySeedWordCount }
   | { type: 'update-patterns'; patterns: ActiveWorkerPattern[] }
   | { type: 'stop' }
 
@@ -44,6 +39,7 @@ export type VanitySeedWorkerEvent =
       type: 'found'
       address: string
       mnemonic: string
+      seedWordCount: VanitySeedWordCount
       derivationPath: Bip44DerivationPath
       accountIndex: number
       matchedPattern: string
@@ -69,6 +65,7 @@ let isRunning = false
 let runGenerationId = 0
 let activePatterns: ActiveWorkerPattern[] = []
 let scanMaxIndex = 0
+let activeWordCount: VanitySeedWordCount = VANITY_DEFAULT_SEED_WORD_COUNT
 let totalAttempts = 0
 let totalSeeds = 0
 let nearMissCount = 0
@@ -93,7 +90,7 @@ const runBatch = async (genId: number): Promise<void> => {
   while (isRunning && genId === runGenerationId && state !== null) {
     try {
       const deriverState = state
-      const seedBatch = await deriveSeedBatchPipelined(PIPELINE_BATCH_SEEDS, deriverState)
+      const seedBatch = await deriveSeedBatchPipelined(PIPELINE_BATCH_SEEDS, deriverState, activeWordCount)
       if (!isRunning || genId !== runGenerationId) break
 
       let batchSample: VanityCandidateSample | null = null
@@ -136,7 +133,7 @@ const runBatch = async (genId: number): Promise<void> => {
             }
             const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
             emit({
-              type: 'found', address: verified, mnemonic, derivationPath: acct.path, accountIndex: acct.index,
+              type: 'found', address: verified, mnemonic, seedWordCount: activeWordCount, derivationPath: acct.path, accountIndex: acct.index,
               matchedPattern: match.label, matchedPatternIds: match.matchedPatternIds, highlightRanges: match.highlightRanges,
               attempts: totalAttempts, seeds: totalSeeds, elapsedMs, nearMissCount, bestMatch: bestMatchOverall,
               patternStats: cloneStats(), ...(match.customLabel ? { matchedLabel: match.customLabel } : {}),
@@ -188,6 +185,7 @@ globalThis.onmessage = (e: MessageEvent<VanitySeedWorkerCommand>): void => {
   }
   if (cmd.type === 'start') {
     runGenerationId += 1; activePatterns = cmd.patterns; scanMaxIndex = getMaxIndexForScanMode(cmd.scanMode)
+    activeWordCount = normalizeVanitySeedWordCount(cmd.wordCount)
     totalAttempts = 0; totalSeeds = 0; nearMissCount = 0; bestMatchOverall = null; patternStats = createPatternCounters(cmd.patterns)
     startTimeMs = performance.now(); lastSampleReportMs = 0; lastProgressReportMs = startTimeMs; state = createSeedDeriverState(); isRunning = true
     void runBatch(runGenerationId)

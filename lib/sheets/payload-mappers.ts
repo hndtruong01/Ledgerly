@@ -89,7 +89,7 @@ export const toSheetWalletPayload = (it: SheetWalletItem): Record<string, unknow
   return {
     walletId, id: walletId, label: it.label, chain: it.chain, family: it.family, address: it.address, type: it.type,
     source, specialScore,
-    ...(secretType ? { secretType } : {}), ...(it.secret ? { secret: it.secret.trim() } : {}),
+    ...(secretType ? { secretType } : {}), ...(it.wordCount ? { wordCount: it.wordCount } : {}), ...(it.secret ? { secret: it.secret.trim() } : {}),
     ...(it.addressType ? { addressType: it.addressType } : {}), ...(it.derivationPath ? { derivationPath: it.derivationPath } : {}),
     ...(it.batchId ? { batchId: it.batchId } : {}), ...(it.runId ? { runId: it.runId } : {}), tracked: Boolean(it.tracked),
     ...(it.tags ? { tags: it.tags } : {}), ...(it.listIds ? { listIds: it.listIds } : {}), ...(it.note ? { note: it.note } : {}), createdAt: toVietnamIsoString(it.createdAt),
@@ -115,9 +115,10 @@ export const toRemoteAddressDto = (r: Record<string, unknown>): RemoteAddressDto
   const balance: PersistedBalanceSnapshot | undefined = hasBeenChecked
     ? { eth: { raw: ethVal, formatted: ethVal }, usdt: { raw: usdtVal, formatted: usdtVal }, usdc: { raw: usdcVal, formatted: usdcVal }, chain, ...(typeof r.symbol === 'string' && r.symbol ? { symbol: r.symbol } : {}), status: rawStatus === 'rate_limited' ? 'rate_limited' : rawStatus === 'timeout' || rawStatus === 'bad_rpc' ? 'error' : (parseFloat(balStr || '0') || 0) > 0 ? 'ok' : 'zero', endpoint: 'sheet', blockNumber: null, checkedAt, ...(isErrStatus ? { lastErrorAt: checkedAt } : {}) }
     : undefined
+  const wordCount = r.wordCount === 24 || r.wordCount === '24' ? 24 : r.wordCount === 12 || r.wordCount === '12' ? 12 : undefined
   return {
     id: walletId, label: typeof r.label === 'string' && r.label.trim() ? r.label.trim() : walletId,
-    chain, chainFamily, address, type, ...(derivationPath ? { derivationPath } : {}), storageOrigin: 'sheet',
+    chain, chainFamily, address, type, ...(wordCount ? { wordCount } : {}), ...(derivationPath ? { derivationPath } : {}), storageOrigin: 'sheet',
     tracked: Boolean(r.tracked), ...(typeof r.runId === 'string' && r.runId ? { runId: r.runId } : {}),
     ...(typeof r.source === 'string' && r.source ? { source: r.source } : {}), ...(typeof r.specialScore === 'number' ? { specialScore: r.specialScore } : {}),
     ...(balance ? { balance } : {}), createdAt: typeof r.createdAt === 'string' ? r.createdAt : nowIso, updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : checkedAt,

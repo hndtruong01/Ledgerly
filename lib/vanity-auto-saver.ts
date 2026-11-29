@@ -1,6 +1,7 @@
 // lib/vanity-auto-saver.ts — Shared builder and single-item helper for vanity match auto-save
 import { getStorageBackend, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/storage-backend'
 import { writeThroughSaveVanityMatchesBulk } from '@/lib/vanity-match-meta-client'
+import { inferSeedWordCountFromSecret } from '@/lib/vanity-seed-words'
 import type { VanityMatchEntry } from '@/lib/vanity-sync'
 
 export interface AutoSaveMatchParams {
@@ -33,6 +34,8 @@ export const buildVanityAutoSaveItem = (
     ? (matchEntry.derivationPath ?? `m/44'/60'/0'/0/${matchEntry.accountIndex ?? 0}`)
     : 'vanity/secp256k1'
 
+  const wordCount = isSeed ? (matchEntry.wordCount ?? inferSeedWordCountFromSecret(secret) ?? 12) : undefined
+
   return {
     id: matchEntry.id,
     label: walletLabel,
@@ -44,6 +47,7 @@ export const buildVanityAutoSaveItem = (
     tracked: false,
     type: isSeed ? 'seed' : 'key',
     secretType: isSeed ? 'seed' : 'key',
+    ...(wordCount ? { wordCount } : {}),
     secret,
     derivationPath,
   }

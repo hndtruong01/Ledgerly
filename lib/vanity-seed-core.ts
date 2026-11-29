@@ -1,4 +1,4 @@
-// lib/vanity-seed-core.ts — BIP-39 12-word pipelined WebCrypto PBKDF2, BIP-44 parent-once + HMAC/point-addition child derivation, and viem verification
+// lib/vanity-seed-core.ts — BIP-39 12/24-word pipelined WebCrypto PBKDF2, BIP-44 parent-once + HMAC/point-addition child derivation, and viem verification
 import { secp256k1 } from '@noble/curves/secp256k1'
 import { hmac } from '@noble/hashes/hmac'
 import { sha512 } from '@noble/hashes/sha2'
@@ -8,6 +8,7 @@ import { mnemonicToAccount } from 'viem/accounts'
 import { writeFieldElementBytes32 } from '@/lib/vanity-batch-affine'
 import { createReusableKeccak256Pub64Hasher, type ReusableKeccak256Pub64Hasher } from '@/lib/vanity-keccak'
 import { matchAddressAgainstRules } from '@/lib/vanity-matcher'
+import { VANITY_DEFAULT_SEED_WORD_COUNT, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 import type { ActiveWorkerPattern } from '@/lib/vanity'
 
 const BITCOIN_SEED_KEY = new Uint8Array([66, 105, 116, 99, 111, 105, 110, 32, 115, 101, 101, 100])
@@ -64,19 +65,28 @@ const bytes32ToScalar = (b: Uint8Array, offset = 0): bigint => {
 export interface SeedDeriverState {
   hasher: ReusableKeccak256Pub64Hasher
   entropyBuf: Uint8Array
+  entropyBuf32: Uint8Array
   data37: Uint8Array
 }
 
 export const createSeedDeriverState = (): SeedDeriverState => ({
   hasher: createReusableKeccak256Pub64Hasher(),
   entropyBuf: new Uint8Array(16),
+  entropyBuf32: new Uint8Array(32),
   data37: new Uint8Array(37),
 })
 
-export const generateRandom12WordMnemonic = (state: SeedDeriverState): string => {
-  globalThis.crypto.getRandomValues(state.entropyBuf)
-  return entropyToMnemonic(state.entropyBuf, wordlist)
+export const generateRandomMnemonic = (
+  state: SeedDeriverState,
+  wordCount: VanitySeedWordCount = VANITY_DEFAULT_SEED_WORD_COUNT,
+): string => {
+  const buf = wordCount === 24 ? state.entropyBuf32 : state.entropyBuf
+  globalThis.crypto.getRandomValues(buf)
+  return entropyToMnemonic(buf, wordlist)
 }
+
+export const generateRandom12WordMnemonic = (state: SeedDeriverState): string =>
+  generateRandomMnemonic(state, 12)
 
 export const deriveSeedFromMnemonic = async (mnemonic: string): Promise<Uint8Array> => {
   const subtle = globalThis.crypto?.subtle
@@ -91,9 +101,13 @@ export const deriveSeedFromMnemonic = async (mnemonic: string): Promise<Uint8Arr
   }
 }
 
-export const deriveSeedBatchPipelined = async (batchSize: number, state: SeedDeriverState): Promise<Array<{ mnemonic: string; seed64: Uint8Array }>> => {
+export const deriveSeedBatchPipelined = async (
+  batchSize: number,
+  state: SeedDeriverState,
+  wordCount: VanitySeedWordCount = VANITY_DEFAULT_SEED_WORD_COUNT,
+): Promise<Array<{ mnemonic: string; seed64: Uint8Array }>> => {
   const mnemonics: string[] = new Array(batchSize)
-  for (let i = 0; i < batchSize; i += 1) mnemonics[i] = generateRandom12WordMnemonic(state)
+  for (let i = 0; i < batchSize; i += 1) mnemonics[i] = generateRandomMnemonic(state, wordCount)
   const seeds = await Promise.all(mnemonics.map((m) => deriveSeedFromMnemonic(m)))
   return mnemonics.map((mnemonic, i) => ({ mnemonic, seed64: seeds[i] }))
 }

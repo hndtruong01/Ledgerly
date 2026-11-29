@@ -51,6 +51,7 @@ export const useVanityUrlSync = (
     p: shareState.patterns, g: shareState.targetGroups ?? [], w: shareState.workerCount,
     s: shareState.stopMode, n: shareState.targetMatches, sc: shareState.targetSeconds ?? 30,
     t: shareState.maxRunMinutes, m: shareState.maxAttemptsCap, sv: Boolean(shareState.autoSaveMatches),
+    gm: shareState.generationMode ?? 'raw-key', ss: shareState.seedScanMode ?? 'main', sw: shareState.seedWordCount ?? 12,
   }), [shareState])
 
   useEffect(() => {
@@ -78,15 +79,11 @@ export const useVanityUrlSync = (
   const urlStateInput = useMemo<Partial<VanityUrlState>>(
     () => (inlineAllowed ? {
       patterns: serializePatternsForUrl(shareState.patterns),
-      workers: shareState.workerCount,
-      stop: shareState.stopMode,
-      n: shareState.targetMatches,
-      secs: shareState.targetSeconds ?? 30,
-      t: shareState.maxRunMinutes,
-      max: shareState.maxAttemptsCap,
+      workers: shareState.workerCount, stop: shareState.stopMode, n: shareState.targetMatches,
+      secs: shareState.targetSeconds ?? 30, t: shareState.maxRunMinutes, max: shareState.maxAttemptsCap,
       save: Boolean(shareState.autoSaveMatches),
-      ...(shareState.sort ? { sort: shareState.sort } : {}),
-      ...(shareState.histSort ? { histSort: shareState.histSort } : {}),
+      gen: shareState.generationMode ?? 'raw-key', scan: shareState.seedScanMode ?? 'main', wc: shareState.seedWordCount ?? 12,
+      ...(shareState.sort ? { sort: shareState.sort } : {}), ...(shareState.histSort ? { histSort: shareState.histSort } : {}),
     } : {}),
     [shareState, inlineAllowed]
   )
@@ -116,12 +113,11 @@ export const useVanityUrlSync = (
         if (matched) {
           onApplyParsedUrl({
             patterns: serializePatternsForUrl(matched.patterns),
-            workers: matched.workerCount,
-            stop: matched.stopMode,
-            n: matched.targetMatches,
-            secs: matched.targetSeconds,
-            t: matched.maxRunMinutes,
-            max: matched.maxAttemptsCap,
+            workers: matched.workerCount, stop: matched.stopMode, n: matched.targetMatches,
+            secs: matched.targetSeconds, t: matched.maxRunMinutes, max: matched.maxAttemptsCap,
+            ...(matched.generationMode ? { gen: matched.generationMode } : {}),
+            ...(matched.seedScanMode ? { scan: matched.seedScanMode } : {}),
+            ...(matched.seedWordCount ? { wc: matched.seedWordCount } : {}),
             ...(hasAppliedKey(applied, 'save=') ? { save: s.save } : {}),
           })
           return
@@ -135,6 +131,9 @@ export const useVanityUrlSync = (
       if (hasAppliedKey(applied, 'secs=')) patch.secs = s.secs
       if (hasAppliedKey(applied, 't=')) patch.t = s.t
       if (hasAppliedKey(applied, 'max=')) patch.max = s.max
+      if (hasAppliedKey(applied, 'gen=')) patch.gen = s.gen
+      if (hasAppliedKey(applied, 'scan=')) patch.scan = s.scan
+      if (hasAppliedKey(applied, 'wc=')) patch.wc = s.wc
       if (hasAppliedKey(applied, 'sort=')) patch.sort = s.sort
       if (hasAppliedKey(applied, 'histSort=')) patch.histSort = s.histSort
       if (hasAppliedKey(applied, 'save=')) patch.save = s.save

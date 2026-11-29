@@ -2,24 +2,23 @@
 import type { ActiveWorkerPattern, VanityCandidateSample, VanityPerPatternCounters } from '@/lib/vanity'
 import type { VanityPoolStatsSnapshot } from '@/lib/vanity-pool'
 import { getAddressesPerSeedForScanMode, type Bip44DerivationPath } from '@/lib/vanity-seed-core'
+import { normalizeVanitySeedWordCount, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 import type { VanitySeedScanMode, VanitySeedWorkerCommand, VanitySeedWorkerEvent } from '@/lib/vanity-seed-worker'
 import type { VanityStopReason } from '@/lib/vanity-rules'
 
 const POOL_SAMPLE_INTERVAL_MS = 100
-
 export interface VanitySeedPoolStatsSnapshot extends VanityPoolStatsSnapshot {
   totalSeeds: number; totalSeedsSpeed: number; perWorkerSeedSpeeds: number[]
 }
-
 export interface VanitySeedMatchHit {
-  address: string; mnemonic: string; derivationPath: Bip44DerivationPath; accountIndex: number
+  address: string; mnemonic: string; seedWordCount: VanitySeedWordCount; derivationPath: Bip44DerivationPath; accountIndex: number
   matchedPattern: string; matchedLabel?: string; matchedPatternIds: string[]
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number
   targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
 }
 
 export interface CreateVanitySeedWorkerPoolOptions {
-  patterns: ActiveWorkerPattern[]; workerCount: number; scanMode: VanitySeedScanMode
+  patterns: ActiveWorkerPattern[]; workerCount: number; scanMode: VanitySeedScanMode; wordCount?: VanitySeedWordCount
   targetMatches: number; maxRunSeconds?: number; maxAttempts?: number; dropFulfilledPatterns?: boolean
   spawnWorker: () => Worker
   onProgress: (totalAttempts: number, attemptsPerSecond: number, elapsedMs: number, seedsPerSecond: number, stats: VanitySeedPoolStatsSnapshot) => void
@@ -35,6 +34,7 @@ export interface VanitySeedWorkerPoolHandle {
 
 export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOptions): VanitySeedWorkerPoolHandle => {
   const { patterns, workerCount, scanMode, targetMatches, maxRunSeconds, maxAttempts, dropFulfilledPatterns, spawnWorker, onProgress, onSample, onFound, onStopped, onError } = options
+  const resolvedWordCount = normalizeVanitySeedWordCount(options.wordCount)
 
   const count = Math.max(1, workerCount)
   let activePatterns: ActiveWorkerPattern[] = [...patterns]
@@ -147,7 +147,7 @@ export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOp
           if (remaining.length !== activePatterns.length && remaining.length > 0) updatePatterns(remaining)
         }
         onFound({
-          address: ev.address, mnemonic: ev.mnemonic, derivationPath: ev.derivationPath, accountIndex: ev.accountIndex,
+          address: ev.address, mnemonic: ev.mnemonic, seedWordCount: ev.seedWordCount, derivationPath: ev.derivationPath, accountIndex: ev.accountIndex,
           matchedPattern: ev.matchedPattern, matchedLabel: ev.matchedLabel, matchedPatternIds: ev.matchedPatternIds,
           highlightRanges: ev.highlightRanges, attempts: ev.attempts, elapsedMs: ev.elapsedMs,
           ...(ev.targetGroupId ? { targetGroupId: ev.targetGroupId } : {}),
@@ -168,26 +168,26 @@ export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOp
       if (isStopped) return
       stopAll('User stop'); onError(err.message || 'Worker thread error')
     }
-    worker.postMessage({ type: 'start', patterns: activePatterns, scanMode } satisfies VanitySeedWorkerCommand)
+    worker.postMessage({ type: 'start', patterns: activePatterns, scanMode, wordCount: resolvedWordCount } satisfies VanitySeedWorkerCommand)
   }
 
   return { stop: () => stopAll('User stop'), updatePatterns }
 }
 
 export interface RunVanitySeedBenchmarkOptions {
-  workerCount: number; scanMode: VanitySeedScanMode; durationMs?: number; spawnWorker: () => Worker
+  workerCount: number; scanMode: VanitySeedScanMode; wordCount?: VanitySeedWordCount; durationMs?: number; spawnWorker: () => Worker
   onUpdate: (addressesPerSec: number, seedsPerSec: number) => void
   onComplete: (finalAddressesPerSec: number, finalSeedsPerSec: number) => void
 }
 
 export const runVanitySeedBenchmark = (options: RunVanitySeedBenchmarkOptions): { cancel: () => void } => {
-  const { workerCount, scanMode, durationMs = 3000, spawnWorker, onUpdate, onComplete } = options
+  const { workerCount, scanMode, wordCount, durationMs = 3000, spawnWorker, onUpdate, onComplete } = options
   const addrsPerSeed = getAddressesPerSeedForScanMode(scanMode)
   const dummyPattern: ActiveWorkerPattern = {
     id: 'bench-dummy', mode: 'prefix', label: 'bench', cleanPrefix: 'deadbeef12345678', cleanSuffix: '', length: 16, freeChars: false, caseSensitive: false,
   }
   const pool = createVanitySeedWorkerPool({
-    patterns: [dummyPattern], workerCount, scanMode, targetMatches: 999999, spawnWorker,
+    patterns: [dummyPattern], workerCount, scanMode, wordCount, targetMatches: 999999, spawnWorker,
     onProgress: (_total, rate, _elapsed, seedsRate) => onUpdate(rate, seedsRate > 0 ? seedsRate : Math.round(rate / addrsPerSeed)),
     onFound: () => {},
     onStopped: (total, elapsed) => {

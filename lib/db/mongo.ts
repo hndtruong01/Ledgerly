@@ -6,7 +6,7 @@ import type { ChainConfig, ChainFamily, ChainRpcMap, Erc20TokenConfig, Persisted
 export interface WalletAddressDocument {
   id: string; userId?: string; family?: ChainFamily; chainFamily?: ChainFamily; batchId?: string; runId?: string
   label: string; chain: string; chains?: string[]; address: string; addressLower: string
-  type?: 'watch' | 'seed' | 'key'; tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; listIds?: string[]; note?: string
+  type?: 'watch' | 'seed' | 'key'; wordCount?: 12 | 24; tracked: boolean; trackedAt?: string | null; createdAt: string; updatedAt?: string; tags?: string[]; listIds?: string[]; note?: string
   contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
   seenIn?: SeenInEntry[]; balance?: PersistedBalanceSnapshot | null; balances?: Record<string, PersistedBalanceSnapshot>
   isInternalBatch?: boolean; isVaultRecovery?: boolean
@@ -25,20 +25,20 @@ export interface VanityPresetDocument {
   id: string; userId: string; name: string
   patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; charCounts?: Array<{ char: string; count: number }>; charCountComparator?: 'at-least' | 'exact'; palindromeLengthMode?: 'exact' | 'min'; fixedPositions?: Record<number, string>; substrings?: string[]; targetMatches?: number; patternKind?: string; batchTag?: string; freeChars: boolean; caseSensitive: boolean; label?: string; targetGroupId?: string; targetGroupLabel?: string }>
   targetGroups?: Array<{ id: string; label: string; mode: 'and-all' | 'min-k'; minRules: number; enforcement: 'worker' | 'save-gate' }>
-  workerCount: number; stopMode: 'matches' | 'duration' | 'manual'; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; updatedAt: string
+  workerCount: number; stopMode: 'matches' | 'duration' | 'manual'; generationMode?: 'raw-key' | 'seed-12'; seedScanMode?: 'main' | 'fast' | 'wide'; seedWordCount?: 12 | 24; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; updatedAt: string
 }
 
 export interface VanityRunDocument {
   id: string; userId: string; timestamp: string
   patterns: Array<{ id: string; mode: string; prefix: string; suffix: string; length?: number; charCounts?: Array<{ char: string; count: number }>; charCountComparator?: 'at-least' | 'exact'; palindromeLengthMode?: 'exact' | 'min'; fixedPositions?: Record<number, string>; substrings?: string[]; targetMatches?: number; patternKind?: string; batchTag?: string; freeChars: boolean; caseSensitive: boolean; label?: string; targetGroupId?: string; targetGroupLabel?: string }>
   targetGroups?: Array<{ id: string; label: string; mode: 'and-all' | 'min-k'; minRules: number; enforcement: 'worker' | 'save-gate' }>
-  patternSummary: string; mode: string; workerCount: number; stopMode: 'matches' | 'duration' | 'manual'
+  patternSummary: string; mode: string; workerCount: number; stopMode: 'matches' | 'duration' | 'manual'; generationMode?: 'raw-key' | 'seed-12'; seedScanMode?: 'main' | 'fast' | 'wide'; seedWordCount?: 12 | 24
   targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; attempts: number; durationMs: number; speed: number
   stopReason: 'Target matches reached' | 'Time limit reached' | 'Attempts limit reached' | 'User stop' | 'Interrupted by reload'; interrupted: boolean; matchCount: number; savedCount?: number; source?: 'vanity' | 'wordlist'
 }
 
 export interface VanityMatchDocument {
-  id: string; userId: string; runId?: string; address: string; privateKey: string; matchedPattern: string; matchedLabel?: string
+  id: string; userId: string; runId?: string; address: string; privateKey: string; matchedPattern: string; matchedLabel?: string; wordCount?: 12 | 24
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; createdAt: string
   targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
 }

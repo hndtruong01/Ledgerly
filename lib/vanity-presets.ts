@@ -5,7 +5,7 @@ import {
   type VanityStopMode, type VanityStopReason, type VanityTargetGroup,
 } from '@/lib/vanity-rules'
 import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
-
+import type { VanityGenerationMode, VanitySeedScanModeOption, VanitySeedWordCount } from '@/lib/vanity-seed-words'
 export const MAX_SAVED_PRESETS = 100
 export const MAX_HISTORY_ENTRIES = 200
 export const PRESETS_STORAGE_KEY = 'ledgerly.vanity.presets.v1'
@@ -93,13 +93,13 @@ export const analyzeWordToHex = (input: string, strictHexOnly: boolean = false):
 
 export interface SavedVanityPreset {
   id: string; name: string; patterns: VanityPatternInput[]; targetGroups?: VanityTargetGroup[]
-  workerCount: number; stopMode: VanityStopMode
+  workerCount: number; stopMode: VanityStopMode; generationMode?: VanityGenerationMode; seedScanMode?: VanitySeedScanModeOption; seedWordCount?: VanitySeedWordCount
   targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number; updatedAt: string
 }
 
 export interface VanityRunHistoryEntry {
   id: string; timestamp: string; patterns: VanityPatternInput[]; targetGroups?: VanityTargetGroup[]
-  patternSummary: string; mode: string; workerCount: number
+  patternSummary: string; mode: string; workerCount: number; generationMode?: VanityGenerationMode; seedScanMode?: VanitySeedScanModeOption; seedWordCount?: VanitySeedWordCount
   stopMode: VanityStopMode; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
   attempts: number; durationMs: number; speed: number; stopReason: VanityStopReason; interrupted?: boolean; matchCount: number; savedCount?: number; source?: 'vanity' | 'wordlist'
 }

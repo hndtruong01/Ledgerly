@@ -12,6 +12,7 @@ import {
 } from '@/lib/vanity'
 import type { VanityPlanRunMode } from '@/lib/vanity-plan'
 import { verifySeedMatchWithViem } from '@/lib/vanity-seed-core'
+import { normalizeVanitySeedWordCount, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 import type { VanitySeedScanMode } from '@/lib/vanity-seed-worker'
 import type { VanityMatchEntry } from '@/lib/vanity-sync'
 
@@ -26,6 +27,7 @@ export interface VanityRunnerProgressStats {
 export interface StartVanityPoolOptions {
   generationMode: 'raw-key' | 'seed-12'
   seedScanMode: VanitySeedScanMode
+  seedWordCount?: VanitySeedWordCount
   patterns: CompiledVanityPattern[]
   workerCount: number
   stopMode: VanityStopMode
@@ -62,10 +64,11 @@ const resolveMatchedSourceMeta = (
 
 export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => void } => {
   const {
-    generationMode, seedScanMode, patterns, workerCount, stopMode, targetMatches, targetSeconds,
+    generationMode, seedScanMode, seedWordCount, patterns, workerCount, stopMode, targetMatches, targetSeconds,
     maxRunMinutes, maxAttemptsCap, planRunMode = 'together', dropFulfilledPatterns = false,
     spawnWorker, spawnSeedWorker, runId, onProgress, onSample, onMatch, onStopped, onError,
   } = options
+  const resolvedWordCount = normalizeVanitySeedWordCount(seedWordCount)
 
   const queueUnits: ActiveWorkerPattern[][] = []
   if (planRunMode === 'one-by-one' && patterns.length > 1) {
@@ -100,6 +103,7 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
       patterns: initialActive,
       workerCount,
       scanMode: seedScanMode,
+      wordCount: resolvedWordCount,
       targetMatches: isOneByOne ? queueUnits.reduce((s, u) => s + Math.max(1, u[0]?.targetMatches ?? 1), 0) : targetMatches,
       maxRunSeconds: maxRunMinutes * 60,
       maxAttempts: maxAttemptsCap,
@@ -123,6 +127,7 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
           id: `match-${Date.now()}-${hit.attempts}`, address: verified, matchedPattern: hit.matchedPattern,
           ...(hit.matchedLabel ? { matchedLabel: hit.matchedLabel } : {}), highlightRanges: hit.highlightRanges,
           attempts: hit.attempts, elapsedMs: hit.elapsedMs, runId, secretType: 'seed',
+          wordCount: hit.seedWordCount ?? resolvedWordCount,
           seedPhrase: hit.mnemonic, derivationPath: hit.derivationPath, accountIndex: hit.accountIndex, ...meta,
           ...(hit.targetGroupId ? { targetGroupId: hit.targetGroupId } : {}),
           ...(hit.targetGroupLabel ? { targetGroupLabel: hit.targetGroupLabel } : {}),

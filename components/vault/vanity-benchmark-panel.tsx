@@ -5,12 +5,14 @@ import { useState } from 'react'
 import { Activity, ChevronDown, ChevronUp, Cpu, KeyRound, Play, Sprout } from 'lucide-react'
 import type { ActiveWorkerPattern } from '@/lib/vanity'
 import type { VanitySeedScanMode } from '@/lib/vanity-seed-core'
+import { VANITY_DEFAULT_SEED_WORD_COUNT, VANITY_SEED_WORD_COUNTS, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 import { INITIAL_SEED_STAGE_REPORT, runSeedStageBenchmarkAsync, type VanitySeedStageBenchmarkReport } from '@/lib/vanity-seed-stage-bench'
 import { runStageBenchmarkSync, type VanityStageBenchmarkReport } from '@/lib/vanity-stage-bench'
 
 interface VanityBenchmarkPanelProps {
   patterns: ActiveWorkerPattern[]
   seedScanMode?: VanitySeedScanMode
+  seedWordCount?: VanitySeedWordCount
   disabled?: boolean
 }
 
@@ -29,11 +31,12 @@ const INITIAL_RAW_REPORT: VanityStageBenchmarkReport = {
   ],
 }
 
-export const VanityBenchmarkPanel = ({ patterns, seedScanMode = 'fast', disabled = false }: VanityBenchmarkPanelProps): React.ReactElement => {
+export const VanityBenchmarkPanel = ({ patterns, seedScanMode = 'fast', seedWordCount = VANITY_DEFAULT_SEED_WORD_COUNT, disabled = false }: VanityBenchmarkPanelProps): React.ReactElement => {
   const [expanded, setExpanded] = useState<boolean>(true)
   const [runningRaw, setRunningRaw] = useState<boolean>(false)
   const [runningSeed, setRunningSeed] = useState<boolean>(false)
   const [scanMode, setScanMode] = useState<VanitySeedScanMode>(seedScanMode)
+  const [wordCount, setWordCount] = useState<VanitySeedWordCount>(seedWordCount)
   const [rawReport, setRawReport] = useState<VanityStageBenchmarkReport>(INITIAL_RAW_REPORT)
   const [seedReport, setSeedReport] = useState<VanitySeedStageBenchmarkReport>(INITIAL_SEED_STAGE_REPORT)
 
@@ -48,7 +51,7 @@ export const VanityBenchmarkPanel = ({ patterns, seedScanMode = 'fast', disabled
   const handleRunSeedStageBenchmark = async (): Promise<void> => {
     if (runningSeed || disabled) return
     setRunningSeed(true)
-    try { setSeedReport(await runSeedStageBenchmarkAsync(2500, scanMode, patterns)) } finally { setRunningSeed(false) }
+    try { setSeedReport(await runSeedStageBenchmarkAsync(2500, scanMode, patterns, wordCount)) } finally { setRunningSeed(false) }
   }
 
   return (
@@ -57,7 +60,7 @@ export const VanityBenchmarkPanel = ({ patterns, seedScanMode = 'fast', disabled
         <div className="flex items-center gap-2">
           <Cpu className="w-4 h-4 text-sky-400" />
           <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-            Diagnostics Stage Benchmark (Raw Key &amp; Seed 12-Word Pipelines)
+            Diagnostics Stage Benchmark (Raw Key &amp; Seed 12/24-Word Pipelines)
           </h3>
         </div>
         <button type="button" onClick={() => setExpanded((p) => !p)} className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer" aria-label="Toggle benchmark detail panel">
@@ -75,7 +78,10 @@ export const VanityBenchmarkPanel = ({ patterns, seedScanMode = 'fast', disabled
                 <span className="px-2 py-0.5 text-[11px] rounded bg-violet-950/60 border border-violet-800/60 text-violet-300">{seedReport.seedsPerSecond.toLocaleString()} seeds/s</span>
                 <span className="px-2 py-0.5 text-[11px] rounded bg-sky-950/60 border border-sky-800/60 text-sky-300">{seedReport.addressesPerSecond.toLocaleString()} addresses/s</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {VANITY_SEED_WORD_COUNTS.map((wc) => (
+                  <button key={wc} type="button" onClick={() => setWordCount(wc)} className={`px-2 py-0.5 text-[11px] rounded border cursor-pointer ${wordCount === wc ? 'bg-sky-400 text-slate-950 font-semibold border-sky-300' : 'bg-slate-900 text-slate-300 border-slate-800'}`}>{wc}w</button>
+                ))}
                 {(['main', 'fast', 'wide'] satisfies readonly VanitySeedScanMode[]).map((m) => (
                   <button key={m} type="button" onClick={() => setScanMode(m)} className={`px-2 py-0.5 text-[11px] rounded border cursor-pointer ${scanMode === m ? 'bg-violet-500 text-slate-950 font-semibold border-violet-400' : 'bg-slate-900 text-slate-300 border-slate-800'}`}>
                     {m === 'main' ? 'Main (0)' : m === 'fast' ? 'Fast (0–19)' : 'Wide (0–99)'}

@@ -3,6 +3,7 @@ import { createBatchId, formatCanonicalWalletLabel } from '@/lib/batch-registry'
 import type { BulkSaveController } from '@/lib/bulk-save-controller'
 import { getStorageBackend, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/storage-backend'
 import { writeThroughSaveVanityMatchesBulk } from '@/lib/vanity-match-meta-client'
+import { inferSeedWordCountFromSecret } from '@/lib/vanity-seed-words'
 import type { VanityMatchEntry } from '@/lib/vanity-sync'
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
 
@@ -63,12 +64,14 @@ export const executeSaveVanityMatches = async (
       ? (item.derivationPath ?? `m/44'/60'/0'/0/${item.accountIndex ?? 0}`)
       : 'vanity/secp256k1'
 
+    const seedWordCount = isSeed ? (item.wordCount ?? inferSeedWordCountFromSecret(secret) ?? 12) : undefined
     bulkIndexById.set(item.id, bulkItems.length)
     bulkItems.push({
       id: item.id, label: canonicalLabel, chain, family: 'evm', address: item.address, batchId: itemBatchId,
       ...(resolvedRunId ? { runId: resolvedRunId } : {}), ...(listIds.length > 0 ? { listIds } : {}),
       tracked: shouldTrack, isInternalBatch: shouldTrack,
       type: isSeed ? 'seed' : 'key', secretType: isSeed ? 'seed' : 'key', secret, derivationPath,
+      ...(seedWordCount ? { wordCount: seedWordCount } : {}),
     })
   }
 

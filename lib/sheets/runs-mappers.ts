@@ -2,11 +2,12 @@
 import { toVietnamIsoString } from '@/lib/time-vn'
 import type { VanityPatternInput, VanityStopMode, VanityStopReason } from '@/lib/vanity-rules'
 import type { VanityRunHistoryEntry } from '@/lib/vanity-presets'
+import { parseOptionalVanitySeedWordCount } from '@/lib/vanity-seed-words'
 import type { ChainFamily, PersistedBalanceSnapshot, WalletStorageOrigin } from '@/types/wallet'
 import type { SheetRunItem } from './client'
 
 export interface SheetRunPayload {
-  runId: string; time: string; source: 'vanity' | 'wordlist'; patterns: string; mode: string; workers: number
+  runId: string; time: string; source: 'vanity' | 'wordlist'; patterns: string; mode: string; seedWordCount?: 12 | 24; workers: number
   attempts: number; durationSec: number; speed: number; stopReason: string; matchCount: number; savedCount: number
 }
 
@@ -45,7 +46,8 @@ export const toSheetRunPayload = (item: SheetRunItem): SheetRunPayload => {
   const speed = typeof item.speed === 'number' && Number.isFinite(item.speed) ? Math.max(0, Math.round(item.speed)) : durationSec > 0 ? Math.max(0, Math.round(attempts / durationSec)) : 0
   const stopReason = (item.stopReason ?? 'User stop').trim() || 'User stop'
   const matchCount = Math.max(0, Math.floor(item.matchCount ?? item.valid ?? 0)), savedCount = Math.max(0, Math.floor(item.savedCount ?? 0))
-  return { runId, time, source, patterns, mode, workers, attempts, durationSec, speed, stopReason, matchCount, savedCount }
+  const seedWordCount = parseOptionalVanitySeedWordCount(item.seedWordCount)
+  return { runId, time, source, patterns, mode, ...(seedWordCount ? { seedWordCount } : {}), workers, attempts, durationSec, speed, stopReason, matchCount, savedCount }
 }
 
 export const toSheetRunRecord = (r: Record<string, unknown>): SheetRunPayload | null => {
@@ -55,11 +57,12 @@ export const toSheetRunRecord = (r: Record<string, unknown>): SheetRunPayload | 
   const rawSource = typeof r.source === 'string' ? r.source.trim().toLowerCase() : '', source: 'vanity' | 'wordlist' = rawSource === 'wordlist' || runId.startsWith('wl-run-') ? 'wordlist' : 'vanity'
   const patterns = typeof r.patterns === 'string' && r.patterns.trim() ? r.patterns.trim() : typeof r.patternSummary === 'string' && r.patternSummary.trim() ? r.patternSummary.trim() : source === 'wordlist' ? 'Wordlist' : 'Vanity'
   const mode = typeof r.mode === 'string' && r.mode.trim() ? r.mode.trim() : 'prefix', workers = Math.max(1, Math.floor(Number(r.workers ?? r.workerCount ?? 1) || 1))
+  const seedWordCount = parseOptionalVanitySeedWordCount(r.seedWordCount)
   const attempts = Math.max(0, Math.floor(Number(r.attempts ?? 0) || 0))
   const durationSec = r.durationSec !== undefined ? Math.max(0, Number(Number(r.durationSec).toFixed(2)) || 0) : Math.max(0, Number(((Number(r.durationMs ?? 0) || 0) / 1000).toFixed(2)))
   const speed = Math.max(0, Math.round(Number(r.speed ?? (durationSec > 0 ? attempts / durationSec : 0)) || 0)), stopReason = typeof r.stopReason === 'string' && r.stopReason.trim() ? r.stopReason.trim() : 'User stop'
   const matchCount = Math.max(0, Math.floor(Number(r.matchCount ?? r.valid ?? 0) || 0)), savedCount = Math.max(0, Math.floor(Number(r.savedCount ?? 0) || 0))
-  return { runId, time, source, patterns, mode, workers, attempts, durationSec, speed, stopReason, matchCount, savedCount }
+  return { runId, time, source, patterns, mode, ...(seedWordCount ? { seedWordCount } : {}), workers, attempts, durationSec, speed, stopReason, matchCount, savedCount }
 }
 
 const buildFallbackPatterns = (summary: string, modeStr: string): VanityPatternInput[] => {
@@ -81,10 +84,10 @@ export const mergeMongoAndSheetRuns = (
     if (isDeletedFn(s.runId)) continue
     const existing = map.get(s.runId), localSaved = localSavedByRunId.get(s.runId) ?? 0
     if (existing) {
-      map.set(s.runId, { ...existing, attempts: Math.max(existing.attempts, s.attempts), matchCount: Math.max(existing.matchCount, s.matchCount), savedCount: Math.max(existing.savedCount, s.savedCount, localSaved), durationSec: existing.durationSec > 0 ? existing.durationSec : s.durationSec, origin: 'both' })
+      map.set(s.runId, { ...existing, ...(existing.seedWordCount ?? s.seedWordCount ? { seedWordCount: existing.seedWordCount ?? s.seedWordCount } : {}), attempts: Math.max(existing.attempts, s.attempts), matchCount: Math.max(existing.matchCount, s.matchCount), savedCount: Math.max(existing.savedCount, s.savedCount, localSaved), durationSec: existing.durationSec > 0 ? existing.durationSec : s.durationSec, origin: 'both' })
     } else {
       const stopMode: VanityStopMode = 'matches'
-      map.set(s.runId, { id: s.runId, timestamp: s.time, source: s.source, patterns: buildFallbackPatterns(s.patterns, s.mode), patternSummary: s.patterns, mode: s.mode, workerCount: s.workers, stopMode, targetMatches: Math.max(1, s.matchCount || 1), targetSeconds: Math.max(1, Math.round(s.durationSec || 30)), maxRunMinutes: 10, maxAttemptsCap: Math.max(50_000_000, s.attempts), attempts: s.attempts, durationMs: Math.round(s.durationSec * 1000), durationSec: s.durationSec, speed: s.speed, stopReason: toVanityStopReason(s.stopReason), interrupted: s.stopReason === 'Interrupted by reload', matchCount: s.matchCount, savedCount: Math.max(s.savedCount, localSaved), origin: 'sheet' })
+      map.set(s.runId, { id: s.runId, timestamp: s.time, source: s.source, patterns: buildFallbackPatterns(s.patterns, s.mode), patternSummary: s.patterns, mode: s.mode, ...(s.seedWordCount ? { seedWordCount: s.seedWordCount } : {}), workerCount: s.workers, stopMode, targetMatches: Math.max(1, s.matchCount || 1), targetSeconds: Math.max(1, Math.round(s.durationSec || 30)), maxRunMinutes: 10, maxAttemptsCap: Math.max(50_000_000, s.attempts), attempts: s.attempts, durationMs: Math.round(s.durationSec * 1000), durationSec: s.durationSec, speed: s.speed, stopReason: toVanityStopReason(s.stopReason), interrupted: s.stopReason === 'Interrupted by reload', matchCount: s.matchCount, savedCount: Math.max(s.savedCount, localSaved), origin: 'sheet' })
     }
   }
   return Array.from(map.values())

@@ -40,6 +40,7 @@ const toSheetWalletItem = (
     family: it.family,
   }),
   ...(it.secretType ? { secretType: it.secretType } : it.type !== 'watch' ? { secretType: it.type === 'key' ? 'key' : 'seed' } : {}),
+  ...(it.wordCount ? { wordCount: it.wordCount } : {}),
   ...(it.secret ? { secret: it.secret.trim() } : {}),
   ...(it.addressType ? { addressType: it.addressType } : {}),
   ...(it.derivationPath ? { derivationPath: it.derivationPath } : {}),

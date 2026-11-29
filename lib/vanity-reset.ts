@@ -4,7 +4,9 @@ import { VANITY_BASE58_STATE_KEY, VANITY_WORKING_PATTERNS_KEY } from '@/lib/vani
 import type { VanityPlanRunMode } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityStopMode } from '@/lib/vanity-rules'
 import type { VanitySeedScanMode } from '@/lib/vanity-seed-core'
+import { VANITY_DEFAULT_SEED_WORD_COUNT, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 
+export { VANITY_DEFAULT_SEED_WORD_COUNT, type VanitySeedWordCount }
 export type VanityResetGenerationMode = 'raw-key' | 'seed-12'
 
 export const VANITY_DEFAULT_CHAIN_MODE: 'evm' | 'base58' = 'evm'

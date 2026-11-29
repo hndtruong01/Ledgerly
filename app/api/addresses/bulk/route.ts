@@ -71,6 +71,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         label: d.label.trim(), chain, chains: mergeChainsList(ex?.chains, d.chains, chain),
         address: d.address.trim(), addressLower: addrLower,
         type: d.type && d.type !== 'watch' ? d.type : ex?.type ?? d.type ?? 'watch',
+        ...(d.wordCount ?? ex?.wordCount ? { wordCount: d.wordCount ?? ex?.wordCount } : {}),
         tracked: d.tracked ?? ex?.tracked ?? false, trackedAt: d.trackedAt !== undefined ? d.trackedAt : ex?.trackedAt ?? null,
         createdAt: ex?.createdAt ?? nowIso, updatedAt: nowIso,
         tags: mergeAddressTags(ex?.tags, d.tags), listIds: mergeAddressListIds(ex?.listIds, d.listIds),

@@ -1,6 +1,7 @@
 // lib/vanity-matches-bulk.ts — Sanitized bulk metadata upsert for vanity_matches (never stores secrets per RULES.md §5)
 import { getVanityMatchesCollection, type VanityMatchDocument } from '@/lib/db/mongo'
 import { enforceMatchCap } from '@/lib/vanity-db'
+import { parseOptionalVanitySeedWordCount } from '@/lib/vanity-seed-words'
 import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 
 export const MAX_VANITY_MATCH_META_BATCH = 200
@@ -42,6 +43,7 @@ export const sanitizeVanityMatchMetaDoc = (
   const matchedRuleCount = raw.matchedRuleCount !== undefined ? clampSafeInt(raw.matchedRuleCount, 0, 30, 0) : undefined
   const totalGroupRules = raw.totalGroupRules !== undefined ? clampSafeInt(raw.totalGroupRules, 0, 30, 0) : undefined
   const targetQualified = typeof raw.targetQualified === 'boolean' ? raw.targetQualified : undefined
+  const wordCount = parseOptionalVanitySeedWordCount(raw.wordCount)
   const createdAt =
     typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
       ? formatVietnamIsoTimestamp(raw.createdAt)
@@ -55,6 +57,7 @@ export const sanitizeVanityMatchMetaDoc = (
     privateKey: '',
     matchedPattern,
     ...(matchedLabel ? { matchedLabel } : {}),
+    ...(wordCount ? { wordCount } : {}),
     ...(targetGroupId ? { targetGroupId } : {}),
     ...(targetGroupLabel ? { targetGroupLabel } : {}),
     ...(matchedRuleCount !== undefined ? { matchedRuleCount } : {}),

@@ -5,6 +5,7 @@ import type { BitcoinAddressType } from '@/lib/btc'
 import { getWalletSecretsCollection } from '@/lib/db/secrets-db'
 import { verifySecretMatchesAddress } from '@/lib/derive-verify'
 import { nowVietnamIsoString } from '@/lib/time-vn'
+import { inferSeedWordCountFromSecret, parseOptionalVanitySeedWordCount } from '@/lib/vanity-seed-words'
 import type { ChainFamily } from '@/types/wallet'
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -71,13 +72,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         }
       }
 
+      const wordCount = type === 'seed' ? (parseOptionalVanitySeedWordCount(raw.wordCount) ?? inferSeedWordCountFromSecret(secret)) : undefined
       await col.updateOne(
         { walletId, userId: auth.ctx.userId },
         {
           $set: {
-            type, secret, family: chainFamily,
-            ...(expectedAddress ? { address: expectedAddress } : {}),
-            updatedAt: nowIso,
+            type, secret, family: chainFamily, ...(wordCount ? { wordCount } : {}),
+            ...(expectedAddress ? { address: expectedAddress } : {}), updatedAt: nowIso,
           },
           $setOnInsert: { walletId, userId: auth.ctx.userId, createdAt: nowIso },
         },
@@ -87,12 +88,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       results.push({ walletId, verified: true })
     }
 
-    return NextResponse.json({
-      success: failedCount === 0,
-      uploadedCount,
-      failedCount,
-      results,
-    })
+    return NextResponse.json({ success: failedCount === 0, uploadedCount, failedCount, results })
   } catch {
     return NextResponse.json({ error: 'Failed to store secret' }, { status: 500 })
   }

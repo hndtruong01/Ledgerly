@@ -1,9 +1,10 @@
-// components/vault/vanity-seed-controls.tsx — Generator mode (Raw key vs Seed 12 words) with index modes (Main, Fast, Wide) showing live speed
+// components/vault/vanity-seed-controls.tsx — Generator mode (Raw key vs Seed 12/24 words) with index modes (Main, Fast, Wide) showing live speed
 'use client'
 
 import React from 'react'
 import { KeyRound, ListOrdered } from 'lucide-react'
 import { getAddressesPerSeedForScanMode, type VanitySeedScanMode } from '@/lib/vanity-seed-core'
+import { VANITY_DEFAULT_SEED_WORD_COUNT, VANITY_SEED_WORD_COUNTS, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 
 export type VanitySecretGenerationMode = 'raw-key' | 'seed-12'
 
@@ -12,6 +13,8 @@ export interface VanitySeedControlsProps {
   onChangeGenerationMode: (mode: VanitySecretGenerationMode) => void
   seedScanMode: VanitySeedScanMode
   onChangeSeedScanMode: (scanMode: VanitySeedScanMode) => void
+  seedWordCount?: VanitySeedWordCount
+  onChangeSeedWordCount?: (wordCount: VanitySeedWordCount) => void
   addressesPerSecond?: number
   seedsPerSecond?: number
   disabled?: boolean
@@ -33,6 +36,7 @@ const formatCompactRate = (n: number): string =>
 
 export const VanitySeedControls = ({
   generationMode, onChangeGenerationMode, seedScanMode, onChangeSeedScanMode,
+  seedWordCount = VANITY_DEFAULT_SEED_WORD_COUNT, onChangeSeedWordCount,
   addressesPerSecond = 0, seedsPerSecond, disabled = false,
 }: VanitySeedControlsProps): React.ReactElement => {
   const addrsPerSeed = getAddressesPerSeedForScanMode(seedScanMode)
@@ -40,6 +44,11 @@ export const VanitySeedControls = ({
     ? seedsPerSecond
     : Math.max(1, Math.round(addressesPerSecond / addrsPerSeed))
   const activeOption = INDEX_MODE_OPTIONS.find((opt) => opt.mode === seedScanMode) ?? INDEX_MODE_OPTIONS[0]
+
+  const handleSelectWordCount = (wc: VanitySeedWordCount): void => {
+    if (generationMode !== 'seed-12') onChangeGenerationMode('seed-12')
+    onChangeSeedWordCount?.(wc)
+  }
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-2.5 p-2.5 rounded-lg border border-slate-800 bg-slate-950/80">
@@ -56,8 +65,23 @@ export const VanitySeedControls = ({
             type="button" disabled={disabled} onClick={() => onChangeGenerationMode('seed-12')}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded transition-colors cursor-pointer ${generationMode === 'seed-12' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'} disabled:opacity-40`}
           >
-            <ListOrdered className="w-3.5 h-3.5 shrink-0" /><span>Seed 12 words</span>
+            <ListOrdered className="w-3.5 h-3.5 shrink-0" /><span>Seed ({seedWordCount}w)</span>
           </button>
+        </div>
+        <div role="group" aria-label="Seed word count" className="inline-flex rounded-md border border-slate-800 bg-slate-900 p-0.5 gap-0.5">
+          {VANITY_SEED_WORD_COUNTS.map((wc) => {
+            const active = generationMode === 'seed-12' && seedWordCount === wc
+            return (
+              <button
+                key={wc} type="button" disabled={disabled} onClick={() => handleSelectWordCount(wc)}
+                aria-pressed={active}
+                title={`BIP-39 ${wc}-word mnemonic (${wc === 24 ? '256-bit' : '128-bit'} entropy)`}
+                className={`px-2 py-1 text-xs font-mono rounded transition-colors cursor-pointer ${active ? 'bg-sky-400 text-slate-950 font-semibold' : seedWordCount === wc ? 'text-slate-200 hover:text-white' : 'text-slate-400 hover:text-white'} disabled:opacity-40`}
+              >
+                {wc} words
+              </button>
+            )
+          })}
         </div>
         {generationMode === 'raw-key' && addressesPerSecond > 0 && (
           <span className="text-xs font-mono text-sky-300 tabular-nums">~{addressesPerSecond.toLocaleString('en-US')} addr/s</span>

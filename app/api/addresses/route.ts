@@ -50,7 +50,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       ...(d.batchId || ex?.batchId ? { batchId: d.batchId ?? ex?.batchId } : {}),
       ...(d.runId || ex?.runId ? { runId: d.runId ?? ex?.runId } : {}),
       label: d.label.trim(), chain, chains: mergeChainsList(ex?.chains, d.chains, chain),
-      address: d.address.trim(), addressLower, type: d.type && d.type !== 'watch' ? d.type : ex?.type ?? d.type ?? 'watch',
+      address: d.address.trim(), addressLower, type: d.type && d.type !== 'watch' ? d.type : ex?.type ?? d.type ?? 'watch', ...(d.wordCount ?? ex?.wordCount ? { wordCount: d.wordCount ?? ex?.wordCount } : {}),
       tracked: d.tracked ?? ex?.tracked ?? false, trackedAt: d.trackedAt !== undefined ? d.trackedAt : ex?.trackedAt ?? null,
       createdAt: ex?.createdAt ?? nowIso, updatedAt: nowIso,
       tags: mergeAddressTags(ex?.tags, d.tags), listIds: mergeAddressListIds(ex?.listIds, d.listIds),
@@ -85,7 +85,7 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
     const nextType = d.type === 'watch' && (ex.type === 'key' || ex.type === 'seed') ? ex.type : d.type ?? ex.type
     const updated: WalletAddressDocument = {
       ...ex, ...(d.label !== undefined ? { label: d.label.trim() } : {}), ...(d.runId !== undefined ? { runId: d.runId.trim() } : {}),
-      ...(nextType ? { type: nextType } : {}), ...(d.tracked !== undefined ? { tracked: d.tracked } : {}), ...(d.trackedAt !== undefined ? { trackedAt: d.trackedAt } : {}),
+      ...(nextType ? { type: nextType } : {}), ...(d.wordCount !== undefined ? { wordCount: d.wordCount } : {}), ...(d.tracked !== undefined ? { tracked: d.tracked } : {}), ...(d.trackedAt !== undefined ? { trackedAt: d.trackedAt } : {}),
       tags: d.replaceTags ? (d.tags ?? []) : mergeAddressTags(ex.tags, d.tags), listIds: d.replaceListIds ? (d.listIds ?? []) : mergeAddressListIds(ex.listIds, d.listIds),
       ...(d.note !== undefined ? { note: d.note } : {}), ...(d.contractType !== undefined ? { contractType: d.contractType } : {}),
       chainTypes: mergeChainTypesMaps(ex.chainTypes, d.chainTypes, ex.contractType, ex.chain, d.contractType, targetChain),

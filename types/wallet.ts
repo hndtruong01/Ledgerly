@@ -58,7 +58,7 @@ export interface WalletBatchRecord {
 export interface Wallet {
   id: string; label: string; batchId?: string; batchTag?: string; runId?: string; source?: string; specialScore?: number
   chain: string; chains?: string[]; chainFamily: ChainFamily; addressType?: BitcoinAddressType
-  address: string; derivationPath: string; type: WalletType; storageOrigin?: WalletStorageOrigin
+  address: string; derivationPath: string; type: WalletType; wordCount?: MnemonicWordCount; storageOrigin?: WalletStorageOrigin
   createdAt: string; updatedAt?: string; hasSecret: boolean
   exportedAt?: string | null; verifiedRestore?: boolean; notes?: string; tags?: string[]; listIds?: string[]
   chainTypes?: Record<string, StoredContractType>
@@ -85,7 +85,7 @@ export interface TrackedAddress {
 
 export interface RemoteAddressDto {
   id: string; label: string; chain: string; chains?: string[]; chainFamily?: ChainFamily
-  address: string; type?: 'watch' | 'seed' | 'key'; derivationPath?: string; storageOrigin?: WalletStorageOrigin
+  address: string; type?: 'watch' | 'seed' | 'key'; wordCount?: MnemonicWordCount; derivationPath?: string; storageOrigin?: WalletStorageOrigin
   runId?: string; source?: string; specialScore?: number; tracked: boolean; trackedAt?: string | null
   createdAt: string; updatedAt?: string; tags?: string[]; listIds?: string[]; note?: string
   contractType?: StoredContractType; chainTypes?: Record<string, StoredContractType>
@@ -110,7 +110,7 @@ export type WalletSaveActionType = 'manual-save' | 'auto-save-on-match'
 export interface CreateWalletInput {
   id?: string; label: string; labelPrefix?: string; batchId?: string; runId?: string; index?: number; batchTag?: string
   chain: string; chains?: string[]; chainFamily?: ChainFamily; addressType?: BitcoinAddressType
-  address: string; derivationPath?: string; type?: WalletType; storageOrigin?: WalletStorageOrigin; secret?: string
+  address: string; derivationPath?: string; type?: WalletType; wordCount?: MnemonicWordCount; storageOrigin?: WalletStorageOrigin; secret?: string
   seedPhrase?: string; privateKey?: string; wif?: string
   actionType?: WalletSaveActionType; isAutoSave?: boolean; autoSaveEnabled?: boolean; getAutoSaveToggle?: () => boolean; skipRemoteSync?: boolean
   notes?: string; tags?: string[]; listIds?: string[]; chainTypes?: Record<string, StoredContractType>

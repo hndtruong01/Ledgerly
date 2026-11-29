@@ -97,6 +97,7 @@ export const toPublicDto = (doc: WalletAddressDocument): RemoteAddressDto => ({
   ...(doc.chainFamily ? { chainFamily: doc.chainFamily } : {}),
   address: doc.address,
   ...(doc.type ? { type: doc.type } : {}),
+  ...(doc.wordCount ? { wordCount: doc.wordCount } : {}),
   storageOrigin: 'mongodb',
   tracked: doc.tracked,
   ...(doc.trackedAt ? { trackedAt: doc.trackedAt } : {}),

@@ -102,8 +102,8 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
   }
 
   if (page === 'vanity') {
-    checkUnknownAndSecrets(new Set(['v', 'plan', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay', 'sort', 'histSort', 'chainMode', 'b58Chain', 'b58Mode', 'b58Pat', 'b58Cs', 'b58Secret']))
-    const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, delay: fallbackDelay, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }, rawPlan = params.get('plan')?.trim() ?? '', rawP = params.get('patterns') ?? params.get('p'), rawW = params.get('workers') ?? params.get('w'), rawStop = params.get('stop'), rawPreset = params.get('preset'), rawSort = params.get('sort'), rawHistSort = params.get('histSort')
+    checkUnknownAndSecrets(new Set(['v', 'plan', 'p', 'patterns', 'w', 'workers', 'stop', 'n', 'secs', 't', 'max', 'preset', 'save', 'autostart', 'delay', 'gen', 'scan', 'wc', 'sort', 'histSort', 'chainMode', 'b58Chain', 'b58Mode', 'b58Pat', 'b58Cs', 'b58Secret']))
+    const st: VanityUrlState = { ...DEFAULT_VANITY_URL_STATE, delay: fallbackDelay, patterns: [...DEFAULT_VANITY_URL_STATE.patterns] }, rawPlan = params.get('plan')?.trim() ?? '', rawP = params.get('patterns') ?? params.get('p'), rawW = params.get('workers') ?? params.get('w'), rawStop = params.get('stop'), rawPreset = params.get('preset'), rawSort = params.get('sort'), rawHistSort = params.get('histSort'), rawGen = params.get('gen')?.trim() ?? null, rawScan = params.get('scan')?.trim() ?? null, rawWc = params.get('wc')?.trim() ?? null
     if (rawPlan) { st.plan = rawPlan.slice(0, 64) }
     if (rawP !== null) { const parsedP = parseVanityPatterns(rawP); if (parsedP.length > 0) { st.patterns = parsedP; applied.push(`patterns=${parsedP.length}`) } else ignored.push(`patterns=${rawP}`) }
     if (rawW !== null) { const c = clampInt(rawW, 1, 16, st.workers); if (c.valid) { st.workers = c.val; applied.push(`workers=${c.val}`); if (c.clamped) ignored.push(`workers=${rawW} (clamped to ${c.val})`) } else ignored.push(`workers=${rawW}`) }
@@ -112,12 +112,12 @@ export function parseUrlStateForPage(page: UrlPageId, searchInput: string | URLS
       const raw = params.get(k); if (raw !== null) { const c = clampInt(raw, min, max, st[k]); if (c.valid) { st[k] = c.val; applied.push(`${k}=${c.val}`); if (c.clamped) ignored.push(`${k}=${raw} (clamped to ${c.val})`) } else ignored.push(`${k}=${raw}`) }
     }
     if (rawPreset !== null) { st.preset = rawPreset.slice(0, 64); applied.push(`preset=${st.preset}`) }
+    if (rawGen !== null) { if (rawGen === 'raw-key' || rawGen === 'seed-12') { st.gen = rawGen; applied.push(`gen=${rawGen}`) } else ignored.push(`gen=${rawGen}`) }
+    if (rawScan !== null) { if (rawScan === 'main' || rawScan === 'fast' || rawScan === 'wide') { st.scan = rawScan; applied.push(`scan=${rawScan}`) } else ignored.push(`scan=${rawScan}`) }
+    if (rawWc !== null) { if (rawWc === '12' || rawWc === '24') { st.wc = rawWc === '24' ? 24 : 12; applied.push(`wc=${st.wc}`) } else ignored.push(`wc=${rawWc}`) }
     if (rawSort !== null) { st.sort = rawSort.trim().slice(0, 40); applied.push(`sort=${st.sort}`) }
     if (rawHistSort !== null) { st.histSort = rawHistSort.trim().slice(0, 40); applied.push(`histSort=${st.histSort}`) }
-    for (const bk of ['save', 'autostart'] as const) {
-      const b = parseBool(params.get(bk))
-      if (b !== null) { if (b && !allowAuto) ignored.push(`${bk}=${params.get(bk)} (requires allowLinkAutostart)`); else { st[bk] = b; applied.push(`${bk}=${b}`) } }
-    }
+    for (const bk of ['save', 'autostart'] as const) { const b = parseBool(params.get(bk)); if (b !== null) { if (b && !allowAuto) ignored.push(`${bk}=${params.get(bk)} (requires allowLinkAutostart)`); else { st[bk] = b; applied.push(`${bk}=${b}`) } } }
     return finish(st)
   }
 
@@ -205,10 +205,10 @@ export function serializeUrlStateForPage<K extends UrlPageId>(page: K, state: Pa
     if (s.stop !== DEFAULT_VANITY_URL_STATE.stop) params.set('stop', s.stop)
     for (const k of ['n', 'secs', 't', 'max', 'delay'] as const) if (s[k] !== DEFAULT_VANITY_URL_STATE[k]) params.set(k, String(s[k]))
     if (s.preset) params.set('preset', s.preset)
-    if (s.save) params.set('save', '1')
-    if (s.autostart) params.set('autostart', '1')
-    if (s.sort && s.sort !== DEFAULT_VANITY_URL_STATE.sort) params.set('sort', s.sort)
-    if (s.histSort && s.histSort !== DEFAULT_VANITY_URL_STATE.histSort) params.set('histSort', s.histSort)
+    if (s.save) params.set('save', '1'); if (s.autostart) params.set('autostart', '1')
+    if (s.gen !== DEFAULT_VANITY_URL_STATE.gen) params.set('gen', s.gen); if (s.scan !== DEFAULT_VANITY_URL_STATE.scan) params.set('scan', s.scan)
+    if (s.wc !== DEFAULT_VANITY_URL_STATE.wc) params.set('wc', String(s.wc))
+    if (s.sort && s.sort !== DEFAULT_VANITY_URL_STATE.sort) params.set('sort', s.sort); if (s.histSort && s.histSort !== DEFAULT_VANITY_URL_STATE.histSort) params.set('histSort', s.histSort)
   } else {
     const defaults: Record<string, unknown> = page === 'home' ? DEFAULT_HOME_URL_STATE : page === 'wordlist' ? DEFAULT_WORDLIST_URL_STATE : page === 'recover' ? DEFAULT_RECOVER_URL_STATE : page === 'wallets' ? DEFAULT_WALLETS_URL_STATE : page === 'activity' ? DEFAULT_ACTIVITY_URL_STATE : DEFAULT_SETTINGS_URL_STATE
     const merged: Record<string, unknown> = { ...defaults, ...state }

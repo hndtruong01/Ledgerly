@@ -62,6 +62,9 @@ export const vanityUrlSchema = z.object({
   save: z.boolean(),
   autostart: z.boolean(),
   delay: z.number().int().min(1).max(3600),
+  gen: z.enum(['raw-key', 'seed-12']).default('raw-key'),
+  scan: z.enum(['main', 'fast', 'wide']).default('main'),
+  wc: z.union([z.literal(12), z.literal(24)]).default(12),
   sort: z.string().max(40).default('attempts:asc'),
   histSort: z.string().max(40).default('time:desc'),
 })
@@ -73,6 +76,7 @@ export const DEFAULT_VANITY_URL_STATE: VanityUrlState = {
   patterns: [{ id: 'pat-0', mode: 'prefix', prefix: 'dead', suffix: '' }],
   workers: 4, stop: 'matches', n: 5, secs: 30, t: 10, max: 50_000_000,
   preset: '', save: false, autostart: false, delay: 30,
+  gen: 'raw-key', scan: 'main', wc: 12,
   sort: 'attempts:asc', histSort: 'time:desc',
 }
 

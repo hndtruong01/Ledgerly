@@ -7,6 +7,7 @@ import { readAutostartDelay } from '@/lib/autostart-manager'
 import type { VanityPlanRunMode } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityStopMode, VanityTargetGroup } from '@/lib/vanity-rules'
 import type { VanitySeedScanMode } from '@/lib/vanity-seed-core'
+import { normalizeVanitySeedWordCount, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 import { canUseInlineVanityQuery, VANITY_SHARED_PLAN_TTL_DAYS, type VanitySharedPlanPayload } from '@/lib/vanity-shared-plan'
 import { buildVanityPlanShareUrl, saveVanitySharedPlanRemote } from '@/lib/vanity-shared-plan-client'
 
@@ -21,7 +22,7 @@ export interface VanityLinkShareState {
   maxAttemptsCap: number
   autoSaveMatches?: boolean
   generationMode?: 'raw-key' | 'seed-12'
-  seedScanMode?: VanitySeedScanMode
+  seedScanMode?: VanitySeedScanMode; seedWordCount?: VanitySeedWordCount
   planRunMode?: VanityPlanRunMode
   dropFulfilledPatterns?: boolean
   sort?: string
@@ -37,7 +38,7 @@ const toSharedPlanPayload = (s: VanityLinkShareState): VanitySharedPlanPayload =
     workerCount: s.workerCount, stopMode: s.stopMode, targetMatches: s.targetMatches,
     targetSeconds: s.targetSeconds ?? 30, maxRunMinutes: s.maxRunMinutes, maxAttemptsCap: s.maxAttemptsCap,
     autoSaveMatches: Boolean(s.autoSaveMatches), generationMode: s.generationMode ?? 'raw-key',
-    seedScanMode: s.seedScanMode ?? 'main', planRunMode: s.planRunMode ?? 'together',
+    seedScanMode: s.seedScanMode ?? 'main', seedWordCount: normalizeVanitySeedWordCount(s.seedWordCount), planRunMode: s.planRunMode ?? 'together',
     dropFulfilledPatterns: s.dropFulfilledPatterns ?? true,
     ...(s.sort ? { sort: s.sort } : {}), ...(s.histSort ? { histSort: s.histSort } : {}),
   },
