@@ -5,10 +5,12 @@
 #   - Runs ONLY on forks (`github.event.repository.fork == true`), never on the original repo.
 #   - Derives UPSTREAM_REPO from the fork's parent via `gh api` using GITHUB_TOKEN.
 #   - Syncs on a 10-minute schedule or manual workflow_dispatch.
-#   - Uses GITHUB_TOKEN by default; public upstreams are fetched without any auth header.
-#   - Fast-forward only (`git merge --ff-only`). Never creates merge commits or force-pushes.
+#   - Without UPSTREAM_PAT: uses GITHUB_TOKEN, fetches public upstreams with zero auth,
+#     and merges fast-forward only (`git merge --ff-only`). Never force-pushes.
+#   - With UPSTREAM_PAT (identity mode): resolves the PAT owner via GitHub /user API,
+#     uses UPSTREAM_PAT for checkout/fetch/push, merges with `--no-ff` authored and
+#     committed as the owner (`<id>+<login>@users.noreply.github.com`), and verifies HEAD.
 #   - If TARGET is `upstream-sync`, pushes that branch and opens a PR into `main` via `gh`.
-#   - Optional secret UPSTREAM_PAT is used ONLY to fetch a private upstream, never for pushing.
 
 name: Sync Fork with Upstream
 
@@ -31,50 +33,24 @@ jobs:
     runs-on: ubuntu-latest
     env:
       UPSTREAM_BRANCH: ${{ vars.UPSTREAM_BRANCH || 'main' }}
-      # Target branch in this fork: 'main' (direct fast-forward) or 'upstream-sync' (push + PR).
+      # Target branch in this fork: 'main' (direct sync) or 'upstream-sync' (push + PR).
       TARGET: ${{ vars.TARGET || 'main' }}
     steps:
-      - name: Preflight — resolve parent and compare SHAs
+      - name: Checkout preflight script
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+          sparse-checkout: scripts/sync-preflight.sh
+          sparse-checkout-cone-mode: false
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Preflight — resolve parent and compare status
         id: preflight
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [[ "${TARGET}" != "main" && "${TARGET}" != "upstream-sync" ]]; then
-            echo "::error::Invalid TARGET '${TARGET}'. Allowed values: 'main' or 'upstream-sync'." >&2
-            exit 1
-          fi
-
-          UPSTREAM_REPO="$(gh api "repos/${GITHUB_REPOSITORY}" --jq '.parent.full_name // empty')"
-          REPO_RE='^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'
-          if [[ -z "${UPSTREAM_REPO}" || ! "${UPSTREAM_REPO}" =~ ${REPO_RE} ]]; then
-            echo "::error::Could not resolve parent upstream repository for '${GITHUB_REPOSITORY}'." >&2
-            exit 1
-          fi
-          echo "upstream_repo=${UPSTREAM_REPO}" >> "${GITHUB_OUTPUT}"
-
-          SKIP="false"
-          PARENT_SHA="$(gh api "repos/${UPSTREAM_REPO}/commits/${UPSTREAM_BRANCH}" --jq '.sha // empty' 2>/dev/null || true)"
-          FORK_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq '.sha // empty' 2>/dev/null || true)"
-
-          if [[ -n "${PARENT_SHA}" && -n "${FORK_SHA}" ]]; then
-            if [[ "${PARENT_SHA}" == "${FORK_SHA}" ]]; then
-              SKIP="true"
-              echo "Fork main matches parent ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} (${FORK_SHA}); skipping sync."
-            else
-              UPSTREAM_OWNER="${UPSTREAM_REPO%%/*}"
-              COMPARE_STATUS="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${UPSTREAM_OWNER}:${UPSTREAM_BRANCH}...main" --jq '.status // empty' 2>/dev/null || true)"
-              if [[ "${COMPARE_STATUS}" == "identical" || "${COMPARE_STATUS}" == "ahead" ]]; then
-                SKIP="true"
-                echo "Fork main (${FORK_SHA}) is ${COMPARE_STATUS} relative to ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} (${PARENT_SHA}); skipping sync."
-              fi
-            fi
-          else
-            echo "Parent commit SHA unavailable via GITHUB_TOKEN (e.g. private parent); falling through to fetch step."
-          fi
-
-          echo "skip=${SKIP}" >> "${GITHUB_OUTPUT}"
+        run: bash scripts/sync-preflight.sh
 
       - name: Checkout fork
         if: steps.preflight.outputs.skip != 'true'
@@ -82,15 +58,14 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.UPSTREAM_PAT || secrets.GITHUB_TOKEN }}
 
       - name: Fetch upstream branch
         if: steps.preflight.outputs.skip != 'true'
         shell: bash
         env:
           UPSTREAM_REPO: ${{ steps.preflight.outputs.upstream_repo }}
-          # Optional: set repository secret UPSTREAM_PAT only when the parent upstream repo is private.
-          # Scoped to this fetch step only; never exposed to push or PR steps.
+          # Optional: set repository secret UPSTREAM_PAT for private upstreams and/or identity mode.
           UPSTREAM_PAT: ${{ secrets.UPSTREAM_PAT }}
         run: |
           set -euo pipefail
@@ -100,7 +75,7 @@ jobs:
           if [[ -n "${UPSTREAM_PAT:-}" ]]; then
             AUTH_HEADER="$(printf 'x-access-token:%s' "${UPSTREAM_PAT}" | base64 | tr -d '\n')"
             unset UPSTREAM_PAT
-            # Reset actions/checkout's GITHUB_TOKEN extraheader before supplying UPSTREAM_PAT for fetch only.
+            # Reset actions/checkout's extraheader before supplying UPSTREAM_PAT for upstream fetch.
             git \
               -c "http.https://github.com/.extraheader=" \
               -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_HEADER}" \
@@ -114,45 +89,14 @@ jobs:
 
           git update-ref refs/remotes/upstream-sync/fetched FETCH_HEAD
 
-      - name: Fast-forward target branch and push
+      - name: Merge target branch and push
         id: sync
         if: steps.preflight.outputs.skip != 'true'
         shell: bash
         env:
           UPSTREAM_REPO: ${{ steps.preflight.outputs.upstream_repo }}
-        run: |
-          set -euo pipefail
-          UPSTREAM_SHA="$(git rev-parse refs/remotes/upstream-sync/fetched)"
-
-          if [[ "${TARGET}" == "upstream-sync" ]]; then
-            if git ls-remote --exit-code --heads origin upstream-sync >/dev/null 2>&1; then
-              git fetch --no-tags --quiet origin upstream-sync
-              git checkout -B upstream-sync FETCH_HEAD
-            else
-              git checkout -B upstream-sync main
-            fi
-          else
-            git checkout main
-          fi
-
-          BEFORE_SHA="$(git rev-parse HEAD)"
-          if ! git merge --ff-only "${UPSTREAM_SHA}"; then
-            echo "::error::Cannot fast-forward '${TARGET}' to ${UPSTREAM_REPO}@${UPSTREAM_BRANCH}." >&2
-            echo "::error::History has diverged. Merge commits and force-pushes are disabled; reconcile manually." >&2
-            exit 1
-          fi
-
-          AFTER_SHA="$(git rev-parse HEAD)"
-          if [[ "${BEFORE_SHA}" == "${AFTER_SHA}" ]]; then
-            echo "Branch '${TARGET}' is already up to date with ${UPSTREAM_REPO}@${UPSTREAM_BRANCH} (${AFTER_SHA})."
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-
-          # Push uses actions/checkout's GITHUB_TOKEN only; never force-pushes.
-          git push origin "HEAD:refs/heads/${TARGET}"
-          echo "changed=true" >> "${GITHUB_OUTPUT}"
-          echo "upstream_sha=${UPSTREAM_SHA}" >> "${GITHUB_OUTPUT}"
+          UPSTREAM_PAT: ${{ secrets.UPSTREAM_PAT }}
+        run: bash scripts/sync-merge.sh
 
       - name: Open pull request for upstream-sync
         if: steps.preflight.outputs.skip != 'true' && env.TARGET == 'upstream-sync'
@@ -178,4 +122,4 @@ jobs:
             --base main \
             --head upstream-sync \
             --title "Sync upstream (${UPSTREAM_REPO}@${UPSTREAM_BRANCH})" \
-            --body "Fast-forward sync from \`${UPSTREAM_REPO}@${UPSTREAM_BRANCH}\` (${AHEAD_COUNT} commit(s) ahead of \`main\`)."
+            --body "Upstream sync from \`${UPSTREAM_REPO}@${UPSTREAM_BRANCH}\` (${AHEAD_COUNT} commit(s) ahead of \`main\`)."

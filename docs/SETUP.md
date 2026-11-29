@@ -86,7 +86,9 @@ Skip this step if you only use MongoDB storage.
 
 ## 5. Deploy on Vercel
 
-1. In the Vercel dashboard, click **Add New → Project** and import your forked GitHub repository.
+> **Vercel Hobby account rule**: Each Vercel Hobby account needs its own GitHub account owning its own fork. Vercel Hobby blocks automatic deployments when the pushed `HEAD` commit is authored by someone other than that fork owner (see **Step 6 — Identity Sync** below).
+
+1. In the Vercel dashboard (connected to your own GitHub account), click **Add New → Project** and import your forked GitHub repository.
 2. Confirm Framework Preset is **Next.js** and install/build commands use `bun`.
 3. Open **Project Settings → Environment Variables** and enter your own private values for each required variable from Step 2 (select **Production** and **Preview** scopes as appropriate).
 4. Trigger your initial deployment.
@@ -94,16 +96,28 @@ Skip this step if you only use MongoDB storage.
 
 ---
 
-## 6. Enable GitHub Actions for Fork Sync
+## 6. Enable GitHub Actions for Fork Sync (and Vercel Hobby Identity Sync)
 
-The fast-forward-only sync workflow is already included at `.github/workflows/sync-fork.yml` (runs only on forks via `github.event.repository.fork == true` and derives the parent upstream repository automatically):
+The sync workflow is already included at `.github/workflows/sync-fork.yml` (runs only on forks via `github.event.repository.fork == true`, derives the parent upstream repository automatically, and never force-pushes):
 
-1. Enable GitHub Actions in your fork (**Actions** tab or **Settings → Actions → General**).
-2. Open **Settings → Actions → General → Workflow permissions**, enable **Read and write permissions** (`contents: write`, `pull-requests: write`), and if you switch `TARGET` to `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
-3. *(Optional)* To switch `TARGET` to `upstream-sync` or change `UPSTREAM_BRANCH` (both default to `main`), set them under **Settings → Secrets and variables → Actions → Variables**. **Never edit `.github/workflows/sync-fork.yml` in a fork** (local edits diverge history and break fast-forward sync).
-4. *(Private upstream only)* Public upstreams need no token. If the parent upstream is a **private personal repository**, ensure the forker is an **accepted collaborator**, create a **Classic PAT** with **`repo` scope** and a **90-day** expiry on the **forker's account** (fine-grained tokens cannot select another user's personal repo), and save it **only** as repository secret `UPSTREAM_PAT` (**Settings → Secrets and variables → Actions → Secrets**). For an **organization-owned** private upstream, a **Fine-Grained PAT** (`Contents: Read-only`, 90-day expiry) also works. If fetch fails with `"could not read Username"` and **exit code 128**, `UPSTREAM_PAT` is missing, invalid, or lacks private upstream access.
-5. Open **Actions → Sync Fork with Upstream** and click **Run workflow** once manually. *(Note: whenever upstream changes the workflow `cron` schedule, press **Sync fork** once manually in GitHub because `GITHUB_TOKEN` cannot push workflow-file updates.)*
-6. See **Keep your fork in sync** in [`README.md`](../README.md#keep-your-fork-in-sync) for cron schedules and troubleshooting.
+- **Why Vercel Hobby needs Identity Sync**: Vercel Hobby only auto-deploys pushes whose `HEAD` commit author matches the fork owner's GitHub account. A fork synced **without `UPSTREAM_PAT`**, or updated with GitHub's **Sync fork** button, fast-forwards and **keeps the original upstream commit author** — which causes Vercel Hobby to block the deployment.
+- **One GitHub account per Vercel account**: Each Vercel Hobby account must use its own GitHub account, its own fork, and its own `UPSTREAM_PAT`.
+
+Setup steps:
+
+1. **First run after workflow changes**: Press **Sync fork** once manually on GitHub whenever `.github/workflows/sync-fork.yml` changes upstream (including right after adopting identity sync) so your fork receives the updated workflow file and scripts (`scripts/sync-preflight.sh`, `scripts/sync-merge.sh`).
+2. Enable GitHub Actions in your fork (**Actions** tab or **Settings → Actions → General**).
+3. Open **Settings → Actions → General → Workflow permissions**, enable **Read and write permissions** (`contents: write`, `pull-requests: write`), and if you switch `TARGET` to `upstream-sync`, also check **Allow GitHub Actions to create and approve pull requests** so `gh pr create` can open the sync PR.
+4. *(Optional)* To switch `TARGET` to `upstream-sync` or change `UPSTREAM_BRANCH` (both default to `main`), set them under **Settings → Secrets and variables → Actions → Variables**. **Never edit `.github/workflows/sync-fork.yml` in a fork**.
+5. **Configure Identity Sync (`UPSTREAM_PAT`)** *(required for Vercel Hobby forks and for private upstreams)*:
+   - Create a **Classic Personal Access Token (PAT)** on the **fork owner's own GitHub account** with **`repo`** and **`workflow`** scopes and a **90-day** expiration (rotate before expiry).
+   - If the parent upstream is a **private personal repository**, ensure the fork owner is an **accepted collaborator** on the upstream repo *(fine-grained tokens cannot select another user's personal repo)*.
+   - Save the token **only** as repository secret `UPSTREAM_PAT` (**Settings → Secrets and variables → Actions → Secrets**).
+   - When `UPSTREAM_PAT` is set, the workflow uses it for checkout, fetch, and push (never printing it to logs), resolves the owner via GitHub's `/user` API, merges with `--no-ff` under `<login>` and `<id>+<login>@users.noreply.github.com`, and aborts cleanly on conflicts.
+   - Without `UPSTREAM_PAT`, the workflow falls back to `GITHUB_TOKEN` fast-forward-only sync (which keeps the original upstream author and cannot push workflow-file changes).
+   - If fetch fails with `"could not read Username"` and **exit code 128**, `UPSTREAM_PAT` is missing, expired, invalid, or lacks collaborator/`repo` access on a private upstream.
+6. Open **Actions → Sync Fork with Upstream** and click **Run workflow** once manually. When `UPSTREAM_PAT` is set and new upstream commits are merged, confirm the job log prints your GitHub login and noreply email as both **`HEAD author`** and **`HEAD committer`**.
+7. See **Keep your fork in sync** in [`README.md`](../README.md#keep-your-fork-in-sync) for cron schedules and troubleshooting.
 
 ---
 
@@ -115,4 +129,4 @@ The fast-forward-only sync workflow is already included at `.github/workflows/sy
 - [ ] Adding a test watch-only wallet persists across a full page reload (MongoDB connected).
 - [ ] *(If Sheet storage is configured)* Opening the **Storage** popover and running **Sheet self-test** completes with **PASS** across all steps.
 - [ ] MongoDB network access / IP allowlist and Google Spreadsheet sharing are set to private.
-- [ ] The **Sync Fork with Upstream** workflow ran successfully once via manual dispatch.
+- [ ] The **Sync Fork with Upstream** workflow ran successfully once via manual dispatch (and for Vercel Hobby forks with `UPSTREAM_PAT`, the log shows the fork owner as both `HEAD author` and `HEAD committer`).
