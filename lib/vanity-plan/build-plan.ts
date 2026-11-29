@@ -38,8 +38,8 @@ export const formatPlanPatternLabel = (sourceAddress: string, kind: VanityPlanKi
   return base.slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH)
 }
 
-export const createDefaultAddressPlanConfig = (addressLabel?: string): AddressPlanItemConfig => ({
-  enabledKinds: [...DEFAULT_ENABLED_PLAN_KINDS],
+export const createDefaultAddressPlanConfig = (addressLabel?: string, enabledKinds?: readonly VanityPlanKind[]): AddressPlanItemConfig => ({
+  enabledKinds: enabledKinds ? [...enabledKinds] : [...DEFAULT_ENABLED_PLAN_KINDS],
   prefixLen: 4, suffixLen: 4, bothPrefixLen: 2, bothSuffixLen: 2,
   fixedCount: 4, fixedStrategy: 'smart', containsLen: 4, containsOffset: 18,
   targetMatches: 1, caseSensitive: false, ...(addressLabel ? { addressLabel } : {}),

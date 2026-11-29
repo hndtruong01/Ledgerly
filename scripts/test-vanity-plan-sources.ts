@@ -8,11 +8,14 @@ import {
 } from '../lib/pickable-wallets'
 import {
   applyAddressesToPlanState,
+  applyKindsToAllConfigs,
   buildPlan,
   computePickableSourceCounts,
   filterPickableBySource,
   MAX_PLAN_ADDRESSES,
   parsePastedEvmAddresses,
+  parseStoredPlanDefaultKinds,
+  togglePlanKind,
 } from '../lib/vanity-plan'
 import type { Wallet } from '../types/wallet'
 
@@ -133,4 +136,22 @@ assert(appliedMany.nextAddresses.length === 25, `Expected 25 addresses in plan s
 const planMany = buildPlan(appliedMany.nextAddresses, appliedMany.nextConfigs, { speed: 100_000 })
 assert(Object.keys(planMany.chipFeasibilityByAddress).length === 25, 'Expected chip feasibility computed for all 25 selected wallets')
 
-console.log('PASS: Address Plan MongoDB-only sourcing, unlimited wallet selection (25+), & multi-address paste unit tests passed.')
+// Verify user-controlled defaultKinds (empty [] selects none; custom kinds honored; bulk apply updates all)
+const appliedNone = applyAddressesToPlanState({ addressesToAdd: [A1, A2], prevAddresses: [], prevConfigs: {}, defaultKinds: [] })
+assert((appliedNone.nextConfigs[A1.toLowerCase()]?.enabledKinds.length ?? -1) === 0, 'Empty defaultKinds must leave enabledKinds empty')
+const nonePlan = buildPlan(appliedNone.nextAddresses, appliedNone.nextConfigs, { speed: 100_000 })
+assert(nonePlan.patterns.length === 0, `Expected 0 patterns when defaultKinds is [], got ${nonePlan.patterns.length}`)
+
+const appliedCustom = applyAddressesToPlanState({ addressesToAdd: [A1], prevAddresses: [], prevConfigs: {}, defaultKinds: ['suffix', 'both'] })
+assert(appliedCustom.nextConfigs[A1.toLowerCase()]?.enabledKinds.join(',') === 'suffix,both', 'Custom defaultKinds must apply on add')
+
+const bulkUpdated = applyKindsToAllConfigs([A1, A2], appliedNone.nextConfigs, ['fixed-positions'])
+assert(bulkUpdated[A1.toLowerCase()]?.enabledKinds.join(',') === 'fixed-positions', 'Bulk apply must update A1')
+assert(bulkUpdated[A2.toLowerCase()]?.enabledKinds.join(',') === 'fixed-positions', 'Bulk apply must update A2')
+assert(togglePlanKind(['suffix'], 'prefix').join(',') === 'prefix,suffix', 'togglePlanKind must keep canonical order')
+assert(togglePlanKind(['prefix', 'suffix'], 'prefix').join(',') === 'suffix', 'togglePlanKind must remove existing kind')
+assert(parseStoredPlanDefaultKinds('["suffix","invalid",123,"both"]')?.join(',') === 'suffix,both', 'parseStoredPlanDefaultKinds must filter invalid items')
+assert(parseStoredPlanDefaultKinds('[]')?.length === 0, 'parseStoredPlanDefaultKinds must preserve empty array')
+assert(parseStoredPlanDefaultKinds('bad-json') === null, 'parseStoredPlanDefaultKinds must return null on invalid JSON')
+
+console.log('PASS: Address Plan MongoDB-only sourcing, unlimited wallet selection (25+), custom pick types, & multi-address paste unit tests passed.')

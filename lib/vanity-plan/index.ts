@@ -33,3 +33,11 @@ export {
   type ParsedPasteAddressesResult,
 } from './address-input'
 export { mergePlanPatternsIntoRows, type MergePlanPatternsResult } from './merge-plan'
+export {
+  applyKindsToAllConfigs,
+  normalizePlanKindList,
+  parseStoredPlanDefaultKinds,
+  PLAN_DEFAULT_KINDS_STORAGE_KEY,
+  PLAN_KIND_LABELS,
+  togglePlanKind,
+} from './default-kinds'

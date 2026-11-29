@@ -1,15 +1,17 @@
-// components/vault/vanity-address-plan-panel.tsx — Address plan panel: Pick own wallets (unlimited), per-address kind chips, summary, Apply to pattern rows, and Together / One-by-one run modes
+// components/vault/vanity-address-plan-panel.tsx — Address plan panel: Pick own wallets (unlimited), user-controlled pick types, per-address kind chips, summary, Apply to pattern rows, and run modes
 'use client'
 
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Layers, Play, Plus, Sparkles } from 'lucide-react'
 import { PickFromWallets, type PickableWalletOption } from '@/components/vault/pick-from-wallets'
 import { VanityAddressPlanCard } from '@/components/vault/vanity-address-plan-card'
+import { VanityAddressPlanDefaultTypes } from '@/components/vault/vanity-address-plan-default-types'
 import { VanityAddressPlanPasteInput } from '@/components/vault/vanity-address-plan-paste-input'
 import { usePickableWallets } from '@/hooks/use-pickable-wallets'
 import {
-  applyAddressesToPlanState, buildPlan, createDefaultAddressPlanConfig, MAX_PLAN_PATTERNS,
-  type AddressPlanItemConfig, type VanityPlanRunMode,
+  applyAddressesToPlanState, applyKindsToAllConfigs, buildPlan, createDefaultAddressPlanConfig,
+  MAX_PLAN_PATTERNS, parseStoredPlanDefaultKinds, PLAN_DEFAULT_KINDS_STORAGE_KEY,
+  type AddressPlanItemConfig, type VanityPlanKind, type VanityPlanRunMode,
 } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityTargetGroup } from '@/lib/vanity-rules'
 
@@ -29,26 +31,58 @@ export const VanityAddressPlanPanel = ({
 }: VanityAddressPlanPanelProps): React.ReactElement => {
   const [addresses, setAddresses] = useState<string[]>([])
   const [configs, setConfigs] = useState<Record<string, AddressPlanItemConfig>>({})
+  const [defaultKinds, setDefaultKinds] = useState<VanityPlanKind[]>([])
   const [groupByAddress, setGroupByAddress] = useState<boolean>(false)
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null)
   const { allOptions: knownOwnWallets, totalBeforeListCount } = usePickableWallets({ evmOnly: true, includeSheet: false, sourceFilter: 'mongodb', open: false })
   const knownLabelByAddr = useMemo(() => new Map(knownOwnWallets.map((w) => [w.address.trim().toLowerCase(), w.label])), [knownOwnWallets])
   const planResult = useMemo(() => buildPlan(addresses, configs, { speed: effectiveSpeed, attemptsCap, allWallets: addresses, groupByAddress }), [addresses, configs, effectiveSpeed, attemptsCap, groupByAddress])
 
+  useEffect(() => {
+    try {
+      const stored = parseStoredPlanDefaultKinds(window.localStorage.getItem(PLAN_DEFAULT_KINDS_STORAGE_KEY))
+      if (stored !== null) setDefaultKinds(stored)
+    } catch { /* ignore storage errors */ }
+  }, [])
+
+  const updateDefaultKinds = (next: VanityPlanKind[]): void => {
+    setDefaultKinds(next)
+    try { window.localStorage.setItem(PLAN_DEFAULT_KINDS_STORAGE_KEY, JSON.stringify(next)) } catch { /* ignore */ }
+  }
+
+  const removeAddressAndConfig = (rawAddr: string): void => {
+    const lower = rawAddr.trim().toLowerCase()
+    setAddresses((prev) => prev.filter((x) => x.toLowerCase() !== lower))
+    setConfigs((prev) => {
+      if (!(lower in prev)) return prev
+      const rest = { ...prev }
+      delete rest[lower]
+      return rest
+    })
+  }
+
   const handlePickWallet = (picked: PickableWalletOption): void => {
     const clean = picked.address.trim(), lower = clean.toLowerCase()
-    setAddresses((prev) => (prev.some((a) => a.toLowerCase() === lower) ? prev.filter((a) => a.toLowerCase() !== lower) : [...prev, clean]))
-    setConfigs((prev) => (prev[lower] ? prev : { ...prev, [lower]: createDefaultAddressPlanConfig(picked.label) }))
+    if (addresses.some((a) => a.toLowerCase() === lower)) {
+      removeAddressAndConfig(clean)
+      return
+    }
+    setAddresses((prev) => [...prev, clean])
+    setConfigs((prev) => ({ ...prev, [lower]: createDefaultAddressPlanConfig(picked.label, defaultKinds) }))
   }
 
   const handleAddPastedAddresses = (validAddresses: readonly string[]): void => {
     if (validAddresses.length === 0) return
-    const next = applyAddressesToPlanState({ addressesToAdd: validAddresses, prevAddresses: addresses, prevConfigs: configs, knownLabels: knownLabelByAddr })
+    const next = applyAddressesToPlanState({ addressesToAdd: validAddresses, prevAddresses: addresses, prevConfigs: configs, knownLabels: knownLabelByAddr, defaultKinds })
     setAddresses(next.nextAddresses)
     setConfigs(next.nextConfigs)
   }
 
   const flashNotice = (msg: string): void => { setAppliedNotice(msg); setTimeout(() => setAppliedNotice(null), 3000) }
+  const handleApplyKindsToAll = (): void => {
+    setConfigs((prev) => applyKindsToAllConfigs(addresses, prev, defaultKinds))
+    flashNotice(defaultKinds.length === 0 ? `Cleared types on ${addresses.length} address(es)` : `Applied ${defaultKinds.length} type(s) to ${addresses.length} address(es)`)
+  }
   const handleApplyToRows = (): void => {
     if (planResult.patterns.length === 0) return
     onApplyPatterns(planResult.patterns, planResult.targetGroups)
@@ -80,9 +114,11 @@ export const VanityAddressPlanPanel = ({
         </div>
       </div>
 
+      <VanityAddressPlanDefaultTypes defaultKinds={defaultKinds} selectedAddressCount={addresses.length} disabled={disabled} onChangeDefaultKinds={updateDefaultKinds} onApplyToAllSelected={handleApplyKindsToAll} />
+
       {addresses.length === 0 ? (
         <p className="text-xs text-slate-400 font-mono py-1">
-          Pick wallets from MongoDB via Pick from Wallets, or paste 0x address(es) to build targets (unlimited wallets).
+          Choose which type(s) to use above (none by default), then pick wallets from MongoDB or paste 0x address(es).
         </p>
       ) : (
         <div className="space-y-2 max-h-[480px] overflow-y-auto pr-1">
@@ -90,10 +126,10 @@ export const VanityAddressPlanPanel = ({
             const lower = addr.toLowerCase()
             return (
               <VanityAddressPlanCard
-                key={lower} address={addr} config={configs[lower] ?? createDefaultAddressPlanConfig()}
+                key={lower} address={addr} config={configs[lower] ?? createDefaultAddressPlanConfig(undefined, defaultKinds)}
                 chipFeasibility={planResult.chipFeasibilityByAddress[lower]} disabled={disabled}
                 onChangeConfig={(a, next) => setConfigs((p) => ({ ...p, [a.toLowerCase()]: next }))}
-                onRemoveAddress={(a) => setAddresses((p) => p.filter((x) => x.toLowerCase() !== a.toLowerCase()))}
+                onRemoveAddress={removeAddressAndConfig}
               />
             )
           })}
@@ -105,6 +141,7 @@ export const VanityAddressPlanPanel = ({
           <span className="text-slate-300">
             Patterns: <strong className="text-sky-300">{planResult.cappedCount}/{MAX_PLAN_PATTERNS}</strong>
             {planResult.wasCapped && <span className="text-amber-300 ml-1">(capped from {planResult.dedupedCount}, easiest kept)</span>}
+            {addresses.length > 0 && planResult.patterns.length === 0 && <span className="text-slate-400 ml-1.5">(select type(s) above or on each card)</span>}
           </span>
           <span className="text-slate-300">Hardest ETA: <strong className="text-amber-300">{hardestEtaText}</strong></span>
           <span className="text-slate-300">Combined chance: <strong className="text-emerald-300">{combinedText}</strong></span>

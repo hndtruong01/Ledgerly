@@ -1,6 +1,6 @@
 // lib/vanity-plan/address-input.ts — Pure source attribution helpers (MongoDB/Sheet) and multi-address 0x paste parser for Address Plan
 import { createDefaultAddressPlanConfig } from '@/lib/vanity-plan/build-plan'
-import type { AddressPlanItemConfig } from '@/lib/vanity-plan/types'
+import type { AddressPlanItemConfig, VanityPlanKind } from '@/lib/vanity-plan/types'
 import type { PickableWalletOption } from '@/lib/pickable-wallets'
 
 export type AddressPlanSourceFilter = 'all' | 'mongodb' | 'sheet'
@@ -91,6 +91,7 @@ export const applyAddressesToPlanState = (params: {
   prevConfigs: Record<string, AddressPlanItemConfig>
   maxAddresses?: number
   knownLabels?: ReadonlyMap<string, string>
+  defaultKinds?: readonly VanityPlanKind[]
 }): { nextAddresses: string[]; nextConfigs: Record<string, AddressPlanItemConfig> } => {
   const seen = new Set(params.prevAddresses.map((a) => a.toLowerCase()))
   const nextAddresses = [...params.prevAddresses]
@@ -105,6 +106,7 @@ export const applyAddressesToPlanState = (params: {
     if (!nextConfigs[lower]) {
       nextConfigs[lower] = createDefaultAddressPlanConfig(
         params.knownLabels?.get(lower) ?? 'Pasted address',
+        params.defaultKinds,
       )
     }
   }
