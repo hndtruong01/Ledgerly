@@ -1,15 +1,16 @@
 // scripts/test-preview-auth-cookie.ts — Integration test confirming session login & CSRF protection in AI Studio preview iframe vs production
 import assert from 'assert'
+import { randomBytes } from 'crypto'
 import { NextRequest } from 'next/server'
 import { GET as getAuth, POST as postAuth } from '@/app/api/auth/route'
 import { GET as getSession } from '@/app/api/auth/session/route'
 import { diagnoseCookieEnvironment } from '@/lib/auth/cookie-policy'
 
-const PREVIEW_ORIGIN = 'https://ais-dev-26rpe6nxblalmt5dpz7ruj-271145699658.asia-east1.run.app'
-const PREVIEW_HOST = 'ais-dev-26rpe6nxblalmt5dpz7ruj-271145699658.asia-east1.run.app'
+const PREVIEW_HOST = 'ais-dev-example000000000000-000000000000.asia-east1.run.app'
+const PREVIEW_ORIGIN = `https://${PREVIEW_HOST}`
 const PROD_ORIGIN = 'https://ledgerly.production.app'
 const PROD_HOST = 'ledgerly.production.app'
-const TEST_PASSCODE = 'test-passcode-prompt-248'
+const TEST_PASSCODE = `ephemeral-pass-${randomBytes(8).toString('hex')}`
 
 const extractCookieToken = (setCookieHeader: string): string => {
   const match = setCookieHeader.match(/ledgerly_session=([0-9a-fA-F]{64})/)

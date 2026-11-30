@@ -102,7 +102,7 @@ export const SiteLoginForm = ({
                 autoFocus
                 value={passcode}
                 onChange={(e) => setPasscode(e.target.value)}
-                placeholder="Enter SITE_PASSCODE..."
+                placeholder="Enter site passcode..."
                 className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
               />
               <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
