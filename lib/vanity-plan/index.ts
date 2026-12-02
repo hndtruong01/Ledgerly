@@ -41,3 +41,13 @@ export {
   PLAN_KIND_LABELS,
   togglePlanKind,
 } from './default-kinds'
+export {
+  ADDRESS_PLAN_ROWS_PER_PAGE,
+  filterPlanAddresses,
+  paginatePlanAddresses,
+  summarizeAddressPlanRow,
+  type AddressPlanFilterCounts,
+  type AddressPlanRowStatusFilter,
+  type AddressPlanRowSummary,
+  type FilteredAddressPlanRows,
+} from './row-filter'

@@ -71,7 +71,7 @@ export const VanitySafeguardsBar = ({
   const stopSummary = stopMode === 'matches' ? `${targetMatches} hit${targetMatches === 1 ? '' : 's'}` : stopMode === 'duration' ? `${targetSeconds}s` : 'Manual'
 
   return (
-    <div className="space-y-2.5 sticky bottom-2 z-30 sm:static bg-slate-950/95 sm:bg-transparent backdrop-blur sm:backdrop-blur-none p-2.5 sm:p-0 rounded-lg border border-slate-800 sm:border-0 shadow-xl sm:shadow-none">
+    <div className="space-y-2.5">
       <div className="p-2.5 rounded-lg border border-slate-800 bg-slate-950/80 space-y-1.5 text-[11px] font-mono tabular-nums">
         <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
           <span>Progress · Odds <strong className="text-sky-300">{probBarPct.toFixed(1)}%</strong></span>
