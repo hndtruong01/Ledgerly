@@ -1,11 +1,12 @@
 // lib/sheets/wallets-sync.ts — In-memory single-file Sheet Wallets loader, cache helpers, and re-exported migration helpers
 import { sheetList, sheetListIndex, sheetPing, type SheetIndexItem } from '@/lib/sheets/client'
+import { resolveTargetDateEntry, sortSheetIndexDesc, toHoChiMinhDateKey } from '@/lib/sheets/date-selection'
 import { createInFlightDeduplicator } from '@/lib/sheets/in-flight-dedup'
 import { isWalletMarkedDeleted, recordWalletOrigins } from '@/lib/sheets/wallet-origin'
-import { toHoChiMinhDateKey } from '@/lib/sheets/wallets-migrate'
 import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { RemoteAddressDto } from '@/types/wallet'
 
+export { resolveTargetDateEntry }
 export {
   migrateMongoWalletsToSheet,
   selectTestBatchWallets,
@@ -48,17 +49,9 @@ const extractOverviewUrl = (raw: Record<string, unknown> | null, indexItems: rea
     for (const k of ['overviewUrl', 'masterUrl', 'indexUrl', 'sheetUrl', 'url']) { const v = raw[k]; if (typeof v === 'string' && v.trim()) return v.trim() }
     for (const k of ['overviewFileId', 'overviewId', 'masterFileId', 'spreadsheetId', 'fileId']) { const v = raw[k]; if (typeof v === 'string' && v.trim()) return `https://docs.google.com/spreadsheets/d/${v.trim()}/edit` }
   }
-  const todayKey = toHoChiMinhDateKey(), sorted = [...indexItems].sort((a, b) => b.date.localeCompare(a.date))
+  const todayKey = toHoChiMinhDateKey(), sorted = sortSheetIndexDesc(indexItems)
   const todayItem = sorted.find((i) => i.date === todayKey && (i.url.length > 0 || i.fileId.length > 0)), best = todayItem ?? sorted.find((i) => i.url.length > 0 || i.fileId.length > 0)
   return best ? (best.url || `https://docs.google.com/spreadsheets/d/${best.fileId}/edit`) : null
-}
-
-const resolveTargetDateEntry = (indexItems: readonly SheetIndexItem[], requestedDate?: string): SheetIndexItem | null => {
-  if (requestedDate) {
-    const key = toHoChiMinhDateKey(requestedDate)
-    return indexItems.find((i) => toHoChiMinhDateKey(i.date) === key) ?? { date: key, fileId: '', url: '', wallets: 0, runs: 0, checked: 0, funded: 0 }
-  }
-  return indexItems[0] ?? null
 }
 
 export const loadWalletsFromSheet = async (
@@ -77,7 +70,7 @@ export const loadWalletsFromSheet = async (
     try {
       const indexRes = await sheetListIndex()
       if (!indexRes.ok) throw new Error(indexRes.error || `HTTP ${indexRes.status}`)
-      const indexItems = [...indexRes.items].sort((a, b) => b.date.localeCompare(a.date)), dates = indexItems.map((i) => i.date)
+      const indexItems = sortSheetIndexDesc(indexRes.items), dates = indexItems.map((i) => i.date)
       const targetEntry = resolveTargetDateEntry(indexItems, opts.date)
       inMemorySheetSyncState.dates = dates; inMemorySheetSyncState.indexItems = indexItems
       inMemorySheetSyncState.overviewUrl = extractOverviewUrl(indexRes.raw, indexItems) ?? indexRes.overviewUrl
@@ -96,6 +89,8 @@ export const loadWalletsFromSheet = async (
           else offset += PAGE_LIMIT
         }
         loadedWalletsByDate.set(targetDate, collected); inMemorySheetSyncState.activeDate = targetDate
+      } else {
+        inMemorySheetSyncState.activeDate = null
       }
       inMemorySheetWalletsCache = collected; inMemorySheetSyncState.totalItems = collected.length; inMemorySheetSyncState.lastSyncedAt = formatVietnamIsoTimestamp()
       inMemorySheetSyncState.lastStatus = `OK · Loaded ${collected.length} wallets (${inMemorySheetSyncState.activeDate ?? 'none'})`; inMemorySheetSyncState.isLoading = false

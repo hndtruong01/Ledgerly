@@ -1,8 +1,11 @@
 // lib/sheets/wallets-migrate.ts — 200-batch MongoDB-to-Sheet wallet migration with per-date index verification
 import { resolveSheetSpecialScore, sheetListIndex, sheetUpsertWallets, type SheetWalletItem } from '@/lib/sheets/client'
+import { toHoChiMinhDateKey } from '@/lib/sheets/date-selection'
 import { isWalletOwnedByStore, recordWalletOrigins } from '@/lib/sheets/wallet-origin'
 import { formatVietnamIsoTimestamp } from '@/lib/vietnam-time'
 import type { Wallet } from '@/types/wallet'
+
+export { toHoChiMinhDateKey }
 
 export interface SheetMigrationRefusedWallet { id: string; label: string; address: string; chain: string }
 export interface SheetDateCountComparison { date: string; sentCount: number; sheetCount: number; matched: boolean }
@@ -11,16 +14,6 @@ export interface SheetMigrationProgress {
   refusedNoSecret: SheetMigrationRefusedWallet[]; dateComparisons: SheetDateCountComparison[]
   migratedIds?: string[]
   verifiedSheetTotal: number | null; status: 'idle' | 'running' | 'verifying' | 'completed' | 'failed'; message: string
-}
-
-const HCMC_PARTS_FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' })
-export const toHoChiMinhDateKey = (isoOrDate?: string): string => {
-  const trimmed = (isoOrDate ?? '').trim()
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
-  const parsed = trimmed ? new Date(trimmed) : new Date(), safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed
-  const parts = HCMC_PARTS_FMT.formatToParts(safeDate)
-  const y = parts.find((p) => p.type === 'year')?.value ?? '1970', m = parts.find((p) => p.type === 'month')?.value ?? '01', d = parts.find((p) => p.type === 'day')?.value ?? '01'
-  return `${y}-${m}-${d}`
 }
 
 export const selectTestBatchWallets = (

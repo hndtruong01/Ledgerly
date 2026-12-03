@@ -3,6 +3,7 @@ import { computeAddressSpecialnessScore } from '@/lib/storage-management'
 import type { VanityRunHistoryEntry } from '@/lib/vanity-presets'
 import type { PersistedBalanceSnapshot } from '@/types/wallet'
 import { isRecord, postSheetStoreAction, resolveSheetSpecialScore, sheetListIndex, toRemoteAddressDto } from './client'
+import { resolveTargetRunDateEntry, sortSheetIndexDesc, toHoChiMinhDateKey } from './date-selection'
 import { createInFlightDeduplicator } from './in-flight-dedup'
 import {
   mergeMongoAndSheetRuns as mergeMongoAndSheetRunsImpl,
@@ -12,7 +13,8 @@ import {
   toSheetRunRecord,
 } from './runs-mappers'
 import { recordWalletOrigins } from './wallet-origin'
-import { toHoChiMinhDateKey } from './wallets-sync'
+
+export { resolveTargetRunDateEntry }
 
 export { toSheetRunPayload, toSheetRunRecord, type MergedVanityRunEntry, type RunWalletPublicItem, type SheetRunPayload } from './runs-mappers'
 
@@ -77,9 +79,15 @@ export const loadRunsFromSheetCached = async (arg: boolean | { date?: string; fo
   if (!forceRefresh && !reqDate && hasLoadedSheetRunsOnce) return getInMemorySheetRuns()
   return runsLoadDedup.run(`${reqDate || '__latest__'}:${forceRefresh ? '1' : '0'}`, async () => {
     const indexRes = await sheetListIndex().catch(() => null)
-    const datesWithRuns = listRunsUnsupported ? [] : (indexRes?.items ?? []).filter((d) => d.runs > 0).map((d) => toHoChiMinhDateKey(d.date)).sort((a, b) => b.localeCompare(a))
-    availableRunDates = datesWithRuns.length > 0 ? datesWithRuns : (indexRes?.items ?? []).map((d) => toHoChiMinhDateKey(d.date)).sort((a, b) => b.localeCompare(a))
-    const targetDate = reqDate || (datesWithRuns[0] ?? availableRunDates[0] ?? toHoChiMinhDateKey())
+    const indexItems = sortSheetIndexDesc(indexRes?.items ?? [])
+    const datesWithRuns = listRunsUnsupported ? [] : indexItems.filter((d) => d.runs > 0).map((d) => toHoChiMinhDateKey(d.date))
+    availableRunDates = datesWithRuns.length > 0 ? datesWithRuns : indexItems.map((d) => toHoChiMinhDateKey(d.date))
+    const targetEntry = resolveTargetRunDateEntry(listRunsUnsupported ? [] : indexItems, reqDate || undefined)
+    if (!targetEntry) {
+      activeLoadedRunDate = null; inMemorySheetRunsCache = []; hasLoadedSheetRunsOnce = true
+      return []
+    }
+    const targetDate = toHoChiMinhDateKey(targetEntry.date)
     const page = await sheetListRuns({ date: targetDate, offset: 0, limit: 200 }).catch(emptyRunsPage)
     const filtered = page.items.filter((r) => !isRunDeletedInCache(r.runId)).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
     loadedRunsByDate.set(targetDate, filtered); activeLoadedRunDate = targetDate
