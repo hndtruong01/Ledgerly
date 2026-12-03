@@ -11,8 +11,8 @@ import { VanityAddressPlanToolbar } from '@/components/vault/vanity-address-plan
 import { usePickableWallets } from '@/hooks/use-pickable-wallets'
 import {
   ADDRESS_PLAN_ROWS_PER_PAGE, applyAddressesToPlanState, applyKindsToAllConfigs, buildPlan,
-  createDefaultAddressPlanConfig, filterPlanAddresses, MAX_PLAN_PATTERNS, paginatePlanAddresses,
-  parseStoredPlanDefaultKinds, PLAN_DEFAULT_KINDS_STORAGE_KEY,
+  createDefaultAddressPlanConfig, filterPlanAddresses, MAX_PLAN_ADDRESSES, MAX_PLAN_PATTERNS,
+  paginatePlanAddresses, parseStoredPlanDefaultKinds, PLAN_DEFAULT_KINDS_STORAGE_KEY,
   type AddressPlanItemConfig, type AddressPlanRowStatusFilter, type VanityPlanKind, type VanityPlanRunMode,
 } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityTargetGroup } from '@/lib/vanity-rules'
@@ -77,29 +77,28 @@ export const VanityAddressPlanPanel = ({
   const handleAddPastedAddresses = (validAddresses: readonly string[]): void => {
     if (validAddresses.length === 0) return
     const next = applyAddressesToPlanState({ addressesToAdd: validAddresses, prevAddresses: addresses, prevConfigs: configs, knownLabels: knownLabelByAddr, defaultKinds })
-    setAddresses(next.nextAddresses)
-    setConfigs(next.nextConfigs)
+    setAddresses(next.nextAddresses); setConfigs(next.nextConfigs)
+  }
+
+  const handleBulkSelectWallets = (pickedWallets: readonly PickableWalletOption[]): void => {
+    if (pickedWallets.length === 0) return
+    const labels = new Map(knownLabelByAddr)
+    for (const w of pickedWallets) labels.set(w.address.trim().toLowerCase(), w.label)
+    const next = applyAddressesToPlanState({ addressesToAdd: pickedWallets.map((w) => w.address), prevAddresses: addresses, prevConfigs: configs, knownLabels: labels, defaultKinds })
+    setAddresses(next.nextAddresses); setConfigs(next.nextConfigs)
   }
 
   const handleToggleRowExpanded = (addr: string): void => {
     const lower = addr.toLowerCase()
     setExpandedAddresses((prev) => { const next = new Set(prev); if (next.has(lower)) next.delete(lower); else next.add(lower); return next })
   }
-
-  const handleClearAllAddresses = (): void => {
-    setAddresses([]); setConfigs({}); setExpandedAddresses(new Set()); setSearchQuery(''); setStatusFilter('all'); setRowPage(1)
-  }
-
+  const handleClearAllAddresses = (): void => { setAddresses([]); setConfigs({}); setExpandedAddresses(new Set()); setSearchQuery(''); setStatusFilter('all'); setRowPage(1) }
   const flashNotice = (msg: string): void => { setAppliedNotice(msg); setTimeout(() => setAppliedNotice(null), 3000) }
   const handleApplyKindsToAll = (): void => {
     setConfigs((prev) => applyKindsToAllConfigs(addresses, prev, defaultKinds))
     flashNotice(defaultKinds.length === 0 ? `Cleared types on ${addresses.length} address(es)` : `Applied ${defaultKinds.length} type(s) to ${addresses.length} address(es)`)
   }
-  const handleApplyToRows = (): void => {
-    if (planResult.patterns.length === 0) return
-    onApplyPatterns(planResult.patterns, planResult.targetGroups)
-    flashNotice(`Applied ${planResult.patterns.length} pattern(s) to rows`)
-  }
+  const handleApplyToRows = (): void => { if (planResult.patterns.length === 0) return; onApplyPatterns(planResult.patterns, planResult.targetGroups); flashNotice(`Applied ${planResult.patterns.length} pattern(s) to rows`) }
   const handleAppendToRows = (): void => {
     if (!onAppendPatterns || planResult.patterns.length === 0) return
     const res = onAppendPatterns(planResult.patterns, planResult.targetGroups)
@@ -114,12 +113,7 @@ export const VanityAddressPlanPanel = ({
   return (
     <div className="p-3.5 rounded-lg border border-sky-500/30 bg-slate-950/70 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2.5">
-        <button
-          type="button"
-          aria-expanded={!isCollapsed}
-          onClick={() => setIsCollapsed((c) => !c)}
-          className="flex flex-wrap items-center gap-2 pt-1 text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 rounded"
-        >
+        <button type="button" aria-expanded={!isCollapsed} onClick={() => setIsCollapsed((c) => !c)} className="flex flex-wrap items-center gap-2 pt-1 text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 rounded">
           {isCollapsed ? <ChevronRight className="w-4 h-4 text-sky-400 shrink-0" /> : <ChevronDown className="w-4 h-4 text-sky-400 shrink-0" />}
           <h3 className="text-xs font-semibold text-slate-100 group-hover:text-sky-300 transition-colors whitespace-nowrap">Address plan</h3>
           <span className="text-[11px] font-mono text-slate-400 tabular-nums">
@@ -127,7 +121,7 @@ export const VanityAddressPlanPanel = ({
           </span>
         </button>
         <div className="flex flex-wrap items-start gap-2">
-          <PickFromWallets evmOnly mongoOnly multiSelect selectedAddresses={addresses} disabled={disabled} buttonLabel="Pick from Wallets" onSelect={handlePickWallet} />
+          <PickFromWallets evmOnly mongoOnly multiSelect showQuickSelect selectedAddresses={addresses} maxSelect={Number.isFinite(MAX_PLAN_ADDRESSES) ? MAX_PLAN_ADDRESSES : undefined} disabled={disabled} buttonLabel="Pick from Wallets" onSelect={handlePickWallet} onBulkSelect={handleBulkSelectWallets} onClearSelection={handleClearAllAddresses} />
           <VanityAddressPlanPasteInput selectedAddresses={addresses} disabled={disabled} onAddAddresses={handleAddPastedAddresses} />
         </div>
       </div>

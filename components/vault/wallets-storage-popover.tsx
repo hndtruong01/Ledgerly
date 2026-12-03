@@ -26,6 +26,7 @@ export const WalletsStoragePopover = ({
   const [open, setOpen] = useState<boolean>(false)
   const [syncState, setSyncState] = useState<SheetSyncState>(() => getInMemorySheetSyncState())
   const [isSyncing, setIsSyncing] = useState<boolean>(false)
+  const [isPinging, setIsPinging] = useState<boolean>(false)
   const [statusText, setStatusText] = useState<string>(() => getInMemorySheetSyncState().lastStatus ?? 'Ready')
   const [overviewUrl, setOverviewUrl] = useState<string | null>(() => getInMemorySheetSyncState().overviewUrl)
   const [todayUrl, setTodayUrl] = useState<string | null>(null)
@@ -48,15 +49,22 @@ export const WalletsStoragePopover = ({
   }, [open])
 
   const handleTogglePopover = (): void => {
-    const nextOpen = !open
-    setOpen(nextOpen)
-    if (!nextOpen) return
-    void checkSheetPingStatus().then((res) => {
+    setOpen((prev) => !prev)
+  }
+
+  const handlePingSheet = async (): Promise<void> => {
+    if (isPinging) return
+    setIsPinging(true)
+    setStatusText('Checking…')
+    try {
+      const res = await checkSheetPingStatus()
       setStatusText(res.status)
       if (res.overviewUrl) setOverviewUrl(res.overviewUrl)
       if (res.todayUrl) setTodayUrl(res.todayUrl)
       if (res.todayDate) setTodayDate(res.todayDate)
-    })
+    } finally {
+      setIsPinging(false)
+    }
   }
 
   const handleSyncFromSheet = async (): Promise<void> => {
@@ -106,9 +114,19 @@ export const WalletsStoragePopover = ({
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
               <span>Storage &amp; Sheet Sync</span>
             </span>
-            <span className="font-mono text-[11px] text-slate-400">
-              <strong className={isHealthy ? 'text-emerald-300' : 'text-slate-300'}>{statusText}</strong>
-              {syncState.totalItems > 0 ? ` (${syncState.totalItems})` : ''}
+            <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-slate-400">
+              <span>
+                <strong className={isHealthy ? 'text-emerald-300' : 'text-slate-300'}>{statusText}</strong>
+                {syncState.totalItems > 0 ? ` (${syncState.totalItems})` : ''}
+              </span>
+              <button
+                type="button"
+                disabled={isPinging}
+                onClick={() => void handlePingSheet()}
+                className="px-1.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-[10px] text-sky-300 hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              >
+                {isPinging ? '…' : 'Ping'}
+              </button>
             </span>
           </div>
 

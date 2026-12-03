@@ -51,3 +51,14 @@ export {
   type AddressPlanRowSummary,
   type FilteredAddressPlanRows,
 } from './row-filter'
+export {
+  computeQuickSelectPlan,
+  countSelectedVisibleOptions,
+  parseCustomTopCount,
+  QUICK_SELECT_TOP_PRESETS,
+  type QuickSelectCandidate,
+  type QuickSelectCounts,
+  type QuickSelectMode,
+  type QuickSelectParams,
+  type QuickSelectResult,
+} from './quick-select'

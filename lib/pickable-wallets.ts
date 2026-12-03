@@ -38,10 +38,10 @@ export const hasLoadedSheetWalletsOnce = (): boolean => sheetLoadedOnce
 
 export const ensureSheetWalletsLoaded = async (force: boolean = false): Promise<RemoteAddressDto[]> => {
   const existing = getInMemorySheetWallets()
-  if (!force && (sheetLoadedOnce || existing.length > 0)) { sheetLoadedOnce = true; return existing }
+  if (!force) return existing
   if (inFlightSheetLoad) return inFlightSheetLoad
   sheetLoading = true; notifySheetListeners()
-  inFlightSheetLoad = loadWalletsFromSheet({ forceRefresh: force })
+  inFlightSheetLoad = loadWalletsFromSheet({ forceRefresh: true })
     .then((res) => res.items)
     .catch(() => getInMemorySheetWallets())
     .finally(() => { sheetLoadedOnce = true; sheetLoading = false; inFlightSheetLoad = null; notifySheetListeners() })

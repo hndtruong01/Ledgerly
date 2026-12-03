@@ -79,8 +79,7 @@ export const loadRunsFromSheetCached = async (arg: boolean | { date?: string; fo
     const indexRes = await sheetListIndex().catch(() => null)
     const datesWithRuns = listRunsUnsupported ? [] : (indexRes?.items ?? []).filter((d) => d.runs > 0).map((d) => toHoChiMinhDateKey(d.date)).sort((a, b) => b.localeCompare(a))
     availableRunDates = datesWithRuns.length > 0 ? datesWithRuns : (indexRes?.items ?? []).map((d) => toHoChiMinhDateKey(d.date)).sort((a, b) => b.localeCompare(a))
-    const todayKey = toHoChiMinhDateKey()
-    const targetDate = reqDate || (datesWithRuns.includes(todayKey) ? todayKey : datesWithRuns[0] ?? todayKey)
+    const targetDate = reqDate || (datesWithRuns[0] ?? availableRunDates[0] ?? toHoChiMinhDateKey())
     const page = await sheetListRuns({ date: targetDate, offset: 0, limit: 200 }).catch(emptyRunsPage)
     const filtered = page.items.filter((r) => !isRunDeletedInCache(r.runId)).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
     loadedRunsByDate.set(targetDate, filtered); activeLoadedRunDate = targetDate

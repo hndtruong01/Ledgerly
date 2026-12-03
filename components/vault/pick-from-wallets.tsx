@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import { ChevronDown, ListFilter, RefreshCw, Search, Wallet as WalletIcon, X } from 'lucide-react'
+import { PickFromWalletsQuickSelect } from '@/components/vault/pick-from-wallets-quick-select'
 import { PickFromWalletsOptionRow } from '@/components/vault/pick-from-wallets-row'
 import { PickFromWalletsSourceBar } from '@/components/vault/pick-from-wallets-source-bar'
 import { usePickableWallets } from '@/hooks/use-pickable-wallets'
@@ -16,26 +17,16 @@ import type { AddressPlanSourceFilter } from '@/lib/vanity-plan/address-input'
 export { buildPickableWalletOptions, filterPickableWallets, type PickableWalletOption }
 
 export interface PickFromWalletsProps {
-  value?: string
-  onSelect: (wallet: PickableWalletOption) => void
-  multiSelect?: boolean
-  selectedAddresses?: readonly string[]
-  maxSelect?: number
-  evmOnly?: boolean
-  ownWalletsOnly?: boolean
-  showSourceFilter?: boolean
-  mongoOnly?: boolean
-  chainFilter?: string
-  disabled?: boolean
-  buttonLabel?: string
-  placeholder?: string
-  className?: string
+  value?: string; onSelect: (wallet: PickableWalletOption) => void; multiSelect?: boolean; selectedAddresses?: readonly string[]
+  maxSelect?: number; showQuickSelect?: boolean; onBulkSelect?: (wallets: readonly PickableWalletOption[]) => void; onClearSelection?: () => void
+  evmOnly?: boolean; ownWalletsOnly?: boolean; showSourceFilter?: boolean; mongoOnly?: boolean
+  chainFilter?: string; disabled?: boolean; buttonLabel?: string; placeholder?: string; className?: string
 }
 
-const MENU_WIDTH = 340, MENU_MAX_HEIGHT = 360, MAX_RENDERED_ITEMS = 500
+const MENU_WIDTH = 360, MENU_MAX_HEIGHT = 400, MAX_RENDERED_ITEMS = 500
 
 export const PickFromWallets = ({
-  value = '', onSelect, multiSelect = false, selectedAddresses = [], maxSelect,
+  value = '', onSelect, multiSelect = false, selectedAddresses = [], maxSelect, showQuickSelect = false, onBulkSelect, onClearSelection,
   evmOnly = false, ownWalletsOnly = false, showSourceFilter = false, mongoOnly = false, chainFilter, disabled = false,
   buttonLabel = 'Pick from Wallets', placeholder = 'Search label, 0x address, Funded, Watch…', className,
 }: PickFromWalletsProps): React.ReactElement => {
@@ -142,6 +133,17 @@ export const PickFromWallets = ({
               <PickFromWalletsSourceBar sourceFilter={sourceFilter} counts={sourceCounts} onChange={setSourceFilter} />
             )}
           </div>
+
+          {multiSelect && showQuickSelect && onBulkSelect && (
+            <PickFromWalletsQuickSelect
+              visibleOptions={filteredOptions}
+              selectedAddresses={selectedAddresses}
+              maxSelect={maxSelect}
+              disabled={disabled}
+              onBulkAdd={onBulkSelect}
+              onClear={onClearSelection}
+            />
+          )}
 
           <div role="listbox" aria-multiselectable={multiSelect} className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-800/70 max-h-[260px]">
             {visibleOptions.length === 0 ? (

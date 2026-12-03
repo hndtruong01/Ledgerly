@@ -65,6 +65,7 @@ export const ActivityNetworkFeedTab = ({
     if (!isLive) { if (timerRef.current) clearInterval(timerRef.current); return }
     setSecRemaining(AUTO_STOP_SEC)
     timerRef.current = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
       setSecRemaining((prev) => { if (prev <= 1) { setIsLive(false); return 0 }; return prev - 1 })
       void loadFeed()
     }, POLL_INTERVAL_MS)

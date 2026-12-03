@@ -58,9 +58,7 @@ const resolveTargetDateEntry = (indexItems: readonly SheetIndexItem[], requested
     const key = toHoChiMinhDateKey(requestedDate)
     return indexItems.find((i) => toHoChiMinhDateKey(i.date) === key) ?? { date: key, fileId: '', url: '', wallets: 0, runs: 0, checked: 0, funded: 0 }
   }
-  const todayKey = toHoChiMinhDateKey(), todayItem = indexItems.find((i) => toHoChiMinhDateKey(i.date) === todayKey)
-  if (todayItem && (todayItem.wallets > 0 || indexItems.length === 1)) return todayItem
-  return indexItems.find((i) => i.wallets > 0) ?? todayItem ?? indexItems[0] ?? null
+  return indexItems[0] ?? null
 }
 
 export const loadWalletsFromSheet = async (
