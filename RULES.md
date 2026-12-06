@@ -68,3 +68,7 @@ types -> lib -> store -> components -> app. Imports flow one way only.
 - Tier 2 (save, secret, sync, shared code): also paste build output, full diff, and sha256sum of changed files.
 - If a command fails or hangs, paste the failure and stop.
 - Do not run scripts against real data unless told.
+- Reports in `report/` use timestamp-first filenames (`<UTC-timestamp>-<topic>.md`) and never overwrite existing files.
+- Every report includes the literal `git diff --stat` against the previous commit.
+- Commit after each task with a descriptive message.
+
