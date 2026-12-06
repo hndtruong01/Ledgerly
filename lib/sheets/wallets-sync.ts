@@ -61,7 +61,7 @@ export const loadWalletsFromSheet = async (
   const reqDate = opts.date ? toHoChiMinhDateKey(opts.date) : ''
   return walletsLoadDedup.run(`${reqDate || '__latest__'}:${opts.forceRefresh ? '1' : '0'}`, async () => {
     const cachedDateKey = reqDate || inMemorySheetSyncState.activeDate || ''
-    if (!opts.forceRefresh && cachedDateKey && loadedWalletsByDate.has(cachedDateKey)) {
+    if (!opts.forceRefresh && !inMemorySheetSyncState.error && cachedDateKey && loadedWalletsByDate.has(cachedDateKey)) {
       const cached = (loadedWalletsByDate.get(cachedDateKey) ?? []).filter((w) => !isWalletMarkedDeleted({ walletId: w.id, address: w.address }))
       inMemorySheetWalletsCache = cached; inMemorySheetSyncState.activeDate = cachedDateKey; inMemorySheetSyncState.totalItems = cached.length
       return { items: [...cached], state: getInMemorySheetSyncState() }

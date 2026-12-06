@@ -21,13 +21,15 @@ export { toSheetRunPayload, toSheetRunRecord, type MergedVanityRunEntry, type Ru
 interface CachedRunWalletsEntry { items: RunWalletPublicItem[]; total: number; complete: boolean }
 const DELETED_RUNS_STORAGE_KEY = 'ledgerly.vanity.deleted_runs.v1'
 let inMemorySheetRunsCache: SheetRunPayload[] = [], hasLoadedSheetRunsOnce = false, listRunsUnsupported = false, deletedRunIdsHydrated = false
-let activeLoadedRunDate: string | null = null, availableRunDates: string[] = []
+let activeLoadedRunDate: string | null = null, availableRunDates: string[] = [], lastRunsError: string | null = null, lastRunsStatus: string | null = null
 const loadedRunsByDate = new Map<string, SheetRunPayload[]>()
 const runsLoadDedup = createInFlightDeduplicator<SheetRunPayload[]>()
 const byRunDedup = createInFlightDeduplicator<{ items: RunWalletPublicItem[]; total: number; complete: boolean }>()
 const deletedRunIds = new Set<string>(), inMemoryRunWalletsCache = new Map<string, CachedRunWalletsEntry>()
 const emptyRunsPage = (): { items: SheetRunPayload[]; total: number } => ({ items: [], total: 0 })
-export const getSheetRunsMeta = (): { activeDate: string | null; availableDates: string[] } => ({ activeDate: activeLoadedRunDate, availableDates: [...availableRunDates] })
+export const getSheetRunsMeta = (): { activeDate: string | null; availableDates: string[]; error: string | null; status: string | null } => ({
+  activeDate: activeLoadedRunDate, availableDates: [...availableRunDates], error: lastRunsError, status: lastRunsStatus,
+})
 
 const ensureDeletedRunsHydrated = (): void => {
   if (deletedRunIdsHydrated || typeof window === 'undefined') return
@@ -72,26 +74,47 @@ export const sheetListRuns = async (params: { date?: string; offset?: number; li
 export const loadRunsFromSheetCached = async (arg: boolean | { date?: string; forceRefresh?: boolean } = false): Promise<SheetRunPayload[]> => {
   const forceRefresh = typeof arg === 'boolean' ? arg : Boolean(arg.forceRefresh)
   const reqDate = typeof arg === 'object' && arg.date ? toHoChiMinhDateKey(arg.date) : ''
-  if (!forceRefresh && reqDate && loadedRunsByDate.has(reqDate)) {
+  if (!forceRefresh && !lastRunsError && reqDate && loadedRunsByDate.has(reqDate)) {
     activeLoadedRunDate = reqDate; inMemorySheetRunsCache = loadedRunsByDate.get(reqDate) ?? []
+    lastRunsError = null
     return getInMemorySheetRuns()
   }
-  if (!forceRefresh && !reqDate && hasLoadedSheetRunsOnce) return getInMemorySheetRuns()
+  if (!forceRefresh && !lastRunsError && !reqDate && hasLoadedSheetRunsOnce) return getInMemorySheetRuns()
   return runsLoadDedup.run(`${reqDate || '__latest__'}:${forceRefresh ? '1' : '0'}`, async () => {
-    const indexRes = await sheetListIndex().catch(() => null)
-    const indexItems = sortSheetIndexDesc(indexRes?.items ?? [])
+    let indexRes: Awaited<ReturnType<typeof sheetListIndex>> | null = null
+    let indexErrorMsg: string | null = null
+    try {
+      indexRes = await sheetListIndex()
+      if (!indexRes.ok) indexErrorMsg = indexRes.error || `HTTP ${indexRes.status}`
+    } catch (err: unknown) {
+      indexErrorMsg = err instanceof Error ? err.message : 'Sheet listIndex request failed'
+    }
+    if (indexErrorMsg || !indexRes || !indexRes.ok) {
+      lastRunsError = indexErrorMsg ?? 'Sheet listIndex failed'
+      lastRunsStatus = `Error: ${lastRunsError}`
+      return getInMemorySheetRuns()
+    }
+    const indexItems = sortSheetIndexDesc(indexRes.items)
     const datesWithRuns = listRunsUnsupported ? [] : indexItems.filter((d) => d.runs > 0).map((d) => toHoChiMinhDateKey(d.date))
     availableRunDates = datesWithRuns.length > 0 ? datesWithRuns : indexItems.map((d) => toHoChiMinhDateKey(d.date))
     const targetEntry = resolveTargetRunDateEntry(listRunsUnsupported ? [] : indexItems, reqDate || undefined)
     if (!targetEntry) {
       activeLoadedRunDate = null; inMemorySheetRunsCache = []; hasLoadedSheetRunsOnce = true
+      lastRunsError = null; lastRunsStatus = listRunsUnsupported ? 'Unsupported (listRuns)' : 'OK · 0 runs (empty index)'
       return []
     }
     const targetDate = toHoChiMinhDateKey(targetEntry.date)
+    if (listRunsUnsupported) {
+      activeLoadedRunDate = targetDate; inMemorySheetRunsCache = []; hasLoadedSheetRunsOnce = true
+      lastRunsError = null; lastRunsStatus = `Unsupported (listRuns · ${targetDate})`
+      return []
+    }
     const page = await sheetListRuns({ date: targetDate, offset: 0, limit: 200 }).catch(emptyRunsPage)
     const filtered = page.items.filter((r) => !isRunDeletedInCache(r.runId)).sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
-    loadedRunsByDate.set(targetDate, filtered); activeLoadedRunDate = targetDate
-    inMemorySheetRunsCache = filtered; hasLoadedSheetRunsOnce = true
+    if (!listRunsUnsupported) loadedRunsByDate.set(targetDate, filtered)
+    activeLoadedRunDate = targetDate; inMemorySheetRunsCache = filtered; hasLoadedSheetRunsOnce = true
+    lastRunsError = null
+    lastRunsStatus = listRunsUnsupported ? `Unsupported (listRuns · ${targetDate})` : `OK · Loaded ${filtered.length} runs (${targetDate})`
     return getInMemorySheetRuns()
   })
 }
