@@ -24,7 +24,7 @@ export const WARN_EXPECTED_SECONDS = 36_000
 export const CONFIRM_EXPECTED_SECONDS = 86_400
 export const MAX_ALLOWED_EXPECTED_SECONDS = 2_592_000
 export const MAX_VANITY_HEX_LENGTH = 12
-export const MAX_VANITY_PATTERNS = 100
+export const MAX_VANITY_PATTERNS = 500
 export const MAX_VANITY_PATTERN_LABEL_LENGTH = 30
 
 export type VanityPatternMode =
@@ -77,6 +77,7 @@ export interface VanityPatternInput {
   caseSensitive?: boolean
   label?: string
   labelAuto?: boolean
+  disabled?: boolean
   targetMatches?: number
   charCounts?: VanityCharCountTarget[]
   charCountComparator?: VanityCharCountComparator

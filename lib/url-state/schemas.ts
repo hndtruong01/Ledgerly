@@ -1,5 +1,6 @@
 // lib/url-state/schemas.ts — Typed Zod schemas and defaults for Vanity, Wordlist, Recover, Wallets, Activity, and Settings URL state
 import { z } from 'zod'
+import { MAX_VANITY_PATTERNS } from '@/lib/vanity-rules'
 
 export const URL_STATE_VERSION = 1
 
@@ -51,7 +52,7 @@ export const vanityPatternItemSchema = z.object({
 export const vanityUrlSchema = z.object({
   v: z.literal(1).default(1),
   plan: z.string().max(64).default(''),
-  patterns: z.array(vanityPatternItemSchema).min(1).max(100),
+  patterns: z.array(vanityPatternItemSchema).min(1).max(MAX_VANITY_PATTERNS),
   workers: z.number().int().min(1).max(16),
   stop: z.enum(['matches', 'duration', 'manual']),
   n: z.number().int().min(1).max(50),

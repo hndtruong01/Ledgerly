@@ -1,8 +1,8 @@
 // components/vault/vanity-target-groups-bar.tsx — Target Groups configuration bar (AND / Min-K thresholds, Worker vs Save Gate enforcement, overlap/conflict alerts)
 'use client'
 
-import React from 'react'
-import { AlertTriangle, Layers, Plus, Unlink } from 'lucide-react'
+import React, { useState } from 'react'
+import { AlertTriangle, ChevronDown, ChevronRight, Layers, Plus, Unlink } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import {
   formatDurationEta, MAX_VANITY_PATTERN_LABEL_LENGTH, type CompiledTargetGroupSummary, type VanityPatternInput, type VanityTargetGroup,
@@ -22,33 +22,35 @@ export const VanityTargetGroupsBar = ({
   patterns, targetGroups, summaries, groupablePrefixCount, effectiveSpeed, disabled,
   onGroupByLabel, onCreateGroup, onUpdateGroup, onUngroup,
 }: VanityTargetGroupsBarProps): React.ReactElement | null => {
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(false)
   if (targetGroups.length === 0 && groupablePrefixCount === 0) return null
   const summaryMap = new Map(summaries.map((s) => [s.id, s]))
 
   return (
     <div className="p-3 rounded-lg border border-slate-800 bg-slate-950/90 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <button type="button" aria-expanded={!isCollapsed} onClick={() => setIsCollapsed((c) => !c)} className="flex flex-wrap items-center gap-2 text-xs text-left cursor-pointer group">
+          {isCollapsed ? <ChevronRight className="w-3.5 h-3.5 text-sky-400 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
           <Layers className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span className="font-semibold text-slate-200">Target Groups</span>
+          <span className="font-semibold text-slate-200 group-hover:text-sky-300 transition-colors">Target Groups</span>
           <span className="text-slate-500" aria-hidden="true">·</span>
           <span className="text-[11px] text-slate-400 font-mono tabular-nums">
-            {targetGroups.length} active · Combine rules with AND or Min-K
+            {targetGroups.length} active · {isCollapsed ? 'Collapsed' : 'Combine rules with AND or Min-K'}
           </span>
-        </div>
+        </button>
         <div className="flex flex-wrap items-center gap-2">
           {groupablePrefixCount > 0 && (
             <button type="button" disabled={disabled} onClick={onGroupByLabel} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-emerald-950/40 border border-emerald-700/50 rounded hover:bg-emerald-900/40 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
               <Layers className="w-3 h-3" /><span>Group by #label ({groupablePrefixCount})</span>
             </button>
           )}
-          <button type="button" disabled={disabled || targetGroups.length >= MAX_TARGET_GROUPS} onClick={onCreateGroup} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
+          <button type="button" disabled={disabled || targetGroups.length >= MAX_TARGET_GROUPS} onClick={() => { setIsCollapsed(false); onCreateGroup() }} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
             <Plus className="w-3 h-3" /><span>New Target</span>
           </button>
         </div>
       </div>
 
-      {targetGroups.length > 0 && (
+      {!isCollapsed && targetGroups.length > 0 && (
         <div className="space-y-2">
           {targetGroups.map((group) => {
             const sum = summaryMap.get(group.id)

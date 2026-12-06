@@ -118,6 +118,7 @@ export const sanitizeStoredVanityPatterns = (raw: unknown): VanityPatternInput[]
       ...(batchTag ? { batchTag } : {}),
       freeChars: Boolean(item.freeChars),
       caseSensitive,
+      ...(item.disabled === true ? { disabled: true } : {}),
       ...(rawLabel ? { label: rawLabel } : {}),
       ...(typeof item.targetGroupId === 'string' && item.targetGroupId.trim() ? { targetGroupId: item.targetGroupId.trim().slice(0, 48) } : {}),
       ...(typeof item.targetGroupLabel === 'string' && item.targetGroupLabel.trim() ? { targetGroupLabel: item.targetGroupLabel.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) } : {}),

@@ -5,7 +5,7 @@ import {
   type VanityPatternInput, type VanityTargetGroup, type VanityTargetGroupEnforcement, type VanityTargetGroupMode,
 } from '@/lib/vanity-rules'
 
-export const MAX_TARGET_GROUPS = 100
+export const MAX_TARGET_GROUPS = 500
 
 const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
 

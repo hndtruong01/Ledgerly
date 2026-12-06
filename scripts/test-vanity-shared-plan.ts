@@ -22,8 +22,8 @@ const makePatterns = (count: number): VanityPatternInput[] =>
   }))
 
 const runTests = (): void => {
-  assert.ok(MAX_VANITY_PATTERNS >= 35, `MAX_VANITY_PATTERNS must support 30+ patterns, got ${MAX_VANITY_PATTERNS}`)
-  assert.equal(MAX_PLAN_PATTERNS, MAX_VANITY_PATTERNS, 'Address plan cap (MAX_PLAN_PATTERNS) must match MAX_VANITY_PATTERNS (100)')
+  assert.equal(MAX_VANITY_PATTERNS, 500, `MAX_VANITY_PATTERNS must be 500, got ${MAX_VANITY_PATTERNS}`)
+  assert.equal(MAX_PLAN_PATTERNS, MAX_VANITY_PATTERNS, 'Address plan cap (MAX_PLAN_PATTERNS) must match MAX_VANITY_PATTERNS (500)')
   assert.equal(INLINE_QUERY_MAX_PATTERNS, 5, 'Inline query must be capped at 5 patterns')
   assert.equal(VANITY_SHARED_PLAN_TTL_DAYS, 30, 'Shared plans must expire in 30 days')
 

@@ -38,7 +38,7 @@ import { clearWorkingVanityState, createDefaultVanityPatterns, VANITY_DEFAULT_CH
 import { hydrateAndSyncVanityPersistence, writeThroughClearRuns, writeThroughClearVanityMatches, writeThroughCreatePresetResult, writeThroughDeletePreset, writeThroughDeleteRun, writeThroughRecordRun, writeThroughRenamePreset } from '@/lib/vanity-sync'
 type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
 export type { VanitySectionTab }
-const DEFAULT_BASELINE_SPEED = 45000, DEFAULT_SEED_BASELINE_MAIN = 400, UI_NUMBER_INTERVAL_MS = 250
+const DEFAULT_BASELINE_SPEED = 45000, DEFAULT_SEED_BASELINE_MAIN = 400, UI_NUMBER_INTERVAL_MS = 250, WORKING_PATTERNS_PERSIST_DEBOUNCE_MS = 350
 
 export const VanityPanel = (): React.ReactElement => {
   const [activeTab, setActiveTab] = useState<VanitySectionTab>('search'), [chainMode, setChainMode] = useState<'evm' | 'base58'>(VANITY_DEFAULT_CHAIN_MODE), [funnelNotice, setFunnelNotice] = useState<string | null>(null)
@@ -94,7 +94,7 @@ export const VanityPanel = (): React.ReactElement => {
     latestPatternsRef.current = patterns; latestTargetGroupsRef.current = targetGroups; if (!patternsHydratedRef.current) return
     if (suppressPersistRef.current) { suppressPersistRef.current = false; patternsDirtyRef.current = false; return }
     patternsDirtyRef.current = true
-    const t = window.setTimeout(() => { patternsDirtyRef.current = false; persistTimerRef.current = null; saveWorkingVanityPatterns(patterns, targetGroups) }, 250)
+    const t = window.setTimeout(() => { patternsDirtyRef.current = false; persistTimerRef.current = null; saveWorkingVanityPatterns(patterns, targetGroups) }, WORKING_PATTERNS_PERSIST_DEBOUNCE_MS)
     persistTimerRef.current = t; return () => { window.clearTimeout(t); if (persistTimerRef.current === t) persistTimerRef.current = null }
   }, [patterns, targetGroups])
   const autoSave = useVanityAutoSave({ autoSaveMatchesRef, autoSaveQueueRef, bufferCapRef, lowSpecCountRef, lowSpecConfirmedRef, setResults, setHistory, setBulkProgress, setConfirmedSavesCount, setLowSpecialnessCount, setLowSpecialnessModalOpen, setAutoSaveCapped })
@@ -225,6 +225,30 @@ export const VanityPanel = (): React.ReactElement => {
     setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setWorkerSpeed(0); setSeedsPerSec(0); setPerWorkerSpeeds([]); setBestMatch(null); setNearMissCount(0); setPatternStats({}); setLogLines([]); setBulkProgress(null); setStatus('idle'); setResetNonce((n) => n + 1); showFunnelToSearch('New run ready — cleared patterns, Address plan, counters, logs & on-screen results (saved Vault wallets & presets kept)')
   }
   const handleResetCounters = (): void => { handleStopAll(); seenMatchesRef.current.clear(); setStopReason(null); setAttempts(0); setElapsedMs(0); setBulkProgress(null); setStatus('idle') }
+  const handleStartRef = useRef(handleStart)
+  handleStartRef.current = handleStart
+  const confirmedOver24hRef = useRef<boolean>(confirmedOver24h)
+  confirmedOver24hRef.current = confirmedOver24h
+  const handleChangePatternRow = useCallback((idx: number, next: VanityPatternInput): void => {
+    applyPatternsChange((prev) => prev.map((item, i) => (i === idx ? next : item)))
+  }, [applyPatternsChange])
+  const handleAddPatternRow = useCallback((): void => {
+    applyPatternsChange((prev) => (prev.length < MAX_VANITY_PATTERNS
+      ? [...prev, { id: `pat-${Date.now()}-${prev.length}`, mode: 'prefix', prefix: '', suffix: '' }]
+      : prev))
+  }, [applyPatternsChange])
+  const handleRemovePatternRow = useCallback((idx: number): void => {
+    applyPatternsChange((prev) => prev.filter((_, i) => i !== idx))
+  }, [applyPatternsChange])
+  const handleUpdateTargetGroupsList = useCallback((nextPats: VanityPatternInput[], nextGroups: VanityTargetGroup[]): void => {
+    applyPatternsChange(nextPats, nextGroups)
+  }, [applyPatternsChange])
+  const handleStartSingleList = useCallback((nextPats: VanityPatternInput[]): void => {
+    handleStartRef.current(confirmedOver24hRef.current, nextPats, undefined, undefined, [])
+  }, [])
+  const handleStartCurrentList = useCallback((): void => {
+    handleStartRef.current(false)
+  }, [])
   return (
     <div className="space-y-4">
       <StorageLimitBanner />
@@ -244,9 +268,9 @@ export const VanityPanel = (): React.ReactElement => {
             <VanityAddressPlanPanel key={`plan-${resetNonce}`} effectiveSpeed={effectiveSpeed} attemptsCap={maxAttemptsCap} planRunMode={planRunMode} onChangePlanRunMode={(m) => { markEditedDuringRun(); setPlanRunMode(m) }} dropFulfilledPatterns={dropFulfilledPatterns} onChangeDropFulfilledPatterns={(d) => { markEditedDuringRun(); setDropFulfilledPatterns(d) }} onApplyPatterns={(nextPats, nextGroups) => applyPatternsChange(nextPats, nextGroups ?? [])} onAppendPatterns={(nextPats, nextGroups) => { const res = mergePlanPatternsIntoRows({ existingPatterns: latestPatternsRef.current, existingGroups: latestTargetGroupsRef.current, incomingPatterns: nextPats, incomingGroups: nextGroups }); applyPatternsChange(res.patterns, res.targetGroups); return { addedCount: res.addedCount, totalCount: res.patterns.length, capped: res.capped } }} onStartPlanRun={(nextPats, mode, drop, nextGroups) => { setPlanRunMode(mode); setDropFulfilledPatterns(drop); handleStart(confirmedOver24h, nextPats, mode, drop, nextGroups ?? []) }} disabled={false} />
           </div>
           <div ref={patternsSectionRef} className="scroll-mt-4">
-            <VanityPatternList patterns={patterns} targetGroups={targetGroups} onChangePattern={(idx, next) => applyPatternsChange((p) => p.map((item, i) => i === idx ? next : item))} onAddPattern={() => { if (patterns.length < MAX_VANITY_PATTERNS) applyPatternsChange((p) => [...p, { id: `pat-${Date.now()}-${p.length}`, mode: 'prefix', prefix: '', suffix: '' }]) }} onRemovePattern={(idx) => applyPatternsChange((p) => p.filter((_, i) => i !== idx))} onUpdateTargetGroups={(nextPats, nextGroups) => applyPatternsChange(nextPats, nextGroups)} onStartWithPatterns={(nextPats) => handleStart(confirmedOver24h, nextPats, undefined, undefined, [])} onStartCurrent={() => handleStart(false)} validation={validation} effectiveSpeed={effectiveSpeed} confirmedOver9={confirmedOver24h} onChangeConfirmedOver9={setConfirmedOver24h} patternStats={patternStats} disabled={false} />
+            <VanityPatternList key={`patterns-${resetNonce}`} patterns={patterns} targetGroups={targetGroups} onChangePattern={handleChangePatternRow} onAddPattern={handleAddPatternRow} onRemovePattern={handleRemovePatternRow} onUpdateTargetGroups={handleUpdateTargetGroupsList} onStartWithPatterns={handleStartSingleList} onStartCurrent={handleStartCurrentList} validation={validation} effectiveSpeed={effectiveSpeed} confirmedOver9={confirmedOver24h} onChangeConfirmedOver9={setConfirmedOver24h} patternStats={patternStats} disabled={false} />
           </div>
-          {(errorMessage || !validation.valid) && <div className="flex items-center gap-2 p-2.5 text-xs text-rose-400 bg-rose-950/20 border border-rose-800/60 rounded-md"><AlertCircle className="w-4 h-4 shrink-0" /><span>{errorMessage ?? validation.error}</span></div>}
+          {errorMessage && <div className="flex items-center gap-2 p-2.5 text-xs text-rose-400 bg-rose-950/20 border border-rose-800/60 rounded-md"><AlertCircle className="w-4 h-4 shrink-0" /><span>{errorMessage}</span></div>}
           <div ref={statsSectionRef} className="scroll-mt-4">
             <VanityStatsCard probText={probReadout.text} probBarPct={probReadout.barPct} expectedAttempts={expectedAttempts} expectedMatches={expectedMatches} meanSeconds={meanSeconds} medianSeconds={medianSeconds} matchCount={results.length} attempts={attempts} attemptsPerSecond={attemptsPerSecond} effectiveSpeed={effectiveSpeed} stopReason={stopReason} elapsedMs={elapsedMs} autoSavePaused={autoSaveCapped} />
           </div>

@@ -86,6 +86,7 @@ const sanitizeOnePattern = (raw: unknown, idx: number): VanityPatternInput | nul
     ...(typeof raw.caseSensitive === 'boolean' ? { caseSensitive: raw.caseSensitive } : {}),
     ...(label ? { label } : {}),
     ...(typeof raw.labelAuto === 'boolean' ? { labelAuto: raw.labelAuto } : {}),
+    ...(raw.disabled === true ? { disabled: true } : {}),
     ...(targetMatches !== undefined ? { targetMatches } : {}),
     ...(charCounts ? { charCounts } : {}),
     ...(charCountComparator ? { charCountComparator } : {}),

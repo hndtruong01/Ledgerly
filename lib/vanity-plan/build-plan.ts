@@ -1,4 +1,4 @@
-// lib/vanity-plan/build-plan.ts — Pure buildPlan(addresses, typesPerAddress) with deduplication, 100-pattern cap, 9-position block, and combined estimate
+// lib/vanity-plan/build-plan.ts — Pure buildPlan(addresses, typesPerAddress) with deduplication, 500-pattern cap, 9-position block, and combined estimate
 import { compileVanityConfig } from '@/lib/vanity-compile'
 import { serializeFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
 import {

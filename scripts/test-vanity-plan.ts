@@ -84,10 +84,17 @@ const runUnitTests = (): void => {
   assert(Boolean(chipFeas?.prefix.blocked && chipFeas.prefix.band === 'red'), '10-char prefix chip must be red and blocked')
   assert(over9Plan.patterns.length === 1 && over9Plan.patterns[0]?.patternKind === 'suffix', 'Over-9 prefix must be excluded from active plan')
 
-  // 4. 100-pattern cap keeping easiest first + combined estimate (~1 / sum of probabilities)
+  // 4. 500-pattern cap keeping easiest first + combined estimate (~1 / sum of probabilities)
   const manyWallets: string[] = [
     ...SAMPLE_WALLETS,
-    ...Array.from({ length: 18 }, (_, i) => `0x${(0x2000 + i * 17).toString(16).padStart(4, '0')}${'abcdef1234567890abcdef1234567890'.slice(0, 32)}${(0x5000 + i * 29).toString(16).padStart(4, '0')}`),
+    ...Array.from({ length: 140 }, (_, i) => {
+      const a = (0x2000 + i * 37).toString(16).padStart(4, '0')
+      const b = (0x3000 + i * 53).toString(16).padStart(4, '0')
+      const c = (0x4000 + i * 71).toString(16).padStart(4, '0')
+      const d = (0x5000 + i * 97).toString(16).padStart(4, '0')
+      const e = (0x6000 + i * 113).toString(16).padStart(4, '0')
+      return `0x${a}${b}${c}abcdef12345678901234${e}${d}`
+    }),
   ]
   const manyMap: TypesPerAddressMap = {}
   for (let i = 0; i < manyWallets.length; i += 1) {
@@ -95,14 +102,14 @@ const runUnitTests = (): void => {
     if (!w) continue
     manyMap[w] = {
       enabledKinds: [...ALL_VANITY_PLAN_KINDS],
-      prefixLen: (i % 4) + 2,
-      suffixLen: ((i + 1) % 4) + 2,
-      bothPrefixLen: 2,
+      prefixLen: 4,
+      suffixLen: 4,
+      bothPrefixLen: 2 + (i % 2),
       bothSuffixLen: 2,
-      fixedCount: 3 + (i % 3),
+      fixedCount: 4,
       fixedStrategy: i % 2 === 0 ? 'ends' : 'smart',
-      containsLen: 3,
-      containsOffset: 4 + (i % 20),
+      containsLen: 4,
+      containsOffset: 4 + (i % 16),
     }
   }
   const cappedPlan = buildPlan(manyWallets, manyMap, { speed: 100_000 })
@@ -122,7 +129,7 @@ const runUnitTests = (): void => {
     `Combined estimate mismatch: got ${cappedPlan.combined.combinedExpectedAttempts}, expected ${expectedCombined}`
   )
 
-  // 5. Appending plan patterns beyond 30 up to 100 with deduplication
+  // 5. Appending plan patterns beyond 30 up to 500 with deduplication
   const firstThirty = cappedPlan.patterns.slice(0, 30)
   const nextTwenty = cappedPlan.patterns.slice(25, 45)
   const merged = mergePlanPatternsIntoRows({

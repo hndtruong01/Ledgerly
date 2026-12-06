@@ -132,6 +132,7 @@ const sanitizePlanPattern = (raw: unknown, idx: number): VanityPatternInput | nu
     ...(length !== undefined ? { length } : {}),
     ...(typeof raw.freeChars === 'boolean' ? { freeChars: raw.freeChars } : {}),
     ...(caseSensitive ? { caseSensitive: true } : {}),
+    ...(raw.disabled === true ? { disabled: true } : {}),
     ...(label ? { label } : {}),
     ...(targetMatches !== undefined ? { targetMatches } : {}),
     ...(charCounts && charCounts.length > 0 ? { charCounts } : {}),
@@ -190,7 +191,7 @@ export const canUseInlineVanityQuery = (
     const mode = p.mode ?? 'prefix'
     if (!INLINE_SAFE_MODES.some((m) => m === mode)) return false
     if ((p.prefix?.length ?? 0) > 12 || (p.suffix?.length ?? 0) > 12 || (p.label?.trim().length ?? 0) > 20) return false
-    if (p.targetGroupId || p.targetMatches !== undefined || p.fixedPositions || p.charCounts || p.substrings) return false
+    if (p.disabled || p.targetGroupId || p.targetMatches !== undefined || p.fixedPositions || p.charCounts || p.substrings) return false
   }
   return serializedQueryLength === undefined || serializedQueryLength <= INLINE_QUERY_MAX_QUERY_CHARS
 }

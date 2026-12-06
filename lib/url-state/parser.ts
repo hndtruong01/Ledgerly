@@ -1,5 +1,6 @@
 // lib/url-state/parser.ts — Parse, clamp, omit-defaults serialize, legacy alias resolution, and secret denylist validation
 import { DEFAULT_ACTIVITY_URL_STATE, DEFAULT_HOME_URL_STATE, DEFAULT_RECOVER_URL_STATE, DEFAULT_SETTINGS_URL_STATE, DEFAULT_VANITY_URL_STATE, DEFAULT_WALLETS_URL_STATE, DEFAULT_WORDLIST_URL_STATE, PAGE_URL_SCHEMAS, SECRET_KEY_DENYLIST, URL_STATE_VERSION, WALLETS_SORT_VALUES, type ActivityUrlState, type HomeUrlState, type RecoverUrlState, type SettingsUrlState, type UrlPageId, type VanityUrlState, type WalletsUrlState, type WordlistUrlState } from '@/lib/url-state/schemas'
+import { MAX_VANITY_PATTERNS } from '@/lib/vanity-rules'
 
 export type PageStateMap = { home: HomeUrlState; vanity: VanityUrlState; wordlist: WordlistUrlState; recover: RecoverUrlState; wallets: WalletsUrlState; activity: ActivityUrlState; settings: SettingsUrlState }
 export interface ParsedUrlStateResult<K extends UrlPageId> { state: PageStateMap[K]; loadedFromLink: boolean; appliedParts: string[]; ignoredParts: string[] }
@@ -30,7 +31,7 @@ const isVanityPatternMode = (v: string): v is VanityUrlState['patterns'][number]
 const isWalletsSortValue = (v: string): v is WalletsUrlState['sort'] => WALLETS_SORT_VALUES.some((s) => s === v)
 
 export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => {
-  const chunks = raw.split(/[|,]/).map((s) => s.trim()).filter(Boolean).slice(0, 100), out: VanityUrlState['patterns'] = []
+  const chunks = raw.split(/[|,]/).map((s) => s.trim()).filter(Boolean).slice(0, MAX_VANITY_PATTERNS), out: VanityUrlState['patterns'] = []
   for (let i = 0; i < chunks.length; i += 1) {
     const parts = chunks[i].split(':'); if (parts.length < 2) continue
     const rawMode = parts[0].trim().toLowerCase(); if (!isVanityPatternMode(rawMode)) continue
@@ -66,7 +67,7 @@ export const parseVanityPatterns = (raw: string): VanityUrlState['patterns'] => 
 }
 
 export const serializeVanityPatterns = (patterns: VanityUrlState['patterns']): string =>
-  patterns.slice(0, 100).map((p) => {
+  patterns.slice(0, MAX_VANITY_PATTERNS).map((p) => {
     const mode = p.mode || 'prefix', cs = p.caseSensitive ? ':cs' : '', pre = (p.prefix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12), suf = (p.suffix || '').replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12)
     const lbl = p.label?.trim() ? `:lbl=${encodeURIComponent(p.label.trim().slice(0, 30)).replace(/!/g, '%21').replace(/~/g, '%7E')}` : ''
     if (mode === 'palindrome-anywhere') return `palindrome-anywhere:${p.length ?? 7}${p.palindromeLengthMode === 'min' ? ':min' : ''}${cs}${lbl}`

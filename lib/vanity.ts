@@ -8,9 +8,11 @@ import {
   generateBaseScalar256, scalarToBytes32, stepAffineBatch256, VANITY_RESEED_INTERVAL, writeFieldElementBytes32,
 } from '@/lib/vanity-batch-affine'
 import {
-  type CompiledNibblePattern, compileNibblePatterns, digestToAddressLowerBody,
-  matchDigestAgainstCompiled, scoreDigestNibblePrefix,
+  checkDigestIndexed, type CompiledNibblePattern, compileNibblePatterns, digestToAddressLowerBody,
+  getCachedDigestLengthIndex, matchDigestAgainstCompiled, scoreDigestNibblePrefix, verifyDigestRulesMatch,
 } from '@/lib/vanity-byte-matcher'
+import type { DigestLengthIndex } from '@/lib/vanity-digest-index'
+import { hasAnyTargetGroup } from '@/lib/vanity-target-matcher'
 import {
   computeMultinomialCharCountProbability, parseCharCountSpec, serializeCharCountSpec,
   validateCharCountTargets, verifyAddressCharCounts,
@@ -147,6 +149,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
   const patternCounters: VanityPerPatternCounters = {}
   let cachedPatternsRef: ActiveWorkerPattern[] | null = null
   let cachedCompiled: CompiledNibblePattern[] = []
+  let cachedDigestIndex: DigestLengthIndex<CompiledNibblePattern> | null = null
 
   const denoms = new Array<bigint>(BATCH_INVERSION_SIZE).fill(ZERO)
   const batchX = new Array<bigint>(BATCH_INVERSION_SIZE).fill(ZERO)
@@ -175,6 +178,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
       if (cachedPatternsRef !== patterns) {
         cachedPatternsRef = patterns
         cachedCompiled = compileNibblePatterns(patterns)
+        cachedDigestIndex = hasAnyTargetGroup(patterns) ? null : getCachedDigestLengthIndex(cachedCompiled)
       }
       const matches: Array<{
         address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
@@ -211,7 +215,9 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
           batchSample = { address: `0x${bodyHex}`, ...score, ...(score.matchedPrefixLen > 0 ? { highlightRange: [2, 2 + score.matchedPrefixLen] } : {}) }
         }
 
-        const matched = matchDigestAgainstCompiled(digest, cachedCompiled, patterns, patternCounters)
+        const matched = cachedDigestIndex !== null
+          ? (checkDigestIndexed(digest, cachedDigestIndex) ? verifyDigestRulesMatch(digest, patterns, patternCounters) : null)
+          : matchDigestAgainstCompiled(digest, cachedCompiled, patterns, patternCounters)
         if (matched) {
           const matchedScalar = (baseScalar + BigInt(offset)) % CURVE_N
           const privateKey = `0x${matchedScalar.toString(16).padStart(64, '0')}` as `0x${string}`
@@ -227,6 +233,15 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
             ...(matched.hit.targetQualified !== undefined ? { targetQualified: matched.hit.targetQualified } : {}),
           })
           break
+        }
+      }
+
+      if (cachedDigestIndex !== null && stepsTaken > 0) {
+        for (let k = 0; k < cachedCompiled.length; k += 1) {
+          const id = cachedCompiled[k].id
+          const entry = patternCounters[id]
+          if (entry) entry.tested += stepsTaken
+          else patternCounters[id] = { tested: stepsTaken, hits: 0 }
         }
       }
 

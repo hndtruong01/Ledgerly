@@ -137,7 +137,7 @@ export const sanitizePatternListForStorage = (patterns: VanityPatternInput[]): V
       ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
       ...(p.fixedPositions ? { fixedPositions: p.fixedPositions } : {}),
       ...(Array.isArray(p.substrings) ? { substrings: p.substrings.slice(0, 8) } : {}),
-      freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive), ...(cleanLabel ? { label: cleanLabel } : {}),
+      freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive), ...(p.disabled ? { disabled: true } : {}), ...(cleanLabel ? { label: cleanLabel } : {}),
       ...(p.targetGroupId ? { targetGroupId: p.targetGroupId.trim().slice(0, 48) } : {}),
       ...(p.targetGroupLabel ? { targetGroupLabel: p.targetGroupLabel.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) } : {}),
     }

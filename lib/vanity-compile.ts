@@ -52,6 +52,7 @@ export const compileVanityConfig = (params: {
 
   for (let i = 0; i < patterns.length; i += 1) {
     const pat = patterns[i]
+    if (pat.disabled) continue
     const mode: VanityPatternMode = pat.mode ?? defaultMode
     const caseSensitive = Boolean(pat.caseSensitive)
     const freeChars = Boolean(pat.freeChars)
@@ -243,7 +244,11 @@ export const compileVanityConfig = (params: {
   }
 
   if (compiled.length === 0) {
-    return { valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0, maxHexChars: 0, exceedsWarningThreshold: false, error: 'Configure at least 1 valid pattern.' }
+    const allDisabled = patterns.length > 0 && patterns.every((p) => Boolean(p.disabled))
+    return {
+      valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0, maxHexChars: 0,
+      exceedsWarningThreshold: false, error: allDisabled ? 'Enable at least 1 pattern row to start.' : 'Configure at least 1 valid pattern.',
+    }
   }
   const groupRes = compileTargetGroups(compiled, targetGroups)
   const effectiveMaxHex = Math.max(maxHexChars, groupRes.maxGroupHexChars)

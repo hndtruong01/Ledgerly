@@ -3,6 +3,11 @@ import { getAddress } from 'viem'
 import type { ActiveWorkerPattern, VanityPatternMatchResult, VanityPerPatternCounters } from '@/lib/vanity'
 import { parseCharCountSpec } from '@/lib/vanity-char-count'
 import { parseFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
+import {
+  buildDigestLengthIndex,
+  checkDigestLengthIndex,
+  type DigestLengthIndex,
+} from '@/lib/vanity-digest-index'
 import { matchAddressAgainstRules } from '@/lib/vanity-matcher'
 import { parseMultiSubstrings } from '@/lib/vanity-multi-and'
 import { clampPalindromeOddLength } from '@/lib/vanity-palindrome'
@@ -196,6 +201,29 @@ export const checkDigestSinglePattern = (digest: Uint8Array, pat: CompiledNibble
   return false
 }
 
+const DIGEST_INDEX_CACHE = new WeakMap<readonly CompiledNibblePattern[], DigestLengthIndex<CompiledNibblePattern>>()
+
+export const getCachedDigestLengthIndex = (compiled: readonly CompiledNibblePattern[]): DigestLengthIndex<CompiledNibblePattern> => {
+  const cached = DIGEST_INDEX_CACHE.get(compiled)
+  if (cached && cached.len === compiled.length) return cached
+  const built = buildDigestLengthIndex(compiled)
+  DIGEST_INDEX_CACHE.set(compiled, built)
+  return built
+}
+
+export const checkDigestIndexed = (digest: Uint8Array, index: DigestLengthIndex<CompiledNibblePattern>): boolean =>
+  checkDigestLengthIndex(digest, index, checkDigestSinglePattern)
+
+export const verifyDigestRulesMatch = (
+  digest: Uint8Array, rawPatterns: ActiveWorkerPattern[], counters: VanityPerPatternCounters
+): { hit: VanityPatternMatchResult; bodyLower: string } | null => {
+  const bodyLower = digestToAddressLowerBody(digest)
+  const hit = matchAddressAgainstRules(bodyLower, rawPatterns, () => getAddress(`0x${bodyLower}`).slice(2))
+  if (!hit) return null
+  for (const id of hit.matchedPatternIds) if (counters[id]) counters[id].hits += 1
+  return { hit, bodyLower }
+}
+
 export const matchDigestAgainstCompiled = (
   digest: Uint8Array, compiled: CompiledNibblePattern[], rawPatterns: ActiveWorkerPattern[], counters: VanityPerPatternCounters
 ): { hit: VanityPatternMatchResult; bodyLower: string } | null => {
@@ -208,13 +236,9 @@ export const matchDigestAgainstCompiled = (
       let entry = counters[cp.id]
       if (!entry) { entry = { tested: 0, hits: 0 }; counters[cp.id] = entry }
       entry.tested += 1
-      if (checkDigestSinglePattern(digest, cp)) anyMatchedLower = true
     }
+    anyMatchedLower = checkDigestIndexed(digest, getCachedDigestLengthIndex(compiled))
   }
   if (!anyMatchedLower) return null
-  const bodyLower = digestToAddressLowerBody(digest)
-  const hit = matchAddressAgainstRules(bodyLower, rawPatterns, () => getAddress(`0x${bodyLower}`).slice(2), {})
-  if (!hit) return null
-  for (const id of hit.matchedPatternIds) if (counters[id]) counters[id].hits += 1
-  return { hit, bodyLower }
+  return verifyDigestRulesMatch(digest, rawPatterns, counters)
 }
