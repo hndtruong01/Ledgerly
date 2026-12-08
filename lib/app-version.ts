@@ -1,5 +1,5 @@
 // lib/app-version.ts — Pure build-version formatting, short commit SHA derivation, build ID generation, and Vietnam-time display helpers
-import { formatVietnamDisplayDateTime } from '@/lib/vietnam-time'
+import { formatVietnamDisplayDateTime } from './vietnam-time'
 
 export const LOCAL_DEV_SHA = 'dev'
 
