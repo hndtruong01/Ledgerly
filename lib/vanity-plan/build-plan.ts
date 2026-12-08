@@ -75,6 +75,7 @@ const buildKindCandidatesForAddress = (
 
   const makeEntry = (pat: VanityPatternInput, detail?: string): PlannedVanityPattern => ({
     ...pat,
+    source: 'plan',
     label: formatPlanPatternLabel(sourceAddress, kind, detail),
     labelAuto: false, targetMatches, caseSensitive, sourceAddress, sourceShort,
     ...(cfg.addressLabel ? { sourceLabel: cfg.addressLabel } : {}),

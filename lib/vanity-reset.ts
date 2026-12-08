@@ -1,5 +1,6 @@
 // lib/vanity-reset.ts — Default Vanity selections and safe working-state clear helper (never touches results, presets, history, or Sheets)
 import type { Base58PlacementMode, Base58VanityChain } from '@/lib/vanity-base58'
+import { clearVanityDraftSync } from '@/lib/vanity-draft-store'
 import { VANITY_BASE58_STATE_KEY, VANITY_WORKING_PATTERNS_KEY } from '@/lib/vanity-pattern-storage'
 import type { VanityPlanRunMode } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityStopMode } from '@/lib/vanity-rules'
@@ -43,6 +44,7 @@ export const createDefaultVanityPatterns = (): VanityPatternInput[] => [
 export const clearWorkingVanityState = (): void => {
   if (typeof window === 'undefined') return
   try {
+    clearVanityDraftSync()
     window.localStorage.removeItem(VANITY_WORKING_PATTERNS_KEY)
     window.localStorage.removeItem(VANITY_BASE58_STATE_KEY)
   } catch { /* ignore */ }

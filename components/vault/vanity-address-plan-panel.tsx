@@ -1,7 +1,7 @@
 // components/vault/vanity-address-plan-panel.tsx — Collapsible Address plan panel with searchable 1-line expandable rows, 25/page pagination, and plan run actions
 'use client'
 
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Layers, Play, Plus } from 'lucide-react'
 import { PickFromWallets, type PickableWalletOption } from '@/components/vault/pick-from-wallets'
 import { VanityAddressPlanCard } from '@/components/vault/vanity-address-plan-card'
@@ -17,6 +17,11 @@ import {
 } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityTargetGroup } from '@/lib/vanity-rules'
 
+export interface VanityAddressPlanDraftSlice {
+  addresses: string[]; configs: Record<string, AddressPlanItemConfig>
+  defaultKinds: VanityPlanKind[]; groupByAddress: boolean
+}
+
 export interface VanityAddressPlanPanelProps {
   effectiveSpeed: number; attemptsCap?: number; planRunMode: VanityPlanRunMode
   onChangePlanRunMode: (mode: VanityPlanRunMode) => void
@@ -24,23 +29,27 @@ export interface VanityAddressPlanPanelProps {
   onApplyPatterns: (patterns: VanityPatternInput[], targetGroups?: VanityTargetGroup[]) => void
   onAppendPatterns?: (patterns: VanityPatternInput[], targetGroups?: VanityTargetGroup[]) => { addedCount: number; totalCount: number; capped: boolean }
   onStartPlanRun: (patterns: VanityPatternInput[], mode: VanityPlanRunMode, dropFulfilled: boolean, targetGroups?: VanityTargetGroup[]) => void
+  draftPlan?: VanityAddressPlanDraftSlice; draftSyncNonce?: number
+  onChangeDraftPlan?: (next: VanityAddressPlanDraftSlice) => void
   disabled?: boolean
 }
 
 export const VanityAddressPlanPanel = ({
   effectiveSpeed, attemptsCap = 50_000_000, planRunMode, onChangePlanRunMode,
-  dropFulfilledPatterns, onChangeDropFulfilledPatterns, onApplyPatterns, onAppendPatterns, onStartPlanRun, disabled = false,
+  dropFulfilledPatterns, onChangeDropFulfilledPatterns, onApplyPatterns, onAppendPatterns, onStartPlanRun,
+  draftPlan, draftSyncNonce = 0, onChangeDraftPlan, disabled = false,
 }: VanityAddressPlanPanelProps): React.ReactElement => {
-  const [addresses, setAddresses] = useState<string[]>([])
-  const [configs, setConfigs] = useState<Record<string, AddressPlanItemConfig>>({})
-  const [defaultKinds, setDefaultKinds] = useState<VanityPlanKind[]>([])
-  const [groupByAddress, setGroupByAddress] = useState<boolean>(false)
+  const [addresses, setAddresses] = useState<string[]>(() => draftPlan?.addresses ?? [])
+  const [configs, setConfigs] = useState<Record<string, AddressPlanItemConfig>>(() => draftPlan?.configs ?? {})
+  const [defaultKinds, setDefaultKinds] = useState<VanityPlanKind[]>(() => draftPlan?.defaultKinds ?? [])
+  const [groupByAddress, setGroupByAddress] = useState<boolean>(() => Boolean(draftPlan?.groupByAddress))
   const [appliedNotice, setAppliedNotice] = useState<string | null>(null)
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false)
   const [searchQuery, setSearchQuery] = useState<string>('')
   const [statusFilter, setStatusFilter] = useState<AddressPlanRowStatusFilter>('all')
   const [expandedAddresses, setExpandedAddresses] = useState<Set<string>>(() => new Set())
   const [rowPage, setRowPage] = useState<number>(1)
+  const lastSyncRef = useRef<number>(draftSyncNonce), suppressEmitRef = useRef<boolean>(false)
 
   const { allOptions: knownOwnWallets, totalBeforeListCount } = usePickableWallets({ evmOnly: true, includeSheet: false, sourceFilter: 'mongodb', open: false })
   const knownLabelByAddr = useMemo(() => new Map(knownOwnWallets.map((w) => [w.address.trim().toLowerCase(), w.label])), [knownOwnWallets])
@@ -49,11 +58,24 @@ export const VanityAddressPlanPanel = ({
   const pageData = useMemo(() => paginatePlanAddresses(filterResult.filtered, rowPage, ADDRESS_PLAN_ROWS_PER_PAGE), [filterResult.filtered, rowPage])
 
   useEffect(() => {
+    if (draftSyncNonce === lastSyncRef.current || !draftPlan) return
+    lastSyncRef.current = draftSyncNonce; suppressEmitRef.current = true
+    setAddresses(draftPlan.addresses); setConfigs(draftPlan.configs); setDefaultKinds(draftPlan.defaultKinds); setGroupByAddress(draftPlan.groupByAddress)
+    setRowPage(1)
+  }, [draftSyncNonce, draftPlan])
+
+  useEffect(() => {
+    if (draftPlan && draftPlan.defaultKinds.length > 0) return
     try {
       const stored = parseStoredPlanDefaultKinds(window.localStorage.getItem(PLAN_DEFAULT_KINDS_STORAGE_KEY))
       if (stored !== null) setDefaultKinds(stored)
     } catch { /* ignore storage errors */ }
-  }, [])
+  }, [draftPlan])
+
+  useEffect(() => {
+    if (suppressEmitRef.current) { suppressEmitRef.current = false; return }
+    onChangeDraftPlan?.({ addresses, configs, defaultKinds, groupByAddress })
+  }, [addresses, configs, defaultKinds, groupByAddress, onChangeDraftPlan])
 
   const updateDefaultKinds = (next: VanityPlanKind[]): void => {
     setDefaultKinds(next)

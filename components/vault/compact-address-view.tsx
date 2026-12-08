@@ -16,33 +16,36 @@ interface Segment {
   highlighted: boolean
 }
 
+const clampAndSortRanges = (
+  highlightRanges: Array<[number, number]> | undefined,
+  maxLen: number
+): Array<[number, number]> => {
+  const clean: Array<[number, number]> = []
+  for (const r of highlightRanges ?? []) {
+    const start = Math.max(0, Math.min(maxLen, r[0]))
+    const end = Math.max(0, Math.min(maxLen, r[1]))
+    if (end > start) clean.push([start, end])
+  }
+  return clean.sort((a, b) => a[0] - b[0])
+}
+
 export const buildTruncatedSegments = (
   address: string,
   highlightRanges?: Array<[number, number]>
 ): { head: Segment[]; middle: Segment[] | null; tail: Segment[] } => {
   const isEvm = address.startsWith('0x') && address.length === 42
-  if (!isEvm) {
-    if (address.length <= 16) {
-      return { head: [{ text: address, highlighted: false }], middle: null, tail: [] }
-    }
-    return {
-      head: [{ text: address.slice(0, 6), highlighted: false }],
-      middle: null,
-      tail: [{ text: address.slice(-4), highlighted: false }],
-    }
-  }
-
-  const body = address.slice(2)
-  const ranges = [...(highlightRanges || [])]
-    .map(([s, e]) => [Math.max(0, Math.min(40, s)), Math.max(0, Math.min(40, e))] as [number, number])
-    .filter(([s, e]) => e > s)
-    .sort((a, b) => a[0] - b[0])
+  const body = isEvm ? address.slice(2) : address
+  const len = body.length
+  const ranges = clampAndSortRanges(highlightRanges, len)
 
   if (ranges.length === 0) {
+    if (!isEvm && len <= 16) {
+      return { head: [{ text: body, highlighted: false }], middle: null, tail: [] }
+    }
     return {
       head: [{ text: body.slice(0, 6), highlighted: false }],
       middle: null,
-      tail: [{ text: body.slice(36, 40), highlighted: false }],
+      tail: [{ text: body.slice(Math.max(0, len - 4), len), highlighted: false }],
     }
   }
 
@@ -56,42 +59,28 @@ export const buildTruncatedSegments = (
       if (e <= start || s >= end) continue
       const overlapStart = Math.max(cur, s)
       const overlapEnd = Math.min(end, e)
-      if (overlapStart > cur) {
-        res.push({ text: body.slice(cur, overlapStart), highlighted: false })
-      }
-      if (overlapEnd > overlapStart) {
-        res.push({ text: body.slice(overlapStart, overlapEnd), highlighted: true })
-      }
+      if (overlapStart > cur) res.push({ text: body.slice(cur, overlapStart), highlighted: false })
+      if (overlapEnd > overlapStart) res.push({ text: body.slice(overlapStart, overlapEnd), highlighted: true })
       cur = Math.max(cur, overlapEnd)
     }
-    if (cur < end) {
-      res.push({ text: body.slice(cur, end), highlighted: false })
-    }
+    if (cur < end) res.push({ text: body.slice(cur, end), highlighted: false })
     return res
   }
 
-  // Case 1: Match is at head or tail (or near them)
-  if (minStart <= 6 || maxEnd >= 34) {
+  if (len <= 16) return { head: sliceSegments(0, len), middle: null, tail: [] }
+
+  if (minStart <= 6 || maxEnd >= len - 6) {
     const headEnd = Math.max(6, minStart <= 6 ? maxEnd : 6)
-    const tailStart = Math.min(34, maxEnd >= 34 ? minStart : 36)
+    const tailStart = Math.min(len - 6, maxEnd >= len - 6 ? minStart : len - 4)
     if (headEnd >= tailStart) {
-      return { head: sliceSegments(0, 40), middle: null, tail: [] }
+      return { head: sliceSegments(0, len), middle: null, tail: [] }
     }
-    return {
-      head: sliceSegments(0, headEnd),
-      middle: null,
-      tail: sliceSegments(tailStart, 40),
-    }
+    return { head: sliceSegments(0, headEnd), middle: null, tail: sliceSegments(tailStart, len) }
   }
 
-  // Case 2: Match is in middle -> asymmetric truncation showing head, match with 2-char context, and tail
   const midStart = Math.max(4, minStart - 2)
-  const midEnd = Math.min(36, maxEnd + 2)
-  return {
-    head: sliceSegments(0, 4),
-    middle: sliceSegments(midStart, midEnd),
-    tail: sliceSegments(36, 40),
-  }
+  const midEnd = Math.min(len - 4, maxEnd + 2)
+  return { head: sliceSegments(0, 4), middle: sliceSegments(midStart, midEnd), tail: sliceSegments(len - 4, len) }
 }
 
 export const CompactAddressView = ({

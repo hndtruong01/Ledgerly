@@ -89,11 +89,11 @@ export function useUrlState<K extends UrlPageId>(
     [page, currentState]
   )
 
-  const syncPaused = options?.pauseUrlSync !== undefined ? options.pauseUrlSync : autostartRequested
+  const syncPaused = page === 'vanity' || (options?.pauseUrlSync !== undefined ? options.pauseUrlSync : autostartRequested)
 
   // 400ms debounced replaceState preserving window.location.hash and creating zero history entries
   useEffect(() => {
-    if (typeof window === 'undefined' || syncPaused) return
+    if (typeof window === 'undefined' || syncPaused || page === 'vanity') return
     const timer = window.setTimeout(() => {
       const pathname = window.location.pathname
       const hash = window.location.hash || ''
@@ -104,12 +104,13 @@ export function useUrlState<K extends UrlPageId>(
       }
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [queryString, syncPaused])
+  }, [page, queryString, syncPaused])
 
   const shareUrl = useMemo(() => {
     const { origin, pathname, hash } = clientBase
+    if (page === 'vanity') return `${origin}${pathname}${hash}`
     return queryString ? `${origin}${pathname}?${queryString}${hash}` : `${origin}${pathname}${hash}`
-  }, [clientBase, queryString])
+  }, [page, clientBase, queryString])
 
   const delaySeconds = useMemo(() => {
     const s = initialParsed.state

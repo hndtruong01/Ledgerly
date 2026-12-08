@@ -22,7 +22,7 @@ import {
   type VanityPalindromeLengthMode,
 } from '@/lib/vanity-palindrome'
 import {
-  MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, WARN_VANITY_HEX_LENGTH,
+  MAX_VANITY_PATTERN_LABEL_LENGTH, MAX_VANITY_PATTERNS, resolvePatternSource, WARN_VANITY_HEX_LENGTH,
   type CompiledVanityPattern, type VanityPatternInput, type VanityPatternMode,
   type VanitySearchConfigValidation, type VanityTargetGroup,
 } from '@/lib/vanity-rules'
@@ -58,6 +58,7 @@ export const compileVanityConfig = (params: {
     const targetMatches = typeof pat.targetMatches === 'number' && pat.targetMatches > 0 ? pat.targetMatches : undefined
     const customLabel = typeof pat.label === 'string' && pat.label.trim() ? pat.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : undefined
     const srcMeta = {
+      source: pat.source ?? resolvePatternSource(pat),
       ...(pat.sourceAddress ? { sourceAddress: pat.sourceAddress } : {}),
       ...(pat.patternKind ? { patternKind: pat.patternKind } : {}),
       ...(pat.batchTag ? { batchTag: pat.batchTag } : {}),

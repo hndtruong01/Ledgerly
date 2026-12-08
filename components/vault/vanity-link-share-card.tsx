@@ -8,7 +8,7 @@ import type { VanityPlanRunMode } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityStopMode, VanityTargetGroup } from '@/lib/vanity-rules'
 import type { VanitySeedScanMode } from '@/lib/vanity-seed-core'
 import { normalizeVanitySeedWordCount, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
-import { canUseInlineVanityQuery, VANITY_SHARED_PLAN_TTL_DAYS, type VanitySharedPlanPayload } from '@/lib/vanity-shared-plan'
+import { VANITY_SHARED_PLAN_TTL_DAYS, type VanitySharedPlanPayload } from '@/lib/vanity-shared-plan'
 import { buildVanityPlanShareUrl, saveVanitySharedPlanRemote } from '@/lib/vanity-shared-plan-client'
 
 export interface VanityLinkShareState {
@@ -61,6 +61,7 @@ export const VanityLinkShareCard = ({
   shareUrl, shareState, onPlanSaved,
 }: {
   shareUrl: string; shareState: VanityLinkShareState; onPlanSaved?: (planId: string) => void
+  draftBytes?: number; onSaveNamedPlan?: (name: string) => Promise<void>
 }): React.ReactElement => {
   const [autoDelay, setAutoDelay] = useState<number>(30)
   const [savingKind, setSavingKind] = useState<'share' | 'autostart' | null>(null)
@@ -71,36 +72,18 @@ export const VanityLinkShareCard = ({
   useEffect(() => { setAutoDelay(readAutostartDelay()) }, [])
   useEffect(() => { setLastGeneratedUrl(null); setSaveError(null) }, [shareState])
 
-  const queryLength = useMemo(() => (shareUrl.includes('?') ? shareUrl.slice(shareUrl.indexOf('?') + 1).length : 0), [shareUrl])
-  const useInline = useMemo(() => canUseInlineVanityQuery(shareState, queryLength), [shareState, queryLength])
   const delayChoices = useMemo(() => Array.from(new Set<number>([...DELAY_OPTIONS, autoDelay])).sort((a, b) => a - b), [autoDelay])
-
-  const inlineAutoStartUrl = useMemo(() => {
-    try {
-      const parsed = new URL(shareUrl)
-      parsed.searchParams.set('v', '1')
-      parsed.searchParams.set('autostart', '1')
-      parsed.searchParams.set('delay', String(autoDelay))
-      if (shareState.autoSaveMatches) parsed.searchParams.set('save', '1')
-      return parsed.toString()
-    } catch {
-      const sep = shareUrl.includes('?') ? '&' : '?v=1&'
-      return `${shareUrl.replace(/[?&](autostart|delay)=[^&]*/g, '')}${sep}autostart=1&delay=${autoDelay}`
-    }
-  }, [shareUrl, autoDelay, shareState.autoSaveMatches])
 
   const handleCopy = async (kind: 'share' | 'autostart'): Promise<void> => {
     setSaveError(null)
-    let targetUrl = kind === 'autostart' ? inlineAutoStartUrl : shareUrl
-    if (!useInline) {
-      setSavingKind(kind)
-      const saved = await saveVanitySharedPlanRemote(toSharedPlanPayload(shareState))
-      setSavingKind(null)
-      if (!saved.ok) { setSaveError(saved.error); return }
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ledgerly.local'
-      targetUrl = buildVanityPlanShareUrl(origin, saved.id, kind === 'autostart' ? { delaySeconds: autoDelay } : undefined)
-      onPlanSaved?.(saved.id)
-    }
+    let targetUrl = shareUrl
+    setSavingKind(kind)
+    const saved = await saveVanitySharedPlanRemote(toSharedPlanPayload(shareState))
+    setSavingKind(null)
+    if (!saved.ok) { setSaveError(saved.error); return }
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://ledgerly.local'
+    targetUrl = buildVanityPlanShareUrl(origin, saved.id, kind === 'autostart' ? { delaySeconds: autoDelay } : undefined)
+    onPlanSaved?.(saved.id)
     setLastGeneratedUrl(targetUrl)
     const ok = await copyText(targetUrl)
     if (!ok) { setSaveError('Clipboard blocked — copy the link shown below.'); return }
@@ -114,7 +97,7 @@ export const VanityLinkShareCard = ({
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" disabled={savingKind !== null || shareState.patterns.length === 0} onClick={() => void handleCopy('share')} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:border-slate-600 disabled:opacity-40 cursor-pointer">
             {savingKind === 'share' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" /> : copiedKind === 'share' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Link2 className="w-3.5 h-3.5 text-sky-400" />}
-            <span>{copiedKind === 'share' ? 'Copied!' : useInline ? 'Copy Link' : 'Save & Copy Plan Link'}</span>
+            <span>{copiedKind === 'share' ? 'Copied!' : 'Save & Copy Plan Link'}</span>
           </button>
           <div className="inline-flex items-center gap-1.5 rounded-md border border-indigo-500/40 bg-indigo-950/30 px-2 py-1">
             <label htmlFor="vanity-autostart-delay" className="text-[11px] text-indigo-200 font-medium">Quick Start:</label>
@@ -128,7 +111,7 @@ export const VanityLinkShareCard = ({
           </div>
         </div>
         <span className="font-mono text-[11px] text-slate-400 tabular-nums">
-          {useInline ? `URL synced · ${shareUrl.length} chars` : `>5 / Plan rules use ?plan=id (${VANITY_SHARED_PLAN_TTL_DAYS}d MongoDB)`}
+          Draft saved locally · links use ?plan=id ({VANITY_SHARED_PLAN_TTL_DAYS}d MongoDB)
         </span>
       </div>
       {lastGeneratedUrl && (

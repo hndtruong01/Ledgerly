@@ -53,6 +53,7 @@ export type VanityStopReason =
 export type VanityTargetGroupMode = 'and-all' | 'any' | 'min-k'
 export type VanityTargetGroupEnforcement = 'worker' | 'save-gate'
 export type VanityMultiAndEncoding = 'evm' | 'base58'
+export type VanityPatternSource = 'plan' | 'manual'
 
 export interface VanityTargetGroup {
   id: string
@@ -72,6 +73,7 @@ export interface CompiledTargetGroupSummary {
 export interface VanityPatternInput {
   id: string
   mode?: VanityPatternMode
+  source?: VanityPatternSource
   encoding?: VanityMultiAndEncoding
   prefix: string
   suffix: string
@@ -94,8 +96,14 @@ export interface VanityPatternInput {
   targetGroupLabel?: string
 }
 
+export const resolvePatternSource = (pat: Pick<VanityPatternInput, 'id' | 'source' | 'sourceAddress' | 'batchTag'>): VanityPatternSource => {
+  if (pat.source === 'plan' || pat.source === 'manual') return pat.source
+  if (pat.sourceAddress?.trim() || pat.id.startsWith('plan-') || pat.batchTag?.startsWith('plan-')) return 'plan'
+  return 'manual'
+}
+
 export interface CompiledVanityPattern {
-  id: string; mode: VanityPatternMode; encoding?: VanityMultiAndEncoding; label: string; customLabel?: string
+  id: string; mode: VanityPatternMode; source?: VanityPatternSource; encoding?: VanityMultiAndEncoding; label: string; customLabel?: string
   cleanPrefix: string; cleanSuffix: string; length: number; freeChars: boolean; caseSensitive: boolean
   alphaCount: number; effectiveHexChars: number; probability: number; oddsOneIn: number
   matchingSpaceCount?: VanityAddressSpaceInfo; targetMatches?: number
