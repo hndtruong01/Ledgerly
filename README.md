@@ -13,6 +13,10 @@
 
 First-time self-hosters and forkers should follow the step-by-step tutorial in [`docs/SETUP.md`](docs/SETUP.md) (fork & clone, environment variable names, MongoDB, Google Apps Script web app, Vercel deployment, and first-run checklist).
 
+### Automatic Build Version (Vercel System Environment Variables)
+
+Ledgerly derives its displayed build version (`YYYY.MM.DD+<sha>`, using Vietnam time `Asia/Ho_Chi_Minh`) and `"What's new"` release note automatically at build time from Vercel's `VERCEL_GIT_COMMIT_SHA` and first-line `VERCEL_GIT_COMMIT_MESSAGE` (falling back to `dev` with no note locally). On Vercel, keep **Automatically expose System Environment Variables** enabled in **Project Settings → Environment Variables**; author names, emails, and other environment values are never exposed.
+
 ## Updating your fork manually
 
 - **GitHub UI**: Open your fork on GitHub and click **Sync fork** → **Update branch**.

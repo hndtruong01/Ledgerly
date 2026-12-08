@@ -2,6 +2,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { setQueuedSavesCount } from '@/lib/app-runtime-guard'
 import { AutoSaveQueueManager, readStoredPref, VANITY_AUTO_SAVE_KEY } from '@/lib/autostart-manager'
 import type { BulkSaveProgress } from '@/lib/storage-backend'
 import { computeAddressSpecialnessScore, readStorageManagementConfig } from '@/lib/storage-management'
@@ -95,10 +96,12 @@ export const useVanityAutoSave = (params: UseVanityAutoSaveParams) => {
       labelPrefix: 'Vanity',
       onStatusesBatch: (updates) => {
         Object.assign(pendingStatusesRef.current, updates)
+        setQueuedSavesCount('vanity-autosave', (batcherRef.current?.getQueuedCount() ?? 0) + (batcherRef.current?.isFlushing() ? 1 : 0))
         scheduleUiCommit()
       },
       onProgress: (prog) => {
         paramsRef.current.setBulkProgress(prog)
+        setQueuedSavesCount('vanity-autosave', prog ? Math.max(1, prog.queued ?? 0) : (batcherRef.current?.getQueuedCount() ?? 0))
       },
       onConfirmedSaved: (runId, batchSavedCount) => {
         if (batchSavedCount <= 0) return
@@ -143,12 +146,15 @@ export const useVanityAutoSave = (params: UseVanityAutoSaveParams) => {
     if (initialStatus === 'Pending') {
       paramsRef.current.autoSaveQueueRef.current.markSeen(matchEntry.address)
       batcherRef.current?.enqueue(entryWithSync, runId)
+      setQueuedSavesCount('vanity-autosave', (batcherRef.current?.getQueuedCount() ?? 0) + (batcherRef.current?.isFlushing() ? 1 : 0))
     }
   }, [readLiveToggle, scheduleUiCommit])
 
   const flushAll = useCallback(async (): Promise<void> => {
     commitUiBuffersNow()
+    setQueuedSavesCount('vanity-autosave', (batcherRef.current?.getQueuedCount() ?? 0) + (batcherRef.current?.isFlushing() ? 1 : 0))
     await batcherRef.current?.flush()
+    setQueuedSavesCount('vanity-autosave', 0)
     commitUiBuffersNow()
   }, [commitUiBuffersNow])
 
@@ -160,16 +166,19 @@ export const useVanityAutoSave = (params: UseVanityAutoSaveParams) => {
       commitTimerRef.current = null
     }
     batcherRef.current?.resetRun()
+    setQueuedSavesCount('vanity-autosave', 0)
   }, [])
 
   const onAutoSaveToggled = useCallback((enabled: boolean): void => {
     if (!enabled) {
       batcherRef.current?.clear('Not saved')
+      setQueuedSavesCount('vanity-autosave', 0)
       commitUiBuffersNow()
     }
   }, [commitUiBuffersNow])
 
   useEffect(() => () => {
+    setQueuedSavesCount('vanity-autosave', 0)
     if (commitTimerRef.current !== null) {
       clearTimeout(commitTimerRef.current)
       commitTimerRef.current = null

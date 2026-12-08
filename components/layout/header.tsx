@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation'
 import { ChevronDown, CloudOff, Menu, RefreshCw, TrendingUp, X } from 'lucide-react'
 import { CommandPalette } from '@/components/layout/command-palette'
 import { HeaderGasChip } from '@/components/layout/header-gas-chip'
+import { HeaderVersionPopover } from '@/components/layout/header-version-popover'
 import { fetchMarketDataClient, formatUsdPrice, subscribeMarketSnapshot } from '@/lib/market-client'
 import { useWalletStore } from '@/store/wallets'
 
@@ -18,7 +19,6 @@ export const Header = (): React.ReactElement => {
   const syncError = useWalletStore((state) => state.syncError)
   const syncWithMongo = useWalletStore((state) => state.syncWithMongo)
   const lastSyncedPathRef = useRef<string | null>(null)
-
   const [ethTicker, setEthTicker] = useState<{ price: number; change24h: number } | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false)
   const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false)
@@ -124,14 +124,14 @@ export const Header = (): React.ReactElement => {
       </div>
 
       <div ref={rowRef} className="max-w-7xl mx-auto px-3 sm:px-6 py-2 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
-        <div ref={leftRef} className="flex items-center gap-2 shrink-0">
+        <div ref={leftRef} className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink">
           {/* Tablet-only (768px-1023px) drawer button; <768px uses MobileBottomNav */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             aria-expanded={mobileMenuOpen}
-            className="hidden md:inline-flex lg:hidden items-center justify-center w-9 h-9 rounded-lg border border-slate-800 bg-slate-900 text-slate-200 hover:bg-slate-800 cursor-pointer"
+            className="hidden md:inline-flex lg:hidden items-center justify-center w-9 h-9 rounded-lg border border-slate-800 bg-slate-900 text-slate-200 hover:bg-slate-800 cursor-pointer shrink-0"
           >
             {mobileMenuOpen ? <X className="w-4 h-4 text-sky-400" /> : <Menu className="w-4 h-4 text-sky-400" />}
           </button>
@@ -139,6 +139,7 @@ export const Header = (): React.ReactElement => {
           <Link href="/" className="text-base sm:text-lg font-bold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
             Ledgerly
           </Link>
+          <HeaderVersionPopover />
         </div>
 
         <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-4 text-xs xl:text-sm font-medium text-slate-400 min-w-0 flex-1 justify-center">
@@ -177,7 +178,6 @@ export const Header = (): React.ReactElement => {
 
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <HeaderGasChip visible={showGasChip} />
-
           {ethTicker && showEthChip && (
             <Link href="/markets/ETH" title="Live ETH/USDT market price" className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 border border-slate-800 text-xs font-mono tabular-nums hover:border-slate-700 shrink-0 whitespace-nowrap">
               <TrendingUp className="w-3.5 h-3.5 text-sky-400 shrink-0" />

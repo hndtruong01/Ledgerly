@@ -23,6 +23,7 @@ import { useVanityAutostart } from '@/components/vault/use-vanity-autostart'
 import { useVanityAutoSave } from '@/components/vault/use-vanity-auto-save'
 import { useVanitySharedPlan } from '@/components/vault/use-vanity-shared-plan'
 import { useVanityWorkerLog } from '@/components/vault/use-vanity-worker-log'
+import { setVanityRunActive } from '@/lib/app-runtime-guard'
 import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, DEFAULT_ROLLING_BUFFER_CAP, readCurrentHeapUsageMb, readRollingBufferCap, VANITY_AUTO_SAVE_KEY, writeStoredPref } from '@/lib/autostart-manager'
 import { saveMeasuredVanitySpeed } from '@/lib/address-traits/speed-store'
 import type { BulkSaveProgress } from '@/lib/storage-backend'
@@ -42,7 +43,6 @@ type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
 export type { VanitySectionTab }
 const DEFAULT_BASELINE_SPEED = 45000, DEFAULT_SEED_BASELINE_MAIN = 400, UI_NUMBER_INTERVAL_MS = 250
 const EMPTY_PLAN_SLICE: VanityAddressPlanDraftSlice = { addresses: [], configs: {}, defaultKinds: [], groupByAddress: false }
-
 export const VanityPanel = (): React.ReactElement => {
   const [activeTab, setActiveTab] = useState<VanitySectionTab>('search'), [chainMode, setChainMode] = useState<'evm' | 'base58'>(VANITY_DEFAULT_CHAIN_MODE), [funnelNotice, setFunnelNotice] = useState<string | null>(null)
   const [patterns, setPatterns] = useState<VanityPatternInput[]>(createDefaultVanityPatterns), [targetGroups, setTargetGroups] = useState<VanityTargetGroup[]>([])
@@ -74,6 +74,7 @@ export const VanityPanel = (): React.ReactElement => {
   const lowSpecCountRef = useRef<number>(0), lowSpecConfirmedRef = useRef<boolean>(false), statusRef = useRef<GeneratorStatus>(status)
   const latestPatternsRef = useRef<VanityPatternInput[]>(patterns), latestTargetGroupsRef = useRef<VanityTargetGroup[]>(targetGroups)
   useEffect(() => { autoSaveMatchesRef.current = autoSaveMatches; statusRef.current = status; latestPatternsRef.current = patterns; latestTargetGroupsRef.current = targetGroups }, [autoSaveMatches, status, patterns, targetGroups])
+  useEffect(() => { setVanityRunActive('panel', status === 'running' || base58Running) }, [status, base58Running])
   const draftAddressPlan = useMemo(() => ({ ...planSlice, planRunMode, dropFulfilledPatterns }), [planSlice, planRunMode, dropFulfilledPatterns])
   const draftOptions = useMemo(() => ({ chainMode, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, autoSaveMatches, generationMode, seedScanMode, seedWordCount, sort: sortParam, histSort: histSortParam }), [chainMode, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, autoSaveMatches, generationMode, seedScanMode, seedWordCount, sortParam, histSortParam])
   const applyFullDraft = useCallback((d: VanityDraftState): void => {
@@ -119,7 +120,7 @@ export const VanityPanel = (): React.ReactElement => {
   const handleStopAllRef = useRef<() => void>(handleStopAll); handleStopAllRef.current = handleStopAll
   useEffect(() => {
     const flush = (): void => { void draftStore.flushNow(); void autoSave.flushAll() }
-    window.addEventListener('pagehide', flush); return () => { window.removeEventListener('pagehide', flush); flush(); handleStopAllRef.current() }
+    window.addEventListener('pagehide', flush); return () => { window.removeEventListener('pagehide', flush); flush(); handleStopAllRef.current(); setVanityRunActive('panel', false) }
   }, [autoSave.flushAll, draftStore.flushNow])
   useEffect(() => {
     if (activeTab !== 'search' || chainMode !== 'evm' || typeof IntersectionObserver === 'undefined') return
@@ -146,7 +147,6 @@ export const VanityPanel = (): React.ReactElement => {
     el?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
     setActiveJumpSection('patterns')
   }, [])
-
   const validation = useMemo(() => compileVanityConfig({ patterns, targetGroups }), [patterns, targetGroups])
   const baselineSeedSpeed = DEFAULT_SEED_BASELINE_MAIN * getAddressesPerSeedForScanMode(seedScanMode) * workerCount
   const measuredModeSpeed = measuredSpeed > 0 ? measuredSpeed : (generationMode === 'seed-12' ? baselineSeedSpeed : DEFAULT_BASELINE_SPEED * workerCount)

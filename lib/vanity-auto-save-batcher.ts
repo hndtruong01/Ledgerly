@@ -36,6 +36,7 @@ export interface VanityAutoSaveBatcher {
   flush: () => Promise<void>
   clear: (markRemainingStatus?: VanityMatchSyncStatus) => void
   getQueuedCount: () => number
+  isFlushing: () => boolean
   resetRun: () => void
 }
 
@@ -183,11 +184,12 @@ export const createVanityAutoSaveBatcher = (
   }
 
   const getQueuedCount = (): number => pendingQueue.length
+  const isFlushing = (): boolean => activeFlushPromise !== null
 
   const resetRun = (): void => {
     clear()
     seenAddresses.clear()
   }
 
-  return { enqueue, flush, clear, getQueuedCount, resetRun }
+  return { enqueue, flush, clear, getQueuedCount, isFlushing, resetRun }
 }

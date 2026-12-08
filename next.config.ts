@@ -1,9 +1,37 @@
-import type {NextConfig} from 'next';
+import { readFileSync } from 'node:fs'
+import type { NextConfig } from 'next'
+import { deriveBuildVersionInfo } from './lib/app-version'
+
+const readPackageVersion = (): string => {
+  try {
+    const raw = readFileSync(new URL('./package.json', import.meta.url), 'utf8')
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const rec = Object.fromEntries(Object.entries(parsed))
+      if (typeof rec.version === 'string' && rec.version.trim()) return rec.version.trim()
+    }
+  } catch {
+    // Fallback below if unreadable
+  }
+  return '0.0.0'
+}
+
+const buildMeta = deriveBuildVersionInfo({
+  version: readPackageVersion(),
+  commitSha: process.env.VERCEL_GIT_COMMIT_SHA,
+  buildTime: new Date().toISOString(),
+})
 
 const nextConfig: NextConfig = {
   distDir: process.env.NEXT_BUILD_DIR === '.next-verify' ? '.next-verify' : '.next',
   reactStrictMode: true,
   serverExternalPackages: ['mongodb'],
+  env: {
+    NEXT_PUBLIC_APP_VERSION: buildMeta.version,
+    NEXT_PUBLIC_GIT_SHA: buildMeta.sha,
+    NEXT_PUBLIC_BUILD_TIME: buildMeta.buildTime,
+    NEXT_PUBLIC_BUILD_ID: buildMeta.buildId,
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },

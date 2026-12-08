@@ -2,6 +2,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { setQueuedSavesCount } from '@/lib/app-runtime-guard'
 import { createBulkSaveController, type BulkSaveController, type BulkSaveControlState } from '@/lib/bulk-save-controller'
 import type { BulkSaveProgress } from '@/lib/storage-backend'
 import { executeSaveVanityMatches, type VanityMatchSyncStatus } from '@/lib/vanity-match-saver'
@@ -80,7 +81,12 @@ export const useVanityBulkSave = ({
     controllerRef.current?.cancel()
   }, [])
 
+  useEffect(() => {
+    setQueuedSavesCount('vanity-bulk', isBulkSaving ? 1 : 0)
+  }, [isBulkSaving])
+
   useEffect(() => () => {
+    setQueuedSavesCount('vanity-bulk', 0)
     controllerRef.current?.cancel()
     if (noteTimerRef.current !== null) clearTimeout(noteTimerRef.current)
   }, [])
