@@ -1,7 +1,7 @@
 // lib/vanity-bulk-parser.ts — Pure multi-line pattern parser and lossless text exporter for Vanity bulk tools
 import { parseCharCountSpec, serializeCharCountSpec, type VanityCharCountComparator } from '@/lib/vanity-char-count'
 import { parseFixedPositionsSpec, serializeFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
-import { parseMultiSubstrings, serializeMultiSubstrings } from '@/lib/vanity-multi-and'
+import { parseMultiSubstrings, resolveMultiAndParts, serializeMultiSubstrings } from '@/lib/vanity-multi-and'
 import { getPatternRowError, isPatternRowEmpty } from '@/lib/vanity-pattern-row-validate'
 import { MAX_VANITY_PATTERN_LABEL_LENGTH, type VanityPatternInput, type VanityPatternMode } from '@/lib/vanity-rules'
 
@@ -105,8 +105,13 @@ const buildPatternFromMode = (
     return { ok: true, pattern: { id, mode, prefix: serializeFixedPositionsSpec(posMap), suffix: '', fixedPositions: posMap, caseSensitive } }
   }
   if (mode === 'multi-substring-and') {
+    const segs = spec.includes('..') ? spec.split('..') : null
+    if (segs && segs.length >= 2 && segs.length <= 3) {
+      const pre = strip0x(segs[0]), subs = parseMultiSubstrings(segs[1]), suf = segs.length === 3 ? strip0x(segs[2]) : ''
+      return { ok: true, pattern: { id, mode, prefix: caseSensitive ? pre : pre.toLowerCase(), suffix: caseSensitive ? suf : suf.toLowerCase(), substrings: subs, caseSensitive } }
+    }
     const subs = parseMultiSubstrings(spec)
-    return { ok: true, pattern: { id, mode, prefix: serializeMultiSubstrings(subs), suffix: '', substrings: subs, caseSensitive } }
+    return { ok: true, pattern: { id, mode, prefix: '', suffix: '', substrings: subs, caseSensitive } }
   }
   if (mode === 'char-count') {
     const exactMatch = spec.trim().match(/^exact:(.*)$/i)
@@ -187,7 +192,11 @@ export const exportVanityPatternsToText = (patterns: readonly VanityPatternInput
     else if (mode === 'repeat-start' || mode === 'repeat-anywhere') rule = `${mode}:${p.freeChars || !p.prefix ? 'any' : p.prefix[0]}x${p.length ?? 4}`
     else if (mode === 'mirror' || mode === 'same-ends') rule = `${mode}:${p.freeChars ? `free(${p.length ?? 4})` : p.prefix}`
     else if (mode === 'fixed-positions') rule = `fixed-positions:${serializeFixedPositionsSpec(p.fixedPositions ?? parseFixedPositionsSpec(p.prefix))}`
-    else if (mode === 'multi-substring-and') rule = `multi-substring-and:${serializeMultiSubstrings(p.substrings ?? parseMultiSubstrings(p.prefix))}`
+    else if (mode === 'multi-substring-and') {
+      const parts = resolveMultiAndParts(p)
+      const joined = serializeMultiSubstrings(parts.substrings)
+      rule = parts.cleanPrefix || parts.cleanSuffix ? `multi-substring-and:${parts.cleanPrefix}..${joined}..${parts.cleanSuffix}` : `multi-substring-and:${joined}`
+    }
     else if (mode === 'char-count') rule = `char-count:${p.charCountComparator === 'exact' ? 'exact:' : ''}${serializeCharCountSpec(p.charCounts ?? parseCharCountSpec(p.prefix, undefined, Boolean(p.caseSensitive)))}`
     else rule = `palindrome-anywhere:${p.palindromeLengthMode === 'min' ? 'min:' : 'exact:'}${p.length ?? 7}`
 

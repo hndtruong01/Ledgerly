@@ -68,7 +68,9 @@ export const sanitizeStoredVanityPatterns = (raw: unknown): VanityPatternInput[]
     const item = raw[i]
     if (!isRecord(item)) continue
     const mode = (typeof item.mode === 'string' ? VALID_MODES.find((m) => m === item.mode) : undefined) ?? 'prefix'
-    const caseSensitive = Boolean(item.caseSensitive)
+    const encoding = item.encoding === 'base58' ? 'base58' : item.encoding === 'evm' ? 'evm' : undefined
+    const isB58Multi = mode === 'multi-substring-and' && encoding === 'base58'
+    const caseSensitive = isB58Multi ? item.caseSensitive !== false : Boolean(item.caseSensitive)
     const rawPrefixMode = mode === 'char-count' || mode === 'fixed-positions' || mode === 'multi-substring-and'
     const rawPre = typeof item.prefix === 'string'
       ? rawPrefixMode
@@ -76,7 +78,9 @@ export const sanitizeStoredVanityPatterns = (raw: unknown): VanityPatternInput[]
         : item.prefix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH)
       : ''
     const rawSuf = typeof item.suffix === 'string'
-      ? item.suffix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH)
+      ? isB58Multi
+        ? item.suffix.replace(/[^1-9A-HJ-NP-Za-km-z]/g, '').slice(0, 24)
+        : item.suffix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, MAX_VANITY_HEX_LENGTH)
       : ''
     const rawLabel = typeof item.label === 'string' ? item.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : ''
     const charCounts = mode === 'char-count'
@@ -92,8 +96,9 @@ export const sanitizeStoredVanityPatterns = (raw: unknown): VanityPatternInput[]
       ? clampPalindromeOddLength(typeof item.length === 'number' ? item.length : Number(item.prefix) || 7)
       : item.length !== undefined ? clampInt(item.length, 1, 40, 4) : undefined
     const fixedPositions = sanitizeFixedPositions(item.fixedPositions)
+    const subRe = isB58Multi ? /^[1-9A-HJ-NP-Za-km-z]{1,24}$/ : /^[0-9a-fA-F]{1,12}$/
     const substrings = Array.isArray(item.substrings)
-      ? item.substrings.filter((s): s is string => typeof s === 'string' && /^[0-9a-fA-F]{1,12}$/.test(s)).slice(0, 8)
+      ? item.substrings.filter((s): s is string => typeof s === 'string' && subRe.test(s)).slice(0, 8)
       : undefined
     const targetMatches = typeof item.targetMatches === 'number' && Number.isFinite(item.targetMatches)
       ? clampInt(item.targetMatches, 1, 100, 1)
@@ -102,7 +107,7 @@ export const sanitizeStoredVanityPatterns = (raw: unknown): VanityPatternInput[]
     const batchTag = typeof item.batchTag === 'string' && item.batchTag.trim() ? item.batchTag.trim().slice(0, 48) : undefined
     out.push({
       id: typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 64) : `pat-${i}`,
-      mode,
+      mode, ...(encoding ? { encoding } : {}),
       prefix: mode === 'char-count' && charCounts
         ? serializeCharCountSpec(charCounts)
         : rawPrefixMode || caseSensitive ? rawPre : rawPre.toLowerCase(),

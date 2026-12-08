@@ -99,7 +99,8 @@ export const VanityResultCard = ({
             </div>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
               <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/30 text-emerald-300">
-                {item.targetGroupLabel ? `Target: ${item.targetGroupLabel} · ${item.matchedRuleCount ?? '?'}/${item.totalGroupRules ?? '?'} rules · ` : ''}{item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern}
+                {item.targetGroupLabel ? `Target: ${item.targetGroupLabel} · ${item.matchedRuleCount ?? '?'}/${item.totalGroupRules ?? '?'} rules · ` : ''}
+                {item.matchedLabels && item.matchedLabels.length > 0 ? `Matched: ${item.matchedLabels.join(' + ')}` : (item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern)}
               </span>
               {(item.sourceAddress || item.patternKind) && (
                 <span className="px-1.5 py-0.5 rounded bg-violet-950/70 border border-violet-500/40 text-violet-200">

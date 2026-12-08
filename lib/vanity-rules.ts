@@ -50,8 +50,9 @@ export type VanityStopReason =
   | 'User stop'
   | 'Interrupted by reload'
 
-export type VanityTargetGroupMode = 'and-all' | 'min-k'
+export type VanityTargetGroupMode = 'and-all' | 'any' | 'min-k'
 export type VanityTargetGroupEnforcement = 'worker' | 'save-gate'
+export type VanityMultiAndEncoding = 'evm' | 'base58'
 
 export interface VanityTargetGroup {
   id: string
@@ -59,17 +60,19 @@ export interface VanityTargetGroup {
   mode: VanityTargetGroupMode
   minRules: number
   enforcement: VanityTargetGroupEnforcement
+  targetMatches?: number
 }
 
 export interface CompiledTargetGroupSummary {
   id: string; label: string; mode: VanityTargetGroupMode; minRules: number; totalRules: number
-  enforcement: VanityTargetGroupEnforcement; effectivePositions: number
+  enforcement: VanityTargetGroupEnforcement; targetMatches?: number; effectivePositions: number
   probability: number; oddsOneIn: number; conflicts: string[]; exceedsOver9: boolean
 }
 
 export interface VanityPatternInput {
   id: string
   mode?: VanityPatternMode
+  encoding?: VanityMultiAndEncoding
   prefix: string
   suffix: string
   length?: number
@@ -92,7 +95,7 @@ export interface VanityPatternInput {
 }
 
 export interface CompiledVanityPattern {
-  id: string; mode: VanityPatternMode; label: string; customLabel?: string
+  id: string; mode: VanityPatternMode; encoding?: VanityMultiAndEncoding; label: string; customLabel?: string
   cleanPrefix: string; cleanSuffix: string; length: number; freeChars: boolean; caseSensitive: boolean
   alphaCount: number; effectiveHexChars: number; probability: number; oddsOneIn: number
   matchingSpaceCount?: VanityAddressSpaceInfo; targetMatches?: number
@@ -101,6 +104,7 @@ export interface CompiledVanityPattern {
   warning?: string | null; sourceAddress?: string; patternKind?: string; batchTag?: string
   targetGroupId?: string; targetGroupLabel?: string
   targetGroupMode?: VanityTargetGroupMode; targetGroupMinRules?: number; targetGroupEnforcement?: VanityTargetGroupEnforcement
+  targetGroupTargetMatches?: number
 }
 
 export interface VanityPatternCounter { tested: number; hits: number }

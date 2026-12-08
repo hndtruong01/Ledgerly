@@ -35,7 +35,7 @@ export const VanityTargetGroupsBar = ({
           <span className="font-semibold text-slate-200 group-hover:text-sky-300 transition-colors">Target Groups</span>
           <span className="text-slate-500" aria-hidden="true">·</span>
           <span className="text-[11px] text-slate-400 font-mono tabular-nums">
-            {targetGroups.length} active · {isCollapsed ? 'Collapsed' : 'Combine rules with AND or Min-K'}
+            {targetGroups.length} active · {isCollapsed ? 'Collapsed' : 'Combine rules with ALL, ANY, or Min-K'}
           </span>
         </button>
         <div className="flex flex-wrap items-center gap-2">
@@ -69,20 +69,19 @@ export const VanityTargetGroupsBar = ({
                       onChange={(e) => onUpdateGroup(group.id, { label: e.target.value })} placeholder="Target label"
                       className="w-36 sm:w-44 px-2 py-1 text-xs font-medium bg-slate-950 border border-slate-800 rounded text-slate-100"
                     />
-                    <select
-                      aria-label={`Match mode for ${group.label}`} disabled={disabled} value={group.mode}
-                      onChange={(e) => onUpdateGroup(group.id, { mode: e.target.value === 'min-k' ? 'min-k' : 'and-all' })}
-                      className="px-2 py-1 text-xs bg-slate-950 border border-slate-800 rounded text-slate-200"
-                    >
-                      <option value="and-all">All rules (AND)</option>
-                      <option value="min-k">At least K of N</option>
-                    </select>
-                    {group.mode === 'min-k' && (
-                      <NumberStepperInput
-                        ariaLabel={`${group.label} minimum matching rules`} min={2} max={Math.max(2, memberCount || 2)} step={1}
-                        disabled={disabled} value={Math.min(Math.max(2, group.minRules), Math.max(2, memberCount || 2))}
-                        onChange={(val) => onUpdateGroup(group.id, { minRules: val })} compact className="w-20"
-                      />
+                    <div role="group" aria-label={`Match mode for ${group.label}`} className="inline-flex rounded border border-slate-800 bg-slate-950 p-0.5 gap-0.5">
+                      {(['and-all', 'any', 'min-k'] as const).map((mOpt) => (
+                        <button key={mOpt} type="button" disabled={disabled} aria-pressed={group.mode === mOpt} onClick={() => onUpdateGroup(group.id, { mode: mOpt })} className={`px-2 py-0.5 text-[11px] font-medium rounded cursor-pointer disabled:opacity-40 ${group.mode === mOpt ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}>
+                          {mOpt === 'and-all' ? 'ALL' : mOpt === 'any' ? 'ANY' : 'Min-K'}
+                        </button>
+                      ))}
+                    </div>
+                    {group.mode === 'min-k' && <NumberStepperInput ariaLabel={`${group.label} minimum matching rules`} min={2} max={Math.max(2, memberCount || 2)} step={1} disabled={disabled} value={Math.min(Math.max(2, group.minRules), Math.max(2, memberCount || 2))} onChange={(val) => onUpdateGroup(group.id, { minRules: val })} compact className="w-20" />}
+                    {group.mode === 'any' && (
+                      <label className="inline-flex items-center gap-1 text-[11px] text-slate-400 font-mono">
+                        <span>Goal</span>
+                        <NumberStepperInput ariaLabel={`${group.label} shared goal`} min={1} max={100} step={1} disabled={disabled} value={group.targetMatches ?? 1} onChange={(val) => onUpdateGroup(group.id, { targetMatches: val })} compact className="w-20" />
+                      </label>
                     )}
                     <select
                       aria-label={`Enforcement stage for ${group.label}`} disabled={disabled} value={group.enforcement}

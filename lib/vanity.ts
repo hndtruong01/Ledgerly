@@ -20,7 +20,7 @@ import {
 } from '@/lib/vanity-char-count'
 import { createPatternCounters, matchAddressAgainstRules, scoreCandidatePrefix } from '@/lib/vanity-matcher'
 import { checkFixedPositionsMatch, parseFixedPositionsSpec, type FixedPositionMap } from '@/lib/vanity-fixed-positions'
-import { checkMultiSubstringAndMatch, parseMultiSubstrings } from '@/lib/vanity-multi-and'
+import { checkMultiSubstringAndMatch, resolveMultiAndParts } from '@/lib/vanity-multi-and'
 import {
   clampPalindromeOddLength, computePalindromeAnywhereProbability, findPalindromeSubstring,
   validatePalindromeOddLength, verifyAddressPalindrome, type VanityPalindromeLengthMode,
@@ -73,9 +73,10 @@ export interface VanityCandidateSample {
 
 export type ActiveWorkerPattern = Pick<
   CompiledVanityPattern,
-  | 'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'
+  | 'id' | 'mode' | 'encoding' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length' | 'freeChars' | 'caseSensitive'
   | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode' | 'targetMatches' | 'fixedPositions' | 'substrings'
-  | 'sourceAddress' | 'patternKind' | 'batchTag' | 'targetGroupId' | 'targetGroupLabel' | 'targetGroupMode' | 'targetGroupMinRules' | 'targetGroupEnforcement'
+  | 'sourceAddress' | 'patternKind' | 'batchTag' | 'targetGroupId' | 'targetGroupLabel' | 'targetGroupMode'
+  | 'targetGroupMinRules' | 'targetGroupEnforcement' | 'targetGroupTargetMatches'
 >
 
 export type VanityWorkerCommand =
@@ -86,7 +87,7 @@ export type VanityWorkerCommand =
 export type VanityWorkerEvent =
   | { type: 'progress'; attempts: number; attemptsPerSecond: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
   | { type: 'sample'; sample: VanityCandidateSample; workerAttemptsPerSec: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
-  | { type: 'found'; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string; matchedPatternIds: string[]; highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters; targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean }
+  | { type: 'found'; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string; matchedPatternIds: string[]; matchedLabels?: string[]; highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters; targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean }
   | { type: 'stopped'; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
   | { type: 'error'; message: string }
 
@@ -132,8 +133,17 @@ export const verifyAndFormatMatch = (
     }
     const multiAndPats = patterns.filter((p) => p.mode === 'multi-substring-and' && ruleHit.matchedPatternIds.includes(p.id))
     for (const pat of multiAndPats) {
-      const subs = pat.substrings ?? parseMultiSubstrings(pat.cleanPrefix)
-      const directMulti = checkMultiSubstringAndMatch(recomputed, subs, Boolean(pat.caseSensitive))
+      const parts = resolveMultiAndParts({
+        prefix: pat.cleanPrefix,
+        suffix: pat.cleanSuffix,
+        substrings: pat.substrings,
+        encoding: pat.encoding,
+      })
+      const directMulti = checkMultiSubstringAndMatch(recomputed, parts.substrings, Boolean(pat.caseSensitive), {
+        prefix: parts.cleanPrefix,
+        suffix: parts.cleanSuffix,
+        encoding: parts.encoding,
+      })
       if (!directMulti.matches) throw new Error('Direct multi-substring AND verification failed on recomputed address')
     }
   }
@@ -182,7 +192,7 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
       }
       const matches: Array<{
         address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string
-        matchedPatternIds: string[]; highlightRanges: Array<[number, number]>; stepIndex: number
+        matchedPatternIds: string[]; matchedLabels: string[]; highlightRanges: Array<[number, number]>; stepIndex: number
         targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
       }> = []
       let batchSample: VanityCandidateSample | null = null
@@ -225,7 +235,9 @@ export const createVanityStepper = (onCandidatePublicAddress?: (address: string)
           matches.push({
             address: verifiedAddress, privateKey, matchedPattern: matched.hit.label,
             ...(matched.hit.customLabel ? { matchedLabel: matched.hit.customLabel } : {}),
-            matchedPatternIds: matched.hit.matchedPatternIds, highlightRanges: matched.hit.highlightRanges, stepIndex: stepsTaken,
+            matchedPatternIds: matched.hit.matchedPatternIds,
+            matchedLabels: matched.hit.matchedLabels,
+            highlightRanges: matched.hit.highlightRanges, stepIndex: stepsTaken,
             ...(matched.hit.targetGroupId ? { targetGroupId: matched.hit.targetGroupId } : {}),
             ...(matched.hit.targetGroupLabel ? { targetGroupLabel: matched.hit.targetGroupLabel } : {}),
             ...(matched.hit.matchedRuleCount !== undefined ? { matchedRuleCount: matched.hit.matchedRuleCount } : {}),

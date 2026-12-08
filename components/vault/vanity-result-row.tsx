@@ -143,8 +143,9 @@ export const VanityResultTableRow = ({
           </div>
 
           <div className="flex items-center gap-1.5 min-w-0 leading-4 overflow-hidden whitespace-nowrap">
-            <span className="px-1.5 py-0.2 rounded bg-emerald-950/60 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 truncate max-w-[240px]">
-              {item.targetGroupLabel ? `${item.targetGroupLabel} · ${item.matchedRuleCount ?? '?'}/${item.totalGroupRules ?? '?'} · ` : ''}{item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern}
+            <span className="px-1.5 py-0.2 rounded bg-emerald-950/60 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 truncate max-w-[260px]" title={(item.matchedLabels?.length ? item.matchedLabels.join(' + ') : item.matchedPattern)}>
+              {item.targetGroupLabel ? `${item.targetGroupLabel} · ${item.matchedRuleCount ?? '?'}/${item.totalGroupRules ?? '?'} · ` : ''}
+              {item.matchedLabels && item.matchedLabels.length > 0 ? item.matchedLabels.join(' + ') : (item.matchedLabel ? `${item.matchedLabel} (${item.matchedPattern})` : item.matchedPattern)}
             </span>
             {(item.sourceAddress || item.patternKind) && (
               <span className="px-1.5 py-0.2 rounded bg-violet-950/70 border border-violet-500/40 text-[10px] font-mono text-violet-200 shrink-0">

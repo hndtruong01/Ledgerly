@@ -20,7 +20,7 @@ export interface VanityRunnerProgressStats {
   totalNearMisses: number
   perPatternStats: VanityPerPatternCounters
   bestMatch: VanityCandidateSample | null
-  perWorkerSpeeds?: number[]
+  perWorkerSpeeds?: number[]; perWorkerAttempts?: number[]; perWorkerSeedSpeeds?: number[]
   totalSeedsSpeed?: number
 }
 
@@ -41,7 +41,7 @@ export interface StartVanityPoolOptions {
   spawnSeedWorker: () => Worker
   runId: string
   onProgress: (total: number, rate: number, elapsed: number, stats?: VanityRunnerProgressStats) => void
-  onSample?: (sample: VanityCandidateSample, workerSpeed: number, stats: VanityRunnerProgressStats) => void
+  onSample?: (sample: VanityCandidateSample, workerSpeed: number, stats: VanityRunnerProgressStats, workerIndex?: number) => void
   onMatch: (entry: VanityMatchEntry) => void
   onStopped: (total: number, elapsed: number, reason: VanityStopReason) => void
   onError: (message: string) => void
@@ -86,10 +86,13 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
   const initialActive: ActiveWorkerPattern[] = isOneByOne ? queueUnits[0] : patterns
   let poolHandle: { stop: () => void; updatePatterns: (next: ActiveWorkerPattern[]) => void } | null = null
 
+  const getUnitGoal = (unit: readonly ActiveWorkerPattern[]): number =>
+    Math.max(1, unit[0]?.targetGroupTargetMatches ?? unit[0]?.targetMatches ?? 1)
+
   const advanceOneByOneIfSatisfied = (qualified?: boolean): boolean => {
     if (!isOneByOne || qualified === false) return false
     const unit = queueUnits[queueIndex] ?? []
-    const goal = Math.max(1, unit[0]?.targetMatches ?? 1)
+    const goal = getUnitGoal(unit)
     currentPatternHits += 1
     if (currentPatternHits < goal) return false
     queueIndex += 1; currentPatternHits = 0
@@ -104,28 +107,34 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
       workerCount,
       scanMode: seedScanMode,
       wordCount: resolvedWordCount,
-      targetMatches: isOneByOne ? queueUnits.reduce((s, u) => s + Math.max(1, u[0]?.targetMatches ?? 1), 0) : targetMatches,
+      targetMatches: isOneByOne ? queueUnits.reduce((s, u) => s + getUnitGoal(u), 0) : targetMatches,
       maxRunSeconds: maxRunMinutes * 60,
       maxAttempts: maxAttemptsCap,
       dropFulfilledPatterns: !isOneByOne && dropFulfilledPatterns,
       spawnWorker: spawnSeedWorker,
       onProgress: (total, rate, elapsed, seedsRate, stats) =>
         onProgress(total, rate, elapsed, {
-          totalNearMisses: stats.totalNearMisses, perPatternStats: stats.perPatternStats,
-          bestMatch: stats.bestMatch, perWorkerSpeeds: stats.perWorkerSpeeds, totalSeedsSpeed: seedsRate,
+          totalNearMisses: stats.totalNearMisses, perPatternStats: stats.perPatternStats, bestMatch: stats.bestMatch,
+          perWorkerSpeeds: stats.perWorkerSpeeds, perWorkerAttempts: stats.perWorkerAttempts, perWorkerSeedSpeeds: stats.perWorkerSeedSpeeds, totalSeedsSpeed: seedsRate,
         }),
-      onSample: (sample, workerSpeed, stats) =>
+      onSample: (sample, workerSpeed, stats, workerIdx) =>
         onSample?.(sample, workerSpeed, {
-          totalNearMisses: stats.totalNearMisses, perPatternStats: stats.perPatternStats,
-          bestMatch: stats.bestMatch, perWorkerSpeeds: stats.perWorkerSpeeds, totalSeedsSpeed: stats.totalSeedsSpeed,
-        }),
+          totalNearMisses: stats.totalNearMisses, perPatternStats: stats.perPatternStats, bestMatch: stats.bestMatch,
+          perWorkerSpeeds: stats.perWorkerSpeeds, perWorkerAttempts: stats.perWorkerAttempts, perWorkerSeedSpeeds: stats.perWorkerSeedSpeeds, totalSeedsSpeed: stats.totalSeedsSpeed,
+        }, workerIdx),
       onFound: (hit) => {
         let verified: string
         try { verified = verifySeedMatchWithViem(hit.mnemonic, hit.derivationPath, hit.address) } catch { return }
         const meta = resolveMatchedSourceMeta(patterns, hit.matchedPatternIds)
+        const matchedLabels = hit.matchedLabels?.length
+          ? hit.matchedLabels
+          : hit.matchedPatternIds.map((id) => patterns.find((p) => p.id === id)?.label ?? id)
         const entry: VanityMatchEntry = {
           id: `match-${Date.now()}-${hit.attempts}`, address: verified, matchedPattern: hit.matchedPattern,
-          ...(hit.matchedLabel ? { matchedLabel: hit.matchedLabel } : {}), highlightRanges: hit.highlightRanges,
+          ...(hit.matchedLabel ? { matchedLabel: hit.matchedLabel } : {}),
+          ...(hit.matchedPatternIds.length > 0 ? { matchedPatternIds: hit.matchedPatternIds } : {}),
+          ...(matchedLabels.length > 0 ? { matchedLabels } : {}),
+          highlightRanges: hit.highlightRanges,
           attempts: hit.attempts, elapsedMs: hit.elapsedMs, runId, secretType: 'seed',
           wordCount: hit.seedWordCount ?? resolvedWordCount,
           seedPhrase: hit.mnemonic, derivationPath: hit.derivationPath, accountIndex: hit.accountIndex, ...meta,
@@ -149,7 +158,7 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
     patterns: initialActive,
     workerCount,
     stopMode,
-    targetMatches: isOneByOne ? queueUnits.reduce((s, u) => s + Math.max(1, u[0]?.targetMatches ?? 1), 0) : targetMatches,
+    targetMatches: isOneByOne ? queueUnits.reduce((s, u) => s + getUnitGoal(u), 0) : targetMatches,
     targetSeconds,
     maxRunSeconds: maxRunMinutes * 60,
     maxAttempts: maxAttemptsCap,
@@ -160,14 +169,20 @@ export const startVanityPool = (options: StartVanityPoolOptions): { stop: () => 
     onFound: (
       address: string, privateKey: `0x${string}`, matchedPattern: string, highlightRanges: Array<[number, number]>,
       attempts: number, elapsed: number, _stats?: VanityPoolStatsSnapshot, matchedLabel?: string, matchedPatternIds?: string[],
-      targetMeta?: { targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean }
+      targetMeta?: { targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean; matchedLabels?: string[] }
     ) => {
       let verified: string
       try { verified = verifyAndFormatMatch(privateKey, address, patterns) } catch { return }
       const meta = resolveMatchedSourceMeta(patterns, matchedPatternIds)
+      const resolvedLabels = targetMeta?.matchedLabels?.length
+        ? targetMeta.matchedLabels
+        : (matchedPatternIds ?? []).map((id) => patterns.find((p) => p.id === id)?.label ?? id)
       const entry: VanityMatchEntry = {
         id: `match-${Date.now()}-${attempts}`, address: verified, privateKey, matchedPattern,
-        ...(matchedLabel ? { matchedLabel } : {}), highlightRanges, attempts, elapsedMs: elapsed, runId, secretType: 'key', ...meta,
+        ...(matchedLabel ? { matchedLabel } : {}),
+        ...(matchedPatternIds && matchedPatternIds.length > 0 ? { matchedPatternIds } : {}),
+        ...(resolvedLabels.length > 0 ? { matchedLabels: resolvedLabels } : {}),
+        highlightRanges, attempts, elapsedMs: elapsed, runId, secretType: 'key', ...meta,
         ...(targetMeta?.targetGroupId ? { targetGroupId: targetMeta.targetGroupId } : {}),
         ...(targetMeta?.targetGroupLabel ? { targetGroupLabel: targetMeta.targetGroupLabel } : {}),
         ...(targetMeta?.matchedRuleCount !== undefined ? { matchedRuleCount: targetMeta.matchedRuleCount } : {}),

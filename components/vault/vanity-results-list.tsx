@@ -27,6 +27,7 @@ export interface VanityMatchEntry {
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; syncStatus?: VanityMatchSyncStatus
   secretType?: 'key' | 'seed'; seedPhrase?: string; derivationPath?: string; accountIndex?: number; runId?: string
   targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
+  matchedPatternIds?: string[]; matchedLabels?: string[]
 }
 
 interface VanityResultsListProps {
@@ -149,7 +150,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const stickyHeaderStyle = { top: '0px' }
 
   return (
-    <section className="w-full min-w-0 border border-slate-800 bg-slate-950 rounded-lg">
+    <section id="vanity-results-section" className="w-full min-w-0 border border-slate-800 bg-slate-950 rounded-lg">
       {bulkProgress && <div className="p-3 border-b border-slate-800"><BulkSaveProgressBar progress={bulkProgress} label="Vanity Bulk Save" queuedCount={bulkProgress.queued} isPaused={controlState.paused} isCancelled={controlState.cancelled} onPause={pauseBulkSave} onResume={resumeBulkSave} onCancel={cancelBulkSave} /></div>}
       {failedMatches.length > 0 && (
         <div role="alert" className="px-3.5 py-2.5 border-b border-rose-700/60 bg-rose-950/40 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-200">

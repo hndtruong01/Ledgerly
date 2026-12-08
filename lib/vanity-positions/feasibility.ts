@@ -1,6 +1,6 @@
 // lib/vanity-positions/feasibility.ts — Feasibility calculation for fixed-positions and substring patterns
 import { parseFixedPositionsSpec, type FixedPositionMap } from '@/lib/vanity-fixed-positions'
-import { parseMultiSubstrings } from '@/lib/vanity-multi-and'
+import { resolveMultiAndParts } from '@/lib/vanity-multi-and'
 import type { CompiledVanityPattern, VanityPatternInput } from '@/lib/vanity-rules'
 import type { FeasibilityBand, FeasibilityLabel, FeasibilityResult } from './types'
 
@@ -45,8 +45,8 @@ export const computePatternPositionCount = (
   if (mode === 'both') return cleanHexLen(pattern.prefix) + cleanHexLen(pattern.suffix)
   if (mode === 'contains') return cleanHexLen(pattern.prefix || pattern.suffix)
   if (mode === 'multi-substring-and') {
-    const subs = pattern.substrings ?? parseMultiSubstrings(pattern.prefix)
-    return subs.reduce((acc, s) => acc + cleanHexLen(s), 0)
+    const parts = resolveMultiAndParts(pattern)
+    return parts.cleanPrefix.length + parts.cleanSuffix.length + parts.substrings.reduce((acc, s) => acc + s.length, 0)
   }
   if (compiled) return Math.max(1, Math.round(compiled.effectiveHexChars))
   return pattern.length ?? 0

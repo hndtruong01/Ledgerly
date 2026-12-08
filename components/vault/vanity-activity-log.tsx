@@ -1,143 +1,138 @@
-// components/vault/vanity-activity-log.tsx — Collapsible 50-line ring-buffer live activity log with seeds/s, addresses/s, per-worker health dots, warming-up state, and 5s no-samples warning
+// components/vault/vanity-activity-log.tsx — Per-worker card Live Activity Log with 4 stat tiles, Pause/Clear controls, and last-5 matches strip
 'use client'
 
-import React, { useEffect, useState } from 'react'
-import { Activity, AlertTriangle, ChevronDown, ChevronUp, Loader2, Pause, Play, Trash2 } from 'lucide-react'
-import { VanityActivityLogRow } from '@/components/vault/vanity-activity-log-row'
-
-export interface VanityActivityLogLine {
-  id: number
-  timeText: string
-  address: string
-  matchedPrefixLen: number
-  targetLen: number
-  isNearMiss: boolean
-  highlightRange?: [number, number]
-  highlightRanges?: Array<[number, number]>
-  matchedPatternId?: string
-  matchedPatternLabel?: string
-  matchedPatternIndex?: number
-  accountIndex?: number
-  attempts?: number
-}
+import React, { useCallback, useState } from 'react'
+import { Activity, ArrowDownRight, Pause, Play, Sparkles, Trash2 } from 'lucide-react'
+import { VanityWorkerCard } from '@/components/vault/vanity-worker-card'
+import type { VanityWorkerLogSnapshot } from '@/lib/vanity-worker-log'
 
 export interface VanityActivityLogProps {
-  lines: VanityActivityLogLine[]
-  bestMatch: { len: number; targetLen: number; address: string; patternLabel?: string; patternIndex?: number } | null
-  workerAttemptsPerSec: number
-  seedsPerSec?: number
-  generationMode?: 'raw-key' | 'seed-12'
-  workerCount?: number
-  perWorkerSpeeds?: number[]
-  elapsedMs?: number
-  nearMissCount: number
-  isLogPaused: boolean
+  snapshot: VanityWorkerLogSnapshot
   onTogglePauseLog: () => void
   onClearLog: () => void
+  onJumpToResults?: () => void
+  onCardRender?: (workerId: number) => void
 }
 
-const NO_SAMPLES_WARN_MS = 5000
+const formatElapsedLabel = (elapsedMs: number): string => {
+  const sec = Math.max(0, elapsedMs) / 1000
+  if (sec >= 60) {
+    const mins = Math.floor(sec / 60)
+    const rem = (sec % 60).toFixed(0).padStart(2, '0')
+    return `${mins}m ${rem}s`
+  }
+  return `${sec.toFixed(1)}s`
+}
 
 export const VanityActivityLog = ({
-  lines,
-  bestMatch,
-  workerAttemptsPerSec,
-  seedsPerSec = 0,
-  generationMode = 'raw-key',
-  workerCount = 1,
-  perWorkerSpeeds = [],
-  elapsedMs = 0,
-  nearMissCount,
-  isLogPaused,
+  snapshot,
   onTogglePauseLog,
   onClearLog,
+  onJumpToResults,
+  onCardRender,
 }: VanityActivityLogProps): React.ReactElement => {
-  const [expanded, setExpanded] = useState<boolean>(true)
-  const [waitExpired, setWaitExpired] = useState<boolean>(false)
-  const hasSamples = lines.length > 0
+  const [expandedWorkerId, setExpandedWorkerId] = useState<number | null>(null)
 
-  useEffect(() => {
-    if (hasSamples) {
-      setWaitExpired(false)
-      return
-    }
-    const timer = window.setTimeout(() => setWaitExpired(true), NO_SAMPLES_WARN_MS)
-    return () => window.clearTimeout(timer)
-  }, [hasSamples])
+  const handleToggleWorker = useCallback((workerId: number): void => {
+    setExpandedWorkerId((prev) => (prev === workerId ? null : workerId))
+  }, [])
 
-  const isNoSamplesAfter5s = !hasSamples && (waitExpired || elapsedMs >= NO_SAMPLES_WARN_MS)
-  const isWarmingUp = !hasSamples && !isNoSamplesAfter5s
-  const totalWorkers = Math.max(1, workerCount, perWorkerSpeeds.length)
-  const workerSlots = Array.from({ length: totalWorkers }, (_, idx) => perWorkerSpeeds[idx] ?? 0)
+  const best = snapshot.bestMatch
+  const canClear = snapshot.nearMissCount > 0 || snapshot.recentMatches.length > 0 || snapshot.workers.some((w) => w.events.length > 0)
 
   return (
-    <section className="px-3.5 py-2.5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
-        <button type="button" onClick={() => setExpanded((prev) => !prev)} aria-expanded={expanded} className="inline-flex items-center gap-2 text-left text-slate-200 hover:text-sky-300 cursor-pointer min-w-0">
+    <section className="p-3.5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-3 overflow-x-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="inline-flex items-center gap-2 min-w-0">
           <Activity className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-          <span className="font-sans font-semibold text-slate-100 shrink-0">Live Worker Activity Log</span>
-          {expanded ? <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
-        </button>
-
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
-          {generationMode === 'seed-12' && (
-            <span><span className="text-slate-400">Seeds: </span><strong className="text-violet-300">{seedsPerSec > 0 ? `${seedsPerSec.toLocaleString()} seeds/s` : '—'}</strong></span>
-          )}
-          <span><span className="text-slate-400">Addresses: </span><strong className="text-sky-300">{workerAttemptsPerSec > 0 ? `${workerAttemptsPerSec.toLocaleString()} addr/s` : '—'}</strong></span>
-          <span className="truncate">
-            <span className="text-slate-400">Best match: </span>
-            {bestMatch && bestMatch.len > 0 ? (
-              <strong className="text-emerald-300" title={bestMatch.address}>
-                {bestMatch.len}/{bestMatch.targetLen} chars{bestMatch.patternLabel ? ` [${bestMatch.patternLabel}]` : ''} ({bestMatch.address.slice(0, 10)}…)
-              </strong>
-            ) : (
-              <span className="text-slate-500">0 chars</span>
-            )}
-          </span>
-          <span><span className="text-slate-400">Near-miss: </span><strong className="text-amber-300">{nearMissCount.toLocaleString()}</strong></span>
+          <h3 className="font-semibold text-slate-100 truncate">Live Worker Activity Log</h3>
+          <span className="font-mono tabular-nums text-[11px] text-slate-400">Elapsed {formatElapsedLabel(snapshot.elapsedMs)}</span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button type="button" onClick={onTogglePauseLog} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-sans font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer">
-            {isLogPaused ? <Play className="w-3 h-3 text-emerald-400" /> : <Pause className="w-3 h-3 text-amber-400" />}
-            <span>{isLogPaused ? 'Resume' : 'Pause'}</span>
+          <button
+            type="button"
+            onClick={onTogglePauseLog}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer"
+          >
+            {snapshot.isPaused ? <Play className="w-3 h-3 text-emerald-400" /> : <Pause className="w-3 h-3 text-amber-400" />}
+            <span>{snapshot.isPaused ? 'Resume' : 'Pause'}</span>
           </button>
-          <button type="button" disabled={lines.length === 0 && nearMissCount === 0} onClick={onClearLog} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-sans font-medium text-slate-300 bg-slate-950 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer">
+          <button
+            type="button"
+            disabled={!canClear}
+            onClick={onClearLog}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-300 bg-slate-950 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
+          >
             <Trash2 className="w-3 h-3" />
             <span>Clear</span>
           </button>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800/70 text-[11px] font-mono tabular-nums">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-slate-400">Worker health:</span>
-          {workerSlots.map((spd, idx) => (
-            <span key={idx} className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">
-              <span className={`w-2 h-2 rounded-full ${spd > 0 ? 'bg-emerald-400' : isNoSamplesAfter5s ? 'bg-rose-400' : 'bg-amber-400 animate-pulse'}`} />
-              <span>W{idx + 1}: {spd > 0 ? `${spd.toLocaleString()}/s` : 'warming'}</span>
-            </span>
-          ))}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono tabular-nums">
+        <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
+          <div className="text-[10px] font-sans uppercase tracking-wide text-slate-400">Seeds / s</div>
+          <div className="text-sm font-semibold text-violet-300 truncate">
+            {snapshot.generationMode === 'seed-12' && snapshot.seedsPerSec > 0 ? snapshot.seedsPerSec.toLocaleString() : '—'}
+          </div>
         </div>
-        {isWarmingUp && <span className="inline-flex items-center gap-1 text-amber-300"><Loader2 className="w-3 h-3 animate-spin" /><span>Warming up workers…</span></span>}
-        {isNoSamplesAfter5s && <span role="alert" className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/50 bg-amber-950/50 text-amber-200"><AlertTriangle className="w-3 h-3 text-amber-400" /><span>No samples received after 5s — check worker thread health</span></span>}
+        <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
+          <div className="text-[10px] font-sans uppercase tracking-wide text-slate-400">Addr / s</div>
+          <div className="text-sm font-semibold text-sky-300 truncate">
+            {snapshot.attemptsPerSec > 0 ? snapshot.attemptsPerSec.toLocaleString() : '—'}
+          </div>
+        </div>
+        <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0" title={best?.address ?? 'No match samples yet'}>
+          <div className="text-[10px] font-sans uppercase tracking-wide text-slate-400">Best Match</div>
+          <div className="text-sm font-semibold text-emerald-300 truncate">
+            {best && best.matchedLen > 0 ? `${best.matchedLen}/${best.targetLen} (${best.qualityPct}%)` : '0 chars'}
+          </div>
+        </div>
+        <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
+          <div className="text-[10px] font-sans uppercase tracking-wide text-slate-400">Near-Misses</div>
+          <div className="text-sm font-semibold text-amber-300 truncate">{snapshot.nearMissCount.toLocaleString()}</div>
+        </div>
       </div>
 
-      {expanded && (
-        <div className="rounded-md border border-slate-800 bg-slate-950 overflow-hidden">
-          {lines.length === 0 ? (
-            <div className="h-20 flex items-center justify-center px-3 text-xs font-mono text-slate-400">
-              {isNoSamplesAfter5s
-                ? 'Warning: No candidate samples received after 5 seconds (max 10 samples/s expected).'
-                : 'Warming up pipeline — waiting for first candidate samples (max 10 samples/s · never logs mnemonic)…'}
-            </div>
-          ) : (
-            <div className="max-h-56 overflow-y-auto divide-y divide-slate-900 font-mono text-xs">
-              {lines.map((line, idx) => <VanityActivityLogRow key={line.id} line={line} isNewest={idx === 0} />)}
-            </div>
-          )}
+      {snapshot.recentMatches.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px] font-mono">
+          <span className="inline-flex items-center gap-1 text-emerald-300 font-sans font-medium shrink-0">
+            <Sparkles className="w-3 h-3" />
+            <span>Last {snapshot.recentMatches.length} matches:</span>
+          </span>
+          {snapshot.recentMatches.map((m) => (
+            <a
+              key={m.id}
+              href="#vanity-results-section"
+              onClick={(e) => {
+                if (onJumpToResults) {
+                  e.preventDefault()
+                  onJumpToResults()
+                }
+              }}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-900/60 max-w-full truncate"
+              title={`Jump to Results (${m.address})`}
+            >
+              <span className="truncate">{m.address.slice(0, 10)}…{m.address.slice(-4)}</span>
+              <span className="text-emerald-400 shrink-0">[{m.matchedLabel ?? m.matchedPattern}]</span>
+              <ArrowDownRight className="w-3 h-3 shrink-0" />
+            </a>
+          ))}
         </div>
       )}
+
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+        {snapshot.workers.map((worker) => (
+          <VanityWorkerCard
+            key={worker.workerId}
+            worker={worker}
+            isExpanded={expandedWorkerId === worker.workerId}
+            onToggleExpand={handleToggleWorker}
+            onRender={onCardRender}
+          />
+        ))}
+      </div>
     </section>
   )
 }

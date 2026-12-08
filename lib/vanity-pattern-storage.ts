@@ -79,8 +79,9 @@ const sanitizeOnePattern = (raw: unknown, idx: number): VanityPatternInput | nul
   const batchTag = readOptionalString(raw.batchTag, 48)
   const targetGroupId = readOptionalString(raw.targetGroupId, 48)
   const targetGroupLabel = readOptionalString(raw.targetGroupLabel, MAX_VANITY_PATTERN_LABEL_LENGTH)
+  const encoding = raw.encoding === 'base58' ? 'base58' : raw.encoding === 'evm' ? 'evm' : undefined
   return {
-    id, mode, prefix, suffix,
+    id, mode, ...(encoding ? { encoding } : {}), prefix, suffix,
     ...(length !== undefined ? { length } : {}),
     ...(typeof raw.freeChars === 'boolean' ? { freeChars: raw.freeChars } : {}),
     ...(typeof raw.caseSensitive === 'boolean' ? { caseSensitive: raw.caseSensitive } : {}),

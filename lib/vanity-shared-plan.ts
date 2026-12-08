@@ -107,9 +107,13 @@ const sanitizePlanPattern = (raw: unknown, idx: number): VanityPatternInput | nu
   if (!isRecord(raw)) return null
   const mode = (typeof raw.mode === 'string' ? VALID_MODES.find((m) => m === raw.mode) : undefined) ?? 'prefix'
   const id = readOptStr(raw.id, 64) ?? `pat-${idx}`
-  const caseSensitive = Boolean(raw.caseSensitive)
+  const encoding = raw.encoding === 'base58' ? 'base58' : raw.encoding === 'evm' ? 'evm' : undefined
+  const isB58Multi = mode === 'multi-substring-and' && encoding === 'base58'
+  const caseSensitive = isB58Multi ? raw.caseSensitive !== false : Boolean(raw.caseSensitive)
   const rawPre = typeof raw.prefix === 'string' ? raw.prefix.slice(0, 64) : ''
-  const rawSuf = typeof raw.suffix === 'string' ? raw.suffix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12) : ''
+  const rawSuf = typeof raw.suffix === 'string'
+    ? (isB58Multi ? raw.suffix.replace(/[^1-9A-HJ-NP-Za-km-z]/g, '').slice(0, 24) : raw.suffix.replace(/^0x/i, '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12))
+    : ''
   const charCounts = mode === 'char-count' ? parseCharCountSpec(rawPre, sanitizeCharCounts(raw.charCounts), caseSensitive) : undefined
   const charCountComparator: VanityCharCountComparator | undefined = mode === 'char-count' ? (raw.charCountComparator === 'exact' ? 'exact' : 'at-least') : undefined
   const palindromeLengthMode: VanityPalindromeLengthMode | undefined = mode === 'palindrome-anywhere' ? (raw.palindromeLengthMode === 'min' ? 'min' : 'exact') : undefined
@@ -117,8 +121,9 @@ const sanitizePlanPattern = (raw: unknown, idx: number): VanityPatternInput | nu
     ? clampPalindromeOddLength(typeof raw.length === 'number' ? raw.length : Number(rawPre) || 7)
     : typeof raw.length === 'number' && Number.isFinite(raw.length) ? clampInt(raw.length, 1, 40, 4) : undefined
   const targetMatches = typeof raw.targetMatches === 'number' && Number.isFinite(raw.targetMatches) ? clampInt(raw.targetMatches, 1, 100, 1) : undefined
+  const subRe = isB58Multi ? /^[1-9A-HJ-NP-Za-km-z]{1,24}$/ : /^[0-9a-fA-F]{1,12}$/
   const substrings = Array.isArray(raw.substrings)
-    ? raw.substrings.filter((s): s is string => typeof s === 'string' && /^[0-9a-fA-F]{1,12}$/.test(s)).slice(0, 8)
+    ? raw.substrings.filter((s): s is string => typeof s === 'string' && subRe.test(s)).slice(0, 8)
     : undefined
   const fixedPositions = sanitizeFixedPositions(raw.fixedPositions)
   const label = readOptStr(raw.label, MAX_VANITY_PATTERN_LABEL_LENGTH)
@@ -128,7 +133,7 @@ const sanitizePlanPattern = (raw: unknown, idx: number): VanityPatternInput | nu
   const targetGroupLabel = readOptStr(raw.targetGroupLabel, MAX_VANITY_PATTERN_LABEL_LENGTH)
   const prefix = mode === 'char-count' && charCounts ? serializeCharCountSpec(charCounts) : rawPre
   return {
-    id, mode, prefix, suffix: caseSensitive ? rawSuf : rawSuf.toLowerCase(),
+    id, mode, ...(encoding ? { encoding } : {}), prefix, suffix: caseSensitive ? rawSuf : rawSuf.toLowerCase(),
     ...(length !== undefined ? { length } : {}),
     ...(typeof raw.freeChars === 'boolean' ? { freeChars: raw.freeChars } : {}),
     ...(caseSensitive ? { caseSensitive: true } : {}),

@@ -3,10 +3,10 @@ import type { CompiledVanityPattern, VanityPatternMatchResult, VanityPerPatternC
 
 export type MatchablePattern = Pick<
   CompiledVanityPattern,
-  | 'id' | 'mode' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length'
+  | 'id' | 'mode' | 'encoding' | 'label' | 'customLabel' | 'cleanPrefix' | 'cleanSuffix' | 'length'
   | 'freeChars' | 'caseSensitive' | 'charCounts' | 'charCountComparator' | 'palindromeLengthMode'
   | 'fixedPositions' | 'substrings' | 'sourceAddress' | 'patternKind' | 'batchTag'
-  | 'targetGroupId' | 'targetGroupLabel' | 'targetGroupMode' | 'targetGroupMinRules' | 'targetGroupEnforcement'
+  | 'targetGroupId' | 'targetGroupLabel' | 'targetGroupMode' | 'targetGroupMinRules' | 'targetGroupEnforcement' | 'targetGroupTargetMatches'
 >
 
 export interface SinglePatternHit {
@@ -94,6 +94,7 @@ export const matchIndexedAddressPatterns = (
   checkOther: (body: string, pat: MatchablePattern, useLower: boolean) => SinglePatternHit | null,
   getEip55Body?: () => string,
   counters?: VanityPerPatternCounters,
+  rawOriginal?: string,
 ): VanityPatternMatchResult | null => {
   if (counters) {
     for (let i = 0; i < lookup.allEntries.length; i += 1) {
@@ -104,8 +105,9 @@ export const matchIndexedAddressPatterns = (
   }
 
   let cachedEip55: string | null = null
+  const fallbackRaw = rawOriginal ?? addrBodyLower
   const readEip55 = (): string => {
-    if (cachedEip55 === null) cachedEip55 = getEip55Body ? getEip55Body() : addrBodyLower
+    if (cachedEip55 === null) cachedEip55 = getEip55Body ? getEip55Body() : fallbackRaw
     return cachedEip55
   }
 
@@ -144,11 +146,21 @@ export const matchIndexedAddressPatterns = (
 
   for (let i = 0; i < lookup.otherEntries.length; i += 1) {
     const entry = lookup.otherEntries[i]
-    const lowerHit = checkOther(addrBodyLower, entry.pat, true)
+    const pat = entry.pat
+    if (pat.encoding === 'base58') {
+      const b58Input = rawOriginal ?? addrBodyLower
+      const useLower = pat.caseSensitive === false
+      const b58Hit = checkOther(b58Input, pat, useLower)
+      if (!b58Hit) continue
+      if (!hits) hits = []
+      hits.push({ entry, hit: b58Hit })
+      continue
+    }
+    const lowerHit = checkOther(addrBodyLower, pat, true)
     if (!lowerHit) continue
     let confirmed = lowerHit
-    if (entry.pat.caseSensitive) {
-      const caseHit = checkOther(readEip55(), entry.pat, false)
+    if (pat.caseSensitive) {
+      const caseHit = checkOther(readEip55(), pat, false)
       if (!caseHit) continue
       confirmed = caseHit
     }

@@ -5,7 +5,7 @@ import { AlertCircle } from 'lucide-react'
 import { AutostartCountdownBanner } from '@/components/vault/autostart-countdown-banner'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { LowSpecialnessAutoSavePauseModal, StorageLimitBanner } from '@/components/vault/storage-limit-banner'
-import { VanityActivityLog, type VanityActivityLogLine } from '@/components/vault/vanity-activity-log'
+import { VanityActivityLog } from '@/components/vault/vanity-activity-log'
 import { VanityAddressPlanPanel } from '@/components/vault/vanity-address-plan-panel'
 import { VanityBase58Panel } from '@/components/vault/vanity-base58-panel'
 import { VanityLinkBar } from '@/components/vault/vanity-link-bar'
@@ -21,6 +21,7 @@ import { VanityStickyDock, type VanityJumpSectionId } from '@/components/vault/v
 import { useVanityAutostart } from '@/components/vault/use-vanity-autostart'
 import { useVanityAutoSave } from '@/components/vault/use-vanity-auto-save'
 import { useVanitySharedPlan } from '@/components/vault/use-vanity-shared-plan'
+import { useVanityWorkerLog } from '@/components/vault/use-vanity-worker-log'
 import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, DEFAULT_ROLLING_BUFFER_CAP, readCurrentHeapUsageMb, readRollingBufferCap, readStoredPref, VANITY_AUTO_SAVE_KEY, writeStoredPref } from '@/lib/autostart-manager'
 import { saveMeasuredVanitySpeed } from '@/lib/address-traits/speed-store'
 import type { BulkSaveProgress } from '@/lib/storage-backend'
@@ -52,25 +53,24 @@ export const VanityPanel = (): React.ReactElement => {
   const [vanitySyncState, setVanitySyncState] = useState<VanitySyncStatus>('syncing'), [syncNotice, setSyncNotice] = useState<string | null>(null), [measuredSpeed, setMeasuredSpeed] = useState<number>(0), [isBenchmarking, setIsBenchmarking] = useState<boolean>(true)
   const [status, setStatus] = useState<GeneratorStatus>('idle'), [stopReason, setStopReason] = useState<VanityStopReason | null>(null), [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [attempts, setAttempts] = useState<number>(0), [attemptsPerSecond, setAttemptsPerSecond] = useState<number>(0), [elapsedMs, setElapsedMs] = useState<number>(0), [results, setResults] = useState<VanityMatchEntry[]>([])
-  const [logLines, setLogLines] = useState<VanityActivityLogLine[]>([]), [bestMatch, setBestMatch] = useState<{ len: number; targetLen: number; address: string } | null>(null), [workerSpeed, setWorkerSpeed] = useState<number>(0), [nearMissCount, setNearMissCount] = useState<number>(0)
-  const [seedsPerSec, setSeedsPerSec] = useState<number>(0), [perWorkerSpeeds, setPerWorkerSpeeds] = useState<number[]>([]), [patternStats, setPatternStats] = useState<VanityPerPatternCounters>({}), [isLogPaused, setIsLogPaused] = useState<boolean>(false)
+  const [patternStats, setPatternStats] = useState<VanityPerPatternCounters>({})
   const [autoSaveMatches, setAutoSaveMatches] = useState<boolean>(false), [autoSaveCapped, setAutoSaveCapped] = useState<boolean>(false), [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null), [confirmedSavesCount, setConfirmedSavesCount] = useState<number>(0)
   const [lowSpecialnessModalOpen, setLowSpecialnessModalOpen] = useState<boolean>(false), [lowSpecialnessCount, setLowSpecialnessCount] = useState<number>(0)
   const [sortParam, setSortParam] = useState<string>(VANITY_DEFAULT_SORT_PARAM), [histSortParam, setHistSortParam] = useState<string>(VANITY_DEFAULT_HIST_SORT_PARAM), [base58Running, setBase58Running] = useState<boolean>(false), [resetNonce, setResetNonce] = useState<number>(0)
   const [activeJumpSection, setActiveJumpSection] = useState<VanityJumpSectionId>('plan')
   const planSectionRef = useRef<HTMLDivElement | null>(null), patternsSectionRef = useRef<HTMLDivElement | null>(null), statsSectionRef = useRef<HTMLDivElement | null>(null), controlsSectionRef = useRef<HTMLDivElement | null>(null), resultsSectionRef = useRef<HTMLDivElement | null>(null)
+  const workerLog = useVanityWorkerLog(workerCount, generationMode)
   const sharedPlan = useVanitySharedPlan((plan) => {
     setPatterns(plan.patterns); setTargetGroups(plan.targetGroups); setWorkerCount(plan.options.workerCount); setStopMode(plan.options.stopMode); setTargetMatches(plan.options.targetMatches); setTargetSeconds(plan.options.targetSeconds); setMaxRunMinutes(plan.options.maxRunMinutes); setMaxAttemptsCap(plan.options.maxAttemptsCap); setGenerationMode(plan.options.generationMode); setSeedScanMode(plan.options.seedScanMode); setSeedWordCount(plan.options.seedWordCount); setPlanRunMode(plan.options.planRunMode); setDropFulfilledPatterns(plan.options.dropFulfilledPatterns); autoSaveMatchesRef.current = plan.options.autoSaveMatches; setAutoSaveMatches(plan.options.autoSaveMatches); if (plan.options.sort) setSortParam(plan.options.sort); if (plan.options.histSort) setHistSortParam(plan.options.histSort)
   })
   const autostart = useVanityAutostart({ waitForPlanLoad: sharedPlan.isLoading, planLoadFailed: Boolean(sharedPlan.error) })
-  const poolRef = useRef<{ stop: () => void } | null>(null), benchRef = useRef<{ cancel: () => void } | null>(null), ringBufferRef = useRef<VanityActivityLogLine[]>([])
-  const bestMatchRef = useRef<{ len: number; targetLen: number; address: string } | null>(null), workerSpeedRef = useRef<number>(0), nearMissRef = useRef<number>(0), patternStatsRef = useRef<VanityPerPatternCounters>({})
-  const seedsPerSecRef = useRef<number>(0), perWorkerSpeedsRef = useRef<number[]>([]), latestNumbersRef = useRef<{ total: number; rate: number; elapsed: number }>({ total: 0, rate: 0, elapsed: 0 }), lastProgressFlushMsRef = useRef<number>(0)
-  const sampleIdRef = useRef<number>(0), isLogPausedRef = useRef<boolean>(false), lastRafFlushMsRef = useRef<number>(0), rafIdRef = useRef<number | null>(null), seenMatchesRef = useRef<Set<string>>(new Set()), activeRunRef = useRef<Omit<VanityRunHistoryEntry, 'stopReason' | 'interrupted'> | null>(null)
+  const poolRef = useRef<{ stop: () => void } | null>(null), benchRef = useRef<{ cancel: () => void } | null>(null)
+  const patternStatsRef = useRef<VanityPerPatternCounters>({}), lastProgressFlushMsRef = useRef<number>(0)
+  const seenMatchesRef = useRef<Set<string>>(new Set()), activeRunRef = useRef<Omit<VanityRunHistoryEntry, 'stopReason' | 'interrupted'> | null>(null)
   const autoSaveMatchesRef = useRef<boolean>(autoSaveMatches), autoSaveQueueRef = useRef<AutoSaveQueueManager>(new AutoSaveQueueManager(10_000)), wakeLockReleaseRef = useRef<(() => void) | null>(null), bufferCapRef = useRef<number>(DEFAULT_ROLLING_BUFFER_CAP)
   const lowSpecCountRef = useRef<number>(0), lowSpecConfirmedRef = useRef<boolean>(false), statusRef = useRef<GeneratorStatus>(status), suppressPersistRef = useRef<boolean>(false), persistTimerRef = useRef<number | null>(null)
   const patternsHydratedRef = useRef<boolean>(false), latestPatternsRef = useRef<VanityPatternInput[]>(patterns), latestTargetGroupsRef = useRef<VanityTargetGroup[]>(targetGroups), patternsDirtyRef = useRef<boolean>(false)
-  useEffect(() => { isLogPausedRef.current = isLogPaused; autoSaveMatchesRef.current = autoSaveMatches; statusRef.current = status }, [isLogPaused, autoSaveMatches, status])
+  useEffect(() => { autoSaveMatchesRef.current = autoSaveMatches; statusRef.current = status }, [autoSaveMatches, status])
   const markEditedDuringRun = useCallback((): void => { if (statusRef.current === 'running') setHasPendingChanges(true) }, [])
   const spawnWorker = useCallback(() => new Worker(new URL('@/lib/vanity-worker.ts', import.meta.url), { type: 'module' }), [])
   const spawnSeedWorker = useCallback(() => new Worker(new URL('@/lib/vanity-seed-worker.ts', import.meta.url), { type: 'module' }), [])
@@ -114,9 +114,8 @@ export const VanityPanel = (): React.ReactElement => {
   const handleStopAll = useCallback((): void => {
     statusRef.current = 'stopped'; wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; setHasPendingChanges(false)
     benchRef.current?.cancel(); benchRef.current = null; setIsBenchmarking(false); poolRef.current?.stop(); poolRef.current = null
-    if (rafIdRef.current !== null) { cancelAnimationFrame(rafIdRef.current); rafIdRef.current = null }
-    void autoSave.flushAll()
-  }, [autoSave])
+    workerLog.stopRunLog(); void autoSave.flushAll()
+  }, [autoSave, workerLog])
   const handleStopAllRef = useRef<() => void>(handleStopAll); handleStopAllRef.current = handleStopAll
   useEffect(() => {
     const flush = (): void => {
@@ -168,8 +167,9 @@ export const VanityPanel = (): React.ReactElement => {
     if (!activeValidation.valid || (activeOver9 && !confirmedOver24h) || (!bypassConfirm && activeBlocked)) return
     if (bypassConfirm && activeExceeds24h) setConfirmedOver24h(true)
     bufferCapRef.current = readRollingBufferCap()
-    handleStopAll(); statusRef.current = 'running'; seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; patternStatsRef.current = {}; seedsPerSecRef.current = 0; perWorkerSpeedsRef.current = []; latestNumbersRef.current = { total: 0, rate: 0, elapsed: 0 }; lastProgressFlushMsRef.current = 0; lastRafFlushMsRef.current = 0; autoSaveQueueRef.current.resetRun(); autoSave.resetAutoSaveRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
-    setHasPendingChanges(false); setConfirmedSavesCount(0); setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setLogLines([]); setBestMatch(null); setNearMissCount(0); setSeedsPerSec(0); setPerWorkerSpeeds([]); setPatternStats({}); setAutoSaveCapped(false); setLowSpecialnessModalOpen(false); setLowSpecialnessCount(0); setBulkProgress(null); setStatus('running')
+    handleStopAll(); statusRef.current = 'running'; seenMatchesRef.current.clear(); patternStatsRef.current = {}; lastProgressFlushMsRef.current = 0; autoSaveQueueRef.current.resetRun(); autoSave.resetAutoSaveRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
+    workerLog.startRunLog(workerCount, effectiveGen)
+    setHasPendingChanges(false); setConfirmedSavesCount(0); setErrorMessage(null); setStopReason(null); setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setPatternStats({}); setAutoSaveCapped(false); setLowSpecialnessModalOpen(false); setLowSpecialnessCount(0); setBulkProgress(null); setStatus('running')
     void acquireWakeLock().then((rel) => { wakeLockReleaseRef.current = rel })
     const summaryText = activeValidation.compiledPatterns.map((c) => (c.customLabel ? `${c.customLabel} (${c.label})` : c.label)).join(' | ')
     const baseRun = { id: `run-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, timestamp: nowVietnamIsoString(), patterns: [...activePatterns], ...(activeGroups.length > 0 ? { targetGroups: [...activeGroups] } : {}), patternSummary: summaryText, mode: effectiveGen === 'seed-12' ? 'seed' : Array.from(new Set(activeValidation.compiledPatterns.map((c) => c.mode))).join(', '), generationMode: effectiveGen, seedScanMode: effectiveScan, ...(effectiveGen === 'seed-12' ? { seedWordCount: effectiveWc } : {}), workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap, attempts: 0, durationMs: 0, speed: effectiveSpeed, matchCount: 0 }
@@ -178,51 +178,45 @@ export const VanityPanel = (): React.ReactElement => {
       generationMode: effectiveGen, seedScanMode: effectiveScan, seedWordCount: effectiveWc, patterns: activeValidation.compiledPatterns, workerCount, stopMode, targetMatches, targetSeconds, maxRunMinutes, maxAttemptsCap,
       planRunMode: overrideRunMode ?? planRunMode, dropFulfilledPatterns: overrideDrop ?? dropFulfilledPatterns, spawnWorker, spawnSeedWorker, runId: baseRun.id,
       onProgress: (total, rate, elapsed, stats) => {
-        latestNumbersRef.current = { total, rate, elapsed }; workerSpeedRef.current = rate
         const cap = bufferCapRef.current, guardMb = computeMemoryGuardThresholdMb(cap), heapMb = readCurrentHeapUsageMb()
         if (heapMb !== null && heapMb >= guardMb) { handleStopAll(); setErrorMessage(`Memory guard triggered (${heapMb} MB >= ${guardMb} MB threshold).`); setStatus('stopped'); return }
         if (activeRunRef.current) { activeRunRef.current = { ...activeRunRef.current, attempts: total, durationMs: elapsed, speed: rate || effectiveSpeed, matchCount: seenMatchesRef.current.size }; saveInProgressVanityRun(activeRunRef.current) }
-        if (stats) { nearMissRef.current = stats.totalNearMisses; patternStatsRef.current = stats.perPatternStats; if (stats.perWorkerSpeeds) perWorkerSpeedsRef.current = stats.perWorkerSpeeds; if (stats.totalSeedsSpeed !== undefined) seedsPerSecRef.current = stats.totalSeedsSpeed; if (stats.bestMatch) bestMatchRef.current = { len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address } }
+        if (stats) patternStatsRef.current = stats.perPatternStats
+        workerLog.pushProgressStats(total, rate, elapsed, stats)
         const nowMs = performance.now()
-        if (nowMs - lastProgressFlushMsRef.current >= UI_NUMBER_INTERVAL_MS) { lastProgressFlushMsRef.current = nowMs; setAttempts(total); setAttemptsPerSecond(rate); setWorkerSpeed(rate); setElapsedMs(elapsed); setNearMissCount(nearMissRef.current); setSeedsPerSec(seedsPerSecRef.current); setPerWorkerSpeeds([...perWorkerSpeedsRef.current]); if (bestMatchRef.current) setBestMatch({ ...bestMatchRef.current }) }
+        if (nowMs - lastProgressFlushMsRef.current >= UI_NUMBER_INTERVAL_MS) { lastProgressFlushMsRef.current = nowMs; setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed) }
       },
-      onSample: (sample, wSpeed, stats) => {
-        workerSpeedRef.current = wSpeed; nearMissRef.current = stats.totalNearMisses; patternStatsRef.current = stats.perPatternStats; if (stats.perWorkerSpeeds) perWorkerSpeedsRef.current = stats.perWorkerSpeeds; if (stats.totalSeedsSpeed !== undefined) seedsPerSecRef.current = stats.totalSeedsSpeed
-        if (stats.bestMatch) bestMatchRef.current = { len: stats.bestMatch.matchedPrefixLen, targetLen: stats.bestMatch.targetLen, address: stats.bestMatch.address }
-        if (!isLogPausedRef.current) { sampleIdRef.current += 1; const now = new Date(); ringBufferRef.current = [{ id: sampleIdRef.current, timeText: `${now.toTimeString().slice(0, 8)}.${now.getMilliseconds().toString().padStart(3, '0')}`, ...sample }, ...ringBufferRef.current.slice(0, 49)] }
-        if (rafIdRef.current === null) {
-          rafIdRef.current = window.requestAnimationFrame((now) => {
-            rafIdRef.current = null; if (now - lastRafFlushMsRef.current < UI_NUMBER_INTERVAL_MS) return; lastRafFlushMsRef.current = now
-            setLogLines([...ringBufferRef.current]); setBestMatch(bestMatchRef.current ? { ...bestMatchRef.current } : null); setWorkerSpeed(workerSpeedRef.current); setNearMissCount(nearMissRef.current); setSeedsPerSec(seedsPerSecRef.current); setPerWorkerSpeeds([...perWorkerSpeedsRef.current])
-          })
-        }
+      onSample: (sample, wSpeed, stats, workerIdx) => {
+        patternStatsRef.current = stats.perPatternStats
+        workerLog.pushSampleEvent(sample, wSpeed, stats, workerIdx)
       },
       onMatch: (matchEntry) => {
         const keyLower = matchEntry.address.toLowerCase(); if (seenMatchesRef.current.has(keyLower)) return
         seenMatchesRef.current.add(keyLower); setAttempts(matchEntry.attempts); setElapsedMs(matchEntry.elapsedMs)
+        workerLog.pushMatchEvent(matchEntry)
         autoSave.enqueueDiscoveredMatch(matchEntry, baseRun.id)
       },
       onStopped: (total, elapsed, reason) => {
-        wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; activeRunRef.current = null; clearInProgressVanityRun(); setHasPendingChanges(false); void autoSave.flushAll()
-        setAttempts(total); setElapsedMs(elapsed); setNearMissCount(nearMissRef.current); setPatternStats({ ...patternStatsRef.current }); setStopReason(reason); setStatus('stopped')
+        wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; activeRunRef.current = null; clearInProgressVanityRun(); setHasPendingChanges(false); void autoSave.flushAll(); workerLog.stopRunLog()
+        setAttempts(total); setElapsedMs(elapsed); setPatternStats({ ...patternStatsRef.current }); setStopReason(reason); setStatus('stopped')
         const entry: VanityRunHistoryEntry = { ...baseRun, source: 'vanity', attempts: total, durationMs: elapsed, speed: elapsed > 0 ? Math.round((total / elapsed) * 1000) : effectiveSpeed, stopReason: reason, interrupted: false, matchCount: seenMatchesRef.current.size, savedCount: autoSaveQueueRef.current.getSavedCount() }
         if (entry.speed > 0 && generationMode === 'raw-key') saveMeasuredVanitySpeed(entry.speed, 'recent-run'); setHistory((prev) => saveVanityHistory([entry, ...prev.filter((r) => r.id !== entry.id)])); void writeThroughRecordRun(entry).then((ok) => setVanitySyncState(ok ? 'synced' : 'offline'))
       },
-      onError: (msg) => { wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; setHasPendingChanges(false); setErrorMessage(msg); setStatus('error') },
+      onError: (msg) => { wakeLockReleaseRef.current?.(); wakeLockReleaseRef.current = null; setHasPendingChanges(false); workerLog.stopRunLog(); setErrorMessage(msg); setStatus('error') },
     })
   }
   const handleResetToNewPattern = (): void => {
     if (base58Running) return
     suppressPersistRef.current = true; patternsDirtyRef.current = false
     if (persistTimerRef.current !== null) { window.clearTimeout(persistTimerRef.current); persistTimerRef.current = null }
-    clearWorkingVanityState(); clearInProgressVanityRun(); handleStopAll(); sharedPlan.dismiss(); activeRunRef.current = null; seenMatchesRef.current.clear(); ringBufferRef.current = []; bestMatchRef.current = null; workerSpeedRef.current = 0; nearMissRef.current = 0; patternStatsRef.current = {}; seedsPerSecRef.current = 0; perWorkerSpeedsRef.current = []; autoSaveQueueRef.current.resetRun(); autoSave.resetAutoSaveRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
+    clearWorkingVanityState(); clearInProgressVanityRun(); handleStopAll(); sharedPlan.dismiss(); activeRunRef.current = null; seenMatchesRef.current.clear(); patternStatsRef.current = {}; workerLog.clearLog(); autoSaveQueueRef.current.resetRun(); autoSave.resetAutoSaveRun(); lowSpecCountRef.current = 0; lowSpecConfirmedRef.current = false
     const cleanPats: VanityPatternInput[] = []; latestPatternsRef.current = cleanPats; latestTargetGroupsRef.current = []
     autoSaveMatchesRef.current = false; setAutoSaveMatches(false); writeStoredPref(VANITY_AUTO_SAVE_KEY, false); autoSave.onAutoSaveToggled(false)
     setActiveTab('search'); setChainMode(VANITY_DEFAULT_CHAIN_MODE); setPatterns(cleanPats); setTargetGroups([]); setResults([]); setConfirmedSavesCount(0); setAutoSaveCapped(false); setLowSpecialnessModalOpen(false); setLowSpecialnessCount(0)
     setPlanRunMode(VANITY_DEFAULT_PLAN_RUN_MODE); setDropFulfilledPatterns(VANITY_DEFAULT_DROP_FULFILLED); setGenerationMode(VANITY_DEFAULT_GENERATION_MODE); setSeedScanMode(VANITY_DEFAULT_SEED_SCAN_MODE); setSeedWordCount(VANITY_DEFAULT_SEED_WORD_COUNT)
     setWorkerCount(getDefaultWorkerCount()); setStopMode(VANITY_DEFAULT_STOP_MODE); setTargetMatches(VANITY_DEFAULT_TARGET_MATCHES); setTargetSeconds(VANITY_DEFAULT_TARGET_SECONDS); setMaxRunMinutes(VANITY_DEFAULT_MAX_RUN_MINUTES); setMaxAttemptsCap(VANITY_DEFAULT_MAX_ATTEMPTS_CAP)
     setConfirmedOver24h(false); setHasPendingChanges(false); setSortParam(VANITY_DEFAULT_SORT_PARAM); setHistSortParam(VANITY_DEFAULT_HIST_SORT_PARAM); setErrorMessage(null); setStopReason(null)
-    setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setWorkerSpeed(0); setSeedsPerSec(0); setPerWorkerSpeeds([]); setBestMatch(null); setNearMissCount(0); setPatternStats({}); setLogLines([]); setBulkProgress(null); setStatus('idle'); setResetNonce((n) => n + 1); showFunnelToSearch('New run ready — cleared patterns, Address plan, counters, logs & on-screen results (saved Vault wallets & presets kept)')
+    setAttempts(0); setAttemptsPerSecond(0); setElapsedMs(0); setPatternStats({}); setBulkProgress(null); setStatus('idle'); setResetNonce((n) => n + 1); showFunnelToSearch('New run ready — cleared patterns, Address plan, counters, logs & on-screen results (saved Vault wallets & presets kept)')
   }
   const handleResetCounters = (): void => { handleStopAll(); seenMatchesRef.current.clear(); setStopReason(null); setAttempts(0); setElapsedMs(0); setBulkProgress(null); setStatus('idle') }
   const handleStartRef = useRef(handleStart)
@@ -258,12 +252,12 @@ export const VanityPanel = (): React.ReactElement => {
       <BulkSaveProgressBar progress={bulkProgress} label="Vanity Auto-Save Bulk Sync" />
       <VanitySearchHeader chainMode={chainMode} onChangeChainMode={(m) => { setChainMode(m); if (m === 'base58') setActiveTab('search') }} workerCount={workerCount} onChangeWorkerCount={(w) => { markEditedDuringRun(); setIsBenchmarking(true); setWorkerCount(w) }} vanitySyncState={vanitySyncState} onSyncMongo={() => void runMongoSync()} status={status} base58Running={base58Running} bulkProgress={bulkProgress} savedCount={confirmedSavesCount} measuredSpeed={measuredModeSpeed} isBenchmarking={isBenchmarking} onRunBenchmark={handleRunBenchmark} onResetCounters={handleResetCounters} onResetNewPattern={handleResetToNewPattern} />
       <VanitySectionTabs activeTab={activeTab} patternCount={patterns.length} presetCount={presets.length} historyCount={history.length} onSelectTab={setActiveTab} />
-      {status === 'running' && <VanityActivityLog lines={logLines} bestMatch={bestMatch} workerAttemptsPerSec={workerSpeed} seedsPerSec={seedsPerSec} generationMode={generationMode} workerCount={workerCount} perWorkerSpeeds={perWorkerSpeeds} elapsedMs={elapsedMs} nearMissCount={nearMissCount} isLogPaused={isLogPaused} onTogglePauseLog={() => setIsLogPaused((p) => !p)} onClearLog={() => { ringBufferRef.current = []; bestMatchRef.current = null; nearMissRef.current = 0; setLogLines([]); setBestMatch(null); setNearMissCount(0) }} />}
+      {status === 'running' && <VanityActivityLog snapshot={workerLog.snapshot} onTogglePauseLog={workerLog.togglePauseLog} onClearLog={workerLog.clearLog} onJumpToResults={() => handleJumpToSection('results')} />}
       {funnelNotice && activeTab === 'search' && <div role="status" className="px-3.5 py-2 rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-200 flex items-center justify-between"><span>✓ {funnelNotice}</span><button type="button" onClick={() => setFunnelNotice(null)} className="text-slate-400 hover:text-white cursor-pointer">Dismiss</button></div>}
       {activeTab === 'search' && chainMode === 'base58' && <VanityBase58Panel resetNonce={resetNonce} workerCount={workerCount} onRunningChange={setBase58Running} />}
       <div className={activeTab === 'search' && chainMode === 'evm' ? 'space-y-4 pb-16' : 'hidden'}>
         <section className="p-3.5 sm:p-5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-4">
-          <VanitySeedControls generationMode={generationMode} onChangeGenerationMode={(m) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setGenerationMode(m) }} seedScanMode={seedScanMode} onChangeSeedScanMode={(s) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setSeedScanMode(s) }} seedWordCount={seedWordCount} onChangeSeedWordCount={(wc) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setSeedWordCount(wc) }} addressesPerSecond={effectiveSpeed} seedsPerSecond={seedsPerSec} disabled={false} />
+          <VanitySeedControls generationMode={generationMode} onChangeGenerationMode={(m) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setGenerationMode(m) }} seedScanMode={seedScanMode} onChangeSeedScanMode={(s) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setSeedScanMode(s) }} seedWordCount={seedWordCount} onChangeSeedWordCount={(wc) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setSeedWordCount(wc) }} addressesPerSecond={effectiveSpeed} seedsPerSecond={workerLog.snapshot.seedsPerSec} disabled={false} />
           <div ref={planSectionRef} className="scroll-mt-4">
             <VanityAddressPlanPanel key={`plan-${resetNonce}`} effectiveSpeed={effectiveSpeed} attemptsCap={maxAttemptsCap} planRunMode={planRunMode} onChangePlanRunMode={(m) => { markEditedDuringRun(); setPlanRunMode(m) }} dropFulfilledPatterns={dropFulfilledPatterns} onChangeDropFulfilledPatterns={(d) => { markEditedDuringRun(); setDropFulfilledPatterns(d) }} onApplyPatterns={(nextPats, nextGroups) => applyPatternsChange(nextPats, nextGroups ?? [])} onAppendPatterns={(nextPats, nextGroups) => { const res = mergePlanPatternsIntoRows({ existingPatterns: latestPatternsRef.current, existingGroups: latestTargetGroupsRef.current, incomingPatterns: nextPats, incomingGroups: nextGroups }); applyPatternsChange(res.patterns, res.targetGroups); return { addedCount: res.addedCount, totalCount: res.patterns.length, capped: res.capped } }} onStartPlanRun={(nextPats, mode, drop, nextGroups) => { setPlanRunMode(mode); setDropFulfilledPatterns(drop); handleStart(confirmedOver24h, nextPats, mode, drop, nextGroups ?? []) }} disabled={false} />
           </div>

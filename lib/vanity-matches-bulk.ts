@@ -43,6 +43,12 @@ export const sanitizeVanityMatchMetaDoc = (
   const matchedRuleCount = raw.matchedRuleCount !== undefined ? clampSafeInt(raw.matchedRuleCount, 0, 30, 0) : undefined
   const totalGroupRules = raw.totalGroupRules !== undefined ? clampSafeInt(raw.totalGroupRules, 0, 30, 0) : undefined
   const targetQualified = typeof raw.targetQualified === 'boolean' ? raw.targetQualified : undefined
+  const matchedPatternIds = Array.isArray(raw.matchedPatternIds)
+    ? raw.matchedPatternIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 64)).slice(0, 100)
+    : undefined
+  const matchedLabels = Array.isArray(raw.matchedLabels)
+    ? raw.matchedLabels.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 64)).slice(0, 100)
+    : undefined
   const wordCount = parseOptionalVanitySeedWordCount(raw.wordCount)
   const createdAt =
     typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt))
@@ -57,6 +63,8 @@ export const sanitizeVanityMatchMetaDoc = (
     privateKey: '',
     matchedPattern,
     ...(matchedLabel ? { matchedLabel } : {}),
+    ...(matchedPatternIds && matchedPatternIds.length > 0 ? { matchedPatternIds } : {}),
+    ...(matchedLabels && matchedLabels.length > 0 ? { matchedLabels } : {}),
     ...(wordCount ? { wordCount } : {}),
     ...(targetGroupId ? { targetGroupId } : {}),
     ...(targetGroupLabel ? { targetGroupLabel } : {}),

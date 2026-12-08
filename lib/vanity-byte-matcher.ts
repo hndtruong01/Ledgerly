@@ -9,7 +9,7 @@ import {
   type DigestLengthIndex,
 } from '@/lib/vanity-digest-index'
 import { matchAddressAgainstRules } from '@/lib/vanity-matcher'
-import { parseMultiSubstrings } from '@/lib/vanity-multi-and'
+import { resolveMultiAndParts } from '@/lib/vanity-multi-and'
 import { clampPalindromeOddLength } from '@/lib/vanity-palindrome'
 import { scoreDigestNibblePrefix } from '@/lib/vanity-prefix-scorer'
 import { hasAnyTargetGroup, shouldCheckDigestCandidateWithTargets } from '@/lib/vanity-target-matcher'
@@ -154,8 +154,26 @@ export const checkDigestSinglePattern = (digest: Uint8Array, pat: CompiledNibble
     return true
   }
   if (mode === 'multi-substring-and') {
-    const subs = pat.raw.substrings ?? parseMultiSubstrings(pat.raw.cleanPrefix)
-    for (const sub of subs) {
+    if (pat.raw.encoding === 'base58') return false
+    const parts = resolveMultiAndParts({
+      prefix: pat.raw.cleanPrefix,
+      suffix: pat.raw.cleanSuffix,
+      substrings: pat.raw.substrings,
+      encoding: pat.raw.encoding,
+    })
+    if (!parts.cleanPrefix && !parts.cleanSuffix && parts.substrings.length === 0) return false
+    if (parts.cleanPrefix) {
+      const pNib = hexToNibbles(parts.cleanPrefix)
+      if (pNib.length === 0 || pNib.length > 40) return false
+      for (let i = 0; i < pNib.length; i += 1) if (getDigestNibble(digest, i) !== pNib[i]) return false
+    }
+    if (parts.cleanSuffix) {
+      const sNib = hexToNibbles(parts.cleanSuffix)
+      if (sNib.length === 0 || sNib.length > 40) return false
+      const start = 40 - sNib.length
+      for (let i = 0; i < sNib.length; i += 1) if (getDigestNibble(digest, start + i) !== sNib[i]) return false
+    }
+    for (const sub of parts.substrings) {
       const nibs = hexToNibbles(sub)
       if (nibs.length === 0) continue
       let found = false

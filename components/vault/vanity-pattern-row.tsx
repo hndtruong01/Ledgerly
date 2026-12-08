@@ -67,7 +67,7 @@ const VanityPatternRowInner = ({
   const handleModeChange = (rawVal: string): void => {
     if (!isVanityPatternMode(rawVal)) return
     if (rawVal === 'fixed-positions') { onChangePattern(index, clearAuto({ ...pattern, mode: 'fixed-positions', fixedPositions: pattern.fixedPositions ?? { 0: 'a', 39: 'f' }, prefix: '0:a,39:f' })); return }
-    if (rawVal === 'multi-substring-and') { onChangePattern(index, clearAuto({ ...pattern, mode: 'multi-substring-and', substrings: pattern.substrings ?? ['cafe', 'babe'], prefix: 'cafe+babe' })); return }
+    if (rawVal === 'multi-substring-and') { onChangePattern(index, clearAuto({ ...pattern, mode: 'multi-substring-and', substrings: pattern.substrings ?? ['cafe', 'babe'], prefix: '', suffix: '' })); return }
     if (rawVal === 'palindrome-anywhere') { onChangePattern(index, clearAuto({ ...pattern, mode: 'palindrome-anywhere', length: 7, prefix: '7', palindromeLengthMode: 'min' })); return }
     if (rawVal === 'char-count') { onChangePattern(index, clearAuto({ ...pattern, mode: 'char-count', prefix: 'a:5', charCounts: [{ char: 'a', count: 5 }], charCountComparator: 'at-least' })); return }
     if (rawVal === 'repeat-start' || rawVal === 'repeat-anywhere') { const ch = (pattern.prefix || '0').replace(/^0x/i, '').slice(0, 1) || '0'; onChangePattern(index, clearAuto({ ...pattern, mode: rawVal, prefix: pattern.freeChars ? '' : ch, length: pattern.length ?? 4 })); return }

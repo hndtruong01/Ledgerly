@@ -55,7 +55,7 @@ export const sanitizeAndClampPreset = (raw: Record<string, unknown>, userId: str
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `pr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     userId, name,
     patterns: patterns.map((p) => ({
-      id: p.id, mode: p.mode ?? 'prefix', prefix: p.prefix, suffix: p.suffix,
+      id: p.id, mode: p.mode ?? 'prefix', ...(p.encoding ? { encoding: p.encoding } : {}), prefix: p.prefix, suffix: p.suffix,
       ...(p.length !== undefined ? { length: p.length } : {}), ...(p.charCounts ? { charCounts: p.charCounts } : {}),
       ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}), ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
       ...(p.fixedPositions ? { fixedPositions: p.fixedPositions } : {}), ...(p.substrings ? { substrings: p.substrings } : {}),
@@ -172,11 +172,13 @@ export const sanitizeVanityMatch = (raw: Record<string, unknown>, userId: string
         .filter((r): r is [number, number] => Array.isArray(r) && r.length === 2 && Number.isFinite(Number(r[0])) && Number.isFinite(Number(r[1])))
         .map((r) => [clampInt(r[0], 0, 40, 0), clampInt(r[1], 0, 40, 0)])
     : []
+  const matchedPatternIds = Array.isArray(raw.matchedPatternIds) ? raw.matchedPatternIds.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 64)).slice(0, 100) : undefined
+  const matchedLabels = Array.isArray(raw.matchedLabels) ? raw.matchedLabels.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 64)).slice(0, 100) : undefined
   const wordCount = parseOptionalVanitySeedWordCount(raw.wordCount)
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 80) : `match-${Date.now()}-${address.slice(2, 8).toLowerCase()}`,
     userId, ...(runId ? { runId } : {}), address, privateKey, matchedPattern, ...(matchedLabel ? { matchedLabel } : {}),
-    ...(wordCount ? { wordCount } : {}),
+    ...(matchedPatternIds?.length ? { matchedPatternIds } : {}), ...(matchedLabels?.length ? { matchedLabels } : {}), ...(wordCount ? { wordCount } : {}),
     highlightRanges, attempts: clampInt(raw.attempts, 0, 100_000_000_000, 1), elapsedMs: clampInt(raw.elapsedMs, 0, 864_000_000, 0),
     createdAt: typeof raw.createdAt === 'string' && !Number.isNaN(Date.parse(raw.createdAt)) ? toVietnamIsoString(raw.createdAt) : toVietnamIsoString(),
   }

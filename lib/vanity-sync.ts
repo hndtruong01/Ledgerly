@@ -16,6 +16,7 @@ export interface VanityMatchEntry {
   secretType?: 'key' | 'seed'; wordCount?: 12 | 24; seedPhrase?: string; derivationPath?: string; accountIndex?: number; runId?: string
   sourceAddress?: string; patternKind?: string; batchTag?: string
   targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
+  matchedPatternIds?: string[]; matchedLabels?: string[]
 }
 
 const mergeById = <T extends { id: string }>(remote: T[], local: T[], cap: number): T[] => {

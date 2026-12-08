@@ -3,6 +3,9 @@ import {
   clampWorkerCount, verifyAndFormatMatch, type ActiveWorkerPattern, type VanityCandidateSample,
   type VanityPerPatternCounters, type VanityStopMode, type VanityStopReason, type VanityWorkerCommand, type VanityWorkerEvent,
 } from '@/lib/vanity'
+import {
+  areAllPoolTargetsSatisfied, createTargetPoolTrackerState, filterRemainingPoolPatterns, recordQualifiedPoolMatch,
+} from '@/lib/vanity-target-pool'
 
 const POOL_SAMPLE_INTERVAL_MS = 100
 
@@ -13,10 +16,11 @@ export interface VanityPoolStatsSnapshot {
 
 export interface VanityPoolTargetMeta {
   targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
+  matchedPatternIds?: string[]; matchedLabels?: string[]
 }
 export interface VanityPoolCallbacks {
   onProgress: (attempts: number, attemptsPerSecond: number, elapsedMs: number, stats?: VanityPoolStatsSnapshot) => void
-  onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number, stats: VanityPoolStatsSnapshot) => void
+  onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number, stats: VanityPoolStatsSnapshot, workerIndex?: number) => void
   onFound: (address: string, privateKey: `0x${string}`, matchedPattern: string, highlightRanges: Array<[number, number]>, attempts: number, elapsedMs: number, stats?: VanityPoolStatsSnapshot, matchedLabel?: string, matchedPatternIds?: string[], targetMeta?: VanityPoolTargetMeta) => void
   onStopped: (attempts: number, elapsedMs: number, reason: VanityStopReason, stats?: VanityPoolStatsSnapshot) => void
   onError: (message: string) => void
@@ -42,10 +46,10 @@ export const createVanityWorkerPool = (
   const nearMissByWorker = new Array<number>(count).fill(0)
   const patternStatsByWorker: VanityPerPatternCounters[] = Array.from({ length: count }, () => ({}))
   let globalBestMatch: VanityCandidateSample | null = null
-  let lastPoolSampleMs = 0
+  const lastSampleByWorker = new Array<number>(count).fill(0)
 
   const seenAddresses = new Set<string>()
-  const perPatternHits: Record<string, number> = {}
+  const targetTracker = createTargetPoolTrackerState()
   const startTimeMs = performance.now()
   let active = true
   let durationTimer: ReturnType<typeof setTimeout> | null = null
@@ -57,19 +61,14 @@ export const createVanityWorkerPool = (
     for (const w of workers) w.postMessage(cmd)
   }
 
-  const getGoalForPattern = (pat: ActiveWorkerPattern): number =>
-    typeof pat.targetMatches === 'number' && pat.targetMatches > 0 ? pat.targetMatches : params.dropFulfilledPatterns ? 1 : 0
-
-  const hasPerPatternTargets = (): boolean =>
-    Boolean(params.dropFulfilledPatterns) || Array.from(allKnownPatterns.values()).some((p) => typeof p.targetMatches === 'number' && p.targetMatches > 0)
-
-  const areAllPatternTargetsSatisfied = (): boolean => {
-    if (!hasPerPatternTargets()) return seenAddresses.size >= maxMatches
-    return Array.from(allKnownPatterns.values()).every((pat) => {
-      const goal = getGoalForPattern(pat)
-      return goal <= 0 || (perPatternHits[pat.id] ?? 0) >= goal
+  const areAllPatternTargetsSatisfied = (): boolean =>
+    areAllPoolTargetsSatisfied({
+      allPatterns: allKnownPatterns.values(),
+      state: targetTracker,
+      dropFulfilledPatterns: Boolean(params.dropFulfilledPatterns),
+      seenAddressCount: seenAddresses.size,
+      maxMatches,
     })
-  }
 
   const getTotalAttempts = (): number => attemptsByWorker.reduce((sum, n) => sum + n, 0)
   const getTotalSpeed = (): number => speedByWorker.reduce((sum, n) => sum + n, 0)
@@ -135,13 +134,14 @@ export const createVanityWorkerPool = (
         if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('Attempts limit reached')
       } else if (ev.type === 'sample') {
         if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) return
+        if (ev.sample.attempts !== undefined) attemptsByWorker[idx] = Math.max(attemptsByWorker[idx], ev.sample.attempts)
         speedByWorker[idx] = ev.workerAttemptsPerSec; nearMissByWorker[idx] = ev.nearMissCount
         patternStatsByWorker[idx] = ev.patternStats; updateBestMatch(ev.bestMatch)
         const now = performance.now()
-        if (now - lastPoolSampleMs >= POOL_SAMPLE_INTERVAL_MS) {
-          lastPoolSampleMs = now
+        if (now - lastSampleByWorker[idx] >= POOL_SAMPLE_INTERVAL_MS) {
+          lastSampleByWorker[idx] = now
           const snap = getStatsSnapshot()
-          params.onSample?.(ev.sample, Math.round(snap.totalSpeed / Math.max(1, count)), snap)
+          params.onSample?.(ev.sample, ev.workerAttemptsPerSec, snap, idx)
         }
       } else if (ev.type === 'found') {
         if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) return
@@ -149,18 +149,23 @@ export const createVanityWorkerPool = (
           const verified = verifyAndFormatMatch(ev.privateKey, ev.address, Array.from(allKnownPatterns.values()))
           const lower = verified.toLowerCase()
           if (seenAddresses.has(lower)) return
-          if (ev.targetQualified !== false) for (const patId of ev.matchedPatternIds) perPatternHits[patId] = (perPatternHits[patId] ?? 0) + 1
+          recordQualifiedPoolMatch(targetTracker, ev.matchedPatternIds, allKnownPatterns, ev.targetQualified)
           attemptsByWorker[idx] = ev.attempts; nearMissByWorker[idx] = ev.nearMissCount
           patternStatsByWorker[idx] = ev.patternStats; updateBestMatch(ev.bestMatch); seenAddresses.add(lower)
           if (params.dropFulfilledPatterns) {
-            const remaining = activePatterns.filter((pat) => {
-              if (pat.targetGroupId) return activePatterns.some((m) => m.targetGroupId === pat.targetGroupId && (getGoalForPattern(m) <= 0 || (perPatternHits[m.id] ?? 0) < getGoalForPattern(m)))
-              const goal = getGoalForPattern(pat); return goal <= 0 || (perPatternHits[pat.id] ?? 0) < goal
-            })
+            const remaining = filterRemainingPoolPatterns(activePatterns, allKnownPatterns.values(), targetTracker, true)
             if (remaining.length !== activePatterns.length && remaining.length > 0) updatePatterns(remaining)
           }
           const snap = getStatsSnapshot()
-          const targetMeta: VanityPoolTargetMeta | undefined = (ev.targetGroupId || ev.targetQualified !== undefined) ? { targetGroupId: ev.targetGroupId, targetGroupLabel: ev.targetGroupLabel, matchedRuleCount: ev.matchedRuleCount, totalGroupRules: ev.totalGroupRules, targetQualified: ev.targetQualified } : undefined
+          const targetMeta: VanityPoolTargetMeta = {
+            ...(ev.targetGroupId ? { targetGroupId: ev.targetGroupId } : {}),
+            ...(ev.targetGroupLabel ? { targetGroupLabel: ev.targetGroupLabel } : {}),
+            ...(ev.matchedRuleCount !== undefined ? { matchedRuleCount: ev.matchedRuleCount } : {}),
+            ...(ev.totalGroupRules !== undefined ? { totalGroupRules: ev.totalGroupRules } : {}),
+            ...(ev.targetQualified !== undefined ? { targetQualified: ev.targetQualified } : {}),
+            matchedPatternIds: ev.matchedPatternIds,
+            ...(ev.matchedLabels ? { matchedLabels: ev.matchedLabels } : {}),
+          }
           params.onFound(verified, ev.privateKey, ev.matchedPattern, ev.highlightRanges, snap.totalAttempts, snap.elapsedMs, snap, ev.matchedLabel, ev.matchedPatternIds, targetMeta)
           if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) { finishWithReason('Target matches reached'); return }
           if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('Attempts limit reached')

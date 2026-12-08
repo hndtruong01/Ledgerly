@@ -46,7 +46,8 @@ export const evaluateTargetGroupsAndStandalone = <T extends TargetMatchablePatte
   for (const [groupId, members] of groups.entries()) {
     const mode: VanityTargetGroupMode = members[0].targetGroupMode ?? 'and-all'
     const enforcement: VanityTargetGroupEnforcement = members[0].targetGroupEnforcement ?? 'worker'
-    const total = members.length, req = mode === 'and-all' ? total : Math.max(1, Math.min(total, members[0].targetGroupMinRules ?? 2))
+    const total = members.length
+    const req = mode === 'and-all' ? total : mode === 'any' ? 1 : Math.max(1, Math.min(total, members[0].targetGroupMinRules ?? 2))
     const groupLabel = members[0].targetGroupLabel?.trim() || groupId
     const matchedIds: string[] = [], matchedLabels: string[] = [], matchedCustomLabels: string[] = [], highlightRanges: Array<[number, number]> = []
     let hasCustomLabel = false, sourceAddress: string | undefined, patternKind: string | undefined, batchTag: string | undefined
@@ -149,7 +150,8 @@ export const shouldCheckDigestCandidateWithTargets = <C extends DigestCompiledLi
   for (const members of groups.values()) {
     const mode: VanityTargetGroupMode = members[0].raw.targetGroupMode ?? 'and-all'
     const enforcement: VanityTargetGroupEnforcement = members[0].raw.targetGroupEnforcement ?? 'worker'
-    const total = members.length, req = mode === 'and-all' ? total : Math.max(1, Math.min(total, members[0].raw.targetGroupMinRules ?? 2))
+    const total = members.length
+    const req = mode === 'and-all' ? total : mode === 'any' ? 1 : Math.max(1, Math.min(total, members[0].raw.targetGroupMinRules ?? 2))
     let hits = 0
     for (let i = 0; i < total; i += 1) {
       const cp = members[i]

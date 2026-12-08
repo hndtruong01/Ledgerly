@@ -2,7 +2,7 @@
 import { parseCharCountSpec, validateCharCountTargets, type VanityCharCountComparator } from '@/lib/vanity-char-count'
 import { parseFixedPositionsSpec, validateFixedPositions } from '@/lib/vanity-fixed-positions'
 import { validateStrictHexInput } from '@/lib/vanity-hex-words'
-import { parseMultiSubstrings, validateMultiSubstrings } from '@/lib/vanity-multi-and'
+import { resolveMultiAndParts, validateMultiSubstrings } from '@/lib/vanity-multi-and'
 import { DEFAULT_PALINDROME_ODD_LENGTH, validatePalindromeOddLength } from '@/lib/vanity-palindrome'
 import { MAX_VANITY_HEX_LENGTH, type VanityPatternInput, type VanityPatternMode } from '@/lib/vanity-rules'
 
@@ -16,8 +16,8 @@ export const isPatternRowEmpty = (pattern: VanityPatternInput): boolean => {
     return Object.keys(posMap).length === 0
   }
   if (mode === 'multi-substring-and') {
-    const subs = pattern.substrings ?? parseMultiSubstrings(pattern.prefix)
-    return subs.length === 0
+    const parts = resolveMultiAndParts(pattern)
+    return !parts.cleanPrefix && !parts.cleanSuffix && parts.substrings.length === 0
   }
   if (mode === 'char-count') {
     const targets = Array.isArray(pattern.charCounts) && pattern.charCounts.length > 0
@@ -43,7 +43,9 @@ export const getPatternRowError = (pattern: VanityPatternInput, index: number): 
     return res.valid ? null : `Pattern #${index + 1} (Fixed positions): ${res.error ?? 'Invalid fixed positions.'}`
   }
   if (mode === 'multi-substring-and') {
-    const res = validateMultiSubstrings(pattern.substrings ?? parseMultiSubstrings(pattern.prefix), cs)
+    const parts = resolveMultiAndParts(pattern)
+    const effectiveCs = parts.encoding === 'base58' ? pattern.caseSensitive !== false : cs
+    const res = validateMultiSubstrings(parts.substrings, effectiveCs, { prefix: parts.cleanPrefix, suffix: parts.cleanSuffix, encoding: parts.encoding })
     return res.valid ? null : `Pattern #${index + 1} (Multi-substring AND): ${res.error ?? 'Invalid substrings.'}`
   }
   if (mode === 'char-count') {

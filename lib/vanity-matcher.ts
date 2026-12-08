@@ -1,7 +1,7 @@
 // lib/vanity-matcher.ts — Multi-pattern vanity matcher (tests all patterns per candidate, merges hits & per-pattern counters)
 import { parseCharCountSpec, verifyAddressCharCounts } from '@/lib/vanity-char-count'
 import { checkFixedPositionsMatch, parseFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
-import { checkMultiSubstringAndMatch, parseMultiSubstrings } from '@/lib/vanity-multi-and'
+import { checkMultiSubstringAndMatch, resolveMultiAndParts } from '@/lib/vanity-multi-and'
 import { clampPalindromeOddLength, findPalindromeSubstring } from '@/lib/vanity-palindrome'
 import {
   getCachedIndexedPatternLookup,
@@ -38,8 +38,11 @@ const checkSinglePattern = (
     return { label: pat.label, highlightRanges: res.highlightRanges }
   }
   if (mode === 'multi-substring-and') {
-    const subs = pat.substrings ?? parseMultiSubstrings(pat.cleanPrefix)
-    const res = checkMultiSubstringAndMatch(body, subs, !useLower)
+    const parts = resolveMultiAndParts({ prefix: pat.cleanPrefix, suffix: pat.cleanSuffix, substrings: pat.substrings, encoding: pat.encoding })
+    const cs = parts.encoding === 'base58' ? pat.caseSensitive !== false : !useLower
+    const res = checkMultiSubstringAndMatch(body, parts.substrings, cs, {
+      prefix: parts.cleanPrefix, suffix: parts.cleanSuffix, encoding: parts.encoding,
+    })
     if (!res.matches) return null
     return { label: pat.label, highlightRanges: res.highlightRanges }
   }
@@ -122,53 +125,34 @@ export const matchAddressAgainstRulesNaive = (
   const raw = addrBodyOrFull.startsWith('0x') || addrBodyOrFull.startsWith('0X') ? addrBodyOrFull.slice(2) : addrBodyOrFull
   const addrBodyLower = raw.toLowerCase()
   let cachedEip55: string | null = null
-  if (hasAnyTargetGroup(patterns)) {
-    return evaluateTargetGroupsAndStandalone(patterns, (pat) => {
-      const lowerHit = checkSinglePattern(addrBodyLower, pat, true)
-      if (!lowerHit) return null
-      if (!pat.caseSensitive) return lowerHit
-      if (cachedEip55 === null) cachedEip55 = getEip55Body ? getEip55Body() : addrBodyLower
-      return checkSinglePattern(cachedEip55, pat, false)
-    }, counters)
+  const evalPat = (pat: MatchablePattern): { label: string; highlightRanges: Array<[number, number]> } | null => {
+    if (pat.encoding === 'base58') return checkSinglePattern(addrBodyOrFull, pat, pat.caseSensitive === false)
+    const lowerHit = checkSinglePattern(addrBodyLower, pat, true)
+    if (!lowerHit) return null
+    if (!pat.caseSensitive) return lowerHit
+    if (cachedEip55 === null) cachedEip55 = getEip55Body ? getEip55Body() : raw
+    return checkSinglePattern(cachedEip55, pat, false)
   }
+  if (hasAnyTargetGroup(patterns)) return evaluateTargetGroupsAndStandalone(patterns, evalPat, counters)
+
   let hasCustomLabel = false
-  let firstSourceAddress: string | undefined
-  let firstPatternKind: string | undefined
-  let firstBatchTag: string | undefined
-  const matchedPatternIds: string[] = []
-  const matchedLabels: string[] = []
-  const matchedCustomLabels: string[] = []
+  let firstSourceAddress: string | undefined, firstPatternKind: string | undefined, firstBatchTag: string | undefined
+  const matchedPatternIds: string[] = [], matchedLabels: string[] = [], matchedCustomLabels: string[] = []
   const highlightRanges: Array<[number, number]> = []
 
   for (let i = 0; i < patterns.length; i += 1) {
-    const pat = patterns[i]
-    const patId = pat.id || `pat-${i}`
-    if (counters) {
-      if (!counters[patId]) counters[patId] = { tested: 0, hits: 0 }
-      counters[patId].tested += 1
-    }
-    const lowerHit = checkSinglePattern(addrBodyLower, pat, true)
-    if (!lowerHit) continue
-    let confirmedHit = lowerHit
-    if (pat.caseSensitive) {
-      if (cachedEip55 === null) cachedEip55 = getEip55Body ? getEip55Body() : addrBodyLower
-      const caseHit = checkSinglePattern(cachedEip55, pat, false)
-      if (!caseHit) continue
-      confirmedHit = caseHit
-    }
+    const pat = patterns[i], patId = pat.id || `pat-${i}`
+    if (counters) { if (!counters[patId]) counters[patId] = { tested: 0, hits: 0 }; counters[patId].tested += 1 }
+    const confirmedHit = evalPat(pat)
+    if (!confirmedHit) continue
     if (counters) counters[patId].hits += 1
-    matchedPatternIds.push(patId)
-    matchedLabels.push(confirmedHit.label)
+    matchedPatternIds.push(patId); matchedLabels.push(confirmedHit.label)
     if (!firstSourceAddress && pat.sourceAddress) firstSourceAddress = pat.sourceAddress
     if (!firstPatternKind) firstPatternKind = pat.patternKind ?? pat.mode
     if (!firstBatchTag && pat.batchTag) firstBatchTag = pat.batchTag
     const cleanCustom = pat.customLabel?.trim()
-    if (cleanCustom) {
-      hasCustomLabel = true
-      matchedCustomLabels.push(cleanCustom)
-    } else {
-      matchedCustomLabels.push(confirmedHit.label)
-    }
+    if (cleanCustom) { hasCustomLabel = true; matchedCustomLabels.push(cleanCustom) }
+    else matchedCustomLabels.push(confirmedHit.label)
     for (const r of confirmedHit.highlightRanges) highlightRanges.push(r)
   }
 
@@ -176,10 +160,7 @@ export const matchAddressAgainstRulesNaive = (
   return {
     label: matchedLabels.join(' + '),
     ...(hasCustomLabel ? { customLabel: matchedCustomLabels.join(' + ') } : {}),
-    matchedPatternIds,
-    matchedLabels,
-    matchedCustomLabels,
-    highlightRanges,
+    matchedPatternIds, matchedLabels, matchedCustomLabels, highlightRanges,
     ...(firstSourceAddress ? { sourceAddress: firstSourceAddress } : {}),
     ...(firstPatternKind ? { patternKind: firstPatternKind } : {}),
     ...(firstBatchTag ? { batchTag: firstBatchTag } : {}),
@@ -198,13 +179,14 @@ export const matchAddressAgainstRules = (
   if (hasAnyTargetGroup(patterns)) {
     let cachedEip55: string | null = null
     return evaluateTargetGroupsAndStandalone(patterns, (pat) => {
+      if (pat.encoding === 'base58') return checkSinglePattern(addrBodyOrFull, pat, pat.caseSensitive === false)
       const lowerHit = checkSinglePattern(addrBodyLower, pat, true)
       if (!lowerHit) return null
       if (!pat.caseSensitive) return lowerHit
-      if (cachedEip55 === null) cachedEip55 = getEip55Body ? getEip55Body() : addrBodyLower
+      if (cachedEip55 === null) cachedEip55 = getEip55Body ? getEip55Body() : raw
       return checkSinglePattern(cachedEip55, pat, false)
     }, counters)
   }
   const lookup = getCachedIndexedPatternLookup(patterns)
-  return matchIndexedAddressPatterns(addrBodyLower, lookup, checkSinglePattern, getEip55Body, counters)
+  return matchIndexedAddressPatterns(addrBodyLower, lookup, checkSinglePattern, getEip55Body, counters, addrBodyOrFull.startsWith('0x') || addrBodyOrFull.startsWith('0X') ? raw : addrBodyOrFull)
 }

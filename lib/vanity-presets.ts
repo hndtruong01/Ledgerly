@@ -127,17 +127,19 @@ export const sanitizePatternListForStorage = (patterns: VanityPatternInput[]): V
           .map((t) => ({ char: Boolean(p.caseSensitive) ? t.char : t.char.toLowerCase(), count: Math.floor(t.count) }))
       : undefined
     const rawPrefixModes = mode === 'char-count' || mode === 'fixed-positions' || mode === 'multi-substring-and'
+    const encoding = p.encoding === 'base58' ? 'base58' : p.encoding === 'evm' ? 'evm' : undefined
+    const isB58Multi = mode === 'multi-substring-and' && encoding === 'base58'
     return {
-      id: p.id || `pat-${idx}`, mode,
+      id: p.id || `pat-${idx}`, mode, ...(encoding ? { encoding } : {}),
       prefix: rawPrefixModes ? (p.prefix || '').slice(0, 64) : (p.prefix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
-      suffix: (p.suffix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
+      suffix: isB58Multi ? (p.suffix || '').replace(/[^1-9A-HJ-NP-Za-km-z]/g, '').slice(0, 24) : (p.suffix || '').replace(/[^0-9a-fA-F]/g, '').slice(0, 12),
       ...(p.length !== undefined ? { length: mode === 'palindrome-anywhere' ? clampPalindromeOddLength(p.length) : p.length } : {}),
       ...(cleanCharCounts ? { charCounts: cleanCharCounts } : {}),
       ...(p.charCountComparator ? { charCountComparator: p.charCountComparator } : {}),
       ...(p.palindromeLengthMode ? { palindromeLengthMode: p.palindromeLengthMode } : {}),
       ...(p.fixedPositions ? { fixedPositions: p.fixedPositions } : {}),
       ...(Array.isArray(p.substrings) ? { substrings: p.substrings.slice(0, 8) } : {}),
-      freeChars: Boolean(p.freeChars), caseSensitive: Boolean(p.caseSensitive), ...(p.disabled ? { disabled: true } : {}), ...(cleanLabel ? { label: cleanLabel } : {}),
+      freeChars: Boolean(p.freeChars), caseSensitive: isB58Multi ? p.caseSensitive !== false : Boolean(p.caseSensitive), ...(p.disabled ? { disabled: true } : {}), ...(cleanLabel ? { label: cleanLabel } : {}),
       ...(p.targetGroupId ? { targetGroupId: p.targetGroupId.trim().slice(0, 48) } : {}),
       ...(p.targetGroupLabel ? { targetGroupLabel: p.targetGroupLabel.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) } : {}),
     }

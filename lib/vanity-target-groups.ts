@@ -1,5 +1,6 @@
 // lib/vanity-target-groups.ts — Target Group sanitization, 40-nibble positional overlap/conflict compiler, and label grouping helpers
 import { parseFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
+import { computeMultiSubstringAndProbability } from '@/lib/vanity-multi-and'
 import {
   MAX_VANITY_PATTERN_LABEL_LENGTH, type CompiledTargetGroupSummary, type CompiledVanityPattern,
   type VanityPatternInput, type VanityTargetGroup, type VanityTargetGroupEnforcement, type VanityTargetGroupMode,
@@ -19,10 +20,15 @@ export const sanitizeTargetGroups = (raw: unknown): VanityTargetGroup[] => {
     if (!id || seen.has(id)) continue
     seen.add(id)
     const labelRaw = typeof item.label === 'string' ? item.label.trim().slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) : ''
-    const mode: VanityTargetGroupMode = item.mode === 'min-k' ? 'min-k' : 'and-all'
+    const mode: VanityTargetGroupMode = item.mode === 'min-k' ? 'min-k' : item.mode === 'any' ? 'any' : 'and-all'
     const enforcement: VanityTargetGroupEnforcement = item.enforcement === 'save-gate' ? 'save-gate' : 'worker'
     const rawMin = typeof item.minRules === 'number' && Number.isFinite(item.minRules) ? Math.floor(item.minRules) : 2
-    out.push({ id, label: labelRaw || `Target ${out.length + 1}`, mode, minRules: Math.max(1, Math.min(MAX_TARGET_GROUPS, rawMin)), enforcement })
+    const rawTarget = typeof item.targetMatches === 'number' && Number.isFinite(item.targetMatches) ? Math.max(1, Math.min(500, Math.floor(item.targetMatches))) : undefined
+    out.push({
+      id, label: labelRaw || `Target ${out.length + 1}`, mode,
+      minRules: Math.max(1, Math.min(MAX_TARGET_GROUPS, rawMin)), enforcement,
+      ...(rawTarget !== undefined ? { targetMatches: rawTarget } : {}),
+    })
   }
   return out
 }
@@ -82,7 +88,7 @@ const extractFixedSlotsFromCompiled = (c: CompiledVanityPattern): Array<{ pos: n
   }
   if (c.mode === 'prefix' && c.cleanPrefix) pushRange(0, c.cleanPrefix)
   else if (c.mode === 'suffix' && c.cleanSuffix) pushRange(40 - c.cleanSuffix.length, c.cleanSuffix)
-  else if (c.mode === 'both') {
+  else if (c.mode === 'both' || (c.mode === 'multi-substring-and' && c.encoding !== 'base58')) {
     if (c.cleanPrefix) pushRange(0, c.cleanPrefix)
     if (c.cleanSuffix) pushRange(40 - c.cleanSuffix.length, c.cleanSuffix)
   } else if (c.mode === 'fixed-positions') {
@@ -117,9 +123,9 @@ const computeAtLeastKProbability = (probs: readonly number[], k: number): number
 const analyzeTargetGroup = (group: VanityTargetGroup, members: CompiledVanityPattern[]): CompiledTargetGroupSummary => {
   const slotMap = new Map<number, { lower: string; exact: string; cs: boolean }>(), conflicts: string[] = []
   let nonFixedProb = 1, nonFixedEffHex = 0
-  for (const m of members) {
-    const slots = extractFixedSlotsFromCompiled(m)
-    if (slots.length > 0) {
+  if (group.mode === 'and-all') {
+    for (const m of members) {
+      const slots = extractFixedSlotsFromCompiled(m)
       for (const s of slots) {
         const lower = s.ch.toLowerCase(), prev = slotMap.get(s.pos)
         if (!prev) slotMap.set(s.pos, { lower, exact: s.ch, cs: m.caseSensitive })
@@ -127,8 +133,15 @@ const analyzeTargetGroup = (group: VanityTargetGroup, members: CompiledVanityPat
         else if (prev.cs && m.caseSensitive && prev.exact !== s.ch) conflicts.push(`pos ${s.pos}: case '${prev.exact}' vs '${s.ch}'`)
         else if (!prev.cs && m.caseSensitive) slotMap.set(s.pos, { lower, exact: s.ch, cs: true })
       }
-    } else {
-      nonFixedProb *= Math.max(1e-30, m.probability); nonFixedEffHex += m.effectiveHexChars
+      if (m.mode === 'multi-substring-and') {
+        const subOnly = slots.length > 0
+          ? computeMultiSubstringAndProbability(m.substrings ?? [], m.caseSensitive, { prefixLen: 0, suffixLen: 0, encoding: m.encoding })
+          : null
+        nonFixedProb *= Math.max(1e-30, subOnly ? subOnly.probability : m.probability)
+        nonFixedEffHex += subOnly ? subOnly.effectiveHexChars : m.effectiveHexChars
+      } else if (slots.length === 0) {
+        nonFixedProb *= Math.max(1e-30, m.probability); nonFixedEffHex += m.effectiveHexChars
+      }
     }
   }
   let fixedAlphaCs = 0
@@ -136,13 +149,14 @@ const analyzeTargetGroup = (group: VanityTargetGroup, members: CompiledVanityPat
   const fixedProb = slotMap.size > 0 ? Math.pow(16, -slotMap.size) * Math.pow(2, -fixedAlphaCs) : 1
   const andAllProb = conflicts.length > 0 ? 0 : Math.min(1, fixedProb * nonFixedProb)
   const andAllEffPos = Number((slotMap.size + fixedAlphaCs * 0.25 + nonFixedEffHex).toFixed(2))
-  const minRules = group.mode === 'and-all' ? members.length : Math.max(1, Math.min(members.length, group.minRules))
-  const prob = group.mode === 'and-all' ? andAllProb : Math.max(andAllProb, computeAtLeastKProbability(members.map((m) => m.probability), minRules))
-  const effectivePositions = group.mode === 'and-all' ? andAllEffPos : Number((prob > 0 ? Math.log(1 / prob) / Math.log(16) : andAllEffPos).toFixed(2))
+  const minRules = group.mode === 'and-all' ? members.length : group.mode === 'any' ? 1 : Math.max(1, Math.min(members.length, group.minRules))
+  const prob = group.mode === 'and-all' ? andAllProb : computeAtLeastKProbability(members.map((m) => m.probability), minRules)
+  const effectivePositions = group.mode === 'and-all' ? andAllEffPos : Number((prob > 0 ? Math.log(1 / prob) / Math.log(16) : 0).toFixed(2))
   const oddsOneIn = prob > 0 ? Math.max(1, Math.round(1 / prob)) : Number.MAX_SAFE_INTEGER
   return {
     id: group.id, label: group.label, mode: group.mode, minRules, totalRules: members.length,
-    enforcement: group.enforcement, effectivePositions, probability: prob, oddsOneIn, conflicts,
+    enforcement: group.enforcement, ...(group.targetMatches ? { targetMatches: group.targetMatches } : {}),
+    effectivePositions, probability: prob, oddsOneIn, conflicts,
     exceedsOver9: group.mode === 'and-all' && effectivePositions > 9,
   }
 }
@@ -183,7 +197,12 @@ export const compileTargetGroups = (compiled: CompiledVanityPattern[], rawGroups
   const enrichedPatterns = compiled.map((c): CompiledVanityPattern => {
     const g = c.targetGroupId ? resolvedGroupById.get(c.targetGroupId) : undefined
     if (!g) return c
-    return { ...c, targetGroupLabel: g.label, targetGroupMode: g.mode, targetGroupMinRules: g.mode === 'and-all' ? (groupedMembers.get(g.id)?.length ?? 1) : g.minRules, targetGroupEnforcement: g.enforcement }
+    const count = groupedMembers.get(g.id)?.length ?? 1
+    const resolvedMin = g.mode === 'and-all' ? count : g.mode === 'any' ? 1 : Math.max(1, Math.min(count, g.minRules))
+    return {
+      ...c, targetGroupLabel: g.label, targetGroupMode: g.mode, targetGroupMinRules: resolvedMin,
+      targetGroupEnforcement: g.enforcement, ...(g.targetMatches ? { targetGroupTargetMatches: g.targetMatches } : {}),
+    }
   })
   const standaloneProb = standalone.reduce((acc, c) => acc + c.probability, 0)
   const groupProb = summaries.reduce((acc, s) => acc + s.probability, 0)

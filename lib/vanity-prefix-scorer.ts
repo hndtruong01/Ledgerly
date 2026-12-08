@@ -2,7 +2,7 @@
 import { parseCharCountSpec } from '@/lib/vanity-char-count'
 import { parseFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
 import type { MatchablePattern } from '@/lib/vanity-matcher'
-import { parseMultiSubstrings } from '@/lib/vanity-multi-and'
+import { resolveMultiAndParts } from '@/lib/vanity-multi-and'
 import { clampPalindromeOddLength, findPalindromeSubstring } from '@/lib/vanity-palindrome'
 
 import type { CandidateScoreResult } from '@/lib/vanity-digest-scorer'
@@ -30,8 +30,18 @@ export const scoreCandidatePrefix = (
       for (const k of keys) if (addrBodyLower[k] === posMap[k].toLowerCase()) { m += 1; ranges.push([k, k + 1]) }
       primaryRange = ranges[0] ?? [0, 0]
     } else if (mode === 'multi-substring-and') {
-      const subs = pat.substrings ?? parseMultiSubstrings(pat.cleanPrefix)
-      for (const sub of subs) {
+      const parts = resolveMultiAndParts({ prefix: pat.cleanPrefix, suffix: pat.cleanSuffix, substrings: pat.substrings })
+      if (parts.cleanPrefix) {
+        const pre = parts.cleanPrefix.toLowerCase(); tLen += pre.length
+        let mp = 0; while (mp < pre.length && addrBodyLower[mp] === pre[mp]) mp += 1
+        m += mp; if (mp > 0) ranges.push([0, mp])
+      }
+      if (parts.cleanSuffix) {
+        const suf = parts.cleanSuffix.toLowerCase(); tLen += suf.length
+        let ms = 0; while (ms < suf.length && addrBodyLower[addrBodyLower.length - 1 - ms] === suf[suf.length - 1 - ms]) ms += 1
+        m += ms; if (ms > 0) ranges.push([addrBodyLower.length - ms, addrBodyLower.length])
+      }
+      for (const sub of parts.substrings) {
         const low = sub.toLowerCase(); tLen += low.length
         const idx = addrBodyLower.indexOf(low)
         if (idx !== -1) { m += low.length; ranges.push([idx, idx + low.length]) }

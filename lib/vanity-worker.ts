@@ -61,6 +61,7 @@ const runBatch = (): void => {
         matchedPattern: m.matchedPattern,
         ...(m.matchedLabel ? { matchedLabel: m.matchedLabel } : {}),
         matchedPatternIds: m.matchedPatternIds,
+        matchedLabels: m.matchedLabels,
         highlightRanges: m.highlightRanges,
         attempts: baseAttempts + m.stepIndex,
         elapsedMs,

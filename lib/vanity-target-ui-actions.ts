@@ -72,7 +72,11 @@ export const updateTargetGroupConfig = (
     const rawMin = patch.minRules ?? g.minRules
     const minRules = Math.max(1, Math.min(Math.max(2, memberCount), Math.floor(rawMin)))
     const enforcement = patch.enforcement ?? g.enforcement
-    return { ...g, label, mode, minRules, enforcement }
+    const nextTargetRaw = 'targetMatches' in patch ? patch.targetMatches : g.targetMatches
+    const targetMatches = typeof nextTargetRaw === 'number' && Number.isFinite(nextTargetRaw) && nextTargetRaw > 0
+      ? Math.max(1, Math.min(500, Math.floor(nextTargetRaw)))
+      : undefined
+    return { ...g, label, mode, minRules, enforcement, ...(targetMatches !== undefined ? { targetMatches } : {}) }
   })
   const nextPatterns = nextLabel !== undefined
     ? patterns.map((p) => (p.targetGroupId === groupId ? { ...p, targetGroupLabel: nextLabel } : p))

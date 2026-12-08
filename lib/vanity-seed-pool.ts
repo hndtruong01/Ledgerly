@@ -5,6 +5,9 @@ import { getAddressesPerSeedForScanMode, type Bip44DerivationPath } from '@/lib/
 import { normalizeVanitySeedWordCount, type VanitySeedWordCount } from '@/lib/vanity-seed-words'
 import type { VanitySeedScanMode, VanitySeedWorkerCommand, VanitySeedWorkerEvent } from '@/lib/vanity-seed-worker'
 import type { VanityStopReason } from '@/lib/vanity-rules'
+import {
+  areAllPoolTargetsSatisfied, createTargetPoolTrackerState, filterRemainingPoolPatterns, recordQualifiedPoolMatch,
+} from '@/lib/vanity-target-pool'
 
 const POOL_SAMPLE_INTERVAL_MS = 100
 export interface VanitySeedPoolStatsSnapshot extends VanityPoolStatsSnapshot {
@@ -12,7 +15,7 @@ export interface VanitySeedPoolStatsSnapshot extends VanityPoolStatsSnapshot {
 }
 export interface VanitySeedMatchHit {
   address: string; mnemonic: string; seedWordCount: VanitySeedWordCount; derivationPath: Bip44DerivationPath; accountIndex: number
-  matchedPattern: string; matchedLabel?: string; matchedPatternIds: string[]
+  matchedPattern: string; matchedLabel?: string; matchedPatternIds: string[]; matchedLabels?: string[]
   highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number
   targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean
 }
@@ -22,7 +25,7 @@ export interface CreateVanitySeedWorkerPoolOptions {
   targetMatches: number; maxRunSeconds?: number; maxAttempts?: number; dropFulfilledPatterns?: boolean
   spawnWorker: () => Worker
   onProgress: (totalAttempts: number, attemptsPerSecond: number, elapsedMs: number, seedsPerSecond: number, stats: VanitySeedPoolStatsSnapshot) => void
-  onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number, stats: VanitySeedPoolStatsSnapshot) => void
+  onSample?: (sample: VanityCandidateSample, workerAttemptsPerSec: number, stats: VanitySeedPoolStatsSnapshot, workerIndex?: number) => void
   onFound: (hit: VanitySeedMatchHit) => void
   onStopped: (totalAttempts: number, elapsedMs: number, reason: VanityStopReason) => void
   onError: (message: string) => void
@@ -39,7 +42,7 @@ export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOp
   const count = Math.max(1, workerCount)
   let activePatterns: ActiveWorkerPattern[] = [...patterns]
   const allKnownPatterns = new Map<string, ActiveWorkerPattern>(patterns.map((p) => [p.id, p]))
-  const perPatternHits: Record<string, number> = {}
+  const targetTracker = createTargetPoolTrackerState()
   const workers: Worker[] = []
   const attemptsByWorker = new Array<number>(count).fill(0)
   const seedsByWorker = new Array<number>(count).fill(0)
@@ -48,7 +51,7 @@ export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOp
   const nearMissByWorker = new Array<number>(count).fill(0)
   const patternStatsByWorker: VanityPerPatternCounters[] = Array.from({ length: count }, () => ({}))
   let globalBestMatch: VanityCandidateSample | null = null
-  let lastPoolSampleMs = 0
+  const lastSampleByWorker = new Array<number>(count).fill(0)
   let isStopped = false
   let matchCount = 0
   const startTimeMs = performance.now()
@@ -121,14 +124,15 @@ export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOp
         return
       }
       if (ev.type === 'sample') {
+        if (ev.sample.attempts !== undefined) attemptsByWorker[idx] = Math.max(attemptsByWorker[idx], ev.sample.attempts)
         speedByWorker[idx] = ev.workerAttemptsPerSec; seedSpeedByWorker[idx] = ev.workerSeedsPerSec
         nearMissByWorker[idx] = ev.nearMissCount; patternStatsByWorker[idx] = ev.patternStats
         updateBestMatch(ev.bestMatch)
         const now = performance.now()
-        if (now - lastPoolSampleMs >= POOL_SAMPLE_INTERVAL_MS) {
-          lastPoolSampleMs = now
+        if (now - lastSampleByWorker[idx] >= POOL_SAMPLE_INTERVAL_MS) {
+          lastSampleByWorker[idx] = now
           const snap = getStatsSnapshot()
-          onSample?.(ev.sample, snap.totalSpeed, snap)
+          onSample?.(ev.sample, ev.workerAttemptsPerSec, snap, idx)
         }
         return
       }
@@ -138,17 +142,16 @@ export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOp
         updateBestMatch(ev.bestMatch)
         if (ev.targetQualified !== false) {
           matchCount += 1
-          for (const patId of ev.matchedPatternIds) perPatternHits[patId] = (perPatternHits[patId] ?? 0) + 1
+          recordQualifiedPoolMatch(targetTracker, ev.matchedPatternIds, allKnownPatterns, ev.targetQualified)
         }
         if (dropFulfilledPatterns) {
-          const remaining = activePatterns.filter((pat) => pat.targetGroupId
-            ? activePatterns.some((m) => m.targetGroupId === pat.targetGroupId && (perPatternHits[m.id] ?? 0) < (m.targetMatches ?? 1))
-            : (perPatternHits[pat.id] ?? 0) < (pat.targetMatches ?? 1))
+          const remaining = filterRemainingPoolPatterns(activePatterns, allKnownPatterns.values(), targetTracker, true)
           if (remaining.length !== activePatterns.length && remaining.length > 0) updatePatterns(remaining)
         }
         onFound({
           address: ev.address, mnemonic: ev.mnemonic, seedWordCount: ev.seedWordCount, derivationPath: ev.derivationPath, accountIndex: ev.accountIndex,
           matchedPattern: ev.matchedPattern, matchedLabel: ev.matchedLabel, matchedPatternIds: ev.matchedPatternIds,
+          ...(ev.matchedLabels ? { matchedLabels: ev.matchedLabels } : {}),
           highlightRanges: ev.highlightRanges, attempts: ev.attempts, elapsedMs: ev.elapsedMs,
           ...(ev.targetGroupId ? { targetGroupId: ev.targetGroupId } : {}),
           ...(ev.targetGroupLabel ? { targetGroupLabel: ev.targetGroupLabel } : {}),
@@ -156,7 +159,16 @@ export const createVanitySeedWorkerPool = (options: CreateVanitySeedWorkerPoolOp
           ...(ev.totalGroupRules !== undefined ? { totalGroupRules: ev.totalGroupRules } : {}),
           ...(ev.targetQualified !== undefined ? { targetQualified: ev.targetQualified } : {}),
         })
-        if (dropFulfilledPatterns && Array.from(allKnownPatterns.values()).every((p) => (perPatternHits[p.id] ?? 0) >= (p.targetMatches ?? 1))) {
+        if (
+          dropFulfilledPatterns &&
+          areAllPoolTargetsSatisfied({
+            allPatterns: allKnownPatterns.values(),
+            state: targetTracker,
+            dropFulfilledPatterns: true,
+            seenAddressCount: matchCount,
+            maxMatches: targetMatches,
+          })
+        ) {
           stopAll('Target matches reached'); return
         }
         if (targetMatches > 0 && matchCount >= targetMatches) stopAll('Target matches reached')

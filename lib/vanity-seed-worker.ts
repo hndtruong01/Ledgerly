@@ -1,4 +1,5 @@
 // lib/vanity-seed-worker.ts — Dedicated Web Worker for BIP-39 12/24-word vanity search with <=10 samples/s live log and viem verification
+import { getAddress } from 'viem'
 import {
   createSeedDeriverState, deriveSeedAccounts, deriveSeedBatchPipelined, getMaxIndexForScanMode,
   verifySeedMatchWithViem, type Bip44DerivationPath, type SeedDeriverState, type VanitySeedScanMode,
@@ -45,6 +46,7 @@ export type VanitySeedWorkerEvent =
       matchedPattern: string
       matchedLabel?: string
       matchedPatternIds: string[]
+      matchedLabels?: string[]
       highlightRanges: Array<[number, number]>
       attempts: number
       seeds: number
@@ -123,7 +125,7 @@ const runBatch = async (genId: number): Promise<void> => {
           if (!bestMatchOverall || sampleCandidate.matchedPrefixLen > bestMatchOverall.matchedPrefixLen) bestMatchOverall = sampleCandidate
           if (!batchSample || sampleCandidate.matchedPrefixLen >= batchSample.matchedPrefixLen) batchSample = sampleCandidate
 
-          const match = matchAddressAgainstRules(body, activePatterns, () => body, patternStats)
+          const match = matchAddressAgainstRules(body, activePatterns, () => getAddress(acct.address).slice(2), patternStats)
           if (match) {
             let verified: string
             try {
@@ -134,7 +136,7 @@ const runBatch = async (genId: number): Promise<void> => {
             const elapsedMs = Math.max(1, Math.round(performance.now() - startTimeMs))
             emit({
               type: 'found', address: verified, mnemonic, seedWordCount: activeWordCount, derivationPath: acct.path, accountIndex: acct.index,
-              matchedPattern: match.label, matchedPatternIds: match.matchedPatternIds, highlightRanges: match.highlightRanges,
+              matchedPattern: match.label, matchedPatternIds: match.matchedPatternIds, matchedLabels: match.matchedLabels, highlightRanges: match.highlightRanges,
               attempts: totalAttempts, seeds: totalSeeds, elapsedMs, nearMissCount, bestMatch: bestMatchOverall,
               patternStats: cloneStats(), ...(match.customLabel ? { matchedLabel: match.customLabel } : {}),
               ...(match.targetGroupId ? { targetGroupId: match.targetGroupId } : {}),

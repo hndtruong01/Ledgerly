@@ -12,8 +12,7 @@ import {
   validateFixedPositions,
 } from '@/lib/vanity-fixed-positions'
 import {
-  parseMultiSubstrings,
-  serializeMultiSubstrings,
+  resolveMultiAndParts,
   validateMultiSubstrings,
 } from '@/lib/vanity-multi-and'
 import {
@@ -92,8 +91,9 @@ export const compileVanityConfig = (params: {
     }
 
     if (mode === 'multi-substring-and') {
-      const subs = pat.substrings ?? parseMultiSubstrings(pat.prefix)
-      const val = validateMultiSubstrings(subs, caseSensitive)
+      const parts = resolveMultiAndParts(pat)
+      const effectiveCs = parts.encoding === 'base58' ? pat.caseSensitive !== false : caseSensitive
+      const val = validateMultiSubstrings(parts.substrings, effectiveCs, { prefix: parts.cleanPrefix, suffix: parts.cleanSuffix, encoding: parts.encoding })
       if (!val.valid) {
         return {
           valid: false, compiledPatterns: [], combinedProbability: 0, combinedExpectedAttempts: 0,
@@ -102,12 +102,13 @@ export const compileVanityConfig = (params: {
       }
       if (val.warning) nearImpossibleWarnings.push(`Pattern #${i + 1}: ${val.warning}`)
       if (Math.max(val.effectiveHexChars, val.totalLen) > maxHexChars) maxHexChars = Math.max(val.effectiveHexChars, val.totalLen)
+      const summaryTokens = [val.cleanPrefix ? `${val.encoding === 'base58' ? '' : '0x'}${val.cleanPrefix}…` : '', val.substrings.join(' & '), val.cleanSuffix ? `…${val.cleanSuffix}` : ''].filter(Boolean).join(' + ')
       compiled.push({
-        id: pat.id || `pat-${i}`, mode,
-        label: `Multi-Substring AND (${val.substrings.join(' & ')})`,
+        id: pat.id || `pat-${i}`, mode, encoding: val.encoding,
+        label: `Multi-AND (${val.encoding === 'base58' ? 'B58: ' : ''}${summaryTokens})`,
         ...(customLabel ? { customLabel } : {}),
-        cleanPrefix: serializeMultiSubstrings(val.substrings), cleanSuffix: '', length: val.totalLen,
-        freeChars: false, caseSensitive, alphaCount: val.alphaCount, effectiveHexChars: val.effectiveHexChars,
+        cleanPrefix: val.cleanPrefix, cleanSuffix: val.cleanSuffix, length: val.totalLen,
+        freeChars: false, caseSensitive: effectiveCs, alphaCount: val.alphaCount, effectiveHexChars: val.effectiveHexChars,
         probability: val.probability, oddsOneIn: val.oddsOneIn,
         matchingSpaceCount: computeEvmAddressSpaceCount({ probability: val.probability, oddsOneIn: val.oddsOneIn }),
         substrings: val.substrings, ...(targetMatches ? { targetMatches } : {}), warning: val.warning, ...srcMeta,
