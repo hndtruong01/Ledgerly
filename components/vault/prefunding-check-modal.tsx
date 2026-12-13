@@ -81,25 +81,26 @@ export const PrefundingCheckModal = ({
   const gradeInfo = result ? GRADE_BADGES[result.grade] : null
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl relative">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl relative">
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 text-slate-400 hover:text-slate-100 p-1 rounded-md"
+          aria-label="Close pre-funding modal"
+          className="absolute top-3 right-3 sm:top-4 sm:right-4 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center text-slate-400 hover:text-slate-100 p-1 rounded-md cursor-pointer"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="flex items-center gap-2.5">
-          <ShieldCheck className="w-5 h-5 text-sky-400" />
+        <div className="flex items-center gap-2.5 pr-10">
+          <ShieldCheck className="w-5 h-5 text-sky-400 shrink-0" />
           <h3 className="text-base font-bold text-slate-100">
             Pre-Funding Fresh Wallet Verification
           </h3>
         </div>
 
         <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3 space-y-1 font-mono text-xs">
-          <div className="text-slate-400">Wallet: <span className="text-slate-200 font-semibold">{label}</span></div>
+          <div className="text-slate-400">Wallet: <span className="text-slate-200 font-semibold break-words">{label}</span></div>
           <div className="text-slate-400 truncate">Address: <span className="text-sky-300">{address}</span></div>
           <div className="text-slate-400">Chain: <span className="text-slate-200 uppercase">{chain}</span></div>
         </div>
@@ -111,7 +112,7 @@ export const PrefundingCheckModal = ({
           </div>
         ) : result && gradeInfo ? (
           <div className="space-y-4">
-            <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${gradeInfo.bg} ${gradeInfo.border}`}>
+            <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${gradeInfo.bg} ${gradeInfo.border}`}>
               <div className="flex items-center gap-3">
                 {gradeInfo.icon}
                 <div>
@@ -124,7 +125,7 @@ export const PrefundingCheckModal = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
               <div className="bg-slate-950 border border-slate-800 p-2.5 rounded-lg">
                 <span className="text-slate-500 block text-[10px]">Outgoing Nonce</span>
                 <span className="text-slate-200 font-bold">{result.nonce}</span>
@@ -162,7 +163,7 @@ export const PrefundingCheckModal = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg cursor-pointer"
           >
             Close
           </button>

@@ -120,7 +120,7 @@ export const WalletAnalyticsBreakdownTable = ({
             </div>
           )}
         </div>
-        <input type="text" value={searchQuery} onChange={(e) => { onSearchQueryChange(e.target.value); setPage(1) }} placeholder="Filter by address, label, or pattern..." className="px-3 py-1.5 rounded-md border border-slate-700 bg-slate-950 text-xs font-mono text-slate-100 placeholder:text-slate-500 w-full sm:w-72" />
+        <input type="text" value={searchQuery} onChange={(e) => { onSearchQueryChange(e.target.value); setPage(1) }} placeholder="Filter by address, label, or pattern..." className="min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-md border border-slate-700 bg-slate-950 text-base sm:text-xs font-mono text-slate-100 placeholder:text-slate-500 w-full sm:w-72" />
       </div>
 
       {activeLookupProfile && lookupState && (

@@ -3,7 +3,9 @@
 
 import { useRef, useState } from 'react'
 import { AlertCircle, SlidersHorizontal } from 'lucide-react'
+import { useMobileLayer } from '@/hooks/use-mobile-layer'
 import { getPrefixAutocomplete } from '@/lib/bip39'
+import { shouldPreventAutoFocusOnTouch } from '@/lib/mobile-layer-close'
 import {
   filterWordlistByHint,
   getNearestBip39Suggestions,
@@ -25,7 +27,10 @@ export const RecoveryCell = ({ index, value, hint, onChangeWord, onChangeHint, d
   const [isFocused, setIsFocused] = useState<boolean>(false)
   const [activeIdx, setActiveIdx] = useState<number>(0)
   const [showHintBox, setShowHintBox] = useState<boolean>(false)
+  const cellRef = useRef<HTMLDivElement | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+
+  useMobileLayer({ open: isFocused, onClose: () => setIsFocused(false), layerRefs: [cellRef], closeOnEscape: false })
 
   const raw = (value ?? '').trim().toLowerCase()
   const isMissing = isCellMissing(raw)
@@ -41,7 +46,10 @@ export const RecoveryCell = ({ index, value, hint, onChangeWord, onChangeHint, d
     if (disabled) return
     if (raw === '?') {
       onChangeWord(index, '')
-      setTimeout(() => inputRef.current?.focus(), 0)
+      const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+      if (!shouldPreventAutoFocusOnTouch(coarse)) {
+        setTimeout(() => inputRef.current?.focus(), 0)
+      }
     } else {
       onChangeWord(index, '?')
     }
@@ -76,7 +84,7 @@ export const RecoveryCell = ({ index, value, hint, onChangeWord, onChangeHint, d
   const textStyle = isInvalidWord ? 'text-rose-300 font-semibold' : isMissing ? 'text-amber-300 placeholder:text-amber-400/70 font-semibold' : 'text-emerald-300'
 
   return (
-    <div className={`relative flex flex-col rounded-md border bg-slate-950 p-2 transition-colors ${borderStyle}`}>
+    <div ref={cellRef} className={`relative flex flex-col rounded-md border bg-slate-950 p-2 transition-colors ${borderStyle}`}>
       <div className="flex items-center gap-1">
         <span className="text-[11px] font-mono text-slate-500 select-none w-5 shrink-0">{index + 1}.</span>
         <input
@@ -86,10 +94,9 @@ export const RecoveryCell = ({ index, value, hint, onChangeWord, onChangeHint, d
           value={value}
           placeholder="?"
           onFocus={() => { setIsFocused(true); setActiveIdx(0) }}
-          onBlur={() => setTimeout(() => setIsFocused(false), 140)}
           onChange={(e) => { onChangeWord(index, e.target.value.toLowerCase()); setActiveIdx(0) }}
           onKeyDown={handleKeyDown}
-          className={`w-full min-w-0 py-1 text-xs font-mono bg-transparent focus:outline-none ${textStyle}`}
+          className={`w-full min-w-0 py-1 text-base sm:text-xs font-mono bg-transparent focus:outline-none ${textStyle}`}
         />
         <button
           type="button"
@@ -117,7 +124,7 @@ export const RecoveryCell = ({ index, value, hint, onChangeWord, onChangeHint, d
             <button
               key={entry.index}
               type="button"
-              onMouseDown={(e) => { e.preventDefault(); handleSelectWord(entry.word) }}
+              onPointerDown={(e) => { e.preventDefault(); handleSelectWord(entry.word) }}
               className={`w-full flex items-center justify-between px-2.5 py-1.5 text-left text-xs font-mono cursor-pointer ${i === activeIdx ? 'bg-sky-500/20 text-sky-300' : 'text-slate-200 hover:bg-slate-800'}`}
             >
               <span>{entry.word}</span>
@@ -158,7 +165,7 @@ export const RecoveryCell = ({ index, value, hint, onChangeWord, onChangeHint, d
                 if (!isMissing && !isTargetWrongSlot && nextPrefix) onChangeWord(index, '?')
                 onChangeHint(index, { ...hint, prefix: nextPrefix })
               }}
-              className="w-full px-1.5 py-1 text-[10px] font-mono bg-slate-900 border border-slate-800 rounded text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              className="w-full px-1.5 py-1 text-base sm:text-[10px] font-mono bg-slate-900 border border-slate-800 rounded text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />
             <select
               disabled={disabled}
@@ -168,7 +175,7 @@ export const RecoveryCell = ({ index, value, hint, onChangeWord, onChangeHint, d
                 if (!isMissing && !isTargetWrongSlot && val) onChangeWord(index, '?')
                 onChangeHint(index, { ...hint, length: val })
               }}
-              className="w-full px-1 py-1 text-[10px] font-mono bg-slate-900 border border-slate-800 rounded text-slate-200 focus:outline-none focus:border-sky-500"
+              className="w-full px-1 py-1 text-base sm:text-[10px] font-mono bg-slate-900 border border-slate-800 rounded text-slate-200 focus:outline-none focus:border-sky-500"
             >
               <option value="">Len: Any</option>
               {WORD_LENGTH_OPTIONS.map((len) => <option key={len} value={len}>{len} chars</option>)}

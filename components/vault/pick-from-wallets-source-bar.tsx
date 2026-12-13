@@ -22,7 +22,7 @@ export const PickFromWalletsSourceBar = ({
   counts,
   onChange,
 }: PickFromWalletsSourceBarProps): React.ReactElement => (
-  <div className="flex items-center justify-between gap-1.5 px-1">
+  <div className="flex flex-wrap items-center justify-between gap-1.5 px-1">
     <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 shrink-0">
       <Database className="w-3 h-3 text-sky-400" />
       <span>Source</span>
@@ -30,7 +30,7 @@ export const PickFromWalletsSourceBar = ({
     <div
       role="group"
       aria-label="Filter wallets by storage source"
-      className="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded p-0.5 flex-1 justify-end"
+      className="flex flex-wrap items-center gap-1 bg-slate-950 border border-slate-800 rounded p-0.5 flex-1 justify-end"
     >
       {SOURCE_TABS.map((tab) => {
         const active = sourceFilter === tab.id
@@ -42,7 +42,7 @@ export const PickFromWalletsSourceBar = ({
             type="button"
             aria-pressed={active}
             onClick={() => onChange(tab.id)}
-            className={`px-2 py-0.5 rounded text-[11px] font-mono tabular-nums whitespace-nowrap cursor-pointer transition-colors ${
+            className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 rounded text-[11px] font-mono tabular-nums whitespace-nowrap cursor-pointer transition-colors ${
               active
                 ? 'bg-sky-400 text-slate-950 font-semibold'
                 : 'text-slate-300 hover:text-white hover:bg-slate-900'

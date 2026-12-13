@@ -215,8 +215,8 @@ export const BatchGeneratorResults = ({
       )}
       {checkAllItem && <CheckAllChainsPopover address={checkAllItem.address} label={`Batch #${checkAllItem.index}`} onClose={() => setCheckAllItem(null)} onCompleted={() => setHourlyRemaining(getHourlyChecksRemaining())} />}
       {toastState && (
-        <div role="status" aria-live="polite" className={`fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 rounded-md border bg-slate-950 px-3.5 py-2 text-xs font-medium shadow-lg ${toastState.isError ? 'border-rose-500/60 text-rose-300' : 'border-emerald-500/40 text-emerald-300'}`}>
-          {toastState.isError ? <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}<span>{toastState.text}</span>
+        <div role="status" aria-live="polite" className={`fixed left-3 right-3 sm:left-auto sm:right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4 z-50 inline-flex items-center gap-2 rounded-md border bg-slate-950 px-3.5 py-2.5 text-xs font-medium shadow-lg max-w-[calc(100vw-1.5rem)] ${toastState.isError ? 'border-rose-500/60 text-rose-300' : 'border-emerald-500/40 text-emerald-300'}`}>
+          {toastState.isError ? <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" /> : <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}<span className="break-words">{toastState.text}</span>
         </div>
       )}
       <div className="w-full max-w-full overflow-hidden border border-slate-800 rounded-lg bg-slate-950">

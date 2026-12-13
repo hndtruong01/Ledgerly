@@ -94,7 +94,7 @@ export const WalletAnalyticsFilterBar = ({
               onGroupFilterChange?.(e.target.value)
             }}
             aria-label="Select group or batch for analytics"
-            className="px-2.5 py-1 rounded text-xs font-mono bg-slate-950 border border-slate-700 text-slate-100"
+            className="px-2.5 py-1 rounded text-base sm:text-xs font-mono bg-slate-950 border border-slate-700 text-slate-100"
           >
             <option value={WALLET_GROUP_ALL}>All groups ({allRowsCount})</option>
             {groupSummaries

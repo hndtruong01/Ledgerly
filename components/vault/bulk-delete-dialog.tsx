@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Play, RotateCcw, Trash2, X } from 'lucide-react'
+import { useDesktopOnlyAutoFocus } from '@/hooks/use-mobile-layer'
 import type { BulkDeleteProgress } from '@/lib/bulk-delete-client'
 
 export interface BulkDeleteDialogProps {
@@ -31,6 +32,7 @@ export const BulkDeleteDialog = ({
   onResume,
 }: BulkDeleteDialogProps): React.ReactElement | null => {
   const [confirmText, setConfirmText] = useState<string>('')
+  const confirmInputRef = useDesktopOnlyAutoFocus<HTMLInputElement>(open)
 
   useEffect(() => {
     if (open) setConfirmText('')
@@ -49,15 +51,15 @@ export const BulkDeleteDialog = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="bulk-delete-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3 sm:p-4"
     >
-      <div className="w-full max-w-md rounded-lg border border-rose-500/40 bg-slate-950 p-5 shadow-2xl space-y-4">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-lg border border-rose-500/40 bg-slate-950 p-4 sm:p-5 shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-md bg-rose-950/60 border border-rose-500/40 text-rose-400">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-md bg-rose-950/60 border border-rose-500/40 text-rose-400 shrink-0">
               <AlertTriangle className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 id="bulk-delete-dialog-title" className="text-sm font-semibold text-slate-100">
                 Delete {totalCount.toLocaleString()} Selected Wallet{totalCount === 1 ? '' : 's'}?
               </h3>
@@ -71,7 +73,7 @@ export const BulkDeleteDialog = ({
             disabled={isDeleting}
             onClick={onCancel}
             aria-label="Close delete confirmation"
-            className="p-1 text-slate-400 hover:text-slate-200 disabled:opacity-40 rounded cursor-pointer"
+            className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1 text-slate-400 hover:text-slate-200 disabled:opacity-40 rounded cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -131,6 +133,7 @@ export const BulkDeleteDialog = ({
               . Type <span className="font-mono font-bold text-rose-200">DELETE</span> to confirm:
             </label>
             <input
+              ref={confirmInputRef}
               id="bulk-delete-confirm-input"
               type="text"
               disabled={isDeleting}
@@ -143,8 +146,7 @@ export const BulkDeleteDialog = ({
                 }
               }}
               placeholder="Type DELETE"
-              autoFocus
-              className="w-full h-9 px-3 text-xs font-mono bg-slate-900 border border-rose-500/50 rounded-md text-slate-100 focus:outline-none focus:border-rose-400"
+              className="w-full min-h-[44px] sm:h-9 px-3 text-base sm:text-xs font-mono bg-slate-900 border border-rose-500/50 rounded-md text-slate-100 focus:outline-none focus:border-rose-400"
             />
           </div>
         )}
@@ -153,12 +155,12 @@ export const BulkDeleteDialog = ({
           A 10-second <strong className="text-slate-200">Undo</strong> toast will appear after deletion to restore only the records deleted in this run.
         </p>
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
           <button
             type="button"
             disabled={isDeleting}
             onClick={onCancel}
-            className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
           >
             Cancel
           </button>
@@ -166,7 +168,7 @@ export const BulkDeleteDialog = ({
             <button
               type="button"
               onClick={onResume}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-md cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-md cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
               <span>Resume delete ({progress?.remainingRowKeys.length.toLocaleString()} left)</span>
@@ -176,7 +178,7 @@ export const BulkDeleteDialog = ({
               type="button"
               disabled={!canConfirm || isDeleting}
               onClick={onConfirm}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{isDeleting ? 'Deleting chunks…' : `Delete ${totalCount.toLocaleString()} selected`}</span>
@@ -202,26 +204,28 @@ export const BulkDeleteUndoToast = ({
   <div
     role="status"
     aria-live="polite"
-    className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-lg border border-amber-500/50 bg-slate-950 px-4 py-3 text-xs text-slate-100 shadow-2xl"
+    className="fixed left-3 right-3 sm:left-auto sm:right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4 z-50 flex flex-wrap items-center justify-between gap-2 sm:gap-3 rounded-lg border border-amber-500/50 bg-slate-950 px-3.5 sm:px-4 py-2.5 sm:py-3 text-xs text-slate-100 shadow-2xl"
   >
     <span className="font-mono tabular-nums">
       Deleted <strong className="text-rose-300">{deletedCount.toLocaleString()}</strong> wallet{deletedCount === 1 ? '' : 's'} ({secondsLeft}s)
     </span>
-    <button
-      type="button"
-      onClick={onUndo}
-      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded cursor-pointer"
-    >
-      <RotateCcw className="w-3.5 h-3.5" />
-      <span>Undo</span>
-    </button>
-    <button
-      type="button"
-      onClick={onDismiss}
-      aria-label="Dismiss undo notification"
-      className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
-    >
-      <X className="w-3.5 h-3.5" />
-    </button>
+    <div className="flex items-center gap-1.5 shrink-0">
+      <button
+        type="button"
+        onClick={onUndo}
+        className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-3 sm:px-2.5 py-1 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded cursor-pointer"
+      >
+        <RotateCcw className="w-3.5 h-3.5" />
+        <span>Undo</span>
+      </button>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Dismiss undo notification"
+        className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1 text-slate-400 hover:text-slate-200 cursor-pointer"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
   </div>
 )

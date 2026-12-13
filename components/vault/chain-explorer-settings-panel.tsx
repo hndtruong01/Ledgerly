@@ -153,7 +153,7 @@ export const ChainExplorerSettingsPanel = (): React.ReactElement => {
                       value={cfg.baseUrl}
                       onChange={(e) => handleUpdate(c.id, 'baseUrl', e.target.value)}
                       placeholder={c.explorerUrl}
-                      className="bg-slate-950 border border-slate-800 text-slate-300 text-[11px] rounded px-2 py-1 font-mono w-48 focus:border-sky-500 focus:outline-none"
+                      className="bg-slate-950 border border-slate-800 text-slate-300 text-base sm:text-[11px] rounded px-2 py-1 font-mono w-48 focus:border-sky-500 focus:outline-none"
                     />
                   </td>
                   <td className="py-2.5 px-2">
@@ -162,7 +162,7 @@ export const ChainExplorerSettingsPanel = (): React.ReactElement => {
                       value={cfg.keyEnvName}
                       onChange={(e) => handleUpdate(c.id, 'keyEnvName', e.target.value)}
                       placeholder="e.g. ETHERSCAN_API_KEY"
-                      className="bg-slate-950 border border-slate-800 text-slate-300 text-[11px] rounded px-2 py-1 font-mono w-36 focus:border-sky-500 focus:outline-none"
+                      className="bg-slate-950 border border-slate-800 text-slate-300 text-base sm:text-[11px] rounded px-2 py-1 font-mono w-36 focus:border-sky-500 focus:outline-none"
                     />
                   </td>
                   <td className="py-2.5 px-2 text-right">

@@ -132,22 +132,22 @@ export const MarketAlertsTab = ({ coins }: MarketAlertsTabProps): React.ReactEle
         )}
 
         <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-2 border-t border-slate-800/80 text-xs">
-          <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200 font-mono">
+          <select value={symbol} onChange={(e) => setSymbol(e.target.value)} className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-base sm:text-xs text-slate-200 font-mono">
             {MARKET_SYMBOL_ALLOWLIST.map((s) => <option key={s} value={s}>{s}/USDT</option>)}
           </select>
-          <select value={condition} onChange={(e) => setCondition(e.target.value as MarketAlertCondition)} className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200">
+          <select value={condition} onChange={(e) => setCondition(e.target.value as MarketAlertCondition)} className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-base sm:text-xs text-slate-200">
             {Object.entries(CONDITION_LABELS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </select>
           <input
             type="number" step="any" disabled={condition === 'rsi_cross_30' || condition === 'rsi_cross_70'}
             value={condition === 'rsi_cross_30' ? '30' : condition === 'rsi_cross_70' ? '70' : threshold}
             onChange={(e) => setThreshold(e.target.value)} placeholder="Threshold..."
-            className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200 font-mono disabled:opacity-50"
+            className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-base sm:text-xs text-slate-200 font-mono disabled:opacity-50"
           />
           <input
             type="number" min="1" max="1440" value={cooldownMin}
             onChange={(e) => setCooldownMin(e.target.value)} placeholder="Cooldown (min)"
-            className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200 font-mono"
+            className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-base sm:text-xs text-slate-200 font-mono"
           />
           <button type="button" onClick={handleAddRule} disabled={rules.length >= MAX_MARKET_ALERTS} className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer">
             <Plus className="w-3.5 h-3.5" /><span>Add Alert</span>

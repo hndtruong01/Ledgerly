@@ -3,12 +3,13 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Layers, Play, Plus } from 'lucide-react'
-import { PickFromWallets, type PickableWalletOption } from '@/components/vault/pick-from-wallets'
 import { VanityAddressPlanCard } from '@/components/vault/vanity-address-plan-card'
 import { VanityAddressPlanDefaultTypes } from '@/components/vault/vanity-address-plan-default-types'
 import { VanityAddressPlanPasteInput } from '@/components/vault/vanity-address-plan-paste-input'
 import { VanityAddressPlanToolbar } from '@/components/vault/vanity-address-plan-toolbar'
+import { WalletPickerSection } from '@/components/vault/wallet-picker-section'
 import { usePickableWallets } from '@/hooks/use-pickable-wallets'
+import type { PickableWalletOption } from '@/lib/pickable-wallets'
 import {
   ADDRESS_PLAN_ROWS_PER_PAGE, applyAddressesToPlanState, applyKindsToAllConfigs, buildPlan,
   createDefaultAddressPlanConfig, filterPlanAddresses, MAX_PLAN_ADDRESSES, MAX_PLAN_PATTERNS,
@@ -135,21 +136,29 @@ export const VanityAddressPlanPanel = ({
   return (
     <div className="p-3.5 rounded-lg border border-sky-500/30 bg-slate-950/70 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2.5">
-        <button type="button" aria-expanded={!isCollapsed} onClick={() => setIsCollapsed((c) => !c)} className="flex flex-wrap items-center gap-2 pt-1 text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 rounded">
+        <button type="button" aria-expanded={!isCollapsed} onClick={() => setIsCollapsed((c) => !c)} className="flex flex-wrap items-center gap-2 min-h-[44px] sm:min-h-0 min-w-0 pt-1 text-left cursor-pointer group focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 rounded">
           {isCollapsed ? <ChevronRight className="w-4 h-4 text-sky-400 shrink-0" /> : <ChevronDown className="w-4 h-4 text-sky-400 shrink-0" />}
-          <h3 className="text-xs font-semibold text-slate-100 group-hover:text-sky-300 transition-colors whitespace-nowrap">Address plan</h3>
-          <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+          <h3 className="text-xs font-semibold text-slate-100 group-hover:text-sky-300 transition-colors">Address plan</h3>
+          <span className="text-[11px] font-mono text-slate-400 tabular-nums break-words min-w-0">
             MongoDB ({totalBeforeListCount}) · {addresses.length} selected · {planResult.cappedCount}/{MAX_PLAN_PATTERNS} patterns{isCollapsed && hardest ? ` · ETA ${hardestEtaShort}` : ' · 9-pos limit'}
           </span>
         </button>
-        <div className="flex flex-wrap items-start gap-2">
-          <PickFromWallets evmOnly mongoOnly multiSelect showQuickSelect selectedAddresses={addresses} maxSelect={Number.isFinite(MAX_PLAN_ADDRESSES) ? MAX_PLAN_ADDRESSES : undefined} disabled={disabled} buttonLabel="Pick from Wallets" onSelect={handlePickWallet} onBulkSelect={handleBulkSelectWallets} onClearSelection={handleClearAllAddresses} />
+        <div className="flex flex-wrap items-start gap-2 w-full sm:w-auto min-w-0">
           <VanityAddressPlanPasteInput selectedAddresses={addresses} disabled={disabled} onAddAddresses={handleAddPastedAddresses} />
         </div>
       </div>
 
       {!isCollapsed && (
         <>
+          <WalletPickerSection
+            selectedAddresses={addresses}
+            maxSelect={Number.isFinite(MAX_PLAN_ADDRESSES) ? MAX_PLAN_ADDRESSES : undefined}
+            disabled={disabled}
+            onToggleAddress={handlePickWallet}
+            onBulkSelect={handleBulkSelectWallets}
+            onClearSelection={handleClearAllAddresses}
+          />
+
           <VanityAddressPlanDefaultTypes defaultKinds={defaultKinds} selectedAddressCount={addresses.length} disabled={disabled} onChangeDefaultKinds={updateDefaultKinds} onApplyToAllSelected={handleApplyKindsToAll} />
 
           {addresses.length === 0 ? (
@@ -169,7 +178,7 @@ export const VanityAddressPlanPanel = ({
               {filterResult.filtered.length === 0 ? (
                 <div className="px-3 py-3 rounded-md border border-slate-800 bg-slate-950/90 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
                   <span>No picked addresses match your current search or filter.</span>
-                  <button type="button" onClick={() => { setSearchQuery(''); setStatusFilter('all'); setRowPage(1) }} className="px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-sky-300 hover:bg-slate-800 cursor-pointer whitespace-nowrap">Clear filter</button>
+                  <button type="button" onClick={() => { setSearchQuery(''); setStatusFilter('all'); setRowPage(1) }} className="min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-sky-300 hover:bg-slate-800 cursor-pointer whitespace-nowrap">Clear filter</button>
                 </div>
               ) : (
                 <div className="rounded-md border border-slate-800 bg-slate-950/90 overflow-hidden">
@@ -191,9 +200,9 @@ export const VanityAddressPlanPanel = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 border-t border-slate-800 bg-slate-900/70 text-[11px] font-mono tabular-nums">
                       <span className="text-slate-400">Showing {pageData.startIndex + 1}–{pageData.startIndex + pageData.items.length} of {filterResult.filtered.length}</span>
                       <div className="flex items-center gap-1.5">
-                        <button type="button" disabled={pageData.currentPage <= 1} onClick={() => setRowPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"><ChevronLeft className="w-3 h-3" /><span>Prev</span></button>
+                        <button type="button" disabled={pageData.currentPage <= 1} onClick={() => setRowPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"><ChevronLeft className="w-3 h-3" /><span>Prev</span></button>
                         <span className="text-sky-300 px-1.5">Page {pageData.currentPage}/{pageData.totalPages}</span>
-                        <button type="button" disabled={pageData.currentPage >= pageData.totalPages} onClick={() => setRowPage((p) => Math.min(pageData.totalPages, p + 1))} className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"><span>Next</span><ChevronRight className="w-3 h-3" /></button>
+                        <button type="button" disabled={pageData.currentPage >= pageData.totalPages} onClick={() => setRowPage((p) => Math.min(pageData.totalPages, p + 1))} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"><span>Next</span><ChevronRight className="w-3 h-3" /></button>
                       </div>
                     </div>
                   )}
@@ -216,18 +225,18 @@ export const VanityAddressPlanPanel = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <div role="group" aria-label="Plan run mode" className="inline-flex rounded border border-slate-800 bg-slate-900 p-0.5 gap-0.5 text-xs">
-                <button type="button" onClick={() => onChangePlanRunMode('together')} className={`px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap ${planRunMode === 'together' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}>Together</button>
-                <button type="button" onClick={() => onChangePlanRunMode('one-by-one')} className={`px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap ${planRunMode === 'one-by-one' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}>One-by-one (One by one)</button>
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <div role="group" aria-label="Plan run mode" className="inline-flex flex-wrap max-w-full rounded border border-slate-800 bg-slate-900 p-0.5 gap-0.5 text-xs">
+                <button type="button" onClick={() => onChangePlanRunMode('together')} className={`min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded font-medium cursor-pointer whitespace-nowrap ${planRunMode === 'together' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}>Together</button>
+                <button type="button" onClick={() => onChangePlanRunMode('one-by-one')} className={`min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded font-medium cursor-pointer ${planRunMode === 'one-by-one' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}>One-by-one (One by one)</button>
               </div>
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none"><input type="checkbox" checked={dropFulfilledPatterns} onChange={(e) => onChangeDropFulfilledPatterns(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /><span>Drop patterns that met their goal</span></label>
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none"><input type="checkbox" checked={groupByAddress} onChange={(e) => setGroupByAddress(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /><span>Group each address as Target (AND)</span></label>
+              <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-xs text-slate-300 cursor-pointer select-none"><input type="checkbox" checked={dropFulfilledPatterns} onChange={(e) => onChangeDropFulfilledPatterns(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /><span>Drop patterns that met their goal</span></label>
+              <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-xs text-slate-300 cursor-pointer select-none"><input type="checkbox" checked={groupByAddress} onChange={(e) => setGroupByAddress(e.target.checked)} className="rounded border-slate-700 bg-slate-950 text-sky-400 cursor-pointer" /><span>Group each address as Target (AND)</span></label>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" disabled={disabled || planResult.patterns.length === 0} onClick={handleApplyToRows} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-slate-800 text-sky-300 border border-sky-500/40 hover:bg-slate-700 disabled:opacity-40 cursor-pointer whitespace-nowrap"><Layers className="w-3.5 h-3.5" /><span>Apply to pattern rows</span></button>
-              {onAppendPatterns && <button type="button" disabled={disabled || planResult.patterns.length === 0} onClick={handleAppendToRows} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-slate-900 text-slate-200 border border-slate-700 hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"><Plus className="w-3.5 h-3.5 text-sky-400" /><span>Append to rows</span></button>}
-              <button type="button" disabled={disabled || planResult.patterns.length === 0} onClick={() => onStartPlanRun(planResult.patterns, planRunMode, dropFulfilledPatterns, planResult.targetGroups)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-semibold bg-emerald-400 text-slate-950 hover:bg-emerald-300 disabled:opacity-40 cursor-pointer whitespace-nowrap"><Play className="w-3.5 h-3.5" /><span>Run Plan ({planRunMode === 'one-by-one' ? 'One by one' : 'Together'})</span></button>
+              <button type="button" disabled={disabled || planResult.patterns.length === 0} onClick={handleApplyToRows} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded text-xs font-semibold bg-slate-800 text-sky-300 border border-sky-500/40 hover:bg-slate-700 disabled:opacity-40 cursor-pointer whitespace-nowrap"><Layers className="w-3.5 h-3.5" /><span>Apply to pattern rows</span></button>
+              {onAppendPatterns && <button type="button" disabled={disabled || planResult.patterns.length === 0} onClick={handleAppendToRows} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded text-xs font-semibold bg-slate-900 text-slate-200 border border-slate-700 hover:bg-slate-800 disabled:opacity-40 cursor-pointer whitespace-nowrap"><Plus className="w-3.5 h-3.5 text-sky-400" /><span>Append to rows</span></button>}
+              <button type="button" disabled={disabled || planResult.patterns.length === 0} onClick={() => onStartPlanRun(planResult.patterns, planRunMode, dropFulfilledPatterns, planResult.targetGroups)} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded text-xs font-semibold bg-emerald-400 text-slate-950 hover:bg-emerald-300 disabled:opacity-40 cursor-pointer whitespace-nowrap"><Play className="w-3.5 h-3.5" /><span>Run Plan ({planRunMode === 'one-by-one' ? 'One by one' : 'Together'})</span></button>
             </div>
           </div>
         </>

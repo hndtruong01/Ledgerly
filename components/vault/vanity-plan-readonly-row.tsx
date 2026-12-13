@@ -3,7 +3,7 @@
 
 import React, { useMemo } from 'react'
 import { ArrowUpRight, Lock } from 'lucide-react'
-import { computePatternPositionCount, feasibilityForPattern } from '@/lib/vanity-positions'
+import { getMemoizedRowFeasibility } from '@/lib/vanity-perf-mode'
 import {
   formatDurationEta, type CompiledVanityPattern, type VanityPatternCounter, type VanityPatternInput,
 } from '@/lib/vanity-rules'
@@ -34,10 +34,9 @@ const VanityPlanReadonlyRowInner = ({
   index, pattern, compiled, pStat, effectiveSpeed, compact = false, onEditInPlan, onRowRender,
 }: VanityPlanReadonlyRowProps): React.ReactElement => {
   onRowRender?.(index)
-  const posCount = useMemo(() => computePatternPositionCount(pattern, compiled), [pattern, compiled])
   const feas = useMemo(
-    () => (compiled ? feasibilityForPattern({ probability: compiled.probability, positionCount: posCount, speed: effectiveSpeed, confirmed: false }) : null),
-    [compiled, posCount, effectiveSpeed]
+    () => (compiled ? getMemoizedRowFeasibility(pattern, compiled, effectiveSpeed, false) : null),
+    [pattern, compiled, effectiveSpeed]
   )
   const targetCount = pattern.targetMatches ?? 1
   const metGoal = pStat.hits >= targetCount
@@ -59,7 +58,7 @@ const VanityPlanReadonlyRowInner = ({
         <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 font-mono text-[11px] text-sky-300 shrink-0">
           {pattern.patternKind ?? pattern.mode ?? 'prefix'}
         </span>
-        <code className="font-mono text-xs text-slate-100 truncate max-w-[200px]" title={formatRulePreview(pattern)}>
+        <code className="font-mono text-xs text-slate-100 truncate max-w-full sm:max-w-[200px]" title={formatRulePreview(pattern)}>
           {formatRulePreview(pattern)}
         </code>
         {pattern.label?.trim() && <span className="text-[11px] font-mono text-slate-400 truncate max-w-[160px]">#{pattern.label.trim()}</span>}
@@ -86,7 +85,7 @@ const VanityPlanReadonlyRowInner = ({
           <button
             type="button"
             onClick={() => onEditInPlan(pattern.sourceAddress)}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-950/40 text-sky-200 hover:bg-sky-900/50 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 rounded border border-sky-500/40 bg-sky-950/40 text-sky-200 hover:bg-sky-900/50 cursor-pointer whitespace-nowrap"
           >
             <span>Edit in plan</span>
             <ArrowUpRight className="w-3 h-3" />

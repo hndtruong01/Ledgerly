@@ -4,6 +4,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertCircle, KeyRound, Lock } from 'lucide-react'
+import { useDesktopOnlyAutoFocus } from '@/hooks/use-mobile-layer'
 import { appendSafeHashIfPresent, sanitizeRedirectTarget } from '@/lib/auth/redirect-target'
 
 export interface SiteLoginFormProps {
@@ -22,6 +23,7 @@ export const SiteLoginForm = ({
   const [passcode, setPasscode] = useState<string>('')
   const [error, setError] = useState<string | null>(initialError)
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
+  const passcodeInputRef = useDesktopOnlyAutoFocus<HTMLInputElement>(true)
 
   const submitAuthPayload = async (payload: { passcode?: string; token?: string }): Promise<void> => {
     if (isSubmitting) return
@@ -94,16 +96,16 @@ export const SiteLoginForm = ({
             </label>
             <div className="relative">
               <input
+                ref={passcodeInputRef}
                 id="site-passcode"
                 name="passcode"
                 type="password"
                 autoComplete="current-password"
                 required
-                autoFocus
                 value={passcode}
                 onChange={(e) => setPasscode(e.target.value)}
                 placeholder="Enter site passcode..."
-                className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                className="w-full min-h-[44px] pl-9 pr-3 py-2 text-base sm:text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
               />
               <KeyRound className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>

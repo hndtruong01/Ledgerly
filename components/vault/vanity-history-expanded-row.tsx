@@ -79,7 +79,7 @@ export const VanityHistoryExpandedRow = ({ run }: VanityHistoryExpandedRowProps)
               <button type="button" disabled={selectedIds.size === 0 || isCheckingBatch} onClick={() => void handleCheckSelected()} className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-sky-400 text-slate-950 rounded hover:bg-sky-300 disabled:opacity-40 cursor-pointer">
                 <RefreshCw className={`w-3 h-3 ${isCheckingBatch ? 'animate-spin' : ''}`} /><span>{isCheckingBatch ? 'Checking…' : `Check selected (${Math.min(selectedIds.size, MAX_RUN_WALLETS_CHECK_PER_CLICK)}/${MAX_RUN_WALLETS_CHECK_PER_CLICK})`}</span>
               </button>
-              <select value={targetListId} onChange={(e) => setTargetListId(e.target.value)} aria-label="Target list for run wallets" className="px-2 py-1 bg-slate-900 border border-slate-700 rounded text-slate-100 text-[11px]">
+              <select value={targetListId} onChange={(e) => setTargetListId(e.target.value)} aria-label="Target list for run wallets" className="px-2 py-1 bg-slate-900 border border-slate-700 rounded text-slate-100 text-base sm:text-[11px]">
                 {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
               </select>
               <button type="button" disabled={selectedIds.size === 0} onClick={() => void handleAddSelectedToList()} className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-emerald-400 text-slate-950 rounded hover:bg-emerald-300 disabled:opacity-40 cursor-pointer">

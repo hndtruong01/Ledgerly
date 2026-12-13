@@ -60,8 +60,8 @@ export const VanityAddressPlanPasteInput = ({
   }
 
   return (
-    <div className="flex flex-col items-end gap-1">
-      <div className="flex items-center gap-1.5">
+    <div className="flex flex-col items-stretch sm:items-end gap-1 w-full sm:w-auto min-w-0">
+      <div className="flex items-center gap-1.5 w-full sm:w-auto min-w-0">
         <input
           type="text"
           value={rawText}
@@ -78,14 +78,14 @@ export const VanityAddressPlanPasteInput = ({
           }}
           placeholder="Paste 0x address(es)…"
           aria-label="Paste EVM address or comma/space-separated addresses"
-          className="w-48 sm:w-56 px-2.5 py-1.5 text-xs font-mono text-slate-100 placeholder:text-slate-500 bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-md focus:outline-none disabled:opacity-40"
+          className="flex-1 min-w-0 w-full sm:w-56 min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs font-mono text-slate-100 placeholder:text-slate-500 bg-slate-950 border border-slate-800 focus:border-sky-500 rounded-md focus:outline-none disabled:opacity-40"
         />
         <button
           type="button"
           disabled={disabled || !rawText.trim() || atLimit}
           onClick={handleSubmit}
           title={atLimit ? `Plan limit reached (${maxAddresses} max)` : 'Add pasted 0x address(es) to plan'}
-          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-sky-500/50 disabled:opacity-40 rounded-md cursor-pointer whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-slate-900 hover:bg-slate-800 border border-slate-700 hover:border-sky-500/50 disabled:opacity-40 rounded-md cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="w-3.5 h-3.5 text-sky-400" />
           <span>Add</span>

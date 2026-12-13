@@ -132,13 +132,13 @@ export const MarketPairDetail = ({
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5 sm:top-2" />
             <input
               type="search"
               value={symbolSearch}
               onChange={(e) => setSymbolSearch(e.target.value)}
               placeholder="Filter symbol..."
-              className="pl-8 pr-2.5 py-1 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 w-36 focus:outline-none focus:border-sky-500"
+              className="pl-8 pr-2.5 py-1 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 w-36 focus:outline-none focus:border-sky-500"
             />
           </div>
           <div className="flex items-center gap-1 overflow-x-auto max-w-full pb-0.5">

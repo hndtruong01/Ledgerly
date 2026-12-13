@@ -4,6 +4,7 @@
 import { useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import { VanityOddsReadout } from '@/components/vault/vanity-odds-display'
+import { useDesktopOnlyAutoFocus } from '@/hooks/use-mobile-layer'
 import {
   validateFixedPositions,
   type FixedPositionMap,
@@ -27,6 +28,7 @@ export const VanityFixedPositionsPicker = ({
 }: VanityFixedPositionsPickerProps): React.ReactElement => {
   const [selectedSlot, setSelectedSlot] = useState<number | null>(null)
   const [slotChar, setSlotChar] = useState<string>('')
+  const slotInputRef = useDesktopOnlyAutoFocus<HTMLInputElement>(selectedSlot !== null)
 
   const validation = useMemo(() => validateFixedPositions(positions, caseSensitive), [positions, caseSensitive])
   const expectedSeconds = validation.oddsOneIn > 0 ? validation.oddsOneIn / Math.max(1, effectiveSpeed) : 0
@@ -84,7 +86,7 @@ export const VanityFixedPositionsPicker = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-10 gap-1 font-mono text-[11px]">
+      <div className="grid grid-cols-8 sm:grid-cols-10 gap-1 font-mono text-[11px]">
         {Array.from({ length: 40 }, (_, idx) => {
           const char = positions[idx]
           const isSelected = selectedSlot === idx
@@ -94,7 +96,7 @@ export const VanityFixedPositionsPicker = ({
               type="button"
               disabled={disabled}
               onClick={() => handleSelectSlot(idx)}
-              className={`h-7 rounded flex flex-col items-center justify-center border transition-colors cursor-pointer ${
+              className={`h-9 sm:h-7 rounded flex flex-col items-center justify-center border transition-colors cursor-pointer ${
                 isSelected
                   ? 'border-sky-400 bg-sky-950 text-sky-200 font-bold'
                   : char
@@ -111,12 +113,12 @@ export const VanityFixedPositionsPicker = ({
       </div>
 
       {selectedSlot !== null && (
-        <div className="flex items-center gap-2 p-1.5 rounded bg-slate-950 border border-sky-600/40">
+        <div className="flex flex-wrap items-center gap-2 p-2 rounded bg-slate-950 border border-sky-600/40">
           <span className="text-[11px] text-sky-300">Set pos {selectedSlot}:</span>
           <input
+            ref={slotInputRef}
             type="text"
             maxLength={1}
-            autoFocus
             value={slotChar}
             onChange={(e) => {
               const val = e.target.value
@@ -128,26 +130,26 @@ export const VanityFixedPositionsPicker = ({
               if (e.key === 'Backspace' && !slotChar) handleApplyChar('')
             }}
             placeholder="0–f"
-            className="w-10 px-1.5 py-0.5 text-center font-mono font-bold bg-slate-900 border border-slate-700 rounded text-slate-100 uppercase"
+            className="w-14 sm:w-12 min-h-[44px] sm:min-h-0 px-1.5 py-0.5 text-base sm:text-xs text-center font-mono font-bold bg-slate-900 border border-slate-700 rounded text-slate-100 uppercase"
           />
           <button
             type="button"
             onClick={() => handleApplyChar(slotChar)}
-            className="px-2 py-0.5 text-[11px] font-semibold bg-sky-500 text-slate-950 rounded hover:bg-sky-400 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 px-3 sm:px-2 py-0.5 text-[11px] font-semibold bg-sky-500 text-slate-950 rounded hover:bg-sky-400 cursor-pointer"
           >
             Set
           </button>
           <button
             type="button"
             onClick={() => handleApplyChar('')}
-            className="px-2 py-0.5 text-[11px] text-slate-400 hover:text-rose-400 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 px-3 sm:px-2 py-0.5 text-[11px] text-slate-400 hover:text-rose-400 cursor-pointer"
           >
             Clear slot
           </button>
           <button
             type="button"
             onClick={() => setSelectedSlot(null)}
-            className="p-1 text-slate-500 hover:text-slate-300 cursor-pointer ml-auto"
+            className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1 text-slate-500 hover:text-slate-300 cursor-pointer ml-auto"
             aria-label="Close slot editor"
           >
             <X className="w-3.5 h-3.5" />

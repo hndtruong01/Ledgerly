@@ -74,7 +74,7 @@ export const QuickUseVanityModeList = ({
             aria-label="Filter by Vanity pattern type"
             value={filterView}
             onChange={(e) => { if (isModeFilter(e.target.value)) setFilterView(e.target.value) }}
-            className="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100 font-mono"
+            className="min-h-[44px] sm:min-h-0 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-base sm:text-xs text-slate-100 font-mono"
           >
             <option value="matched">All Matched Types ({matchedCount})</option>
             {specialCount > 0 && <option value="special">Special Traits Only ({specialCount})</option>}

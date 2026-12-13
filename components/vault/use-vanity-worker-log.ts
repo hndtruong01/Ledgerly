@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { VanityCandidateSample } from '@/lib/vanity'
+import { getLiveLogThrottleInterval } from '@/lib/vanity-perf-mode'
 import type { VanityRunnerProgressStats } from '@/lib/vanity-runner'
 import type { VanityMatchEntry } from '@/lib/vanity-sync'
 import {
@@ -23,7 +24,13 @@ export interface UseVanityWorkerLogResult {
   clearLog: () => void
 }
 
-export const useVanityWorkerLog = (initialWorkerCount: number, initialMode: 'raw-key' | 'seed-12'): UseVanityWorkerLogResult => {
+export const useVanityWorkerLog = (
+  initialWorkerCount: number,
+  initialMode: 'raw-key' | 'seed-12',
+  perfMode: boolean = false
+): UseVanityWorkerLogResult => {
+  const perfModeRef = useRef<boolean>(perfMode)
+  perfModeRef.current = perfMode
   const stateRef = useRef<VanityWorkerLogState | null>(null)
   if (!stateRef.current) {
     stateRef.current = createWorkerLogState({ workerCount: initialWorkerCount, generationMode: initialMode, runStatus: 'idle' })
@@ -49,7 +56,8 @@ export const useVanityWorkerLog = (initialWorkerCount: number, initialMode: 'raw
   }, [])
 
   const flushIfDue = useCallback((s: VanityWorkerLogState): void => {
-    const due = getWorkerLogSnapshotIfDue(s, performance.now())
+    const interval = getLiveLogThrottleInterval(perfModeRef.current)
+    const due = getWorkerLogSnapshotIfDue(s, performance.now(), interval)
     if (due) setSnapshot(due)
   }, [])
 

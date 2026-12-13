@@ -131,6 +131,13 @@ export const createVanityWorkerPool = (
         updateBestMatch(ev.bestMatch)
         const snap = getStatsSnapshot()
         params.onProgress(snap.totalAttempts, snap.totalSpeed, snap.elapsedMs, snap)
+        if (ev.sample) {
+          const now = performance.now()
+          if (now - lastSampleByWorker[idx] >= POOL_SAMPLE_INTERVAL_MS) {
+            lastSampleByWorker[idx] = now
+            params.onSample?.(ev.sample, ev.attemptsPerSecond, snap, idx)
+          }
+        }
         if (maxAttemptsCap > 0 && snap.totalAttempts >= maxAttemptsCap) finishWithReason('Attempts limit reached')
       } else if (ev.type === 'sample') {
         if (stopMode === 'matches' && areAllPatternTargetsSatisfied()) return

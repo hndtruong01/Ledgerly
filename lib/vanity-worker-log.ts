@@ -191,7 +191,11 @@ export const resetWorkerLogForRun = (state: VanityWorkerLogState, workerCount: n
   return clearWorkerLog(state)
 }
 
-export const getWorkerLogSnapshotIfDue = (state: VanityWorkerLogState, nowMs: number): VanityWorkerLogSnapshot | null => {
-  if (state.isHidden || state.isPaused || nowMs - state.lastEmitMs < WORKER_LOG_SNAPSHOT_INTERVAL_MS) return null
+export const getWorkerLogSnapshotIfDue = (
+  state: VanityWorkerLogState,
+  nowMs: number,
+  intervalMs: number = WORKER_LOG_SNAPSHOT_INTERVAL_MS
+): VanityWorkerLogSnapshot | null => {
+  if (state.isHidden || state.isPaused || nowMs - state.lastEmitMs < intervalMs) return null
   return forceWorkerLogSnapshot(state, nowMs)
 }

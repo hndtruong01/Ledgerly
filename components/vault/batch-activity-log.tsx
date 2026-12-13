@@ -1,10 +1,11 @@
 // components/vault/batch-activity-log.tsx — Collapsible Wordlist Live Activity Log with ⚙ menu (Effects, Show seeds, Hide now)
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Activity, ChevronDown, ChevronRight, Eye, EyeOff, Pause, Play, Settings, ShieldOff, Sparkles, Trash2 } from 'lucide-react'
 import { useBatchTicker, type BatchTickerLine } from '@/components/vault/use-batch-ticker'
 import type { BatchGeneratorStatus } from '@/components/vault/wordlist-controls-card'
+import { useMobileLayer } from '@/hooks/use-mobile-layer'
 import {
   buildTickerSecretText,
   MASKED_SEED_PLACEHOLDER,
@@ -45,14 +46,7 @@ export const BatchActivityLog = ({
     isRunning, isLogPaused, showSeeds, lines, onHideNow,
   })
 
-  useEffect(() => {
-    if (!gearOpen) return
-    const onOutside = (e: MouseEvent): void => {
-      if (gearRef.current && e.target instanceof Node && !gearRef.current.contains(e.target)) setGearOpen(false)
-    }
-    document.addEventListener('mousedown', onOutside)
-    return () => document.removeEventListener('mousedown', onOutside)
-  }, [gearOpen])
+  useMobileLayer({ open: gearOpen, onClose: () => setGearOpen(false), layerRefs: [gearRef] })
 
   const initialSample = isRunning ? (lines[0] ?? null) : null
   const initialIndexText = initialSample ? `#${initialSample.index}` : STATIC_INDEX_PLACEHOLDER

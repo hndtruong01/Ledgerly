@@ -71,7 +71,7 @@ export const CompatibilityPanel = ({
           <select
             value={spec.chainId}
             onChange={(e) => handleSelectChain(e.target.value)}
-            className="w-full px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+            className="w-full px-3 py-2 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
           >
             {CHAIN_COMPATIBILITY_SPECS.map((c) => (
               <option key={c.chainId} value={c.chainId}>
@@ -86,7 +86,7 @@ export const CompatibilityPanel = ({
           <select
             value={activePath}
             onChange={(e) => handleSelectPreset(e.target.value)}
-            className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+            className="w-full px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
           >
             {spec.presets.map((p) => (
               <option key={p.id} value={p.pathTemplate}>

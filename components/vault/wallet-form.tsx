@@ -165,16 +165,16 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
                 id="wallet-source-prefix" type="text" value={sourcePrefix}
                 onChange={(e) => setSourcePrefix(writeSourcePrefix(mode === 'import' ? 'import' : 'wordlist', e.target.value))}
                 placeholder={mode === 'import' ? 'I- (clear to omit)' : 'W- (clear to omit)'}
-                className="w-full px-3 py-2 text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                className="w-full px-3 py-2 text-base sm:text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
               />
             </div>
             <div>
               <label htmlFor="wallet-label" className="block text-xs font-medium text-slate-300 mb-1.5">Wallet Label</label>
-              <input id="wallet-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Treasury" className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
+              <input id="wallet-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Treasury" className="w-full px-3 py-2 text-base sm:text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
             </div>
             <div>
               <label htmlFor="wallet-tags" className="block text-xs font-medium text-slate-300 mb-1.5">Tags (comma-separated)</label>
-              <input id="wallet-tags" type="text" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="e.g. defi, cold" className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
+              <input id="wallet-tags" type="text" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="e.g. defi, cold" className="w-full px-3 py-2 text-base sm:text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
             </div>
             <div>
               <label htmlFor="wallet-chain" className="block text-xs font-medium text-slate-300 mb-1.5">Target Network</label>
@@ -184,7 +184,7 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
                   const nextChain = e.target.value, nextSpec = getChainCompatibility(nextChain)
                   setChain(nextChain); if (nextSpec) setDerivationPath(nextSpec.defaultPath); setVerifiedNonEvm(false)
                 }}
-                className="w-full px-3 py-2 text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+                className="w-full px-3 py-2 text-base sm:text-sm bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
               >
                 {CHAIN_COMPATIBILITY_SPECS.map((c) => <option key={c.chainId} value={c.chainId}>{c.name} ({c.symbol})</option>)}
               </select>
@@ -200,7 +200,7 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
                       setTonScheme(next); setVerifiedNonEvm(false); setDerivationPath(next === 'ton-native' ? 'ton-native/pbkdf2-sha512/v4r2' : "m/44'/607'/0'")
                       if (mode === 'generate' && next !== 'auto') handleGenerateNew(wordCount, next)
                     }}
-                    className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+                    className="w-full px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
                   >
                     <option value="auto">Auto-detect (TON Native vs BIP-39)</option>
                     <option value="ton-native">Native TON (Tonkeeper · PBKDF2-SHA512)</option>
@@ -210,7 +210,7 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
               ) : (
                 <>
                   <label htmlFor="wallet-path" className="block text-xs font-medium text-slate-300 mb-1.5">Derivation Path</label>
-                  <input id="wallet-path" type="text" value={derivationPath} onChange={(e) => setDerivationPath(e.target.value)} placeholder="m/44'/60'/0'/0/0" className="w-full px-3 py-2 text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
+                  <input id="wallet-path" type="text" value={derivationPath} onChange={(e) => setDerivationPath(e.target.value)} placeholder="m/44'/60'/0'/0/0" className="w-full px-3 py-2 text-base sm:text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
                 </>
               )}
             </div>
@@ -241,7 +241,7 @@ export const WalletForm = ({ initialMode = 'generate', onSavedToast }: WalletFor
                 <span className="text-xs text-slate-400 font-mono tabular-nums">{currentWords} words · {normalizedPhrase.length === 0 ? 'Awaiting input' : isTonNativeValid ? 'Valid TON Native seed (byte 0)' : isBip39Valid ? 'Valid BIP-39 checksum' : 'Invalid checksum / seed version'}</span>
               </div>
               <div className="flex flex-col sm:flex-row gap-3 items-start">
-                <input id="import-mnemonic" type="password" autoComplete="off" spellCheck={false} value={mnemonic} onChange={(e) => setMnemonic(e.target.value)} placeholder="Enter 12 or 24 space-separated English mnemonic words..." className="flex-1 w-full px-3 py-2 text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
+                <input id="import-mnemonic" type="password" autoComplete="off" spellCheck={false} value={mnemonic} onChange={(e) => setMnemonic(e.target.value)} placeholder="Enter 12 or 24 space-separated English mnemonic words..." className="flex-1 w-full px-3 py-2 text-base sm:text-sm font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500" />
                 <EphemeralSecretReveal onResolveSecret={() => revealPayload || null} disabled={!normalizedPhrase} buttonLabel="Reveal Input (15s)" />
               </div>
             </div>

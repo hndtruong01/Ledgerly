@@ -143,39 +143,39 @@ export const ImportPrivateKeyDialog = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="import-pk-title" className="w-full max-w-lg rounded-lg border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950">
-          <div className="flex items-center gap-2">
-            <KeyRound className="w-4 h-4 text-violet-400" />
-            <h3 id="import-pk-title" className="text-sm font-semibold text-slate-100">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3 sm:p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="import-pk-title" className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-lg border border-slate-700 bg-slate-900 shadow-2xl">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-800 bg-slate-950">
+          <div className="flex items-center gap-2 min-w-0">
+            <KeyRound className="w-4 h-4 text-violet-400 shrink-0" />
+            <h3 id="import-pk-title" className="text-sm font-semibold text-slate-100 truncate">
               {mode === 'wif' ? 'Import Bitcoin WIF Wallet' : 'Import Private Key / WIF Wallet'}
             </h3>
           </div>
-          <button type="button" onClick={handleClose} aria-label="Close dialog" className="p-1 text-slate-400 hover:text-slate-200 rounded cursor-pointer"><X className="w-4 h-4" /></button>
+          <button type="button" onClick={handleClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1 text-slate-400 hover:text-slate-200 rounded cursor-pointer shrink-0"><X className="w-4 h-4" /></button>
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-4">
+        <form onSubmit={(e) => void handleSubmit(e)} className="p-4 sm:p-5 space-y-4">
           <BulkSaveProgressBar progress={bulkProgress} label="Key Import Sync" />
-          <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+          <div className="grid grid-cols-2 min-h-[44px] sm:min-h-0 sm:h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             <button
               type="button"
               onClick={() => { setMode('evm'); setPrivateKeyInput(''); setFeedback(null); setBatchTag('Import-Key') }}
-              className={`text-xs font-medium rounded cursor-pointer ${mode === 'evm' ? 'bg-violet-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+              className={`min-h-[36px] sm:min-h-0 text-xs font-medium rounded cursor-pointer ${mode === 'evm' ? 'bg-violet-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
             >
               EVM Raw Key (64-Hex)
             </button>
             <button
               type="button"
               onClick={() => { setMode('wif'); setPrivateKeyInput(''); setFeedback(null); setBatchTag('Import-WIF') }}
-              className={`text-xs font-medium rounded cursor-pointer ${mode === 'wif' ? 'bg-amber-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
+              className={`min-h-[36px] sm:min-h-0 text-xs font-medium rounded cursor-pointer ${mode === 'wif' ? 'bg-amber-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}
             >
               Bitcoin WIF (K… / L…)
             </button>
           </div>
 
           <div>
-            <div className="flex items-center justify-between mb-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1 mb-1.5">
               <label htmlFor="pk-hex-input" className="text-xs font-medium text-slate-300">
                 {mode === 'wif' ? 'Bitcoin WIF Private Key (Mainnet compressed K… / L…)' : 'Raw Private Key (64 hex chars, optional 0x prefix)'}
               </label>
@@ -188,9 +188,9 @@ export const ImportPrivateKeyDialog = ({
                 id="pk-hex-input" type={showKey ? 'text' : 'password'} autoComplete="off" spellCheck={false}
                 value={privateKeyInput} onChange={(e) => { setPrivateKeyInput(e.target.value); setFeedback(null) }}
                 placeholder={mode === 'wif' ? 'KyZpNDKnfs94vbrwhJneDi77V6jF64PWPF8x5cdJb8ifgg2DUc9d' : '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80'}
-                className="w-full pr-9 px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-violet-500"
+                className="w-full min-h-[44px] sm:min-h-0 pr-11 sm:pr-9 px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-violet-500"
               />
-              <button type="button" onClick={() => setShowKey((p) => !p)} aria-label={showKey ? 'Mask key' : 'Show key'} className="absolute right-2.5 text-slate-400 hover:text-slate-200 cursor-pointer">
+              <button type="button" onClick={() => setShowKey((p) => !p)} aria-label={showKey ? 'Mask key' : 'Show key'} className="absolute right-1 sm:right-2.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center text-slate-400 hover:text-slate-200 cursor-pointer">
                 {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
               </button>
             </div>
@@ -199,11 +199,11 @@ export const ImportPrivateKeyDialog = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="pk-source-prefix" className="block text-xs font-medium text-slate-300 mb-1" title="Default I- for Import. Auto-prepended unless cleared.">Source Prefix (I-)</label>
-              <input id="pk-source-prefix" type="text" value={sourcePrefix} onChange={(e) => setSourcePrefix(writeSourcePrefix('import', e.target.value))} placeholder="I- (clear to omit)" className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
+              <input id="pk-source-prefix" type="text" value={sourcePrefix} onChange={(e) => setSourcePrefix(writeSourcePrefix('import', e.target.value))} placeholder="I- (clear to omit)" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
             <div>
               <label htmlFor="pk-label" className="block text-xs font-medium text-slate-300 mb-1">Wallet Label</label>
-              <input id="pk-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={mode === 'wif' ? 'e.g. BTC-Cold' : 'e.g. Deployer'} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
+              <input id="pk-label" type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={mode === 'wif' ? 'e.g. BTC-Cold' : 'e.g. Deployer'} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
           </div>
 
@@ -212,14 +212,14 @@ export const ImportPrivateKeyDialog = ({
               {mode === 'wif' ? (
                 <>
                   <label htmlFor="pk-btc-type" className="block text-xs font-medium text-slate-300 mb-1">BTC Address Type</label>
-                  <select id="pk-btc-type" value={btcAddressType} onChange={(e) => { const found = BTC_ADDRESS_TYPES.find((t) => t === e.target.value); if (found) setBtcAddressType(found) }} className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100">
+                  <select id="pk-btc-type" value={btcAddressType} onChange={(e) => { const found = BTC_ADDRESS_TYPES.find((t) => t === e.target.value); if (found) setBtcAddressType(found) }} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100">
                     {BTC_ADDRESS_TYPES.map((t) => <option key={t} value={t}>{BITCOIN_ADDRESS_TYPE_LABELS[t]}</option>)}
                   </select>
                 </>
               ) : (
                 <>
                   <label htmlFor="pk-chain" className="block text-xs font-medium text-slate-300 mb-1">Chain</label>
-                  <select id="pk-chain" value={chain} onChange={(e) => setChain(e.target.value)} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
+                  <select id="pk-chain" value={chain} onChange={(e) => setChain(e.target.value)} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
                     {allChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
                   </select>
                 </>
@@ -227,11 +227,11 @@ export const ImportPrivateKeyDialog = ({
             </div>
             <div>
               <label htmlFor="pk-batch" className="block text-xs font-medium text-slate-300 mb-1">Batch Tag</label>
-              <input id="pk-batch" type="text" value={batchTag} onChange={(e) => setBatchTag(e.target.value)} placeholder={mode === 'wif' ? 'Import-WIF' : 'Import-Key'} className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
+              <input id="pk-batch" type="text" value={batchTag} onChange={(e) => setBatchTag(e.target.value)} placeholder={mode === 'wif' ? 'Import-WIF' : 'Import-Key'} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
             <div>
               <label htmlFor="pk-tags" className="block text-xs font-medium text-slate-300 mb-1">Tags (comma-separated)</label>
-              <input id="pk-tags" type="text" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="e.g. hot, hardware" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
+              <input id="pk-tags" type="text" value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="e.g. hot, hardware" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100" />
             </div>
           </div>
 
@@ -261,14 +261,14 @@ export const ImportPrivateKeyDialog = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
             <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
               <ShieldCheck className="w-3.5 h-3.5 text-violet-400 shrink-0" />
               <span>Secret on this device only · Encrypted with AES-GCM</span>
             </span>
-            <div className="flex items-center gap-2">
-              <button type="button" onClick={handleClose} className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded cursor-pointer">Close</button>
-              <button type="submit" disabled={!validation.valid || isSaving} className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-slate-950 bg-violet-400 hover:bg-violet-300 disabled:opacity-40 rounded cursor-pointer">
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={handleClose} className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded cursor-pointer">Close</button>
+              <button type="submit" disabled={!validation.valid || isSaving} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-slate-950 bg-violet-400 hover:bg-violet-300 disabled:opacity-40 rounded cursor-pointer">
                 <Plus className="w-3.5 h-3.5" /><span>{isSaving ? 'Encrypting…' : mode === 'wif' ? 'Save WIF Wallet' : 'Save Key Wallet'}</span>
               </button>
             </div>

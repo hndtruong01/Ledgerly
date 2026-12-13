@@ -44,7 +44,7 @@ export const VanityAddressPlanDefaultTypes = ({
               disabled={disabled}
               aria-pressed={active}
               onClick={() => onChangeDefaultKinds(togglePlanKind(defaultKinds, kind))}
-              className={`px-2 py-0.5 rounded text-[11px] font-mono border transition-colors cursor-pointer disabled:opacity-40 ${
+              className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 rounded text-[11px] font-mono border transition-colors cursor-pointer disabled:opacity-40 ${
                 active
                   ? 'border-sky-400 bg-sky-950/70 text-sky-200 font-semibold'
                   : 'border-slate-800 bg-slate-950/70 text-slate-400 hover:text-slate-200 hover:border-slate-700'
@@ -66,7 +66,7 @@ export const VanityAddressPlanDefaultTypes = ({
           type="button"
           disabled={disabled || allSelected}
           onClick={() => onChangeDefaultKinds([...ALL_VANITY_PLAN_KINDS])}
-          className="px-2 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 hover:text-white hover:border-slate-700 disabled:opacity-40 cursor-pointer"
+          className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 hover:text-white hover:border-slate-700 disabled:opacity-40 cursor-pointer"
         >
           All
         </button>
@@ -74,7 +74,7 @@ export const VanityAddressPlanDefaultTypes = ({
           type="button"
           disabled={disabled || noneSelected}
           onClick={() => onChangeDefaultKinds([])}
-          className="px-2 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 hover:text-white hover:border-slate-700 disabled:opacity-40 cursor-pointer"
+          className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 rounded border border-slate-800 bg-slate-950 text-slate-300 hover:text-white hover:border-slate-700 disabled:opacity-40 cursor-pointer"
         >
           None
         </button>
@@ -84,7 +84,7 @@ export const VanityAddressPlanDefaultTypes = ({
             disabled={disabled}
             onClick={onApplyToAllSelected}
             title="Set these types on every currently picked address in the plan"
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-slate-900 text-sky-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 rounded border border-sky-500/40 bg-slate-900 text-sky-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
           >
             <CheckCheck className="w-3 h-3" />
             <span>Apply to all ({selectedAddressCount})</span>

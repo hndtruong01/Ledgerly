@@ -117,10 +117,10 @@ export const VanityDesignWizard = ({
   }
 
   return (
-    <section className="rounded-lg border border-sky-500/30 bg-slate-900/75 p-5 space-y-4">
+    <section className="rounded-lg border border-sky-500/30 bg-slate-900/75 p-3.5 sm:p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-        <div>
-          <h2 className="text-sm sm:text-base font-semibold text-slate-100 flex items-center gap-2"><Compass className="w-4 h-4 text-sky-400" /><span>Design Your Wallet — Guided 3-Step Flow</span></h2>
+        <div className="min-w-0">
+          <h2 className="text-sm sm:text-base font-semibold text-slate-100 flex items-center gap-2"><Compass className="w-4 h-4 text-sky-400 shrink-0" /><span>Design Your Wallet — Guided 3-Step Flow</span></h2>
           <p className="text-xs text-slate-400 mt-0.5">Step 1: Pick a goal preset · Step 2: Check live odds &amp; 2^160 space count · Step 3: Compare your match&apos;s Specialness Score against saved wallets.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -135,7 +135,7 @@ export const VanityDesignWizard = ({
           {GOAL_CARDS.map((card) => {
             const Icon = card.icon, active = goal === card.id
             return (
-              <button key={card.id} type="button" onClick={() => { setGoal(card.id); applyGoalPattern(card.id) }} className={`p-3 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${active ? 'border-sky-400 bg-sky-950/50 text-slate-100' : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700'}`}>
+              <button key={card.id} type="button" onClick={() => { setGoal(card.id); applyGoalPattern(card.id) }} className={`min-h-[44px] p-3 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${active ? 'border-sky-400 bg-sky-950/50 text-slate-100' : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700'}`}>
                 <div className="flex items-center gap-1.5 text-xs font-semibold"><Icon className={`w-3.5 h-3.5 shrink-0 ${active ? 'text-sky-400' : 'text-slate-400'}`} /><span>{card.title}</span></div>
                 <p className="text-[11px] text-slate-400 leading-snug">{card.subtitle}</p>
               </button>
@@ -146,9 +146,9 @@ export const VanityDesignWizard = ({
         {goal === 'leading-zeros' && (
           <div className="p-3.5 rounded-lg border border-slate-800 bg-slate-950/70 space-y-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="text-slate-300 font-medium">Leading zero nibbles (after 0x):</span>
-                {[2, 3, 4, 5, 6].map((n) => (<button key={n} type="button" onClick={() => { setZeroCount(n); applyGoalPattern('leading-zeros', { zeros: n }) }} className={`px-2.5 py-1 rounded font-mono text-xs border cursor-pointer ${zeroCount === n ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>{n} zeros (0x{'0'.repeat(n)}…)</button>))}
+                {[2, 3, 4, 5, 6].map((n) => (<button key={n} type="button" onClick={() => { setZeroCount(n); applyGoalPattern('leading-zeros', { zeros: n }) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded font-mono text-xs border cursor-pointer ${zeroCount === n ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>{n} zeros (0x{'0'.repeat(n)}…)</button>))}
               </div>
               <VanityOddsReadout oddsOneIn={16 ** zeroCount} probability={16 ** -zeroCount} oddsPrefixLabel="Rarity:" />
             </div>
@@ -160,48 +160,48 @@ export const VanityDesignWizard = ({
           <div className="p-3.5 rounded-lg border border-slate-800 bg-slate-950/70 space-y-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-slate-300 font-medium">Word or Leet:</span>
-              <input type="text" value={wordText} onChange={(e) => { setWordText(e.target.value); applyGoalPattern('word', { word: e.target.value }) }} placeholder="e.g. cafe, dead, coffee" className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-xs text-slate-100 w-40" />
-              <div className="inline-flex rounded border border-slate-700 bg-slate-900 p-0.5">
-                {WORD_PLACEMENT_MODES.map((m) => (<button key={m} type="button" onClick={() => { setWordMode(m); applyGoalPattern('word', { wMode: m }) }} className={`px-2 py-0.5 rounded font-mono text-[11px] uppercase cursor-pointer ${wordMode === m ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>{m}</button>))}
+              <input type="text" value={wordText} onChange={(e) => { setWordText(e.target.value); applyGoalPattern('word', { word: e.target.value }) }} placeholder="e.g. cafe, dead, coffee" className="min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-base sm:text-xs text-slate-100 w-full sm:w-40" />
+              <div className="inline-flex flex-wrap max-w-full rounded border border-slate-700 bg-slate-900 p-0.5 gap-0.5">
+                {WORD_PLACEMENT_MODES.map((m) => (<button key={m} type="button" onClick={() => { setWordMode(m); applyGoalPattern('word', { wMode: m }) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded font-mono text-[11px] uppercase cursor-pointer ${wordMode === m ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>{m}</button>))}
               </div>
-              {wordAnalysis.candidates[0] && <span className="font-mono text-emerald-300">→ 0x{wordAnalysis.candidates[0].hex} ({wordAnalysis.candidates[0].note})</span>}
+              {wordAnalysis.candidates[0] && <span className="font-mono text-emerald-300 break-words">→ 0x{wordAnalysis.candidates[0].hex} ({wordAnalysis.candidates[0].note})</span>}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-slate-400">Featured picks:</span>
-              {FEATURED_WORDS.map((w) => (<button key={w} type="button" onClick={() => { setWordText(w); applyGoalPattern('word', { word: w }) }} className="px-2 py-0.5 rounded border border-slate-700 bg-slate-900 hover:border-sky-500/50 font-mono text-[11px] text-amber-300 cursor-pointer">{w.toUpperCase()}</button>))}
+              {FEATURED_WORDS.map((w) => (<button key={w} type="button" onClick={() => { setWordText(w); applyGoalPattern('word', { word: w }) }} className="min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded border border-slate-700 bg-slate-900 hover:border-sky-500/50 font-mono text-[11px] text-amber-300 cursor-pointer">{w.toUpperCase()}</button>))}
             </div>
           </div>
         )}
 
         {goal === 'number-pattern' && (
           <div className="p-3.5 rounded-lg border border-slate-800 bg-slate-950/70 flex flex-wrap items-center gap-3 text-xs">
-            <div className="inline-flex rounded border border-slate-700 bg-slate-900 p-0.5">
-              <button type="button" onClick={() => { setNumSubMode('char-count'); applyGoalPattern('number-pattern', { nMode: 'char-count' }) }} className={`px-2.5 py-1 rounded font-mono text-[11px] cursor-pointer ${numSubMode === 'char-count' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>Character Count</button>
-              <button type="button" onClick={() => { setNumSubMode('fixed-positions'); applyGoalPattern('number-pattern', { nMode: 'fixed-positions' }) }} className={`px-2.5 py-1 rounded font-mono text-[11px] cursor-pointer ${numSubMode === 'fixed-positions' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>Fixed Positions</button>
+            <div className="inline-flex flex-wrap max-w-full rounded border border-slate-700 bg-slate-900 p-0.5 gap-0.5">
+              <button type="button" onClick={() => { setNumSubMode('char-count'); applyGoalPattern('number-pattern', { nMode: 'char-count' }) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded font-mono text-[11px] cursor-pointer ${numSubMode === 'char-count' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>Character Count</button>
+              <button type="button" onClick={() => { setNumSubMode('fixed-positions'); applyGoalPattern('number-pattern', { nMode: 'fixed-positions' }) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded font-mono text-[11px] cursor-pointer ${numSubMode === 'fixed-positions' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>Fixed Positions</button>
             </div>
             {numSubMode === 'char-count' ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span>Digit:</span>
-                {['0', '7', '8', '9'].map((d) => (<button key={d} type="button" onClick={() => { setFavDigit(d); applyGoalPattern('number-pattern', { digit: d }) }} className={`px-2 py-0.5 rounded font-mono border cursor-pointer ${favDigit === d ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>{d}</button>))}
+                {['0', '7', '8', '9'].map((d) => (<button key={d} type="button" onClick={() => { setFavDigit(d); applyGoalPattern('number-pattern', { digit: d }) }} className={`min-h-[44px] sm:min-h-0 min-w-[44px] sm:min-w-0 px-2.5 py-0.5 rounded font-mono border cursor-pointer ${favDigit === d ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>{d}</button>))}
                 <span>Min count (out of 40):</span>
-                {[8, 10, 12, 14].map((c) => (<button key={c} type="button" onClick={() => { setDigitTargetCount(c); applyGoalPattern('number-pattern', { dCount: c }) }} className={`px-2 py-0.5 rounded font-mono border cursor-pointer ${digitTargetCount === c ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>≥{c}</button>))}
+                {[8, 10, 12, 14].map((c) => (<button key={c} type="button" onClick={() => { setDigitTargetCount(c); applyGoalPattern('number-pattern', { dCount: c }) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded font-mono border cursor-pointer ${digitTargetCount === c ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>≥{c}</button>))}
               </div>
             ) : (
-              <div className="flex flex-wrap items-center gap-2"><span>Position map (pos=hex):</span><input type="text" value={fixedSpec} onChange={(e) => { setFixedSpec(e.target.value); applyGoalPattern('number-pattern', { fSpec: e.target.value }) }} className="px-2.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-xs text-slate-100 w-56" /></div>
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto"><span>Position map (pos=hex):</span><input type="text" value={fixedSpec} onChange={(e) => { setFixedSpec(e.target.value); applyGoalPattern('number-pattern', { fSpec: e.target.value }) }} className="min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-base sm:text-xs text-slate-100 w-full sm:w-56" /></div>
             )}
           </div>
         )}
 
         {goal === 'symmetric' && (
           <div className="p-3.5 rounded-lg border border-slate-800 bg-slate-950/70 flex flex-wrap items-center gap-3 text-xs">
-            <div className="inline-flex rounded border border-slate-700 bg-slate-900 p-0.5">
-              <button type="button" onClick={() => { setSymSubMode('mirror'); applyGoalPattern('symmetric', { sMode: 'mirror' }) }} className={`px-2.5 py-1 rounded font-mono text-[11px] cursor-pointer ${symSubMode === 'mirror' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>Mirror Bookends (0xAB…BA)</button>
-              <button type="button" onClick={() => { setSymSubMode('palindrome-anywhere'); applyGoalPattern('symmetric', { sMode: 'palindrome-anywhere' }) }} className={`px-2.5 py-1 rounded font-mono text-[11px] cursor-pointer ${symSubMode === 'palindrome-anywhere' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>Palindrome Substring</button>
+            <div className="inline-flex flex-wrap max-w-full rounded border border-slate-700 bg-slate-900 p-0.5 gap-0.5">
+              <button type="button" onClick={() => { setSymSubMode('mirror'); applyGoalPattern('symmetric', { sMode: 'mirror' }) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded font-mono text-[11px] cursor-pointer ${symSubMode === 'mirror' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>Mirror Bookends (0xAB…BA)</button>
+              <button type="button" onClick={() => { setSymSubMode('palindrome-anywhere'); applyGoalPattern('symmetric', { sMode: 'palindrome-anywhere' }) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded font-mono text-[11px] cursor-pointer ${symSubMode === 'palindrome-anywhere' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400'}`}>Palindrome Substring</button>
             </div>
             {symSubMode === 'mirror' ? (
-              <div className="flex items-center gap-2"><span>Bookend length:</span>{[2, 3, 4, 5].map((l) => (<button key={l} type="button" onClick={() => { setMirrorLen(l); applyGoalPattern('symmetric', { mLen: l }) }} className={`px-2.5 py-0.5 rounded font-mono border cursor-pointer ${mirrorLen === l ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>{l} chars</button>))}</div>
+              <div className="flex flex-wrap items-center gap-2"><span>Bookend length:</span>{[2, 3, 4, 5].map((l) => (<button key={l} type="button" onClick={() => { setMirrorLen(l); applyGoalPattern('symmetric', { mLen: l }) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded font-mono border cursor-pointer ${mirrorLen === l ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>{l} chars</button>))}</div>
             ) : (
-              <div className="flex items-center gap-2"><span>Palindrome odd length:</span>{[5, 7, 9, 11].map((l) => (<button key={l} type="button" onClick={() => { setPalLen(l); applyGoalPattern('symmetric', { pLen: l }) }} className={`px-2.5 py-0.5 rounded font-mono border cursor-pointer ${palLen === l ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>{l} chars</button>))}</div>
+              <div className="flex flex-wrap items-center gap-2"><span>Palindrome odd length:</span>{[5, 7, 9, 11].map((l) => (<button key={l} type="button" onClick={() => { setPalLen(l); applyGoalPattern('symmetric', { pLen: l }) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded font-mono border cursor-pointer ${palLen === l ? 'bg-sky-400 text-slate-950 border-sky-400 font-bold' : 'bg-slate-900 text-slate-300 border-slate-700'}`}>{l} chars</button>))}</div>
             )}
           </div>
         )}
@@ -209,22 +209,22 @@ export const VanityDesignWizard = ({
 
       <div className="rounded-lg border border-slate-800 bg-slate-950/90 p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5">
+          <div className="space-y-0.5 min-w-0">
             <div className="text-xs font-semibold uppercase tracking-wider text-amber-300">Step 2 · Live Computed Odds, 2^160 Address Count &amp; Benchmark Time Estimate</div>
-            <div className="text-xs font-mono text-slate-200 flex flex-wrap items-center gap-1.5">
-              <span>Active Rule: <strong className="text-sky-300">{validation.compiledPatterns.map((c) => c.label).join(' | ') || 'Configure pattern'}</strong> ·</span>
+            <div className="text-xs font-mono text-slate-200 flex flex-wrap items-center gap-1.5 break-words">
+              <span>Active Rule: <strong className="text-sky-300 break-all">{validation.compiledPatterns.map((c) => c.label).join(' | ') || 'Configure pattern'}</strong> ·</span>
               <VanityOddsReadout oddsOneIn={Math.round(validation.combinedExpectedAttempts)} probability={validation.combinedProbability} oddsPrefixLabel="Odds:" />
               <span>· Mean ETA: <strong className="text-emerald-300">{formatDurationEta(meanSeconds)}</strong> · 50% Median: <strong className="text-slate-300">{formatDurationEta(medianSeconds)}</strong></span>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {onAddGoalPattern && (
-              <button type="button" onClick={() => { const p = buildGoalPattern(goal); if (p) onAddGoalPattern(p); else onSwitchToSearch?.() }} className="inline-flex items-center gap-1 px-3 py-2 rounded-md text-xs font-medium bg-slate-900 text-sky-300 border border-sky-500/40 hover:bg-slate-800 cursor-pointer"><Plus className="w-3.5 h-3.5" /><span>Add to Search</span></button>
+              <button type="button" onClick={() => { const p = buildGoalPattern(goal); if (p) onAddGoalPattern(p); else onSwitchToSearch?.() }} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 py-2 rounded-md text-xs font-medium bg-slate-900 text-sky-300 border border-sky-500/40 hover:bg-slate-800 cursor-pointer"><Plus className="w-3.5 h-3.5" /><span>Add to Search</span></button>
             )}
             {isRunning ? (
-              <button type="button" onClick={onStop} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"><Square className="w-3.5 h-3.5" /><span>Stop Search</span></button>
+              <button type="button" onClick={onStop} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-4 py-2 rounded-md text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"><Square className="w-3.5 h-3.5" /><span>Stop Search</span></button>
             ) : (
-              <button type="button" disabled={startBlocked} onClick={onStart} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-md text-xs font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start Guided Search</span></button>
+              <button type="button" disabled={startBlocked} onClick={onStart} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-4 py-2 rounded-md text-xs font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start Guided Search</span></button>
             )}
           </div>
         </div>
@@ -234,14 +234,14 @@ export const VanityDesignWizard = ({
 
       <div className="rounded-lg border border-slate-800 bg-slate-950/90 p-3.5 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5"><Award className="w-3.5 h-3.5 text-emerald-400" /><span>Step 3 · Match Specialness Score &amp; Cohort Comparison</span></span>
+          <span className="text-xs font-semibold uppercase tracking-wider text-emerald-300 flex items-center gap-1.5"><Award className="w-3.5 h-3.5 text-emerald-400 shrink-0" /><span>Step 3 · Match Specialness Score &amp; Cohort Comparison</span></span>
           <span className="text-[11px] font-mono text-slate-400">Saved cohort: {savedStats.count} wallets (Avg score: {savedStats.avgScore}/100 · Best: {savedStats.maxScore}/100)</span>
         </div>
         {latestMatch && latestMatchProfile ? (
           <div className="p-3.5 rounded-lg border border-emerald-500/40 bg-emerald-950/20 space-y-2.5 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-mono"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><Eip8117Address address={latestMatch.address} className="text-emerald-200 font-bold" /><span className="text-slate-400">({matchCount} found)</span></div>
-              <div className="flex items-center gap-2 font-mono">
+              <div className="flex flex-wrap items-center gap-2 font-mono min-w-0"><CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><Eip8117Address address={latestMatch.address} className="text-emerald-200 font-bold break-all" /><span className="text-slate-400">({matchCount} found)</span></div>
+              <div className="flex flex-wrap items-center gap-2 font-mono">
                 <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/40 text-amber-200 font-bold">Specialness Score: {latestMatchProfile.specialnessScore}/100</span>
                 <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-500/40 text-sky-200">Ranks #{rankInSaved} vs {savedStats.count} saved wallets</span>
               </div>
@@ -268,7 +268,7 @@ export const VanityDesignWizard = ({
                   </>
                 )}
               </div>
-              <button type="button" disabled={isRunning || isCheckingLatest} aria-busy={isCheckingLatest} onClick={() => void handleCheckLatestBalance()} className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-sky-400 text-slate-950 font-semibold hover:bg-sky-300 disabled:opacity-40 cursor-pointer">
+              <button type="button" disabled={isRunning || isCheckingLatest} aria-busy={isCheckingLatest} onClick={() => void handleCheckLatestBalance()} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1 rounded-md bg-sky-400 text-slate-950 font-semibold hover:bg-sky-300 disabled:opacity-40 cursor-pointer">
                 <RefreshCw className={`w-3.5 h-3.5 ${isCheckingLatest ? 'animate-spin' : ''}`} />
                 <span>{isCheckingLatest ? 'Checking…' : 'Check Balance'}</span>
               </button>

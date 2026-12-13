@@ -40,13 +40,13 @@ export const VaultListSelectionBar = ({
   if (selectedCount <= 0) return null
 
   return (
-    <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-sky-500/40 bg-slate-950/95 backdrop-blur-xs text-xs">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 px-3 sm:px-4 py-2 border-b border-sky-500/40 bg-slate-950/95 backdrop-blur-xs text-xs">
+      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
         <span className="inline-flex items-center gap-1.5 text-slate-200 font-mono font-semibold tabular-nums">
           <CheckSquare className="w-3.5 h-3.5 text-sky-400" />
           <span>{selectedCount} selected</span>
         </span>
-        <label className="inline-flex items-center gap-1.5 text-sky-400 hover:text-sky-300 font-medium cursor-pointer select-none">
+        <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-sky-400 hover:text-sky-300 font-medium cursor-pointer select-none">
           <input
             type="checkbox"
             checked={allMatchingSelected}
@@ -57,7 +57,7 @@ export const VaultListSelectionBar = ({
           <button
             type="button"
             onClick={() => (allMatchingSelected ? onClearSelection() : onSelectAllMatching())}
-            className="underline underline-offset-2 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center underline underline-offset-2 cursor-pointer"
           >
             Select all ({visibleCount} matching current filters)
           </button>
@@ -65,7 +65,7 @@ export const VaultListSelectionBar = ({
         <button
           type="button"
           onClick={onClearSelection}
-          className="text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer"
+          className="min-h-[44px] sm:min-h-0 inline-flex items-center text-slate-400 hover:text-slate-200 underline underline-offset-2 cursor-pointer"
         >
           Clear selection
         </button>
@@ -83,7 +83,7 @@ export const VaultListSelectionBar = ({
             type="button"
             disabled={isCheckingSelected}
             onClick={onCheckSelected}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 font-medium cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 font-medium cursor-pointer"
           >
             <RefreshCw className={`w-3 h-3 ${isCheckingSelected ? 'animate-spin' : ''}`} />
             <span>{isCheckingSelected && checkSelectedProgress ? checkSelectedProgress.progressLine : `Check selected (${selectedCount})`}</span>
@@ -93,7 +93,7 @@ export const VaultListSelectionBar = ({
           <button
             type="button"
             onClick={onCancelCheckSelected}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-950/80 border border-rose-500/50 text-rose-200 hover:bg-rose-900/70 font-medium cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-950/80 border border-rose-500/50 text-rose-200 hover:bg-rose-900/70 font-medium cursor-pointer"
           >
             <XCircle className="w-3 h-3" />
             <span>Cancel</span>
@@ -103,7 +103,7 @@ export const VaultListSelectionBar = ({
           <button
             type="button"
             onClick={onExportScope}
-            className="px-2.5 py-1 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-900/70 font-medium cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center px-2.5 py-1 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-200 hover:bg-emerald-900/70 font-medium cursor-pointer"
           >
             Export ({selectedCount})
           </button>
@@ -111,7 +111,7 @@ export const VaultListSelectionBar = ({
         <button
           type="button"
           onClick={onOpenDeleteSelected}
-          className="px-2.5 py-1 rounded bg-rose-950/80 border border-rose-500/40 text-rose-200 hover:bg-rose-900/70 font-medium cursor-pointer"
+          className="min-h-[44px] sm:min-h-0 inline-flex items-center px-2.5 py-1 rounded bg-rose-950/80 border border-rose-500/40 text-rose-200 hover:bg-rose-900/70 font-medium cursor-pointer"
         >
           Delete ({selectedCount})
         </button>

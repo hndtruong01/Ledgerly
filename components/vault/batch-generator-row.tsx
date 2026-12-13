@@ -114,7 +114,7 @@ export const BatchResultRow = React.memo(function BatchResultRow({
               <span className={`truncate ${isFunded ? 'text-emerald-300 font-semibold' : activeBalance?.isStale ? 'text-amber-200' : 'text-slate-200'}`}>{balDisplay.nativeText}</span>
             </div>
             {isEvm && (
-              <select aria-label={`Select chain to check for wallet #${item.index}`} value={rowChain} onChange={(e) => setRowChain(e.target.value)} className="h-6 max-w-[78px] rounded border border-slate-700 bg-slate-950 px-1 text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer shrink-0">
+              <select aria-label={`Select chain to check for wallet #${item.index}`} value={rowChain} onChange={(e) => setRowChain(e.target.value)} className="min-h-[44px] sm:min-h-0 sm:h-6 max-w-[90px] sm:max-w-[78px] rounded border border-slate-700 bg-slate-950 px-1 text-base sm:text-[10px] font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer shrink-0">
                 {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
               </select>
             )}

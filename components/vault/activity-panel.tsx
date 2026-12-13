@@ -56,13 +56,13 @@ export const ActivityPanel = (): React.ReactElement => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
           <Eip8117ToggleButton compact />
-          <div className="inline-flex p-1 rounded-lg bg-slate-900 border border-slate-800">
+          <div className="inline-flex flex-wrap p-1 rounded-lg bg-slate-900 border border-slate-800 max-w-full">
             <button
               type="button"
               onClick={() => setActiveTab('feed')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                 activeTab === 'feed' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
               }`}
             >
@@ -72,7 +72,7 @@ export const ActivityPanel = (): React.ReactElement => {
             <button
               type="button"
               onClick={() => setActiveTab('history')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                 activeTab === 'history' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
               }`}
             >
@@ -82,7 +82,7 @@ export const ActivityPanel = (): React.ReactElement => {
             <button
               type="button"
               onClick={() => setActiveTab('lookup')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
+              className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer transition-colors ${
                 activeTab === 'lookup' ? 'bg-sky-400 text-slate-950' : 'text-slate-300 hover:text-slate-100'
               }`}
             >

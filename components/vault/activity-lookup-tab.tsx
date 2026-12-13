@@ -127,7 +127,7 @@ export const ActivityLookupTab = ({
   return (
     <div className="space-y-5">
       <form onSubmit={(e) => void handleLookup(e)} className="flex flex-wrap items-center gap-2.5 sm:gap-3 p-3.5 sm:p-4 rounded-lg border border-slate-800 bg-slate-900/60">
-        <select value={chain} onChange={(e) => setChain(e.target.value)} className="w-full sm:w-auto px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100">
+        <select value={chain} onChange={(e) => setChain(e.target.value)} className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100">
           {allChains.map((c) => {
             if (c.family === 'bitcoin') return <option key={c.id} value={c.id}>{c.name} ({c.symbol} · Esplora API)</option>
             const v2 = Boolean(c.chainId && ETHERSCAN_V2_FREE_TIER_CHAIN_IDS.has(c.chainId))
@@ -137,7 +137,7 @@ export const ActivityLookupTab = ({
         <input
           type="text" value={addressInput} onChange={(e) => setAddressInput(e.target.value)}
           placeholder={chain === 'bitcoin' ? 'Paste Bitcoin address (bc1q..., 1..., 3...)...' : 'Paste any 0x EVM address (wallet or contract)...'} spellCheck={false}
-          className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+          className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
         />
         <PickFromWallets
           value={addressInput} evmOnly={chain !== 'bitcoin'} chainFilter={chain} disabled={isLoading}

@@ -88,11 +88,11 @@ export const GeneratedPhraseDeriveStep = ({ generatedPhrase, onActivity }: Gener
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
         <div className="sm:col-span-2 space-y-1">
           <label className="block text-xs text-slate-400">Derivation Path Template</label>
-          <input type="text" value={pathTemplate} onChange={(e) => { onActivity(); setPathTemplate(e.target.value) }} placeholder="m/44'/60'/0'/0/{index}" className="w-full px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
+          <input type="text" value={pathTemplate} onChange={(e) => { onActivity(); setPathTemplate(e.target.value) }} placeholder="m/44'/60'/0'/0/{index}" className="w-full px-3 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
         </div>
         <div className="space-y-1">
           <label className="block text-xs text-slate-400">Index</label>
-          <input type="number" min={0} value={indexInput} onChange={(e) => { onActivity(); setIndexInput(Math.max(0, Number(e.target.value) || 0)) }} className="w-full px-3 py-1.5 text-xs font-mono tabular-nums bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
+          <input type="number" min={0} value={indexInput} onChange={(e) => { onActivity(); setIndexInput(Math.max(0, Number(e.target.value) || 0)) }} className="w-full px-3 py-1.5 text-base sm:text-xs font-mono tabular-nums bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
         </div>
       </div>
 
@@ -122,15 +122,15 @@ export const GeneratedPhraseDeriveStep = ({ generatedPhrase, onActivity }: Gener
           <div className="flex flex-wrap items-end gap-3 pt-3 border-t border-slate-800/80">
             <div className="w-28 space-y-1">
               <label className="block text-xs text-slate-400">Source Prefix</label>
-              <input type="text" value={sourcePrefix} onChange={(e) => { onActivity(); setSourcePrefix(writeSourcePrefix('wordlist', e.target.value)); setSavedSuccess(false) }} placeholder="W-" className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
+              <input type="text" value={sourcePrefix} onChange={(e) => { onActivity(); setSourcePrefix(writeSourcePrefix('wordlist', e.target.value)); setSavedSuccess(false) }} placeholder="W-" className="w-full px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
             </div>
             <div className="flex-1 min-w-[160px] space-y-1">
               <label className="block text-xs text-slate-400">Wallet Label</label>
-              <input type="text" value={walletLabel} onChange={(e) => { onActivity(); setWalletLabel(e.target.value); setSavedSuccess(false) }} placeholder="e.g. Primary-Account" className="w-full px-3 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
+              <input type="text" value={walletLabel} onChange={(e) => { onActivity(); setWalletLabel(e.target.value); setSavedSuccess(false) }} placeholder="e.g. Primary-Account" className="w-full px-3 py-1.5 text-base sm:text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500" />
             </div>
             <div className="space-y-1">
               <label className="block text-xs text-slate-400">Chain</label>
-              <select value={selectedChain} onChange={(e) => { onActivity(); setSelectedChain(e.target.value) }} className="px-3 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100">
+              <select value={selectedChain} onChange={(e) => { onActivity(); setSelectedChain(e.target.value) }} className="px-3 py-1.5 text-base sm:text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100">
                 {SUPPORTED_CHAINS.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>

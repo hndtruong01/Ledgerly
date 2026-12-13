@@ -74,8 +74,8 @@ export const MarketAnalysisTab = ({ coins, source, stale }: MarketAnalysisTabPro
         </div>
         <div className="flex items-center gap-2">
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2" />
-            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search symbol..." className="pl-8 pr-2.5 py-1 bg-slate-950 border border-slate-800 rounded-md text-slate-200 w-40" />
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5 sm:top-2" />
+            <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search symbol..." className="pl-8 pr-2.5 py-1 bg-slate-950 border border-slate-800 rounded-md text-base sm:text-xs text-slate-200 w-40" />
           </div>
           <button
             type="button"

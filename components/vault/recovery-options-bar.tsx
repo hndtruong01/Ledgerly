@@ -56,7 +56,7 @@ export const RecoveryOptionsBar = ({
             <select
               id="recovery-sample-select" aria-label="Load sample" disabled={disabled} value={activeSampleId ?? ''}
               onChange={(e) => { if (e.target.value) onSelectSample(e.target.value as RecoverySampleId) }}
-              className="px-3 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+              className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
             >
               <option value="">Load sample...</option>
               {RECOVERY_SAMPLE_FIXTURES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
@@ -66,7 +66,7 @@ export const RecoveryOptionsBar = ({
             <span className="text-slate-400">Source Prefix (R-):</span>
             <input
               type="text" disabled={disabled} value={sourcePrefix} onChange={(e) => onChangeSourcePrefix(e.target.value)}
-              placeholder="R- (clear to omit)" className="w-24 px-2 py-1 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+              placeholder="R- (clear to omit)" className="w-24 min-h-[44px] sm:min-h-0 px-2 py-1 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
             />
           </label>
         </div>
@@ -85,7 +85,7 @@ export const RecoveryOptionsBar = ({
           <input
             type="text" disabled={disabled} value={targetAddress} onChange={(e) => onChangeTargetAddress(e.target.value)} placeholder="0x..."
             aria-invalid={!targetValidation.empty && !targetValidation.valid}
-            className={`w-full px-3 py-2 text-xs font-mono bg-slate-950 border rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none ${
+            className={`w-full min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none ${
               !targetValidation.empty && !targetValidation.valid ? 'border-rose-500 focus:border-rose-400' : 'border-slate-800 focus:border-sky-500'
             }`}
           />
@@ -133,7 +133,7 @@ export const RecoveryOptionsBar = ({
           <div className="flex gap-1.5">
             <select
               disabled={disabled} value={mode} onChange={(e) => onChangeMode(e.target.value as RecoverySearchMode)}
-              className="flex-1 px-2.5 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
+              className="flex-1 min-h-[44px] sm:min-h-0 px-2.5 py-2 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
             >
               <option value="missing">1. Missing Words (max 2)</option>
               <option value="wrong-word">2. One Wrong Word (known position)</option>
@@ -143,7 +143,7 @@ export const RecoveryOptionsBar = ({
             {mode === 'wrong-word' && (
               <select
                 disabled={disabled} value={wrongWordPosition} onChange={(e) => onChangeWrongWordPosition(Number(e.target.value))}
-                title="Known wrong word position" className="w-24 px-2 py-2 text-xs font-mono bg-slate-950 border border-sky-500/60 rounded-md text-sky-300 focus:outline-none"
+                title="Known wrong word position" className="w-24 min-h-[44px] sm:min-h-0 px-2 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-sky-500/60 rounded-md text-sky-300 focus:outline-none"
               >
                 {Array.from({ length: wordCount }, (_, i) => <option key={i} value={i}>Slot #{i + 1}</option>)}
               </select>
@@ -206,7 +206,7 @@ export const RecoveryOptionsBar = ({
             <input
               type={showPassphrase ? 'text' : 'password'} disabled={disabled} value={passphrase}
               onChange={(e) => onChangePassphrase(e.target.value)} placeholder="Optional" autoComplete="off"
-              className="w-full pl-2.5 pr-7 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+              className="w-full min-h-[44px] sm:min-h-0 pl-2.5 pr-8 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
             />
             <button
               type="button" onClick={() => setShowPassphrase((prev) => !prev)}

@@ -122,10 +122,10 @@ export const QuickUseNonEvmPanel = ({
       <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3 space-y-2">
         <div className="text-xs font-medium text-slate-200">Custom {activeInfo.chainBadge} Pattern</div>
         <div className="flex flex-wrap items-center gap-2">
-          <select value={customMode} onChange={(e) => { if (isPlacementMode(e.target.value)) setCustomMode(e.target.value) }} className="px-2 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
+          <select value={customMode} onChange={(e) => { if (isPlacementMode(e.target.value)) setCustomMode(e.target.value) }} className="min-h-[44px] sm:min-h-0 px-2 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100">
             <option value="prefix">Prefix</option><option value="suffix">Suffix</option><option value="contains">Contains</option>
           </select>
-          <input type="text" value={customPattern} onChange={(e) => setCustomPattern(e.target.value)} placeholder={isHex ? 'e.g. dead or 8888' : isBase58 ? 'e.g. Ace or 777' : 'e.g. sat or 777'} className="flex-1 min-w-[120px] px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-400" />
+          <input type="text" value={customPattern} onChange={(e) => setCustomPattern(e.target.value)} placeholder={isHex ? 'e.g. dead or 8888' : isBase58 ? 'e.g. Ace or 777' : 'e.g. sat or 777'} className="flex-1 min-w-[120px] min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded text-slate-100 focus:outline-none focus:border-sky-400" />
           <button type="button" disabled={!customHref} onClick={() => { if (customHref) onOpenSameTab(customHref) }} className="px-3 py-1.5 rounded-md bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 text-xs font-semibold cursor-pointer">Open</button>
           <button type="button" disabled={!customHref} onClick={() => { if (customHref) onOpenNewTab(customHref) }} title="Open custom pattern in new tab" className="p-1.5 rounded-md border border-slate-700 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-slate-200 cursor-pointer"><ExternalLink className="w-3.5 h-3.5" /></button>
         </div>

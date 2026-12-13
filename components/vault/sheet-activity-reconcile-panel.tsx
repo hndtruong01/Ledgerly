@@ -26,7 +26,7 @@ export const SheetErrorToastHost = (): React.ReactElement | null => {
   if (toasts.length === 0) return null
 
   return (
-    <div role="region" aria-label="Sheet Error Notifications" className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-md w-full pointer-events-none px-3">
+    <div role="region" aria-label="Sheet Error Notifications" className="fixed left-0 right-0 sm:left-auto sm:right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4 z-50 flex flex-col gap-2 sm:max-w-md w-full pointer-events-none px-3">
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -35,14 +35,14 @@ export const SheetErrorToastHost = (): React.ReactElement | null => {
             t.kind === 'unknown_action' ? 'bg-rose-950/95 border-rose-500/80 text-rose-100' : 'bg-amber-950/95 border-amber-500/80 text-amber-100'
           }`}
         >
-          <div className="flex items-start gap-2">
+          <div className="flex items-start gap-2 min-w-0">
             <AlertTriangle className={`w-4 h-4 shrink-0 mt-0.5 ${t.kind === 'unknown_action' ? 'text-rose-400' : 'text-amber-400'}`} />
-            <div>
+            <div className="min-w-0">
               <div className="font-semibold uppercase text-[10px] opacity-80">{t.kind} · {t.action}</div>
               <div className="text-[11px] leading-snug break-words">{t.message}</div>
             </div>
           </div>
-          <button type="button" onClick={() => dismissSheetErrorToast(t.id)} aria-label="Dismiss toast" className="p-0.5 text-slate-300 hover:text-white cursor-pointer">
+          <button type="button" onClick={() => dismissSheetErrorToast(t.id)} aria-label="Dismiss toast" className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-0.5 text-slate-300 hover:text-white cursor-pointer shrink-0">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -78,7 +78,7 @@ export const SheetActivityAndReconcileSection = (): React.ReactElement => {
     <div className="space-y-2.5 pt-2 border-t border-slate-800 text-xs">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-semibold text-slate-200">Per-Date Reconciliation</span>
-        <button type="button" disabled={isReconciling} onClick={() => void handleRunReconcile()} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-indigo-500/40 bg-indigo-950/40 text-indigo-200 hover:bg-indigo-900/50 cursor-pointer disabled:opacity-50 font-mono text-[11px]">
+        <button type="button" disabled={isReconciling} onClick={() => void handleRunReconcile()} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-indigo-500/40 bg-indigo-950/40 text-indigo-200 hover:bg-indigo-900/50 cursor-pointer disabled:opacity-50 font-mono text-[11px]">
           {isReconciling ? <Loader2 className="w-3 h-3 animate-spin" /> : <GitCompare className="w-3 h-3" />}
           <span>{isReconciling ? 'Reconciling…' : 'Reconcile'}</span>
         </button>

@@ -131,7 +131,7 @@ export const ActivityHistoryTab = ({
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
           <label className="text-xs font-medium text-slate-300">Chain:</label>
-          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5">
+          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-base sm:text-xs rounded-md px-2.5 py-2 sm:py-1.5">
             {allChains.map((c) => (<option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>))}
           </select>
           <ActivityCapabilityBadges capabilities={chainEntry.capabilities} />
@@ -150,7 +150,7 @@ export const ActivityHistoryTab = ({
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-900/60 border border-slate-800 rounded-xl p-3.5">
         <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
           <label className="text-xs font-medium text-slate-300">Chain:</label>
-          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5">
+          <select value={selectedChain} onChange={(e) => setSelectedChain(e.target.value)} className="bg-slate-950 border border-slate-700 text-slate-200 text-base sm:text-xs rounded-md px-2.5 py-2 sm:py-1.5">
             {allChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
           </select>
           <ActivityCapabilityBadges capabilities={chainEntry.capabilities} />
@@ -158,7 +158,7 @@ export const ActivityHistoryTab = ({
           <input
             type="text" placeholder={selectedChain === 'bitcoin' ? 'Enter bc1q... / 1... / 3...' : 'Enter address 0x...'} value={selectedAddress}
             onChange={(e) => { const next = e.target.value.trim(); setSelectedAddress(next); onAddressChainChange?.(next, selectedChain) }}
-            className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5 font-mono w-full sm:w-56"
+            className="bg-slate-950 border border-slate-700 text-slate-200 text-base sm:text-xs rounded-md px-2.5 py-2 sm:py-1.5 font-mono w-full sm:w-56"
           />
           <PickFromWallets
             value={selectedAddress} chainFilter={selectedChain}
@@ -168,7 +168,7 @@ export const ActivityHistoryTab = ({
               setSelectedChain(nextChain); onAddressChainChange?.(w.address, nextChain)
             }}
           />
-          <select value={typeFilter} onChange={(e) => setTypeFilter(parseFilterOption(e.target.value))} aria-label="Filter history by address type" className="bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded-md px-2.5 py-2 sm:py-1.5">
+          <select value={typeFilter} onChange={(e) => setTypeFilter(parseFilterOption(e.target.value))} aria-label="Filter history by address type" className="bg-slate-950 border border-slate-700 text-slate-200 text-base sm:text-xs rounded-md px-2.5 py-2 sm:py-1.5">
             <option value="all">Type: All</option><option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
           </select>
         </div>

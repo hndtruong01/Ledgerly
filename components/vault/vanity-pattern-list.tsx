@@ -1,7 +1,7 @@
 // components/vault/vanity-pattern-list.tsx — Collapsible phone-first Patterns tab (Found results, Target Groups, Plan-managed, Manual patterns, Invalid/empty)
 'use client'
 
-import React, { useCallback, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useDeferredValue, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Layers, Plus } from 'lucide-react'
 import { VanityFoundResultsSection } from '@/components/vault/vanity-found-results-section'
 import { VanityInvalidPatternsSection } from '@/components/vault/vanity-invalid-patterns-section'
@@ -20,8 +20,11 @@ import {
 } from '@/lib/vanity-pattern-list-helpers'
 import {
   computeTargetGroupStats, resolvePatternsViewMode,
-  type PatternsViewOverride, type VanityMatchSummaryInput,
+  type PatternsViewOverride, type TargetGroupStats, type VanityMatchSummaryInput,
 } from '@/lib/vanity-patterns-data'
+import {
+  getMemoizedCombinedEstimate, isPerformanceModeActive, shouldSkipHeavyRecalcWhileRunning,
+} from '@/lib/vanity-perf-mode'
 import { findGroupableLabelPrefixes, groupPatternsByLabelPrefix, MAX_TARGET_GROUPS } from '@/lib/vanity-target-groups'
 import { assignRowTargetGroup, createNewTargetGroup, ungroupTargetGroup, updateTargetGroupConfig } from '@/lib/vanity-target-ui-actions'
 
@@ -65,13 +68,28 @@ const VanityPatternListInner = ({
     setSelectedIds((prev) => { const next = new Set(prev); if (next.has(rowId)) next.delete(rowId); else next.add(rowId); return next })
   }, [])
 
+  const deferredFilter = useDeferredValue(filter)
+  const perfMode = isPerformanceModeActive(patterns.length)
+  const skipHeavyRecalc = shouldSkipHeavyRecalcWhileRunning(patterns.length, isRunning)
+  const stableSpeedRef = useRef<number>(effectiveSpeed)
+  if (!skipHeavyRecalc) stableSpeedRef.current = effectiveSpeed
+  const listSpeed = skipHeavyRecalc ? stableSpeedRef.current : effectiveSpeed
+
   const compiledById = useMemo(() => new Map<string, CompiledVanityPattern>(validation.compiledPatterns.map((c) => [c.id, c])), [validation.compiledPatterns])
-  const groupStats = useMemo(
-    () => computeTargetGroupStats({ patterns, targetGroups: safeGroups, compiledById, patternStats, results, isRunning }),
-    [patterns, safeGroups, compiledById, patternStats, results, isRunning]
-  )
+  const lastGroupStatsRef = useRef<{ patterns: readonly VanityPatternInput[]; groups: readonly VanityTargetGroup[]; stats: TargetGroupStats[] } | null>(null)
+  const groupStats = useMemo(() => {
+    if (skipHeavyRecalc && lastGroupStatsRef.current && lastGroupStatsRef.current.patterns === patterns && lastGroupStatsRef.current.groups === safeGroups) {
+      return lastGroupStatsRef.current.stats
+    }
+    const next = computeTargetGroupStats({ patterns, targetGroups: safeGroups, compiledById, patternStats, results, isRunning })
+    lastGroupStatsRef.current = { patterns, groups: safeGroups, stats: next }
+    return next
+  }, [skipHeavyRecalc, patterns, safeGroups, compiledById, patternStats, results, isRunning])
   const groupStatsById = useMemo(() => new Map(groupStats.map((g) => [g.groupId, g])), [groupStats])
-  const filtered = useMemo(() => filterPatternRows(patterns, safeGroups, filter, { patternStats, results, groupStatsById }), [patterns, safeGroups, filter, patternStats, results, groupStatsById])
+  const filtered = useMemo(
+    () => filterPatternRows(patterns, safeGroups, deferredFilter, { patternStats: skipHeavyRecalc ? EMPTY_STATS : patternStats, results, groupStatsById }),
+    [patterns, safeGroups, deferredFilter, skipHeavyRecalc, patternStats, results, groupStatsById]
+  )
   const viewRes = useMemo(() => resolvePatternsViewMode(patterns.length, viewOverride), [patterns.length, viewOverride])
   const groupablePrefixes = useMemo(() => findGroupableLabelPrefixes(patterns), [patterns])
 
@@ -80,11 +98,15 @@ const VanityPatternListInner = ({
   const invalidItems = useMemo(() => filtered.items.filter((it) => Boolean(it.error)), [filtered.items])
   const emptyItems = useMemo(() => filtered.items.filter((it) => !it.error && it.isEmpty), [filtered.items])
 
-  const meanSeconds = validation.valid ? validation.combinedExpectedAttempts / Math.max(1, effectiveSpeed) : 0
+  const combinedEstimate = useMemo(
+    () => getMemoizedCombinedEstimate(validation.valid ? validation.combinedExpectedAttempts : 0, listSpeed, patterns.length),
+    [validation.valid, validation.combinedExpectedAttempts, listSpeed, patterns.length]
+  )
+  const meanSeconds = combinedEstimate.meanSeconds
   const showRedWarning = validation.valid && (validation.exceedsWarningThreshold || meanSeconds > WARN_EXPECTED_SECONDS)
   const firstInvalidIndex = filtered.invalidIndices.length > 0 ? filtered.invalidIndices[0] : null
   const firstInvalidMessage = firstInvalidIndex !== null ? getPatternRowError(patterns[firstInvalidIndex], firstInvalidIndex) : null
-  const activeFilters = hasActivePatternFilters(filter)
+  const activeFilters = hasActivePatternFilters(deferredFilter)
 
   const handleJumpToFirstInvalid = (): void => {
     if (firstInvalidIndex === null) return
@@ -100,14 +122,19 @@ const VanityPatternListInner = ({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-slate-200">
-          Patterns ({patterns.length}/{MAX_VANITY_PATTERNS}) · View: <strong className="text-sky-300 font-mono">{viewRes.isAuto ? `auto (${viewRes.mode})` : viewRes.mode}</strong>
+        <span className="text-xs font-medium text-slate-200 flex flex-wrap items-center gap-2">
+          <span>Patterns ({patterns.length}/{MAX_VANITY_PATTERNS}) · View: <strong className="text-sky-300 font-mono">{viewRes.isAuto ? `auto (${viewRes.mode})` : viewRes.mode}</strong></span>
+          {perfMode && (
+            <span className="px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-950/40 text-amber-200 font-mono text-[10px]">
+              Performance mode (&gt;100): collapsed rows · 2Hz log{isRunning ? ' · recalc paused' : ''}
+            </span>
+          )}
         </span>
         <div className="flex flex-wrap items-center gap-2">
           {onUpdateTargetGroups && safeGroups.length === 0 && safeGroups.length < MAX_TARGET_GROUPS && (
-            <button type="button" disabled={disabled} onClick={() => onUpdateTargetGroups(patterns, createNewTargetGroup(safeGroups).targetGroups)} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"><Layers className="w-3.5 h-3.5 text-sky-400" /><span>New Target</span></button>
+            <button type="button" disabled={disabled} onClick={() => onUpdateTargetGroups(patterns, createNewTargetGroup(safeGroups).targetGroups)} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-700 rounded hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"><Layers className="w-3.5 h-3.5 text-sky-400" /><span>New Target</span></button>
           )}
-          <button type="button" disabled={disabled || patterns.length >= MAX_VANITY_PATTERNS} onClick={onAddPattern} className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"><Plus className="w-3.5 h-3.5" /><span>Add Pattern</span></button>
+          <button type="button" disabled={disabled || patterns.length >= MAX_VANITY_PATTERNS} onClick={onAddPattern} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"><Plus className="w-3.5 h-3.5" /><span>Add Pattern</span></button>
         </div>
       </div>
 
@@ -123,13 +150,13 @@ const VanityPatternListInner = ({
       {patterns.length > 0 && filtered.items.length === 0 && (
         <div className="p-3 rounded-lg border border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-slate-400">
           <span>No patterns match your current search or filter ({patterns.length} total).</span>
-          <button type="button" onClick={() => handleChangeFilter(DEFAULT_PATTERN_FILTER_STATE)} className="px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-sky-300 hover:bg-slate-800 cursor-pointer whitespace-nowrap">Reset filters</button>
+          <button type="button" onClick={() => handleChangeFilter(DEFAULT_PATTERN_FILTER_STATE)} className="min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-sky-300 hover:bg-slate-800 cursor-pointer whitespace-nowrap">Reset filters</button>
         </div>
       )}
 
-      <VanityPlanManagedSection items={planItems} viewMode={viewRes.mode} compiledById={compiledById} groupStatsById={groupStatsById} patternStats={patternStats} results={results} effectiveSpeed={effectiveSpeed} compact={compactRows} isRunning={isRunning} onEditInPlan={onEditInPlan} onRowRender={onRowRender} />
-      <VanityManualPatternsSection allPatterns={patterns} manualItems={manualItems} targetGroups={safeGroups} compiledById={compiledById} patternStats={patternStats} selectedIds={selectedIds} compactRows={compactRows} disabled={disabled} effectiveSpeed={effectiveSpeed} confirmedOver9={confirmedOver9} hasActiveFilter={activeFilters} forceExpanded={forceManualExpanded} onChangeSelection={setSelectedIds} onToggleSelectRow={handleToggleSelectRow} onChangePattern={onChangePattern} onRemovePattern={onRemovePattern} onAddPattern={onAddPattern} onUpdateTargetGroups={onUpdateTargetGroups} onAssignTargetGroup={onUpdateTargetGroups ? handleAssignRowTarget : undefined} onChangeConfirmedOver9={onChangeConfirmedOver9} onStartWithPattern={handleStartSinglePattern} onStartCurrent={onStartCurrent} onRowRender={onRowRender} />
-      <VanityInvalidPatternsSection invalidItems={invalidItems} emptyItems={emptyItems} targetGroups={safeGroups} compactRows={compactRows} disabled={disabled} effectiveSpeed={effectiveSpeed} confirmedOver9={confirmedOver9} selectedIds={selectedIds} forceOpen={filter.onlyInvalid || filter.onlyEmpty ? true : undefined} onToggleSelectRow={handleToggleSelectRow} onChangePattern={onChangePattern} onRemovePattern={onRemovePattern} onAssignTargetGroup={onUpdateTargetGroups ? handleAssignRowTarget : undefined} onChangeConfirmedOver9={onChangeConfirmedOver9} onStartWithPattern={handleStartSinglePattern} onStartCurrent={onStartCurrent} onRowRender={onRowRender} />
+      <VanityPlanManagedSection items={planItems} viewMode={viewRes.mode} compiledById={compiledById} groupStatsById={groupStatsById} patternStats={patternStats} results={results} effectiveSpeed={listSpeed} compact={compactRows} isRunning={isRunning} perfMode={perfMode} onEditInPlan={onEditInPlan} onRowRender={onRowRender} />
+      <VanityManualPatternsSection allPatterns={patterns} manualItems={manualItems} targetGroups={safeGroups} compiledById={compiledById} patternStats={patternStats} selectedIds={selectedIds} compactRows={compactRows} disabled={disabled} effectiveSpeed={listSpeed} confirmedOver9={confirmedOver9} hasActiveFilter={activeFilters} perfMode={perfMode} forceExpanded={forceManualExpanded} onChangeSelection={setSelectedIds} onToggleSelectRow={handleToggleSelectRow} onChangePattern={onChangePattern} onRemovePattern={onRemovePattern} onAddPattern={onAddPattern} onUpdateTargetGroups={onUpdateTargetGroups} onAssignTargetGroup={onUpdateTargetGroups ? handleAssignRowTarget : undefined} onChangeConfirmedOver9={onChangeConfirmedOver9} onStartWithPattern={handleStartSinglePattern} onStartCurrent={onStartCurrent} onRowRender={onRowRender} />
+      <VanityInvalidPatternsSection invalidItems={invalidItems} emptyItems={emptyItems} targetGroups={safeGroups} compactRows={compactRows} disabled={disabled} effectiveSpeed={listSpeed} confirmedOver9={confirmedOver9} selectedIds={selectedIds} forceOpen={filter.onlyInvalid || filter.onlyEmpty ? true : undefined} onToggleSelectRow={handleToggleSelectRow} onChangePattern={onChangePattern} onRemovePattern={onRemovePattern} onAssignTargetGroup={onUpdateTargetGroups ? handleAssignRowTarget : undefined} onChangeConfirmedOver9={onChangeConfirmedOver9} onStartWithPattern={handleStartSinglePattern} onStartCurrent={onStartCurrent} onRowRender={onRowRender} />
 
       {showRedWarning && (
         <div className="flex items-start gap-2.5 p-2.5 text-xs text-rose-200 bg-rose-950/40 border border-rose-500/50 rounded-md">

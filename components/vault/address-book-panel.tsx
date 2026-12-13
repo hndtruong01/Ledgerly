@@ -160,7 +160,7 @@ export const AddressBookPanel = ({
                 <Trash2 className="w-3.5 h-3.5" /><span>Delete selected ({selectedIds.size})</span>
               </button>
             )}
-            <select value={typeFilter} onChange={(e) => { setTypeFilter(parseAddressTypeFilterOption(e.target.value)); setPage(1) }} aria-label="Filter Address Book by type" className="px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+            <select value={typeFilter} onChange={(e) => { setTypeFilter(parseAddressTypeFilterOption(e.target.value)); setPage(1) }} aria-label="Filter Address Book by type" className="min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
               <option value="all">Type: All ({entries.length})</option>
               <option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
             </select>
@@ -176,10 +176,10 @@ export const AddressBookPanel = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-6 gap-2.5 pt-2 border-t border-slate-800">
-          <input type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="0x… or chain address" className="sm:col-span-2 px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
+          <input type="text" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="0x… or chain address" className="sm:col-span-2 min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
           <PickFromWallets value={address} disabled={busy} onSelect={(w) => { setAddress(w.address); if (!label.trim()) setLabel(w.label); setNote(`Chain: ${w.chain}`) }} />
-          <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label (e.g. Treasury Vault)" className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
-          <input type="text" value={group} onChange={(e) => setGroup(e.target.value)} placeholder="Group (e.g. DeFi, CEX)" className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
+          <input type="text" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label (e.g. Treasury Vault)" className="min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
+          <input type="text" value={group} onChange={(e) => setGroup(e.target.value)} placeholder="Group (e.g. DeFi, CEX)" className="min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
           <button type="button" disabled={busy || !address.trim() || !label.trim()} onClick={() => void handleAdd()} className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
             <Plus className="w-3.5 h-3.5" /><span>Save Entry</span>
           </button>

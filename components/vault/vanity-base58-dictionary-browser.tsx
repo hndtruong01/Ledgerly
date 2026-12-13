@@ -50,23 +50,23 @@ export const VanityBase58DictionaryBrowser = ({
   return (
     <div className="p-3 rounded border border-slate-800 bg-slate-950/90 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="relative flex-1 min-w-[180px]">
+        <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[180px]">
           <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={wordSearch}
             onChange={(e) => setWordSearch(e.target.value)}
             placeholder={encoding === 'hex' ? 'Search valid Hex words (0-9, a-f)…' : encoding === 'bech32' ? 'Search valid Bech32 words (no 1, b, i, o)…' : 'Search valid Base58 dictionary words (no 0, O, I, l)…'}
-            className="w-full pl-8 pr-2.5 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
+            className="w-full min-h-[44px] sm:min-h-0 pl-8 pr-2.5 py-1 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
           />
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {WORD_LENGTH_OPTIONS.map((len) => (
             <button
               key={String(len)}
               type="button"
               onClick={() => setWordLengthFilter(len)}
-              className={`px-2 py-0.5 text-[11px] font-mono rounded border cursor-pointer ${
+              className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 text-[11px] font-mono rounded border cursor-pointer ${
                 wordLengthFilter === len
                   ? 'border-sky-500 bg-sky-950/60 text-sky-300'
                   : 'border-slate-800 bg-slate-900 text-slate-400'
@@ -91,7 +91,7 @@ export const VanityBase58DictionaryBrowser = ({
               key={w}
               type="button"
               onClick={() => onSelectWord(w)}
-              className="flex flex-col items-start p-1.5 rounded border border-slate-800/80 bg-slate-900/60 hover:border-sky-500/40 text-left cursor-pointer"
+              className="flex flex-col items-start justify-center min-h-[44px] sm:min-h-0 p-2 sm:p-1.5 rounded border border-slate-800/80 bg-slate-900/60 hover:border-sky-500/40 text-left cursor-pointer"
             >
               <span className="text-xs font-mono font-semibold text-emerald-300">{w}</span>
               <span className="text-[10px] font-mono text-slate-400">

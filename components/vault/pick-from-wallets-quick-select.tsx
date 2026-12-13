@@ -76,7 +76,7 @@ export const PickFromWalletsQuickSelect = ({
             type="button"
             disabled={disabled || !hasVisible}
             onClick={() => applySelection('all')}
-            className="px-1.5 py-0.5 rounded border border-sky-500/40 bg-sky-950/50 text-[10px] font-mono font-semibold text-sky-200 hover:bg-sky-900/60 disabled:opacity-40 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-1.5 py-0.5 rounded border border-sky-500/40 bg-sky-950/50 text-[10px] font-mono font-semibold text-sky-200 hover:bg-sky-900/60 disabled:opacity-40 cursor-pointer"
           >
             All
           </button>
@@ -86,12 +86,12 @@ export const PickFromWalletsQuickSelect = ({
               type="button"
               disabled={disabled || !hasVisible}
               onClick={() => applySelection('top', n)}
-              className="px-1.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-[10px] font-mono text-slate-200 hover:border-sky-500/50 hover:text-sky-200 disabled:opacity-40 cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-1.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-[10px] font-mono text-slate-200 hover:border-sky-500/50 hover:text-sky-200 disabled:opacity-40 cursor-pointer"
             >
               Top {n}
             </button>
           ))}
-          <div className="inline-flex items-center rounded border border-slate-700 bg-slate-950 overflow-hidden">
+          <div className="inline-flex items-stretch rounded border border-slate-700 bg-slate-950 overflow-hidden min-h-[44px] sm:min-h-0">
             <input
               type="text"
               inputMode="numeric"
@@ -106,14 +106,14 @@ export const PickFromWalletsQuickSelect = ({
               }}
               placeholder="Top N"
               aria-label="Custom Top N count"
-              className="w-11 px-1.5 py-0.5 bg-transparent text-[10px] font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none tabular-nums"
+              className="w-14 sm:w-11 px-1.5 py-0.5 bg-transparent text-base sm:text-[10px] font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none tabular-nums"
             />
             <button
               type="button"
               disabled={disabled || !hasVisible || parsedCustomTop === null}
               onClick={handleApplyCustomTop}
               aria-label="Apply custom Top N selection"
-              className="px-1.5 py-0.5 border-l border-slate-700 bg-slate-900 text-[10px] font-mono text-sky-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              className="px-2.5 sm:px-1.5 py-0.5 border-l border-slate-700 bg-slate-900 text-[10px] font-mono text-sky-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
             >
               Go
             </button>
@@ -123,7 +123,7 @@ export const PickFromWalletsQuickSelect = ({
               type="button"
               disabled={disabled || !hasAnySelected}
               onClick={handleClear}
-              className="px-1.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-[10px] font-mono text-rose-300 hover:border-rose-500/50 hover:bg-rose-950/40 disabled:opacity-40 cursor-pointer"
+              className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-1.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-[10px] font-mono text-rose-300 hover:border-rose-500/50 hover:bg-rose-950/40 disabled:opacity-40 cursor-pointer"
             >
               Clear
             </button>

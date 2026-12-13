@@ -116,14 +116,14 @@ export const WordlistFixedLastWordControl = ({
               }
             }}
             placeholder="Filter BIP-39 words or index (0–2047)..."
-            className="h-9 px-2.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500 disabled:opacity-50"
+            className="min-h-[44px] sm:min-h-0 sm:h-9 px-2.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500 disabled:opacity-50"
           />
           <select
             aria-label="Target last BIP-39 word"
             disabled={disabled}
             value={selectedValid ? setting.word.trim().toLowerCase() : DEFAULT_FIXED_LAST_WORD}
             onChange={(e) => onChange({ enabled: true, word: e.target.value })}
-            className="h-9 px-2.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 sm:h-9 px-2.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50 cursor-pointer"
           >
             {filteredWords.map((item) => (
               <option key={item.index} value={item.word}>

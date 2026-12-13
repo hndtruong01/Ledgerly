@@ -131,19 +131,19 @@ export const BatchesCleanupBar = ({
 
         <div className="flex flex-wrap items-center gap-2">
           {sortedRows.length > 0 && (
-            <button type="button" onClick={() => setSelectedBatchIds(allSelected ? new Set() : new Set(sortedRows.map((b) => b.id)))} className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded-md cursor-pointer">
+            <button type="button" onClick={() => setSelectedBatchIds(allSelected ? new Set() : new Set(sortedRows.map((b) => b.id)))} className="min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded-md cursor-pointer">
               {allSelected ? `Deselect all (${selectedBatchIds.size})` : `Select all (${sortedRows.length})`}
             </button>
           )}
           {selectedBatchIds.size > 0 && (
-            <button type="button" onClick={() => { for (const id of selectedBatchIds) onExportBackup(id) }} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer">
+            <button type="button" onClick={() => { for (const id of selectedBatchIds) onExportBackup(id) }} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer">
               <Download className="w-3.5 h-3.5" /><span>Export selected ({selectedBatchIds.size})</span>
             </button>
           )}
           <button
             type="button"
             onClick={handleOpenCleanup}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-200 bg-amber-950/70 hover:bg-amber-900/70 border border-amber-500/50 rounded-md cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-200 bg-amber-950/70 hover:bg-amber-900/70 border border-amber-500/50 rounded-md cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
             <span>Cleanup Watch-only Batch Wallets ({cleanupRows.length})</span>
@@ -157,7 +157,7 @@ export const BatchesCleanupBar = ({
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-900/60">
-          <table className="w-full text-left border-collapse text-xs font-mono">
+          <table className="w-full min-w-[600px] md:min-w-0 text-left border-collapse text-xs font-mono">
             <thead>
               <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/80 font-sans">
                 <th className="py-2.5 px-2.5 w-8">
@@ -218,7 +218,7 @@ export const BatchesCleanupBar = ({
                       <button
                         type="button"
                         onClick={() => onExportBackup(b.id)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-sans font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer"
+                        className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-sans font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer"
                       >
                         <Download className="w-3 h-3" />
                         <span>Export backup</span>
@@ -233,19 +233,19 @@ export const BatchesCleanupBar = ({
       )}
 
       {cleanupOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4" role="dialog" aria-modal="true" aria-labelledby="batch-cleanup-title">
-          <div className="w-full max-w-xl rounded-lg border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 bg-slate-950">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-400" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="batch-cleanup-title">
+          <div className="w-full max-w-xl max-h-[90dvh] flex flex-col rounded-lg border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-4 border-b border-slate-800 bg-slate-950 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
                 <h3 id="batch-cleanup-title" className="text-sm font-semibold text-slate-100">
                   Cleanup Watch-Only Batch Wallets (Zero or Unknown Balance)
                 </h3>
               </div>
-              <button type="button" onClick={() => setCleanupOpen(false)} aria-label="Close cleanup dialog" className="p-1 text-slate-400 hover:text-slate-200 cursor-pointer"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={() => setCleanupOpen(false)} aria-label="Close cleanup dialog" className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1 text-slate-400 hover:text-slate-200 cursor-pointer shrink-0"><X className="w-4 h-4" /></button>
             </div>
 
-            <div className="p-5 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+            <div className="p-4 sm:p-5 space-y-4 flex-1 overflow-y-auto text-xs">
               <div className="p-3 rounded-md border border-emerald-500/40 bg-emerald-950/25 text-emerald-200 space-y-1">
                 <p className="font-semibold">Safety Guarantee: Secrets &amp; Funded Wallets Never Touched</p>
                 <p className="text-emerald-300/90">
@@ -278,7 +278,7 @@ export const BatchesCleanupBar = ({
                     <button
                       type="button"
                       onClick={handleExportCsvFirst}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 hover:bg-sky-900/80 border border-sky-500/50 rounded cursor-pointer"
+                      className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-950/80 hover:bg-sky-900/80 border border-sky-500/50 rounded cursor-pointer"
                     >
                       <FileSpreadsheet className="w-3.5 h-3.5 text-sky-400" />
                       <span>{csvExported ? 'CSV Exported ✓ (Download Again)' : `Export CSV of ${cleanupRows.length} Addresses`}</span>
@@ -295,21 +295,21 @@ export const BatchesCleanupBar = ({
                       value={deleteTyped}
                       onChange={(e) => setDeleteTyped(e.target.value)}
                       placeholder="Type DELETE"
-                      className="w-full px-3 py-2 font-mono text-xs bg-slate-950 border border-slate-700 rounded-md text-slate-100 focus:outline-none focus:border-rose-500"
+                      className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 font-mono text-base sm:text-xs bg-slate-950 border border-slate-700 rounded-md text-slate-100 focus:outline-none focus:border-rose-500"
                     />
                   </div>
                 </>
               )}
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-800">
-                <button type="button" onClick={() => setCleanupOpen(false)} className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded cursor-pointer">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-slate-800">
+                <button type="button" onClick={() => setCleanupOpen(false)} className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 rounded cursor-pointer">
                   Cancel
                 </button>
                 <button
                   type="button"
                   disabled={cleanupRows.length === 0 || deleteTyped !== 'DELETE'}
                   onClick={handleConfirmCleanup}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-slate-950 bg-rose-400 hover:bg-rose-300 disabled:opacity-40 rounded cursor-pointer"
+                  className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-slate-950 bg-rose-400 hover:bg-rose-300 disabled:opacity-40 rounded cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete {cleanupRows.length} Watch-only Batch Wallets</span>

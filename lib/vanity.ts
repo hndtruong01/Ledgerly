@@ -85,16 +85,27 @@ export type VanityWorkerCommand =
   | { type: 'stop' }
 
 export type VanityWorkerEvent =
-  | { type: 'progress'; attempts: number; attemptsPerSecond: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
+  | { type: 'progress'; attempts: number; attemptsPerSecond: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters; sample?: VanityCandidateSample }
   | { type: 'sample'; sample: VanityCandidateSample; workerAttemptsPerSec: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
   | { type: 'found'; address: string; privateKey: `0x${string}`; matchedPattern: string; matchedLabel?: string; matchedPatternIds: string[]; matchedLabels?: string[]; highlightRanges: Array<[number, number]>; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters; targetGroupId?: string; targetGroupLabel?: string; matchedRuleCount?: number; totalGroupRules?: number; targetQualified?: boolean }
   | { type: 'stopped'; attempts: number; elapsedMs: number; nearMissCount: number; bestMatch: VanityCandidateSample | null; patternStats: VanityPerPatternCounters }
   | { type: 'error'; message: string }
 
+const isPhoneViewport = (): boolean => {
+  if (typeof window === 'undefined') return false
+  const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+  return coarse || window.innerWidth < 640
+}
+
 export const clampWorkerCount = (count?: number): number => {
-  const fallback = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency - 1 : 1
+  const cores = typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency : 2
+  const phone = isPhoneViewport()
+  const maxAllowed = phone
+    ? Math.max(MIN_VANITY_WORKERS, Math.min(MAX_VANITY_WORKERS, Math.floor(cores) - 2))
+    : MAX_VANITY_WORKERS
+  const fallback = phone ? Math.min(4, maxAllowed) : Math.max(MIN_VANITY_WORKERS, cores - 1)
   const raw = typeof count === 'number' && Number.isFinite(count) ? Math.floor(count) : fallback
-  return Math.max(MIN_VANITY_WORKERS, Math.min(MAX_VANITY_WORKERS, raw))
+  return Math.max(MIN_VANITY_WORKERS, Math.min(maxAllowed, raw))
 }
 
 export const getDefaultWorkerCount = (): number => clampWorkerCount()

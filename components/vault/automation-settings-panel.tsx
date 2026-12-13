@@ -155,7 +155,7 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
             value={delaySeconds}
             onChange={(e) => handleDelayChange(Number(e.target.value))}
             aria-label="Default link auto-start delay seconds"
-            className="w-24 px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-700 rounded-md text-slate-100 tabular-nums"
+            className="w-24 px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-700 rounded-md text-slate-100 tabular-nums"
           />
         </div>
       </div>
@@ -191,7 +191,7 @@ export const AutomationSettingsPanel = (): React.ReactElement => {
               value={bufferCap}
               onChange={(e) => handleBufferCapChange(Number(e.target.value))}
               aria-label="Results rolling buffer cap"
-              className="w-28 px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-700 rounded-md text-slate-100"
+              className="w-28 px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-700 rounded-md text-slate-100"
             />
           </div>
         </div>

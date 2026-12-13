@@ -111,7 +111,7 @@ export const VanityCharCountRow = ({
                   value={target.char}
                   onChange={(e) => handleUpdateTarget(idx, { char: e.target.value })}
                   placeholder="a"
-                  className={`w-8 text-center rounded border bg-slate-950 px-1 py-0.5 font-mono text-xs font-semibold ${
+                  className={`w-10 sm:w-8 min-h-[44px] sm:min-h-0 text-center rounded border bg-slate-950 px-1 py-0.5 font-mono text-base sm:text-xs font-semibold ${
                     isCharValid ? 'border-slate-700 text-sky-300' : 'border-rose-500 text-rose-300'
                   }`}
                 />

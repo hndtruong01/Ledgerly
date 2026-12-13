@@ -146,7 +146,7 @@ export const MarketConfluencePanel = ({
               aria-label="Select historical candle timestamp"
               value={activeLookback?.time ?? ''}
               onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v > 0) onSelectCandleTime(v) }}
-              className="px-2 py-1 text-[11px] font-mono bg-slate-950 border border-slate-800 rounded text-slate-200"
+              className="px-2 py-1 text-base sm:text-[11px] font-mono bg-slate-950 border border-slate-800 rounded text-slate-200"
             >
               {candlesActive.slice(-60).reverse().map((c) => (
                 <option key={c.time} value={c.time}>{new Date(c.time * 1000).toLocaleString()} — Close {formatUsdPrice(c.close)}</option>

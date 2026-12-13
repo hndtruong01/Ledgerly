@@ -193,22 +193,22 @@ export const StorageManagementPanel = (): React.ReactElement => {
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 p-3.5 rounded-md border border-slate-800 bg-slate-950/60 text-xs">
         <label className="space-y-1">
           <span className="text-slate-300 font-medium flex items-center gap-1"><Sliders className="w-3 h-3 text-sky-400" />Account Soft Limit</span>
-          <input type="number" min={100} max={500000} step={500} value={config.softLimit} onChange={(e) => updateConfig({ softLimit: Number(e.target.value) || 5000 })} className="w-full px-2.5 py-1.5 font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
+          <input type="number" min={100} max={500000} step={500} value={config.softLimit} onChange={(e) => updateConfig({ softLimit: Number(e.target.value) || 5000 })} className="w-full px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
           <span className="block text-[10px] text-slate-500">Banner at 90% ({Math.ceil(config.softLimit * 0.9).toLocaleString()})</span>
         </label>
         <label className="space-y-1">
           <span className="text-slate-300 font-medium">Cleanup Max Specialness</span>
-          <input type="number" min={0} max={100} value={config.cleanupSpecialnessThreshold} onChange={(e) => updateConfig({ cleanupSpecialnessThreshold: Number(e.target.value) })} className="w-full px-2.5 py-1.5 font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
+          <input type="number" min={0} max={100} value={config.cleanupSpecialnessThreshold} onChange={(e) => updateConfig({ cleanupSpecialnessThreshold: Number(e.target.value) })} className="w-full px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
           <span className="block text-[10px] text-slate-500">Default: below 20/100</span>
         </label>
         <label className="space-y-1">
           <span className="text-slate-300 font-medium">Cleanup Min Age (Days)</span>
-          <input type="number" min={0} max={3650} value={config.cleanupMinAgeDays} onChange={(e) => updateConfig({ cleanupMinAgeDays: Number(e.target.value) })} className="w-full px-2.5 py-1.5 font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
+          <input type="number" min={0} max={3650} value={config.cleanupMinAgeDays} onChange={(e) => updateConfig({ cleanupMinAgeDays: Number(e.target.value) })} className="w-full px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
           <span className="block text-[10px] text-slate-500">Default: older than 30 days (set 0 for all)</span>
         </label>
         <label className="space-y-1">
           <span className="text-slate-300 font-medium">Auto-Save Low-Score Pause</span>
-          <input type="number" min={10} max={50000} step={50} value={config.autoSaveLowSpecialnessLimit} onChange={(e) => updateConfig({ autoSaveLowSpecialnessLimit: Number(e.target.value) || 200 })} className="w-full px-2.5 py-1.5 font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
+          <input type="number" min={10} max={50000} step={50} value={config.autoSaveLowSpecialnessLimit} onChange={(e) => updateConfig({ autoSaveLowSpecialnessLimit: Number(e.target.value) || 200 })} className="w-full px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-900 border border-slate-700 rounded text-slate-100" />
           <span className="block text-[10px] text-slate-500">Pause generator after {config.autoSaveLowSpecialnessLimit} low-score saves</span>
         </label>
       </div>

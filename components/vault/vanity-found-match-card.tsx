@@ -52,8 +52,8 @@ const VanityFoundMatchCardInner = ({
           : 'border-slate-800 bg-slate-900/75'
       }`}
     >
-      <div className="flex items-center justify-between gap-2 min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           {card.isNew && (
             <span
               data-new-badge={card.id}
@@ -66,7 +66,7 @@ const VanityFoundMatchCardInner = ({
           <CompactAddressView address={card.address} highlightRanges={card.highlightRanges} />
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <span
             data-group-badge={card.groupId}
             className={`text-[10px] font-mono px-1.5 py-0.5 rounded border truncate max-w-[110px] ${
@@ -84,7 +84,7 @@ const VanityFoundMatchCardInner = ({
               void handleCopy()
             }}
             aria-label={`Copy found address ${card.address}`}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-[10px] font-mono text-slate-200 hover:border-emerald-500/60 hover:text-emerald-200 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-1.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-[10px] font-mono text-slate-200 hover:border-emerald-500/60 hover:text-emerald-200 cursor-pointer whitespace-nowrap"
           >
             {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
             <span>{copied ? 'Copied' : 'Copy'}</span>

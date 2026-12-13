@@ -88,7 +88,7 @@ export const BatchGeneratorToolbar = ({
             <input
               type="text" value={searchQuery} onChange={(e) => onChangeSearchQuery(e.target.value)}
               placeholder="Filter address (prefix, suffix, contains)…" aria-label="Filter by address text"
-              className="pl-7 pr-6 py-2 sm:py-1 min-h-[44px] sm:min-h-0 w-full sm:w-64 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              className="pl-7 pr-6 py-2 sm:py-1 min-h-[44px] sm:min-h-0 w-full sm:w-64 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
             />
             {searchQuery && (
               <button type="button" aria-label="Clear address filter" onClick={() => onChangeSearchQuery('')} className="absolute right-1.5 p-2 text-slate-400 hover:text-slate-200 cursor-pointer">
@@ -98,7 +98,7 @@ export const BatchGeneratorToolbar = ({
           </div>
 
           <div className="inline-flex items-center rounded border border-slate-800 bg-slate-900 overflow-hidden min-h-[44px] sm:min-h-0">
-            <input type="number" inputMode="numeric" min={1} max={1000} value={firstNInput} onChange={(e) => setFirstNInput(e.target.value)} aria-label="Select first N count" className="w-16 sm:w-14 px-2 py-2 sm:py-1 text-xs font-mono bg-slate-950 text-slate-100 border-r border-slate-800 tabular-nums focus:outline-none" />
+            <input type="number" inputMode="numeric" min={1} max={1000} value={firstNInput} onChange={(e) => setFirstNInput(e.target.value)} aria-label="Select first N count" className="w-16 sm:w-14 px-2 py-2 sm:py-1 text-base sm:text-xs font-mono bg-slate-950 text-slate-100 border-r border-slate-800 tabular-nums focus:outline-none" />
             <button type="button" onClick={handleSelectFirstN} className={`px-2.5 py-2 sm:py-1 text-xs font-medium text-slate-200 hover:bg-slate-800 cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>Select first N</button>
           </div>
 
@@ -116,13 +116,13 @@ export const BatchGeneratorToolbar = ({
           {!isEvm ? (
             <span className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-amber-300">{nonEvmNetworkChip}</span>
           ) : (
-            <select aria-label="Select chain for balance checks and saving" value={selectedChain} onChange={(e) => onSelectChain(e.target.value)} className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 cursor-pointer">
+            <select aria-label="Select chain for balance checks and saving" value={selectedChain} onChange={(e) => onSelectChain(e.target.value)} className="min-h-[44px] sm:min-h-0 px-2 py-1 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 cursor-pointer">
               {chains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
             </select>
           )}
 
           {onChangeTypeFilter && (
-            <select aria-label="Filter by address type" value={typeFilter} onChange={(e) => onChangeTypeFilter(e.target.value as AddressTypeFilterOption)} className="px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 cursor-pointer">
+            <select aria-label="Filter by address type" value={typeFilter} onChange={(e) => onChangeTypeFilter(e.target.value as AddressTypeFilterOption)} className="min-h-[44px] sm:min-h-0 px-2 py-1 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 cursor-pointer">
               <option value="all">Type: All</option>
               <option value="eoa">EOA only</option>
               <option value="contract">Contract only</option>

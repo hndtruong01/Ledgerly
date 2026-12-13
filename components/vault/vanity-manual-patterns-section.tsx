@@ -22,6 +22,7 @@ export interface VanityManualPatternsSectionProps {
   effectiveSpeed: number
   confirmedOver9: boolean
   hasActiveFilter: boolean
+  perfMode?: boolean
   forceExpanded?: boolean
   onChangeSelection: (next: Set<string>) => void
   onToggleSelectRow: (rowId: string) => void
@@ -38,14 +39,14 @@ export interface VanityManualPatternsSectionProps {
 
 export const VanityManualPatternsSection = ({
   allPatterns, manualItems, targetGroups, compiledById, patternStats, selectedIds,
-  compactRows, disabled, effectiveSpeed, confirmedOver9, hasActiveFilter, forceExpanded,
+  compactRows, disabled, effectiveSpeed, confirmedOver9, hasActiveFilter, perfMode = false, forceExpanded,
   onChangeSelection, onToggleSelectRow, onChangePattern, onRemovePattern, onAddPattern,
   onUpdateTargetGroups, onAssignTargetGroup, onChangeConfirmedOver9, onStartWithPattern, onStartCurrent, onRowRender,
 }: VanityManualPatternsSectionProps): React.ReactElement => {
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const [page, setPage] = useState<number>(1)
 
-  const autoCollapsed = manualItems.length > PATTERNS_AUTO_FULL_MAX && !hasActiveFilter
+  const autoCollapsed = perfMode || (manualItems.length > PATTERNS_AUTO_FULL_MAX && !hasActiveFilter)
   const isExpanded = forceExpanded !== undefined ? forceExpanded : (userExpanded !== null ? userExpanded : !autoCollapsed)
   const pageData = useMemo(() => paginatePatternRows(manualItems, page, PATTERNS_PER_PAGE), [manualItems, page])
   const selectedCount = useMemo(() => manualItems.filter((it) => selectedIds.has(it.rowId)).length, [manualItems, selectedIds])
@@ -58,7 +59,7 @@ export const VanityManualPatternsSection = ({
           type="button"
           aria-expanded={isExpanded}
           onClick={() => setUserExpanded((prev) => (prev === null ? !isExpanded : !prev))}
-          className="inline-flex flex-wrap items-center gap-2 text-xs text-left cursor-pointer group"
+          className="inline-flex flex-wrap items-center gap-2 min-h-[44px] sm:min-h-0 text-xs text-left cursor-pointer group"
         >
           {isExpanded ? <ChevronDown className="w-3.5 h-3.5 text-sky-400 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 text-sky-400 shrink-0" />}
           <Edit3 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
@@ -75,7 +76,7 @@ export const VanityManualPatternsSection = ({
           type="button"
           disabled={disabled}
           onClick={() => { setUserExpanded(true); onAddPattern() }}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 text-xs font-medium text-sky-300 bg-sky-950/40 border border-sky-700/50 rounded hover:bg-sky-900/40 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" /><span>Add Manual</span>
         </button>

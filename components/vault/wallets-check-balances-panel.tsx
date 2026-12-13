@@ -105,7 +105,7 @@ export const WalletsCheckBalancesPanel = ({
         <div className="px-3 pb-3 pt-2 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
           <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900 border border-slate-800 rounded px-2 py-1">
             <span>Scope:</span>
-            <select value={scope} disabled={isRunning} onChange={(e) => { const v = e.target.value; if (v === 'watchlist' || v === 'all-visible' || v === 'selected' || v === 'sheet:unchecked' || v === 'sheet:stale' || v === 'sheet:errors' || v === 'sheet:funded' || v === 'sheet:all') setScope(v) }} aria-label="Check balances scope" className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-amber-200">
+            <select value={scope} disabled={isRunning} onChange={(e) => { const v = e.target.value; if (v === 'watchlist' || v === 'all-visible' || v === 'selected' || v === 'sheet:unchecked' || v === 'sheet:stale' || v === 'sheet:errors' || v === 'sheet:funded' || v === 'sheet:all') setScope(v) }} aria-label="Check balances scope" className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-base sm:text-[11px] text-amber-200">
               <option value="sheet:unchecked">Unchecked only ({counts.unchecked})</option><option value="sheet:stale">Stale &gt;{freshHours}h ({counts.stale})</option>
               <option value="sheet:errors">Errors only ({counts.errors})</option><option value="sheet:funded">Funded only ({counts.funded})</option>
               <option value="sheet:all">All Sheet ({counts.all})</option><option value="watchlist">Refresh watchlist ({trackedCount})</option>
@@ -119,25 +119,25 @@ export const WalletsCheckBalancesPanel = ({
           </label>
           <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900 border border-slate-800 rounded px-2 py-1">
             <span>Fresh (h):</span>
-            <input type="number" min={1} max={8760} value={freshHours} onChange={(e) => { const n = Number(e.target.value); setFreshHours(setBalanceFreshnessHours(Number.isFinite(n) && n > 0 ? n : DEFAULT_BALANCE_FRESH_HOURS)) }} className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
+            <input type="number" min={1} max={8760} value={freshHours} onChange={(e) => { const n = Number(e.target.value); setFreshHours(setBalanceFreshnessHours(Number.isFinite(n) && n > 0 ? n : DEFAULT_BALANCE_FRESH_HOURS)) }} className="w-16 sm:w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-base sm:text-[11px] text-slate-100" />
           </label>
           <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900 border border-slate-800 rounded px-2 py-1">
             <span>Dust ($):</span>
-            <input type="number" min={0} max={100000} step={0.1} value={dustUsd} onChange={(e) => { const n = Number(e.target.value); setDustUsd(setBalanceDustThresholdUsd(Number.isFinite(n) && n >= 0 ? n : DEFAULT_BALANCE_DUST_USD)) }} className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
+            <input type="number" min={0} max={100000} step={0.1} value={dustUsd} onChange={(e) => { const n = Number(e.target.value); setDustUsd(setBalanceDustThresholdUsd(Number.isFinite(n) && n >= 0 ? n : DEFAULT_BALANCE_DUST_USD)) }} className="w-16 sm:w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-base sm:text-[11px] text-slate-100" />
           </label>
           <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900 border border-slate-800 rounded px-2 py-1">
             <Clock className="w-3 h-3 text-sky-400" /><span>Pause (s):</span>
-            <input type="number" min={MIN_BATCH_PAUSE_SEC} max={MAX_BATCH_PAUSE_SEC} value={pauseBetweenBatchesSec} onChange={(e) => { const p = Number(e.target.value); onPauseBetweenBatchesChange(Number.isFinite(p) ? Math.min(MAX_BATCH_PAUSE_SEC, Math.max(MIN_BATCH_PAUSE_SEC, Math.round(p))) : DEFAULT_BATCH_PAUSE_SEC) }} className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
+            <input type="number" min={MIN_BATCH_PAUSE_SEC} max={MAX_BATCH_PAUSE_SEC} value={pauseBetweenBatchesSec} onChange={(e) => { const p = Number(e.target.value); onPauseBetweenBatchesChange(Number.isFinite(p) ? Math.min(MAX_BATCH_PAUSE_SEC, Math.max(MIN_BATCH_PAUSE_SEC, Math.round(p))) : DEFAULT_BATCH_PAUSE_SEC) }} className="w-16 sm:w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-base sm:text-[11px] text-slate-100" />
           </label>
           <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900 border border-slate-800 rounded px-2 py-1">
             <span>Quota:</span>
-            <select value={quotaVal} onChange={(e) => { const v = e.target.value; if (v === 'unlimited') setConfiguredHourlyCheckCap('unlimited'); else if (v === 'auto') setConfiguredHourlyCheckCap(null); else setConfiguredHourlyCheckCap(Number(v) || HOURLY_CHECK_CAP); onQuotaConfigChange() }} className="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100">
+            <select value={quotaVal} onChange={(e) => { const v = e.target.value; if (v === 'unlimited') setConfiguredHourlyCheckCap('unlimited'); else if (v === 'auto') setConfiguredHourlyCheckCap(null); else setConfiguredHourlyCheckCap(Number(v) || HOURLY_CHECK_CAP); onQuotaConfigChange() }} className="bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-base sm:text-[11px] text-slate-100">
               <option value="auto">Auto (Unlimited)</option><option value="60">60 / hr</option><option value="200">200 / hr</option><option value="1000">1000 / hr</option><option value="unlimited">Unlimited</option>
             </select>
           </label>
           <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900 border border-slate-800 rounded px-2 py-1">
             <Server className="w-3 h-3 text-indigo-400 shrink-0" />
-            <input type="url" value={customRpcUrl} onChange={(e) => onCustomRpcUrlChange(e.target.value)} placeholder="Custom RPC URL..." className="w-36 bg-transparent text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none" />
+            <input type="url" value={customRpcUrl} onChange={(e) => onCustomRpcUrlChange(e.target.value)} placeholder="Custom RPC URL..." className="w-36 bg-transparent text-base sm:text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none" />
           </label>
           <button type="button" disabled={isRunning || (scope === 'selected' && selectedCount === 0) || (scope === 'watchlist' && trackedCount === 0)} onClick={handleRun} className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-sky-400 text-slate-950 font-sans font-semibold hover:bg-sky-300 disabled:opacity-40 cursor-pointer">
             <Play className="w-3 h-3" /><span>Run</span>

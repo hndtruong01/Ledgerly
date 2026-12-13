@@ -139,35 +139,35 @@ export const BalancesTable = (): React.ReactElement => {
 
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-4 p-5 border-b border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5 border-b border-slate-800">
         <div>
           <h2 className="text-lg font-semibold text-slate-100">Ethereum &amp; Multi-Chain Balances</h2>
           <p className="text-xs text-slate-400">Total addresses: <span className="font-mono text-sky-400">{targets.length}</span> · {selectedKeys.size} selected · {PAGE_SIZE}/page</p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
           {sortedRows.length > 0 && (
-            <button type="button" onClick={() => setSelectedKeys(allVisibleSelected ? new Set() : new Set(sortedRows.map((r) => r.rowKey)))} className="px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded-md cursor-pointer">
+            <button type="button" onClick={() => setSelectedKeys(allVisibleSelected ? new Set() : new Set(sortedRows.map((r) => r.rowKey)))} className="min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded-md cursor-pointer">
               {allVisibleSelected ? `Deselect all (${selectedKeys.size})` : `Select all (${sortedRows.length})`}
             </button>
           )}
-          <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-2 min-h-[44px] sm:min-h-0 text-xs text-slate-300 cursor-pointer select-none">
             <input type="checkbox" checked={includeTokens} onChange={(e) => setIncludeTokens(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-0" />
             <span>Include tokens</span>
           </label>
-          <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-2 min-h-[44px] sm:min-h-0 text-xs text-slate-300 cursor-pointer select-none">
             <input type="checkbox" checked={hideZero} onChange={(e) => { setHideZero(e.target.checked); setPage(1) }} className="rounded border-slate-700 bg-slate-900 text-sky-500 focus:ring-0" />
             <Filter className="w-3.5 h-3.5 text-slate-400" />
             <span>Hide zero balances</span>
           </label>
-          <select value={selectedChain} onChange={(e) => { setSelectedChain(e.target.value); setPage(1) }} className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={selectedChain} onChange={(e) => { setSelectedChain(e.target.value); setPage(1) }} className="min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="all">All Chains ({allChains.length})</option>
             {allChains.map((c) => (<option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>))}
           </select>
-          <button type="button" disabled={sortedRows.length === 0} onClick={handleExportCsv} className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 disabled:opacity-40 rounded-md cursor-pointer">
+          <button type="button" disabled={sortedRows.length === 0} onClick={handleExportCsv} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-200 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-500/40 disabled:opacity-40 rounded-md cursor-pointer">
             <Download className="w-3.5 h-3.5 text-emerald-400" />
             <span>Export CSV{selectedKeys.size > 0 ? ` (${selectedKeys.size})` : ''}</span>
           </button>
-          <button type="button" disabled={targets.length === 0 || isRefreshingAll} onClick={() => void refreshAll()} className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
+          <button type="button" disabled={targets.length === 0 || isRefreshingAll} onClick={() => void refreshAll()} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded-md cursor-pointer">
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingAll ? 'animate-spin' : ''}`} />
             <span>{isRefreshingAll ? 'Refreshing...' : selectedKeys.size > 0 ? `Refresh Selected (${selectedKeys.size})` : 'Refresh All'}</span>
           </button>
@@ -176,7 +176,7 @@ export const BalancesTable = (): React.ReactElement => {
       {sortedRows.length === 0 ? (
         <div className="p-10 text-center space-y-3">
           <p className="text-sm text-slate-300 font-medium">No wallets match the current filter</p>
-          <div className="flex justify-center gap-3"><Link href="/wallets" className="px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 rounded-md">Add Wallet</Link></div>
+          <div className="flex justify-center gap-3"><Link href="/wallets" className="min-h-[44px] sm:min-h-0 inline-flex items-center px-4 py-2 text-xs font-medium text-slate-950 bg-sky-400 rounded-md">Add Wallet</Link></div>
         </div>
       ) : (
         <div className="w-full max-w-full overflow-x-auto">
@@ -223,8 +223,8 @@ export const BalancesTable = (): React.ReactElement => {
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-t border-slate-800 bg-slate-950/60 text-xs text-slate-400">
             <span>Page <span className="font-mono text-slate-200">{safePage}</span> of <span className="font-mono text-slate-200">{totalPages}</span> ({PAGE_SIZE}/page)</span>
             <div className="flex items-center gap-2">
-              <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
-              <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
+              <button type="button" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
+              <button type="button" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
             </div>
           </div>
         </div>

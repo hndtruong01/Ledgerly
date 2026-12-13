@@ -54,7 +54,7 @@ export const VanityPatternBulkPaste = ({
             One per line: prefix:dead #Label · suffix:beef:cs · both:cafe..babe · contains:1337
           </span>
         </div>
-        <button type="button" onClick={onClose} aria-label="Close bulk paste" className="text-slate-400 hover:text-white cursor-pointer">
+        <button type="button" onClick={onClose} aria-label="Close bulk paste" className="inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-slate-400 hover:text-white cursor-pointer">
           <X className="w-4 h-4" />
         </button>
       </div>
@@ -66,7 +66,7 @@ export const VanityPatternBulkPaste = ({
         onChange={(e) => { setText(e.target.value); setNotice(null) }}
         placeholder={SAMPLE_PLACEHOLDER}
         aria-label="Bulk paste patterns multi-line input"
-        className="w-full p-2.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
+        className="w-full p-2.5 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100 placeholder:text-slate-600 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-sky-400"
       />
 
       {parsed.totalNonEmptyLines > 0 && (
@@ -101,9 +101,9 @@ export const VanityPatternBulkPaste = ({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-[11px] font-mono text-emerald-300">{notice ?? ''}</span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {text && (
-            <button type="button" disabled={disabled} onClick={() => { setText(''); setNotice(null) }} className="px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer">
+            <button type="button" disabled={disabled} onClick={() => { setText(''); setNotice(null) }} className="min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:text-white whitespace-nowrap shrink-0 cursor-pointer">
               Clear box
             </button>
           )}
@@ -111,7 +111,7 @@ export const VanityPatternBulkPaste = ({
             type="button"
             disabled={disabled || addableCount === 0}
             onClick={handleApply}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1 rounded font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <FilePlus2 className="w-3.5 h-3.5" />
             <span>Add {addableCount} valid</span>

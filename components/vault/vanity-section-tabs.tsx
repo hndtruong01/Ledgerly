@@ -21,7 +21,7 @@ export const VanitySectionTabs = ({
   onSelectTab,
 }: VanitySectionTabsProps): React.ReactElement => {
   const tabClass = (tab: VanitySectionTab): string =>
-    `inline-flex items-center justify-center sm:justify-start gap-1.5 px-3 py-2 text-xs font-semibold rounded-md cursor-pointer ${
+    `inline-flex items-center justify-center sm:justify-start gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-2 text-xs font-semibold rounded-md cursor-pointer ${
       activeTab === tab
         ? 'bg-sky-400 text-slate-950'
         : 'bg-slate-900/70 text-slate-300 border border-slate-800 hover:bg-slate-800'

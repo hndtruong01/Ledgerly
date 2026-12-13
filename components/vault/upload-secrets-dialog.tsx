@@ -91,19 +91,19 @@ export const UploadSecretsDialog = ({ open, onClose }: UploadSecretsDialogProps)
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
-      <div className="relative w-full max-w-lg rounded-xl border border-slate-800 bg-slate-900 shadow-2xl p-6 space-y-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in">
+      <div className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-xl border border-slate-800 bg-slate-900 shadow-2xl p-4 sm:p-6 space-y-5">
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-400">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-2 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-400 shrink-0">
               <CloudUpload className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <h3 className="text-base font-semibold text-slate-100">Upload Local Secrets to MongoDB</h3>
               <p className="text-xs text-slate-400">Syncs secrets to wallet_secrets with server-side address verification</p>
             </div>
           </div>
-          <button type="button" disabled={isProcessing} onClick={onClose} className="text-slate-400 hover:text-slate-200 cursor-pointer disabled:opacity-40">
+          <button type="button" disabled={isProcessing} onClick={onClose} aria-label="Close upload secrets dialog" className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center text-slate-400 hover:text-slate-200 cursor-pointer disabled:opacity-40 shrink-0">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -116,7 +116,7 @@ export const UploadSecretsDialog = ({ open, onClose }: UploadSecretsDialogProps)
           <p className="text-slate-400">Each secret is re-derived on the server to verify it matches the public address before saving. Mismatches are rejected without exposing secrets.</p>
         </div>
 
-        <label className="flex items-center gap-2.5 text-xs text-slate-300 select-none cursor-pointer">
+        <label className="flex items-center gap-2.5 min-h-[44px] sm:min-h-0 text-xs text-slate-300 select-none cursor-pointer">
           <input
             type="checkbox"
             disabled={isProcessing}
@@ -141,7 +141,7 @@ export const UploadSecretsDialog = ({ open, onClose }: UploadSecretsDialogProps)
 
         {counts && (
           <div className="space-y-3">
-            <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center text-xs">
               <div className="p-2.5 rounded-lg border border-emerald-500/30 bg-emerald-950/30 text-emerald-300">
                 <div className="text-lg font-bold font-mono">{counts.uploaded}</div>
                 <div>Uploaded</div>
@@ -171,8 +171,8 @@ export const UploadSecretsDialog = ({ open, onClose }: UploadSecretsDialogProps)
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
-          <button type="button" disabled={isProcessing} onClick={onClose} className="px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer disabled:opacity-40">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2 border-t border-slate-800">
+          <button type="button" disabled={isProcessing} onClick={onClose} className="min-h-[44px] sm:min-h-0 px-4 py-2 text-xs font-medium text-slate-300 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer disabled:opacity-40">
             {counts ? 'Close' : 'Cancel'}
           </button>
           {!counts && (
@@ -180,7 +180,7 @@ export const UploadSecretsDialog = ({ open, onClose }: UploadSecretsDialogProps)
               type="button"
               disabled={isProcessing || eligibleWallets.length === 0}
               onClick={() => void handleStartUpload()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer disabled:opacity-40"
+              className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer disabled:opacity-40"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Start Upload ({eligibleWallets.length})</span>

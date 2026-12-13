@@ -61,7 +61,7 @@ export const VanityPatternExportBox = ({
         rows={Math.min(8, Math.max(3, patternCount))}
         value={exportedText}
         aria-label="Exported Vanity patterns text"
-        className="w-full p-2 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-200"
+        className="w-full p-2 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-200"
       />
     </div>
   )

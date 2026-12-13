@@ -5,12 +5,14 @@ import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Activity, Home, KeyRound, ListOrdered, Menu, Settings, ShieldCheck, Sparkles, TrendingUp, Wallet, X } from 'lucide-react'
+import { useGlobalMobileInputScrollIntoView } from '@/hooks/use-mobile-layer'
 
 type ActiveSheet = 'create' | 'more' | null
 
 export const MobileBottomNav = (): React.ReactElement => {
   const pathname: string = usePathname()
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null)
+  useGlobalMobileInputScrollIntoView(true)
 
   useEffect(() => {
     setActiveSheet(null)
@@ -51,7 +53,7 @@ export const MobileBottomNav = (): React.ReactElement => {
           onClick={() => setActiveSheet(null)}
         >
           <div
-            className="w-full rounded-t-2xl border-t border-slate-700 bg-slate-900 p-4 pb-[calc(5rem+env(safe-area-inset-bottom))] shadow-2xl space-y-3"
+            className="w-full max-h-[82dvh] overflow-y-auto rounded-t-2xl border-t border-slate-700 bg-slate-900 p-4 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] shadow-2xl space-y-3"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-slate-800 pb-2.5">
@@ -69,7 +71,7 @@ export const MobileBottomNav = (): React.ReactElement => {
                 type="button"
                 aria-label="Close sheet"
                 onClick={() => setActiveSheet(null)}
-                className="p-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded-lg bg-slate-950 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -118,7 +120,7 @@ export const MobileBottomNav = (): React.ReactElement => {
                 <Link
                   href="/markets"
                   onClick={() => setActiveSheet(null)}
-                  className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-semibold transition-colors ${
+                  className={`flex items-center gap-2.5 min-h-[44px] p-3 rounded-xl border text-xs font-semibold transition-colors ${
                     pathname.startsWith('/markets')
                       ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
                       : 'bg-slate-950/80 border-slate-800 text-slate-200 hover:bg-slate-800'
@@ -131,7 +133,7 @@ export const MobileBottomNav = (): React.ReactElement => {
                 <Link
                   href="/safe-wallet"
                   onClick={() => setActiveSheet(null)}
-                  className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-semibold transition-colors ${
+                  className={`flex items-center gap-2.5 min-h-[44px] p-3 rounded-xl border text-xs font-semibold transition-colors ${
                     pathname.startsWith('/safe-wallet')
                       ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
                       : 'bg-slate-950/80 border-slate-800 text-slate-200 hover:bg-slate-800'
@@ -144,7 +146,7 @@ export const MobileBottomNav = (): React.ReactElement => {
                 <Link
                   href="/recover"
                   onClick={() => setActiveSheet(null)}
-                  className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-semibold transition-colors ${
+                  className={`flex items-center gap-2.5 min-h-[44px] p-3 rounded-xl border text-xs font-semibold transition-colors ${
                     pathname.startsWith('/recover')
                       ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
                       : 'bg-slate-950/80 border-slate-800 text-slate-200 hover:bg-slate-800'
@@ -157,7 +159,7 @@ export const MobileBottomNav = (): React.ReactElement => {
                 <Link
                   href="/settings"
                   onClick={() => setActiveSheet(null)}
-                  className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-semibold transition-colors ${
+                  className={`flex items-center gap-2.5 min-h-[44px] p-3 rounded-xl border text-xs font-semibold transition-colors ${
                     pathname.startsWith('/settings')
                       ? 'bg-sky-500/15 border-sky-500/50 text-sky-300'
                       : 'bg-slate-950/80 border-slate-800 text-slate-200 hover:bg-slate-800'

@@ -156,7 +156,7 @@ export const BacktestCollapsibleParams = ({
                   {grp.fields.map((f) => (
                     <label key={`${grp.id}-${f.key}`} className="space-y-1 text-slate-400">
                       <span className="block truncate">{f.label}</span>
-                      <input type="number" min={f.min} max={f.max} step={f.step ?? 1} value={config[f.key] ?? ''} onChange={(e) => onUpdateField(f.key, e.target.value)} className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-slate-200" />
+                      <input type="number" min={f.min} max={f.max} step={f.step ?? 1} value={config[f.key] ?? ''} onChange={(e) => onUpdateField(f.key, e.target.value)} className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-slate-800 text-base sm:text-[11px] text-slate-200" />
                     </label>
                   ))}
                 </div>

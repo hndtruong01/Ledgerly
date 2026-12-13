@@ -75,7 +75,7 @@ export const RecoveryWordPoolInput = ({
         value={poolText}
         onChange={(e) => onChangePoolText(e.target.value)}
         placeholder="Enter 12 to 16 known BIP-39 words separated by spaces, commas, or newlines..."
-        className="w-full px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500 disabled:opacity-50"
+        className="w-full px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500 disabled:opacity-50"
       />
 
       {analysis.tokens.length > 0 && (

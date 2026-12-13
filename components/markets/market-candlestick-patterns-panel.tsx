@@ -130,7 +130,7 @@ export const MarketCandlestickPatternsPanel = ({
                   step={f.step}
                   value={thresholds[f.key]}
                   onChange={(e) => handleFieldChange(f.key, e.target.value, f.min, f.max)}
-                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 text-[11px]"
+                  className="w-full px-2 py-1 rounded bg-slate-900 border border-slate-800 text-slate-200 text-base sm:text-[11px]"
                 />
               </label>
             ))}

@@ -1,7 +1,7 @@
 // components/vault/vault-list-toolbar.tsx — Consolidated My Wallets toolbar: Lists dropdown, Storage popover, search, Filters popover, Add/Actions menus
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ChevronDown, SlidersHorizontal } from 'lucide-react'
 import { Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { CopyLinkButton } from '@/components/ui/url-state-bar'
@@ -12,6 +12,7 @@ import { VaultListFiltersPopover } from '@/components/vault/vault-list-filters-p
 import { VaultListPagination, type VaultListPaginationProps } from '@/components/vault/vault-list-pagination'
 import type { BalanceFilterStatus, BalanceSortField, SecretStateFilter, WalletTypeFilter } from '@/components/vault/wallet-balance-types'
 import { WalletsStoragePopover } from '@/components/vault/wallets-storage-popover'
+import { useMobileLayer } from '@/hooks/use-mobile-layer'
 import { ALL_WALLETS_LIST_ID } from '@/lib/named-lists'
 import { DEFAULT_WALLET_TABLE_EXTRA_FILTERS, type WalletTableExtraFiltersState } from '@/lib/wallet-table-filters'
 
@@ -60,14 +61,7 @@ export const VaultListToolbar = ({
   const targetBatchLabel = batchFilter !== 'all' ? batchFilter : batchTags[0] ?? null
   const isBitcoinOnlyFilter = chainFilter === 'bitcoin'
 
-  useEffect(() => {
-    if (!openMenu) return
-    const handleOutside = (e: MouseEvent): void => {
-      if (containerRef.current && e.target instanceof Node && !containerRef.current.contains(e.target)) setOpenMenu(null)
-    }
-    document.addEventListener('mousedown', handleOutside)
-    return () => document.removeEventListener('mousedown', handleOutside)
-  }, [openMenu])
+  useMobileLayer({ open: openMenu !== null, onClose: () => setOpenMenu(null), layerRefs: [containerRef] })
 
   const activeFilterCount = useMemo(() => {
     let count = 0
@@ -93,15 +87,15 @@ export const VaultListToolbar = ({
   return (
     <div ref={containerRef} className="p-3.5 sm:p-5 border-b border-slate-800 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-base sm:text-lg font-semibold text-slate-100">Wallets &amp; Multi-Asset Balances</h2>
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-slate-400 break-words">
             Showing <span className="font-mono text-sky-400 tabular-nums">{visibleCount}</span> of{' '}
             <span className="font-mono tabular-nums">{totalCount}</span> addresses · Synced with MongoDB &amp; Google Sheets · Keys loaded in memory only
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
           {onSelectList && (
             <NamedListsSelector
               activeListId={activeListId}
@@ -116,13 +110,13 @@ export const VaultListToolbar = ({
           <input
             type="search" value={searchQuery} onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search label, batch, 0x or bc1..."
-            className="w-full sm:w-60 px-3 py-2 sm:py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
+            className="w-full sm:w-60 min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
           />
 
           <div className="relative">
             <button
               type="button" onClick={() => setOpenMenu((m) => (m === 'filters' ? null : 'filters'))}
-              className={`wallets-btn-press inline-flex items-center gap-1.5 px-3 py-2 sm:py-1.5 text-xs font-medium rounded-md border cursor-pointer ${
+              className={`wallets-btn-press inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1.5 text-xs font-medium rounded-md border cursor-pointer ${
                 activeFilterCount > 0 ? 'bg-sky-950/70 text-sky-200 border-sky-500/50' : 'bg-slate-950 text-slate-200 border-slate-800 hover:bg-slate-900'
               }`}
             >

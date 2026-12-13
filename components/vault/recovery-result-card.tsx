@@ -167,8 +167,8 @@ export const RecoveryResultCard = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <input type="text" value={activePrefix} onChange={(e) => { const c = writeSourcePrefix('recover', e.target.value); setLocalPrefix(c); onChangeSourcePrefix?.(c) }} placeholder="R- (clear to omit)" title="Source prefix (default R-)" className="w-20 px-2 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100" />
-          <input type="text" value={walletLabel} onChange={(e) => setWalletLabel(e.target.value)} placeholder="Recovered" title="Wallet label base" className="w-28 px-2.5 py-1.5 text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100" />
+          <input type="text" value={activePrefix} onChange={(e) => { const c = writeSourcePrefix('recover', e.target.value); setLocalPrefix(c); onChangeSourcePrefix?.(c) }} placeholder="R- (clear to omit)" title="Source prefix (default R-)" className="w-24 sm:w-20 px-2 py-1.5 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100" />
+          <input type="text" value={walletLabel} onChange={(e) => setWalletLabel(e.target.value)} placeholder="Recovered" title="Wallet label base" className="w-32 sm:w-28 px-2.5 py-1.5 text-base sm:text-xs bg-slate-900 border border-slate-800 rounded-md text-slate-100" />
           <button type="button" onClick={() => void handleCopyPhrase()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 transition-colors cursor-pointer">
             {copiedType === 'phrase' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-slate-400" />}
             <span>Copy Full Phrase</span>

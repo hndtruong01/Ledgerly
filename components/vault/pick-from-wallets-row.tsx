@@ -24,7 +24,7 @@ export const PickFromWalletsOptionRow = ({
     aria-selected={isSelected}
     disabled={capReached}
     onClick={onSelect}
-    className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:opacity-40 ${
+    className={`w-full min-h-[44px] sm:min-h-0 px-3 py-2 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer disabled:opacity-40 ${
       isSelected ? 'bg-sky-950/60 text-sky-200' : 'hover:bg-slate-900 text-slate-200'
     }`}
   >

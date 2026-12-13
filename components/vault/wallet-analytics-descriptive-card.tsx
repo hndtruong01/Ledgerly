@@ -77,7 +77,7 @@ export const WalletAnalyticsDescriptiveCard = ({
                 value={chartBatch}
                 onChange={(e) => setChartBatch(e.target.value)}
                 aria-label="Filter createdAt chart by batch"
-                className="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-950 border border-slate-800 text-slate-200"
+                className="px-2 py-0.5 rounded text-base sm:text-[11px] font-mono bg-slate-950 border border-slate-800 text-slate-200"
               >
                 <option value="all">All Batches</option>
                 {batches.map((b) => (

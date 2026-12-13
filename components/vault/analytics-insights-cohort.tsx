@@ -52,7 +52,7 @@ export const AnalyticsInsightsCohort = ({
                   onSelectTraitKind(v)
                 }
               }}
-              className="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-xs text-slate-100 font-mono"
+              className="px-2 py-1 rounded bg-slate-950 border border-slate-800 text-base sm:text-xs text-slate-100 font-mono"
             >
               <option value="all">All 13 Categories ({cohortIndex.totalUniqueSignatures} 1-of-1)</option>
               {ALL_TRAIT_KINDS.map((k) => {

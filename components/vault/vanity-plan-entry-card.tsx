@@ -43,7 +43,7 @@ const VanityPlanEntryCardInner = ({
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((e) => !e)}
-          className="flex flex-wrap items-center gap-2 text-left min-w-0 flex-1 cursor-pointer group"
+          className="flex flex-wrap items-center gap-2 min-h-[44px] sm:min-h-0 text-left min-w-0 flex-1 cursor-pointer group"
         >
           {expanded ? <ChevronDown className="w-4 h-4 text-sky-400 shrink-0" /> : <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-sky-400 shrink-0" />}
           <span className="font-mono text-xs font-semibold text-slate-100 group-hover:text-sky-200 truncate max-w-[160px]">
@@ -74,7 +74,7 @@ const VanityPlanEntryCardInner = ({
             <button
               type="button"
               onClick={() => onEditInPlan(summary.sourceAddress)}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-950/40 text-sky-200 hover:bg-sky-900/50 cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 rounded border border-sky-500/40 bg-sky-950/40 text-sky-200 hover:bg-sky-900/50 cursor-pointer whitespace-nowrap"
             >
               <span>Edit in plan</span>
               <ArrowUpRight className="w-3 h-3" />
@@ -88,7 +88,7 @@ const VanityPlanEntryCardInner = ({
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 font-mono">
             <span>Read-only plan rules · edit selections or run bulk actions inside Address plan above.</span>
             {onEditInPlan && (
-              <button type="button" onClick={() => onEditInPlan(summary.sourceAddress)} className="text-sky-300 hover:text-sky-200 underline cursor-pointer">
+              <button type="button" onClick={() => onEditInPlan(summary.sourceAddress)} className="inline-flex items-center min-h-[44px] sm:min-h-0 text-sky-300 hover:text-sky-200 underline cursor-pointer">
                 Edit in plan
               </button>
             )}

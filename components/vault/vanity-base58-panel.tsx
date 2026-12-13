@@ -130,50 +130,50 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
   const wordCountLen = (enc === 'hex' ? HEX_DICTIONARY_WORDS : enc === 'bech32' ? BECH32_DICTIONARY_WORDS : BASE58_DICTIONARY_WORDS).length
   const keyFormatNote = secretMode === 'seed-12' ? `12-word BIP-39 (${NON_EVM_SEED_PATHS[chain]})` : chain === 'sui' ? 'Sui Bech32 (suiprivkey1…)' : chain === 'aptos' ? 'Aptos Ed25519 (ed25519-priv-0x…)' : spec.family === 'bitcoin' ? 'WIF private key' : 'Raw private key'
   return (
-    <section className="p-5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-4">
+    <section className="p-3.5 sm:p-5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-4 mb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:mb-0">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
-        <div>
+        <div className="min-w-0 max-w-full">
           <h3 className="text-sm font-semibold text-slate-100">Parallel Multi-Chain Vanity Generator (BTC / SOL / TRX / SUI / APT)</h3>
-          <p className="text-[11px] text-slate-400">Alphabet: <code className="text-sky-300 font-mono">{alphabetStr}</code> {alphabetHint}</p>
+          <p className="text-[11px] text-slate-400 break-words">Alphabet: <code className="text-sky-300 font-mono break-all">{alphabetStr}</code> {alphabetHint}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
           <span className="px-2 py-1 rounded border border-slate-800 bg-slate-950 text-sky-300">{workerCount}w</span>
           <span className="px-2.5 py-1 rounded border border-slate-800 bg-slate-950 text-slate-300"><Gauge className="w-3.5 h-3.5 inline mr-1 text-sky-400" />{isBenchmarking ? 'Benchmarking…' : `${effectiveSpeed.toLocaleString()} ${secretMode === 'seed-12' ? 'seeds/s' : 'keys/s'}`}</span>
-          <button type="button" disabled={isRunning} onClick={() => runChainBenchmark(chain, secretMode, workerCount)} className="px-2.5 py-1 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:text-slate-100 disabled:opacity-40 cursor-pointer">Re-benchmark</button>
+          <button type="button" disabled={isRunning} onClick={() => runChainBenchmark(chain, secretMode, workerCount)} className="min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded border border-slate-700 bg-slate-950 text-slate-300 hover:text-slate-100 disabled:opacity-40 cursor-pointer">Re-benchmark</button>
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs">
-        <div className="flex items-center gap-2">
-          <KeyRound className="w-3.5 h-3.5 text-sky-400" /><span className="text-slate-400">Secret Mode:</span>
-          <div className="inline-flex rounded border border-slate-800 bg-slate-900 p-0.5 gap-0.5">
-            <button type="button" disabled={isRunning} onClick={() => { setSecretMode('raw-key'); setConfirmedOver24h(false) }} className={`px-2 py-0.5 rounded text-[11px] cursor-pointer disabled:opacity-40 ${secretMode === 'raw-key' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}>Raw Key (Fastest)</button>
-            <button type="button" disabled={isRunning} onClick={() => { setSecretMode('seed-12'); setConfirmedOver24h(false) }} className={`px-2 py-0.5 rounded text-[11px] cursor-pointer disabled:opacity-40 ${secretMode === 'seed-12' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}>12-Word Seed</button>
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <KeyRound className="w-3.5 h-3.5 text-sky-400 shrink-0" /><span className="text-slate-400">Secret Mode:</span>
+          <div className="inline-flex flex-wrap max-w-full rounded border border-slate-800 bg-slate-900 p-0.5 gap-0.5">
+            <button type="button" disabled={isRunning} onClick={() => { setSecretMode('raw-key'); setConfirmedOver24h(false) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded text-[11px] cursor-pointer disabled:opacity-40 ${secretMode === 'raw-key' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}>Raw Key (Fastest)</button>
+            <button type="button" disabled={isRunning} onClick={() => { setSecretMode('seed-12'); setConfirmedOver24h(false) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded text-[11px] cursor-pointer disabled:opacity-40 ${secretMode === 'seed-12' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}>12-Word Seed</button>
           </div>
         </div>
-        <span className="text-[11px] font-mono text-slate-400">Output: <span className="text-sky-300">{keyFormatNote}</span></span>
+        <span className="text-[11px] font-mono text-slate-400 break-words min-w-0">Output: <span className="text-sky-300 break-all sm:break-normal">{keyFormatNote}</span></span>
       </div>
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <div>
           <label className="block text-[11px] text-slate-400 mb-1">Address Family</label>
-          <select disabled={isRunning} value={chain} onChange={(e) => { if (isBase58Chain(e.target.value)) { setChain(e.target.value); if (BASE58_CHAIN_SPECS[e.target.value].encoding !== 'base58') setCaseSensitive(false); setConfirmedOver24h(false) } }} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100 disabled:opacity-50">
+          <select disabled={isRunning} value={chain} onChange={(e) => { if (isBase58Chain(e.target.value)) { setChain(e.target.value); if (BASE58_CHAIN_SPECS[e.target.value].encoding !== 'base58') setCaseSensitive(false); setConfirmedOver24h(false) } }} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100 disabled:opacity-50">
             {Object.values(BASE58_CHAIN_SPECS).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
         </div>
         <div>
           <label className="block text-[11px] text-slate-400 mb-1">Placement Mode</label>
-          <select disabled={isRunning} value={mode} onChange={(e) => { if (isBase58Mode(e.target.value)) { setMode(e.target.value); setConfirmedOver24h(false) } }} className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded text-slate-100 disabled:opacity-50">
+          <select disabled={isRunning} value={mode} onChange={(e) => { if (isBase58Mode(e.target.value)) { setMode(e.target.value); setConfirmedOver24h(false) } }} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100 disabled:opacity-50">
             <option value="prefix">Prefix {spec.fixedLeadingChar ? `(after '${spec.fixedLeadingChar}')` : '(start)'}</option>
             <option value="suffix">Suffix (end of address)</option>
             <option value="contains">Contains (anywhere in {spec.variablePositions} positions)</option>
           </select>
         </div>
-        <div className="md:col-span-2">
+        <div className="md:col-span-2 min-w-0">
           <label className="block text-[11px] text-slate-400 mb-1">{encLabel} Target Pattern {spec.fixedLeadingChar && mode === 'prefix' ? `(after ${spec.fixedLeadingChar})` : ''}</label>
-          <div className="flex items-center gap-2">
-            <input type="text" disabled={isRunning} value={pattern} onChange={(e) => { setPattern(e.target.value); setConfirmedOver24h(false) }} placeholder={enc === 'hex' ? 'e.g. dead or 8888' : enc === 'bech32' ? 'e.g. sat or 777' : 'e.g. Ace or 777'} className={`flex-1 px-3 py-1.5 text-xs font-mono bg-slate-950 border rounded text-slate-100 focus:outline-none disabled:opacity-50 ${!validation.valid && pattern.trim().length > 0 ? 'border-rose-500' : 'border-slate-800 focus:border-sky-400'}`} />
-            {isBase58 ? <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer"><input type="checkbox" disabled={isRunning} checked={caseSensitive} onChange={(e) => { setCaseSensitive(e.target.checked); setConfirmedOver24h(false) }} className="rounded border-slate-700 bg-slate-900 text-sky-400" /><span>Case-sensitive</span></label> : <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap">Lowercase</span>}
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="text" disabled={isRunning} value={pattern} onChange={(e) => { setPattern(e.target.value); setConfirmedOver24h(false) }} placeholder={enc === 'hex' ? 'e.g. dead or 8888' : enc === 'bech32' ? 'e.g. sat or 777' : 'e.g. Ace or 777'} className={`min-w-0 w-full sm:w-auto flex-1 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border rounded text-slate-100 focus:outline-none disabled:opacity-50 ${!validation.valid && pattern.trim().length > 0 ? 'border-rose-500' : 'border-slate-800 focus:border-sky-400'}`} />
+            {isBase58 ? <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-xs text-slate-300 cursor-pointer"><input type="checkbox" disabled={isRunning} checked={caseSensitive} onChange={(e) => { setCaseSensitive(e.target.checked); setConfirmedOver24h(false) }} className="rounded border-slate-700 bg-slate-900 text-sky-400" /><span>Case-sensitive</span></label> : <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap">Lowercase</span>}
           </div>
-          {!validation.valid && <p className="mt-1 flex items-center gap-1 text-[11px] text-rose-400 font-mono"><AlertCircle className="w-3.5 h-3.5 shrink-0" /><span>{validation.error}</span></p>}
+          {!validation.valid && <p className="mt-1 flex items-center gap-1 text-[11px] text-rose-400 font-mono break-words"><AlertCircle className="w-3.5 h-3.5 shrink-0" /><span>{validation.error}</span></p>}
         </div>
       </div>
       {workerError && <p className="flex items-center gap-1.5 text-xs text-rose-400 font-mono"><AlertCircle className="w-3.5 h-3.5 shrink-0" /><span>{workerError}</span></p>}
@@ -192,11 +192,11 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
         </label>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <button type="button" disabled={startDisabled || isRunning} onClick={handleStart} className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded bg-sky-400 text-slate-950 text-xs font-semibold hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start {encLabel} Search ({workerCount}w)</span></button>
-          <button type="button" disabled={!isRunning} onClick={stopLoop} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-700 bg-slate-950 text-slate-200 text-xs hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Square className="w-3.5 h-3.5 text-amber-400" /><span>Stop</span></button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={startDisabled || isRunning} onClick={handleStart} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-4 py-1.5 rounded bg-sky-400 text-slate-950 text-xs font-semibold hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start {encLabel} Search ({workerCount}w)</span></button>
+          <button type="button" disabled={!isRunning} onClick={stopLoop} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded border border-slate-700 bg-slate-950 text-slate-200 text-xs hover:bg-slate-800 disabled:opacity-40 cursor-pointer"><Square className="w-3.5 h-3.5 text-amber-400" /><span>Stop</span></button>
         </div>
-        <button type="button" onClick={() => setShowWords((p) => !p)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-slate-800 bg-slate-950 text-xs text-sky-300 hover:border-sky-500/40 cursor-pointer"><BookOpen className="w-3.5 h-3.5" /><span>{showWords ? 'Hide' : 'Browse'} {encLabel} Words ({wordCountLen})</span></button>
+        <button type="button" onClick={() => setShowWords((p) => !p)} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded border border-slate-800 bg-slate-950 text-xs text-sky-300 hover:border-sky-500/40 cursor-pointer"><BookOpen className="w-3.5 h-3.5" /><span>{showWords ? 'Hide' : 'Browse'} {encLabel} Words ({wordCountLen})</span></button>
       </div>
       {showWords && <VanityBase58DictionaryBrowser chain={chain} mode={mode} caseSensitive={caseSensitive} effectiveSpeed={effectiveSpeed} onSelectWord={(w) => { setPattern(w); setConfirmedOver24h(false) }} />}
       {matches.length > 0 && (
@@ -208,13 +208,13 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
             return (
               <article key={m.id} className="p-3.5 rounded-lg border border-slate-800 bg-slate-950 space-y-2.5 text-xs font-mono">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="space-y-0.5 break-all">
+                  <div className="space-y-0.5 break-all min-w-0">
                     <div><span className="text-slate-400">{m.address.slice(0, s)}</span><span className="text-emerald-300 font-bold bg-emerald-950/60 px-0.5 rounded">{m.address.slice(s, e)}</span><span className="text-slate-400">{m.address.slice(e)}</span></div>
                     <div className="text-[10px] text-slate-500">Verified by {m.secretMode === 'seed-12' ? '12-word seed' : 'private-key'} re-derivation · {mSpec.label} · {m.attempts.toLocaleString()} tries · {(m.elapsedMs / 1000).toFixed(2)}s</div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button type="button" disabled={isRunning || isChecking} aria-busy={isChecking} onClick={() => void handleCheckMatchBalance(m)} className="inline-flex items-center gap-1.5 px-3 py-1 rounded border border-sky-500/50 bg-sky-950/60 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 cursor-pointer"><RefreshCw className={`w-3 h-3 text-sky-400 ${isChecking ? 'animate-spin' : ''}`} /><span>{isChecking ? 'Checking…' : 'Check Balance'}</span></button>
-                    <button type="button" disabled={Boolean(savedIds[m.id])} onClick={() => void handleSaveMatch(m)} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border disabled:opacity-50 cursor-pointer ${failedIds[m.id] ? 'border-rose-600/60 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50' : 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-900/40'}`}><Check className="w-3 h-3" /><span>{savedIds[m.id] ? 'Saved to Wallets' : failedIds[m.id] ? 'Not saved, retry' : 'Save Wallet'}</span></button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" disabled={isRunning || isChecking} aria-busy={isChecking} onClick={() => void handleCheckMatchBalance(m)} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1 rounded border border-sky-500/50 bg-sky-950/60 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 cursor-pointer"><RefreshCw className={`w-3 h-3 text-sky-400 ${isChecking ? 'animate-spin' : ''}`} /><span>{isChecking ? 'Checking…' : 'Check Balance'}</span></button>
+                    <button type="button" disabled={Boolean(savedIds[m.id])} onClick={() => void handleSaveMatch(m)} className={`inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded border disabled:opacity-50 cursor-pointer ${failedIds[m.id] ? 'border-rose-600/60 bg-rose-950/40 text-rose-300 hover:bg-rose-900/50' : 'border-emerald-700/60 bg-emerald-950/30 text-emerald-300 hover:bg-emerald-900/40'}`}><Check className="w-3 h-3" /><span>{savedIds[m.id] ? 'Saved to Wallets' : failedIds[m.id] ? 'Not saved, retry' : 'Save Wallet'}</span></button>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 text-[11px] tabular-nums">

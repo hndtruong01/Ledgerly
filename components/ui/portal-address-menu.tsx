@@ -5,6 +5,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { usePathname, useRouter } from 'next/navigation'
 import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react'
+import { useMobileLayer } from '@/hooks/use-mobile-layer'
+import { shouldPreventAutoFocusOnTouch } from '@/lib/mobile-layer-close'
 import {
   computePortalMenuPosition,
   isAnchorOutOfView,
@@ -72,54 +74,54 @@ export const PortalAddressMenu = ({
     const rect = anchorRef.current.getBoundingClientRect()
     const vw = window.innerWidth
     const vh = window.innerHeight
-    if (isAnchorOutOfView(rect, vw, vh)) {
-      setOpen(false)
-      setOpenSubmenuId(null)
-      return
-    }
     const measuredHeight = menuRef.current?.scrollHeight || Math.max(120, items.length * 34 + 12)
     setCoords(computePortalMenuPosition(rect, menuWidth, measuredHeight, vw, vh))
   }, [items.length, menuWidth])
+
+  const checkAnchorLost = useCallback((): boolean => {
+    if (!anchorRef.current || typeof window === 'undefined') return false
+    const rect = anchorRef.current.getBoundingClientRect()
+    return isAnchorOutOfView(rect, window.innerWidth, window.innerHeight)
+  }, [])
 
   useEffect(() => {
     setOpen(false)
     setOpenSubmenuId(null)
   }, [pathname])
 
+  useMobileLayer({
+    open,
+    onClose: () => closeMenu(false),
+    layerRefs: [menuRef],
+    anchorRefs: [anchorRef],
+    closeOnEscape: false,
+    onReposition: updatePosition,
+    onResizeAttempt: checkAnchorLost,
+    onOuterScrollAttempt: checkAnchorLost,
+  })
+
   useEffect(() => {
     if (!open) return
     updatePosition()
+    const coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
     const raf = requestAnimationFrame(() => {
       updatePosition()
       const firstEnabled = items.findIndex((it) => !it.disabled)
       const targetIdx = firstEnabled >= 0 ? firstEnabled : 0
       setActiveIndex(targetIdx)
-      itemRefs.current[targetIdx]?.focus()
+      if (!shouldPreventAutoFocusOnTouch(coarse)) {
+        itemRefs.current[targetIdx]?.focus()
+      }
     })
-
-    const handleScrollOrResize = (e: Event): void => { if (e.target instanceof Node && menuRef.current?.contains(e.target)) return; updatePosition() }
-    const handleOutside = (e: MouseEvent): void => {
-      const target = e.target as Node
-      if (anchorRef.current?.contains(target) || menuRef.current?.contains(target)) return
-      setOpen(false)
-      setOpenSubmenuId(null)
-    }
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
         e.preventDefault()
         closeMenu(true)
       }
     }
-
-    window.addEventListener('scroll', handleScrollOrResize, true)
-    window.addEventListener('resize', handleScrollOrResize)
-    document.addEventListener('mousedown', handleOutside)
     document.addEventListener('keydown', handleKeyDown)
     return () => {
       cancelAnimationFrame(raf)
-      window.removeEventListener('scroll', handleScrollOrResize, true)
-      window.removeEventListener('resize', handleScrollOrResize)
-      document.removeEventListener('mousedown', handleOutside)
       document.removeEventListener('keydown', handleKeyDown)
     }
   }, [open, items, updatePosition, closeMenu])
@@ -174,7 +176,7 @@ export const PortalAddressMenu = ({
         }}
         className={
           triggerClassName ??
-          'p-1 text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer'
+          'min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1 text-slate-300 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer'
         }
       >
         {triggerContent ?? <MoreHorizontal className="w-3.5 h-3.5" />}
@@ -201,7 +203,7 @@ export const PortalAddressMenu = ({
           >
             {items.map((item, idx) => {
               const toneClass = TONE_CLASSES[item.tone ?? 'default']
-              const baseClass = `w-full px-3 py-1.5 flex items-center gap-2 text-left transition-colors focus:bg-slate-800 focus:outline-none ${toneClass} ${
+              const baseClass = `w-full min-h-[44px] sm:min-h-0 px-3 py-1.5 flex items-center gap-2 text-left transition-colors focus:bg-slate-800 focus:outline-none ${toneClass} ${
                 item.dividerBefore ? 'border-t border-slate-800/80 mt-0.5 pt-1.5' : ''
               } ${item.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}`
               const hasChildren = Boolean(item.children && item.children.length > 0)
@@ -289,7 +291,7 @@ export const PortalAddressMenu = ({
                                 closeMenu(true)
                               }
                             }}
-                            className={`w-full px-2.5 py-1.5 flex items-center gap-2 text-left text-[11px] transition-colors focus:bg-slate-800 focus:outline-none ${childTone} ${
+                            className={`w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 flex items-center gap-2 text-left text-[11px] transition-colors focus:bg-slate-800 focus:outline-none ${childTone} ${
                               child.disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'
                             }`}
                           >

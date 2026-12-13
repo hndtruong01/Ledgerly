@@ -161,7 +161,7 @@ export const BackupPanel = (): React.ReactElement => {
             try { setPreview(parseAndValidateBackup(e.target.value)); setFeedback(null) } catch { setPreview(null) }
           }}
           placeholder="Or paste backup JSON payload here to validate schema and preview seed/key wallet counts..."
-          className="w-full p-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
+          className="w-full p-3 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 focus:outline-none focus:border-sky-500"
         />
 
         {preview && (
@@ -198,7 +198,7 @@ export const BackupPanel = (): React.ReactElement => {
                 value={masterPassword}
                 onChange={(e) => setMasterPassword(e.target.value)}
                 placeholder={preview.summary.isVaultUnprotected ? 'Optional (vault was off)...' : 'Master password to decrypt secrets...'}
-                className="px-3 py-1.5 text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100"
+                className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded-md text-slate-100"
               />
               <button
                 type="submit"

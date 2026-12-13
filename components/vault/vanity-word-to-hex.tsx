@@ -44,8 +44,8 @@ export const VanityWordToHex = ({
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-xs text-slate-300 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={allowLeetMapping}
@@ -60,7 +60,7 @@ export const VanityWordToHex = ({
             onChange={(e) => setWord(e.target.value)}
             aria-invalid={analysis.unmappedLetters.length > 0}
             placeholder={allowLeetMapping ? 'Type word (e.g. coffee, tesla)' : 'Type hex word (0-9, a-f only, e.g. cafe, dead)'}
-            className={`w-64 px-3 py-1.5 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${
+            className={`w-full sm:w-64 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs font-mono bg-slate-900 border rounded text-slate-100 ${
               analysis.unmappedLetters.length > 0 ? 'border-rose-500 focus:border-rose-400' : 'border-slate-800'
             }`}
           />
@@ -112,31 +112,31 @@ export const VanityWordToHex = ({
                     <span className="px-1.5 py-0.5 text-[10px] font-mono text-amber-300 bg-amber-950/50 border border-amber-700/50 rounded">&gt;6 chars</span>
                   )}
                 </div>
-                <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono text-slate-300 bg-slate-950/70 p-1.5 rounded border border-slate-800/80">
-                  <div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[10px] font-mono text-slate-300 bg-slate-950/70 p-2 rounded border border-slate-800/80">
+                  <div className="min-w-0 break-words">
                     <span className="text-slate-500 block">Prefix</span>
                     <VanityOddsReadout oddsOneIn={cand.prefixOdds} compact />
                     <span className="block text-sky-300">{formatDurationEta(cand.prefixOdds / Math.max(1, effectiveSpeed))}</span>
                   </div>
-                  <div>
+                  <div className="min-w-0 break-words">
                     <span className="text-slate-500 block">Suffix</span>
                     <VanityOddsReadout oddsOneIn={cand.suffixOdds} compact />
                     <span className="block text-sky-300">{formatDurationEta(cand.suffixOdds / Math.max(1, effectiveSpeed))}</span>
                   </div>
-                  <div>
+                  <div className="min-w-0 break-words">
                     <span className="text-slate-500 block">Contains</span>
                     <VanityOddsReadout oddsOneIn={cand.containsOdds} compact />
                     <span className="block text-emerald-300">{formatDurationEta(cand.containsOdds / Math.max(1, effectiveSpeed))}</span>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1">
+                  <div className="inline-flex flex-wrap max-w-full items-center gap-1">
                     {(['prefix', 'suffix', 'contains'] as const).map((m) => (
                       <button
                         key={m}
                         type="button"
                         onClick={() => setSelectedModes((p) => ({ ...p, [cand.hex]: m }))}
-                        className={`px-2 py-0.5 text-[10px] font-mono uppercase rounded border cursor-pointer ${
+                        className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 text-[10px] font-mono uppercase rounded border cursor-pointer ${
                           activeMode === m ? 'bg-sky-400 text-slate-950 border-sky-400 font-semibold' : 'bg-slate-950 text-slate-400 border-slate-800'
                         }`}
                       >
@@ -144,12 +144,12 @@ export const VanityWordToHex = ({
                       </button>
                     ))}
                   </div>
-                  <div className="inline-flex items-center gap-1.5">
+                  <div className="inline-flex flex-wrap max-w-full items-center gap-1.5">
                     <button
                       type="button"
                       disabled={disabled || atPatternCap}
                       onClick={() => onAddHexCandidate(cand.hex, activeMode)}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-emerald-300 bg-slate-950 border border-emerald-600/50 hover:bg-emerald-950/50 disabled:opacity-40 rounded cursor-pointer"
+                      className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1 text-xs font-medium text-emerald-300 bg-slate-950 border border-emerald-600/50 hover:bg-emerald-950/50 disabled:opacity-40 rounded cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Add to patterns</span>
@@ -158,7 +158,7 @@ export const VanityWordToHex = ({
                       type="button"
                       onClick={() => onStartWithCandidate(cand.hex, activeMode, analysis.clean)}
                       title={`Start with ${cand.hex} (${activeMode}, est. ${formatDurationEta(etaSec)})`}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer"
+                      className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer"
                     >
                       <Play className="w-3 h-3" />
                       <span>Start with New Pattern</span>

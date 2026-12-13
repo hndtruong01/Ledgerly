@@ -77,17 +77,17 @@ export const ActivityCounterpartiesPanel = ({
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {sortedRows.length > 0 && (
-            <button type="button" onClick={toggleSelectAll} className="px-2 py-1 rounded text-[11px] font-mono bg-slate-950 border border-slate-800 text-slate-200 hover:bg-slate-800 cursor-pointer">
+            <button type="button" onClick={toggleSelectAll} className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-1 rounded text-[11px] font-mono bg-slate-950 border border-slate-800 text-slate-200 hover:bg-slate-800 cursor-pointer">
               {allSelected ? 'Deselect all' : `Select all (${sortedRows.length})`}
             </button>
           )}
           {selectedAddrs.size > 0 && (
-            <button type="button" onClick={handleWatchSelected} className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 cursor-pointer">
+            <button type="button" onClick={handleWatchSelected} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 sm:px-2 py-1 rounded text-[11px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 cursor-pointer">
               <Eye className="w-3 h-3" /><span>Watch selected ({selectedAddrs.size})</span>
             </button>
           )}
           {selectedCounterparty && (
-            <button type="button" onClick={() => onSelectCounterparty(null)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-mono bg-sky-500/20 text-sky-300 border border-sky-500/40 hover:bg-sky-500/30 cursor-pointer">
+            <button type="button" onClick={() => onSelectCounterparty(null)} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-mono bg-sky-500/20 text-sky-300 border border-sky-500/40 hover:bg-sky-500/30 cursor-pointer">
               <Filter className="w-3 h-3" /><span>Filtered: {selectedCounterparty.slice(0, 10)}…</span><X className="w-3 h-3" />
             </button>
           )}
@@ -97,8 +97,8 @@ export const ActivityCounterpartiesPanel = ({
       {counterparties.length === 0 ? (
         <div className="p-6 text-center text-xs font-mono text-slate-500">No counterparties found in loaded history.</div>
       ) : (
-        <div className="max-h-72 overflow-y-auto">
-          <table className="w-full text-left text-xs font-mono border-collapse">
+        <div className="max-h-72 overflow-auto">
+          <table className="w-full min-w-[640px] md:min-w-0 text-left text-xs font-mono border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950 sticky top-0">
                 <th className="py-2 px-3 w-8 bg-slate-950 sticky top-0">
@@ -133,7 +133,7 @@ export const ActivityCounterpartiesPanel = ({
                         <button type="button" onClick={() => onSelectCounterparty(isSelected ? null : cp.address)} className="text-left font-mono text-[11px] text-sky-300 hover:underline cursor-pointer leading-tight" title="Click to filter History table to this counterparty">
                           <span className="block">{cp.address.slice(0, 21)}</span><span className="block">{cp.address.slice(21)}</span>
                         </button>
-                        <button type="button" onClick={() => onCopyAddress(cp.address)} title="Copy address" className="p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer">
+                        <button type="button" onClick={() => onCopyAddress(cp.address)} title="Copy address" className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer">
                           <Copy className="w-3 h-3" />
                         </button>
                         {mineLabel && (
@@ -146,7 +146,7 @@ export const ActivityCounterpartiesPanel = ({
                     <td className="py-2 px-2 text-right text-rose-300 tabular-nums">-{cp.outTotal.toFixed(4)} {nativeSymbol}</td>
                     <td className="py-2 px-2 text-[11px] text-slate-400 whitespace-nowrap">{formatTimeShort(cp.firstTimeSec)} → {formatTimeShort(cp.lastTimeSec)}</td>
                     <td className="py-2 px-3 text-right">
-                      <button type="button" disabled={isTracked} onClick={() => onAddToWatchlist(cp.address)} className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-sans font-semibold bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 disabled:opacity-45 cursor-pointer">
+                      <button type="button" disabled={isTracked} onClick={() => onAddToWatchlist(cp.address)} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 sm:px-2 py-1 rounded text-[10px] font-sans font-semibold bg-slate-900 border border-slate-700 text-slate-200 hover:bg-slate-800 disabled:opacity-45 cursor-pointer whitespace-nowrap">
                         {isTracked ? <CheckCircle2 className="w-3 h-3 text-emerald-400" /> : <Eye className="w-3 h-3 text-amber-400" />}
                         <span>{isTracked ? 'Watching' : 'Add to watchlist'}</span>
                       </button>

@@ -117,7 +117,7 @@ export const AlertsPanel = (): React.ReactElement => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-800">
-          <select value={selectedRowKey || trackedCandidates[0]?.rowKey || ''} onChange={(e) => setSelectedRowKey(e.target.value)} className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={selectedRowKey || trackedCandidates[0]?.rowKey || ''} onChange={(e) => setSelectedRowKey(e.target.value)} className="px-3 py-2 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             {trackedCandidates.length === 0 ? (
               <option value="">No tracked wallets (star a wallet first)</option>
             ) : (
@@ -125,14 +125,14 @@ export const AlertsPanel = (): React.ReactElement => {
             )}
           </select>
 
-          <select value={mode} onChange={(e) => setMode(e.target.value === 'threshold' ? 'threshold' : 'any_increase')} className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={mode} onChange={(e) => setMode(e.target.value === 'threshold' ? 'threshold' : 'any_increase')} className="px-3 py-2 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="any_increase">Notify on any balance increase</option>
             <option value="threshold">Incoming transfer above threshold</option>
           </select>
 
           <input
             type="number" step="any" min="0" disabled={mode !== 'threshold'} value={threshold} onChange={(e) => setThreshold(e.target.value)}
-            placeholder="Min native delta (e.g. 0.1)" className="px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 disabled:opacity-40"
+            placeholder="Min native delta (e.g. 0.1)" className="px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200 disabled:opacity-40"
           />
 
           <button

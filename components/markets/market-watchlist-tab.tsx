@@ -116,7 +116,7 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
           <select
             value={selectedSymbol}
             onChange={(e) => setSelectedSymbol(e.target.value)}
-            className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200 font-mono"
+            className="bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-base sm:text-xs text-slate-200 font-mono"
           >
             {MARKET_SYMBOL_ALLOWLIST.map((sym) => (
               <option key={sym} value={sym}>{sym}/USDT</option>
@@ -127,7 +127,7 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
             type="text" maxLength={140} value={noteInput}
             onChange={(e) => setNoteInput(e.target.value)}
             placeholder="Custom thesis or support/resistance note..."
-            className="sm:col-span-2 bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-slate-200"
+            className="sm:col-span-2 bg-slate-950 border border-slate-800 rounded-md px-2.5 py-1.5 text-base sm:text-xs text-slate-200"
           />
 
           <button
@@ -183,7 +183,7 @@ export const MarketWatchlistTab = ({ coins }: MarketWatchlistTabProps): React.Re
                     <input
                       type="text" value={item.note}
                       onChange={(e) => handleNoteChange(item.symbol, e.target.value)}
-                      className="w-full bg-slate-950/70 border border-slate-800 rounded px-2 py-1 text-xs text-slate-200"
+                      className="w-full bg-slate-950/70 border border-slate-800 rounded px-2 py-1 text-base sm:text-xs text-slate-200"
                     />
                   </td>
                   <td className="py-2 px-3 text-right">

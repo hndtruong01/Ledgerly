@@ -100,7 +100,7 @@ export const WalletsTabsShell = (): React.ReactElement => {
               role="tab"
               aria-selected={isActive}
               onClick={() => setActiveTab(item.id)}
-              className={`wallets-btn-press inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer ${
+              className={`wallets-btn-press inline-flex items-center gap-2 min-h-[44px] sm:min-h-0 px-3.5 py-2 text-xs font-semibold rounded-md cursor-pointer ${
                 isActive
                   ? 'bg-sky-400 text-slate-950 shadow-xs'
                   : 'text-slate-300 hover:text-slate-100 hover:bg-slate-800/70'
@@ -159,7 +159,7 @@ export const WalletsTabsShell = (): React.ReactElement => {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+          className="fixed left-3 right-3 sm:left-auto sm:right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4 z-50 flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none"
         >
           {toasts.map((toast) => (
             <div
@@ -186,7 +186,7 @@ export const WalletsTabsShell = (): React.ReactElement => {
                 type="button"
                 onClick={() => setToasts((prev) => prev.filter((t) => t.id !== toast.id))}
                 aria-label="Dismiss notification"
-                className="wallets-btn-press p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer shrink-0"
+                className="wallets-btn-press min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-0.5 text-slate-400 hover:text-slate-100 cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

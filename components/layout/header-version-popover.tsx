@@ -3,6 +3,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AlertTriangle, Check, Copy, RefreshCw, RotateCw } from 'lucide-react'
+import { useMobileLayer } from '@/hooks/use-mobile-layer'
 import { useUpdateDetection } from '@/hooks/use-update-detection'
 import { getRuntimeGuardServerSnapshot, getRuntimeGuardSnapshot, subscribeRuntimeGuard } from '@/lib/app-runtime-guard'
 import { formatBuildTimeVietnam, formatVersionCopyText, formatVersionTagLabel } from '@/lib/app-version'
@@ -20,15 +21,10 @@ export const HeaderVersionPopover = (): React.ReactElement => {
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    if (!open) { setConfirmingReload(false); return }
-    const onOutside = (e: MouseEvent): void => {
-      if (containerRef.current && e.target instanceof Node && !containerRef.current.contains(e.target)) setOpen(false)
-    }
-    const onEscape = (e: KeyboardEvent): void => { if (e.key === 'Escape') setOpen(false) }
-    document.addEventListener('mousedown', onOutside)
-    window.addEventListener('keydown', onEscape)
-    return () => { document.removeEventListener('mousedown', onOutside); window.removeEventListener('keydown', onEscape) }
+    if (!open) setConfirmingReload(false)
   }, [open])
+
+  useMobileLayer({ open, onClose: () => setOpen(false), layerRefs: [containerRef] })
 
   useEffect(() => () => { if (copyTimerRef.current !== null) clearTimeout(copyTimerRef.current) }, [])
 
@@ -57,7 +53,7 @@ export const HeaderVersionPopover = (): React.ReactElement => {
         aria-haspopup="dialog"
         aria-label={hasUpdate ? `Update available for ${tagLabel}` : `Build version ${tagLabel}`}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-mono rounded-md border transition-colors max-w-[78px] sm:max-w-none truncate whitespace-nowrap cursor-pointer ${
+        className={`inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2 py-0.5 text-[10px] sm:text-[11px] font-mono rounded-md border transition-colors max-w-[76px] sm:max-w-none truncate whitespace-nowrap cursor-pointer ${
           hasUpdate
             ? 'border-amber-500/60 bg-amber-950/50 text-amber-200 hover:bg-amber-900/60'
             : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:bg-slate-800 hover:text-slate-100'
@@ -71,14 +67,14 @@ export const HeaderVersionPopover = (): React.ReactElement => {
         <div
           role="dialog"
           aria-label="Build version details"
-          className="wallets-popover-enter absolute left-0 mt-1.5 w-76 max-w-[calc(100vw-1.5rem)] rounded-lg border border-slate-700 bg-slate-900 p-3.5 shadow-2xl z-50 space-y-3 text-xs"
+          className="wallets-popover-enter max-sm:fixed max-sm:inset-x-3 max-sm:top-16 max-sm:w-auto sm:absolute sm:left-0 sm:mt-1.5 sm:w-76 max-w-[calc(100vw-1.5rem)] max-h-[80dvh] overflow-y-auto rounded-lg border border-slate-700 bg-slate-900 p-3.5 shadow-2xl z-50 space-y-3 text-xs"
         >
           <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
-            <div>
+            <div className="min-w-0">
               <div className="font-semibold text-slate-100">Build Version</div>
-              <div className="font-mono text-[11px] text-sky-300">v{localInfo.version}</div>
+              <div className="font-mono text-[11px] text-sky-300 truncate">v{localInfo.version}</div>
             </div>
-            <button type="button" onClick={() => void handleCopy()} className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-700 bg-slate-950 text-[11px] font-mono text-slate-200 hover:bg-slate-800 cursor-pointer shrink-0">
+            <button type="button" onClick={() => void handleCopy()} className="inline-flex items-center justify-center gap-1 min-h-[44px] sm:min-h-0 px-3 sm:px-2 py-1 rounded border border-slate-700 bg-slate-950 text-[11px] font-mono text-slate-200 hover:bg-slate-800 cursor-pointer shrink-0">
               {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
               <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
@@ -94,16 +90,16 @@ export const HeaderVersionPopover = (): React.ReactElement => {
                     <span>{safety.warningMessage}</span>
                   </p>
                   <div className="flex items-center gap-1.5">
-                    <button type="button" onClick={() => setConfirmingReload(false)} className="flex-1 py-1 rounded border border-slate-700 bg-slate-950 text-[11px] text-slate-200 hover:bg-slate-800 cursor-pointer">
+                    <button type="button" onClick={() => setConfirmingReload(false)} className="flex-1 min-h-[44px] sm:min-h-0 py-1 rounded border border-slate-700 bg-slate-950 text-[11px] text-slate-200 hover:bg-slate-800 cursor-pointer">
                       Cancel
                     </button>
-                    <button type="button" onClick={() => window.location.reload()} className="flex-1 py-1 rounded bg-rose-500 text-slate-950 font-semibold text-[11px] hover:bg-rose-400 cursor-pointer">
+                    <button type="button" onClick={() => window.location.reload()} className="flex-1 min-h-[44px] sm:min-h-0 py-1 rounded bg-rose-500 text-slate-950 font-semibold text-[11px] hover:bg-rose-400 cursor-pointer">
                       Reload anyway
                     </button>
                   </div>
                 </div>
               ) : (
-                <button type="button" onClick={handleReloadClick} className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 rounded bg-amber-400 text-slate-950 font-semibold text-xs hover:bg-amber-300 cursor-pointer">
+                <button type="button" onClick={handleReloadClick} className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 py-1.5 rounded bg-amber-400 text-slate-950 font-semibold text-xs hover:bg-amber-300 cursor-pointer">
                   <RotateCw className="w-3.5 h-3.5" />
                   <span>Reload</span>
                 </button>
@@ -114,11 +110,11 @@ export const HeaderVersionPopover = (): React.ReactElement => {
           <dl className="space-y-1.5 text-[11px]">
             <div className="flex items-center justify-between gap-2"><dt className="text-slate-400">Version</dt><dd className="font-mono text-slate-200">v{localInfo.version}</dd></div>
             <div className="flex items-center justify-between gap-2"><dt className="text-slate-400">Short SHA</dt><dd className="font-mono text-slate-200">{localInfo.sha}</dd></div>
-            <div className="flex items-center justify-between gap-2"><dt className="text-slate-400">Build time (VN)</dt><dd className="font-mono text-slate-200 text-right">{vnBuildTime}</dd></div>
+            <div className="flex items-center justify-between gap-2"><dt className="text-slate-400">Build time (VN)</dt><dd className="font-mono text-slate-200 text-right break-all">{vnBuildTime}</dd></div>
           </dl>
 
           <div className="pt-1 border-t border-slate-800 space-y-1.5">
-            <button type="button" disabled={checking} onClick={() => void checkNow()} className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-700 bg-slate-950 text-[11px] font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50 cursor-pointer">
+            <button type="button" disabled={checking} onClick={() => void checkNow()} className="w-full min-h-[44px] sm:min-h-0 inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-700 bg-slate-950 text-[11px] font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50 cursor-pointer">
               <RefreshCw className={`w-3 h-3 text-sky-400 ${checking ? 'animate-spin' : ''}`} />
               <span>{checking ? 'Checking...' : 'Check for updates'}</span>
             </button>

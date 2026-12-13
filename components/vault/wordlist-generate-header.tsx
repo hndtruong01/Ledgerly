@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Database, FileSpreadsheet, MoreHorizontal } from 'lucide-react'
 import { CopyLinkButton } from '@/components/ui/url-state-bar'
 import { SheetRoutingToggle } from '@/components/vault/sheet-routing-toggle'
+import { useMobileLayer } from '@/hooks/use-mobile-layer'
 import { getFailedSheetActivityCount, subscribeSheetActivity } from '@/lib/sheets/activity-reconcile'
 import { getSheetWriteQueueSnapshot, subscribeSheetWriteQueue, type SheetWriteQueueSnapshot } from '@/lib/sheets/write-queue'
 import { readSaveResultsToSheet, subscribeSaveResultsToSheet } from '@/lib/storage-backend/routing'
@@ -49,15 +50,11 @@ export const WordlistGenerateHeader = ({
     return () => { unsubRoute(); unsubAct(); unsubQueue() }
   }, [])
 
-  useEffect(() => {
-    if (!storageOpen && !moreOpen) return
-    const onOutside = (e: MouseEvent): void => {
-      if (storageRef.current && e.target instanceof Node && !storageRef.current.contains(e.target)) setStorageOpen(false)
-      if (moreRef.current && e.target instanceof Node && !moreRef.current.contains(e.target)) setMoreOpen(false)
-    }
-    document.addEventListener('mousedown', onOutside)
-    return () => document.removeEventListener('mousedown', onOutside)
-  }, [storageOpen, moreOpen])
+  useMobileLayer({
+    open: storageOpen || moreOpen,
+    onClose: () => { setStorageOpen(false); setMoreOpen(false) },
+    layerRefs: [storageRef, moreRef],
+  })
 
   const isRunning = status === 'Running'
   const hasQueueWork = queueSnap.inFlight || queueSnap.queuedJobs > 0

@@ -58,19 +58,19 @@ export const StorageLimitBanner = (): React.ReactElement | null => {
           (Funded: {summary.fundedCount} · Tracked: {summary.trackedCount} · Cleanup eligible: {summary.cleanupEligibleCount} · Est. DB: {summary.estimatedSizeFormatted})
         </span>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Link
           href="/settings#storage-management"
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded font-semibold bg-slate-950 border border-slate-700 text-sky-300 hover:text-sky-200"
+          className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded font-semibold bg-slate-950 border border-slate-700 text-sky-300 hover:text-sky-200"
         >
-          <Settings className="w-3 h-3" />
+          <Settings className="w-3 h-3 shrink-0" />
           <span>Review Cleanup Suggestions ({summary.cleanupEligibleCount})</span>
         </Link>
         <button
           type="button"
           onClick={handleDismiss}
           aria-label="Dismiss storage limit banner"
-          className="p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
+          className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1 text-slate-400 hover:text-slate-100 cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -97,10 +97,10 @@ export const SoftLimitSaveConfirmModal = ({
   if (!open) return null
   const projected = currentCount + addingCount
   return (
-    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md rounded-lg border border-amber-500/50 bg-slate-950 p-5 shadow-2xl space-y-4">
-        <div className="flex items-center gap-2.5">
-          <Database className="w-5 h-5 text-amber-400 shrink-0" />
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3 sm:p-4">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-lg border border-amber-500/50 bg-slate-950 p-4 sm:p-5 shadow-2xl space-y-4">
+        <div className="flex items-start gap-2.5">
+          <Database className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           <div>
             <h3 className="text-sm font-semibold text-slate-100">Storage Soft Limit Reached</h3>
             <p className="text-xs text-slate-400">
@@ -110,18 +110,18 @@ export const SoftLimitSaveConfirmModal = ({
             </p>
           </div>
         </div>
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
           <button
             type="button"
             onClick={onCancel}
-            className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={onSaveAnyway}
-            className="px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-md cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-md cursor-pointer"
           >
             Save anyway
           </button>
@@ -148,8 +148,8 @@ export const LowSpecialnessAutoSavePauseModal = ({
 }): React.ReactElement | null => {
   if (!open) return null
   return (
-    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-4">
-      <div className="w-full max-w-md rounded-lg border border-sky-500/50 bg-slate-950 p-5 shadow-2xl space-y-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-xs p-3 sm:p-4">
+      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-lg border border-sky-500/50 bg-slate-950 p-4 sm:p-5 shadow-2xl space-y-4">
         <div className="flex items-start gap-2.5">
           <PauseCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
           <div className="space-y-1">
@@ -165,18 +165,18 @@ export const LowSpecialnessAutoSavePauseModal = ({
             </p>
           </div>
         </div>
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+        <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-800">
           <button
             type="button"
             onClick={onDisableAutoSave}
-            className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer"
           >
             Stop Auto-Save (Keep Manual)
           </button>
           <button
             type="button"
             onClick={onContinueAutoSave}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded-md cursor-pointer"
           >
             <Play className="w-3.5 h-3.5" />
             <span>Continue Auto-Saving</span>

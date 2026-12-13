@@ -97,7 +97,7 @@ export const AutostartCountdownBanner = ({
       <div
         role="status"
         aria-live="polite"
-        className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-xl border border-slate-700 bg-slate-950/95 backdrop-blur-md p-3.5 sm:p-4 text-slate-200 flex items-center justify-between gap-3 shadow-2xl"
+        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4 right-3 left-3 sm:right-4 sm:left-auto sm:max-w-md z-50 rounded-xl border border-slate-700 bg-slate-950/95 backdrop-blur-md p-3.5 sm:p-4 text-slate-200 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 shadow-2xl"
       >
         <div className="flex items-center gap-3 min-w-0">
           <Timer className="w-5 h-5 text-sky-400 animate-spin shrink-0" />
@@ -147,7 +147,7 @@ export const AutostartCountdownBanner = ({
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 rounded-xl border border-indigo-500/50 bg-slate-950/95 backdrop-blur-md p-3.5 sm:p-4 text-indigo-100 flex items-center justify-between gap-3 shadow-2xl"
+      className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4 right-3 left-3 sm:right-4 sm:left-auto sm:max-w-md z-50 rounded-xl border border-indigo-500/50 bg-slate-950/95 backdrop-blur-md p-3.5 sm:p-4 text-indigo-100 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 shadow-2xl"
     >
       <div className="flex items-center gap-3 min-w-0">
         <Timer className="w-5 h-5 text-indigo-400 animate-pulse shrink-0" />

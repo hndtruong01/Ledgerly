@@ -72,7 +72,7 @@ export const NumberStepperInput = ({
     <div className={`space-y-1.5 ${className}`}>
       <div
         className={`flex items-stretch rounded-md border border-slate-800 bg-slate-950 overflow-hidden focus-within:border-sky-500 ${
-          compact ? 'h-9' : 'h-10 sm:h-9'
+          compact ? 'min-h-[44px] sm:min-h-0 sm:h-9' : 'min-h-[44px] sm:min-h-0 sm:h-9'
         }`}
       >
         <button
@@ -80,7 +80,7 @@ export const NumberStepperInput = ({
           disabled={disabled || value <= min}
           onClick={() => handleStep(-step)}
           aria-label="Decrease value"
-          className="min-w-[36px] sm:min-w-[32px] px-2.5 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/80 active:bg-slate-800 border-r border-slate-800 disabled:opacity-35 cursor-pointer shrink-0"
+          className="min-w-[44px] sm:min-w-[32px] px-2.5 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/80 active:bg-slate-800 border-r border-slate-800 disabled:opacity-35 cursor-pointer shrink-0"
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
@@ -98,7 +98,7 @@ export const NumberStepperInput = ({
           onKeyDown={(e) => {
             if (e.key === 'Enter') e.currentTarget.blur()
           }}
-          className="w-full min-w-[3rem] px-2 text-center text-xs font-mono tabular-nums bg-transparent text-slate-100 focus:outline-none disabled:opacity-50"
+          className="w-full min-w-[3rem] px-2 text-center text-base sm:text-xs font-mono tabular-nums bg-transparent text-slate-100 focus:outline-none disabled:opacity-50"
         />
 
         <button
@@ -106,7 +106,7 @@ export const NumberStepperInput = ({
           disabled={disabled || value >= max}
           onClick={() => handleStep(step)}
           aria-label="Increase value"
-          className="min-w-[36px] sm:min-w-[32px] px-2.5 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/80 active:bg-slate-800 border-l border-slate-800 disabled:opacity-35 cursor-pointer shrink-0"
+          className="min-w-[44px] sm:min-w-[32px] px-2.5 flex items-center justify-center text-slate-300 hover:text-white hover:bg-slate-800/80 active:bg-slate-800 border-l border-slate-800 disabled:opacity-35 cursor-pointer shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
         </button>
@@ -126,7 +126,7 @@ export const NumberStepperInput = ({
                   setDraft(String(next))
                   onChange(next)
                 }}
-                className={`px-2 py-0.5 rounded text-[11px] font-mono tabular-nums transition-colors cursor-pointer disabled:opacity-40 ${
+                className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 rounded text-[11px] font-mono tabular-nums transition-colors cursor-pointer disabled:opacity-40 ${
                   active
                     ? 'bg-sky-400 text-slate-950 font-semibold'
                     : 'bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200'

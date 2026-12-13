@@ -36,7 +36,7 @@ export const VanityPatternBulkActions = ({
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-md border border-slate-800 bg-slate-900/60 text-xs">
       <div className="flex flex-wrap items-center gap-2">
-        <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-200 cursor-pointer select-none whitespace-nowrap">
+        <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-[11px] text-slate-200 cursor-pointer select-none whitespace-nowrap">
           <input
             type="checkbox"
             disabled={disabled || filteredCount === 0}
@@ -51,7 +51,7 @@ export const VanityPatternBulkActions = ({
         {hasSel && (
           <>
             <span className="font-mono text-[11px] text-sky-300 tabular-nums">{selectedCount} selected</span>
-            <button type="button" onClick={onClearSelection} className="text-[11px] text-slate-400 hover:text-white whitespace-nowrap cursor-pointer">
+            <button type="button" onClick={onClearSelection} className="min-h-[44px] sm:min-h-0 px-2 text-[11px] text-slate-400 hover:text-white whitespace-nowrap cursor-pointer">
               Clear
             </button>
           </>
@@ -61,13 +61,13 @@ export const VanityPatternBulkActions = ({
       <div className="flex flex-wrap items-center gap-1.5">
         {hasSel && (
           <>
-            <button type="button" disabled={disabled} onClick={() => onBulkSetDisabled(false)} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border border-slate-700 bg-slate-950 text-emerald-300 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
+            <button type="button" disabled={disabled} onClick={() => onBulkSetDisabled(false)} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-1 text-[11px] rounded border border-slate-700 bg-slate-950 text-emerald-300 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
               <Power className="w-3 h-3" /><span>Enable</span>
             </button>
-            <button type="button" disabled={disabled} onClick={() => onBulkSetDisabled(true)} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border border-slate-700 bg-slate-950 text-amber-300 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
+            <button type="button" disabled={disabled} onClick={() => onBulkSetDisabled(true)} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-1 text-[11px] rounded border border-slate-700 bg-slate-950 text-amber-300 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
               <PowerOff className="w-3 h-3" /><span>Disable</span>
             </button>
-            <button type="button" disabled={disabled || atCap} onClick={onBulkDuplicate} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
+            <button type="button" disabled={disabled || atCap} onClick={onBulkDuplicate} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-1 text-[11px] rounded border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
               <CopyPlus className="w-3 h-3" /><span>Duplicate</span>
             </button>
             <select
@@ -75,14 +75,14 @@ export const VanityPatternBulkActions = ({
               disabled={disabled}
               value=""
               onChange={(e) => { if (e.target.value !== '') onBulkMoveGroup(e.target.value) }}
-              className="px-2 py-1 text-[11px] bg-slate-950 border border-slate-700 rounded text-slate-200 max-w-[140px]"
+              className="min-h-[44px] sm:min-h-0 px-2 py-1 text-base sm:text-[11px] bg-slate-950 border border-slate-700 rounded text-slate-200 max-w-full sm:max-w-[140px]"
             >
               <option value="" disabled>Move to group…</option>
               <option value="standalone">Standalone (OR)</option>
               {targetGroups.map((g) => <option key={g.id} value={g.id}>Target: {g.label}</option>)}
               <option value="__new__">+ New Target…</option>
             </select>
-            <button type="button" disabled={disabled} onClick={onBulkDelete} className="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded border border-rose-700/60 bg-rose-950/40 text-rose-200 hover:bg-rose-900/50 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
+            <button type="button" disabled={disabled} onClick={onBulkDelete} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-1 text-[11px] rounded border border-rose-700/60 bg-rose-950/40 text-rose-200 hover:bg-rose-900/50 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer">
               <Trash2 className="w-3 h-3" /><span>Delete</span>
             </button>
           </>
@@ -93,7 +93,7 @@ export const VanityPatternBulkActions = ({
           aria-expanded={bulkPasteOpen}
           disabled={disabled}
           onClick={onToggleBulkPaste}
-          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border whitespace-nowrap shrink-0 cursor-pointer ${
+          className={`inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1 text-[11px] font-medium rounded border whitespace-nowrap shrink-0 cursor-pointer ${
             bulkPasteOpen ? 'border-sky-500/60 bg-sky-950/50 text-sky-200' : 'border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800'
           }`}
         >
@@ -104,7 +104,7 @@ export const VanityPatternBulkActions = ({
           type="button"
           disabled={disabled || totalPatterns === 0}
           onClick={onExportText}
-          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium rounded border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 py-1 text-[11px] font-medium rounded border border-slate-700 bg-slate-950 text-slate-200 hover:bg-slate-800 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Download className="w-3 h-3" /><span>Export</span>
         </button>

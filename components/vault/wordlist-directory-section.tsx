@@ -86,8 +86,8 @@ export const WordlistDirectorySection = ({ selectedLanguage, onSelectLanguage, h
   return (
     <section className="border border-slate-800 bg-slate-900/50 rounded-lg p-4 sm:p-6 space-y-5 relative">
       {toastWord && (
-        <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-50 inline-flex items-center gap-2 rounded-md border border-emerald-500/40 bg-slate-950/95 px-3.5 py-2 text-xs font-medium text-emerald-300 shadow-lg">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><span>{toastWord}</span>
+        <div role="status" aria-live="polite" className="fixed left-3 right-3 sm:left-auto sm:right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:bottom-4 z-50 inline-flex items-center gap-2 rounded-md border border-emerald-500/40 bg-slate-950/95 px-3.5 py-2.5 text-xs font-medium text-emerald-300 shadow-lg max-w-[calc(100vw-1.5rem)]">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" /><span className="break-words">{toastWord}</span>
         </div>
       )}
 
@@ -106,20 +106,20 @@ export const WordlistDirectorySection = ({ selectedLanguage, onSelectLanguage, h
             aria-label="Select BIP-39 Wordlist Language"
             value={selectedLanguage}
             onChange={(e) => { setIsLoadingLang(true); onSelectLanguage(e.target.value as Bip39LanguageId); setLetterFilter('ALL'); setScrollTop(0); setTimeout(() => setIsLoadingLang(false), 140) }}
-            className={`px-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 ${FOCUS_RING}`}
+            className={`w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 ${FOCUS_RING}`}
           >
             {BIP39_LANGUAGES.map((lang) => <option key={lang.id} value={lang.id}>{lang.label}</option>)}
           </select>
 
           <div className="relative w-full sm:w-60">
-            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
-            <input type="search" value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setScrollTop(0) }} placeholder="Search prefix, word, or index..." className={`w-full pl-8 pr-3 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 ${FOCUS_RING}`} />
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input type="search" value={searchQuery} onChange={(e) => { setSearchQuery(e.target.value); setScrollTop(0) }} placeholder="Search prefix, word, or index..." className={`w-full min-h-[44px] sm:min-h-0 pl-8 pr-3 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100 ${FOCUS_RING}`} />
           </div>
 
-          <button type="button" onClick={() => handleExport('txt')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0 ${FOCUS_RING}`}>
+          <button type="button" onClick={() => handleExport('txt')} className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0 ${FOCUS_RING}`}>
             <Download className="w-3.5 h-3.5 text-sky-400" /><span>Export TXT</span>
           </button>
-          <button type="button" onClick={() => handleExport('csv')} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0 ${FOCUS_RING}`}>
+          <button type="button" onClick={() => handleExport('csv')} className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded-md hover:bg-slate-800 cursor-pointer whitespace-nowrap shrink-0 ${FOCUS_RING}`}>
             <Download className="w-3.5 h-3.5 text-emerald-400" /><span>Export CSV</span>
           </button>
         </div>
@@ -127,7 +127,7 @@ export const WordlistDirectorySection = ({ selectedLanguage, onSelectLanguage, h
 
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
         {['ALL', ...availableLetters.slice(0, 36)].map((letter) => (
-          <button key={letter} type="button" onClick={() => { setLetterFilter(letter); setScrollTop(0) }} className={`px-2.5 py-1 rounded font-mono text-xs cursor-pointer whitespace-nowrap shrink-0 ${FOCUS_RING} ${letterFilter === letter ? 'bg-sky-400 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400 border border-slate-800 hover:text-slate-200'}`}>
+          <button key={letter} type="button" onClick={() => { setLetterFilter(letter); setScrollTop(0) }} className={`min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center px-2.5 py-1 rounded font-mono text-xs cursor-pointer whitespace-nowrap shrink-0 ${FOCUS_RING} ${letterFilter === letter ? 'bg-sky-400 text-slate-950 font-semibold' : 'bg-slate-950 text-slate-400 border border-slate-800 hover:text-slate-200'}`}>
             {letter === 'ALL' ? 'All' : letter}
           </button>
         ))}
@@ -137,7 +137,7 @@ export const WordlistDirectorySection = ({ selectedLanguage, onSelectLanguage, h
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-slate-400">Prefix Autocomplete:</span>
           {autocompleteMatches.map((entry) => (
-            <button key={entry.index} type="button" onClick={() => setSearchQuery(entry.word)} className={`px-2.5 py-1 font-mono text-xs bg-slate-950 border border-slate-800 rounded hover:border-sky-500 text-slate-200 cursor-pointer ${FOCUS_RING}`}>
+            <button key={entry.index} type="button" onClick={() => setSearchQuery(entry.word)} className={`min-h-[44px] sm:min-h-0 inline-flex items-center px-2.5 py-1 font-mono text-xs bg-slate-950 border border-slate-800 rounded hover:border-sky-500 text-slate-200 cursor-pointer ${FOCUS_RING}`}>
               <span className="text-slate-500 tabular-nums mr-1">#{entry.index}</span><span>{entry.word}</span>
             </button>
           ))}

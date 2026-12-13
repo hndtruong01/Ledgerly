@@ -129,7 +129,7 @@ export const FinalWordHelper = ({
         spellCheck={false}
         autoComplete="off"
         placeholder="Enter the first 11, 14, 17, 20, or 23 BIP-39 words separated by spaces..."
-        className="w-full p-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+        className="w-full p-3 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
       />
 
       {result.wordCount > 0 && (

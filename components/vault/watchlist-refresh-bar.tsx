@@ -81,7 +81,7 @@ export const WatchlistRefreshBar = ({
                 aria-label="Configure hourly balance check quota"
                 value={quotaSelectValue}
                 onChange={(e) => handleQuotaSelect(e.target.value)}
-                className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[10px] text-slate-200 cursor-pointer"
+                className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-base sm:text-[10px] text-slate-200 cursor-pointer"
                 title="Configurable hourly quota (defaults to unlimited; failed requests do not count)"
               >
                 <option value="auto">Auto (Unlimited)</option>
@@ -105,7 +105,7 @@ export const WatchlistRefreshBar = ({
                 const safe = Number.isFinite(parsed) ? Math.min(MAX_BATCH_PAUSE_SEC, Math.max(MIN_BATCH_PAUSE_SEC, Math.round(parsed))) : DEFAULT_BATCH_PAUSE_SEC
                 onPauseBetweenBatchesChange?.(safe)
               }}
-              className="w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-xs font-mono text-slate-100"
+              className="w-16 sm:w-14 bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-base sm:text-xs font-mono text-slate-100"
             />
           </label>
 
@@ -115,7 +115,7 @@ export const WatchlistRefreshBar = ({
               <input
                 type="url" value={customRpcUrl} onChange={(e) => onCustomRpcUrlChange(e.target.value)}
                 placeholder="Optional custom RPC URL..."
-                className="w-40 bg-transparent text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                className="w-40 bg-transparent text-base sm:text-xs font-mono text-slate-100 placeholder:text-slate-500 focus:outline-none"
               />
             </label>
           )}

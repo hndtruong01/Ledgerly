@@ -137,7 +137,7 @@ export const RpcConfigPanel = (): React.ReactElement => {
                 value={draftUrls[c.id] ?? ''}
                 onChange={(e) => setDraftUrls((p) => ({ ...p, [c.id]: e.target.value }))}
                 placeholder="One RPC URL per line"
-                className="mb-2 w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
+                className="mb-2 w-full rounded-md border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 font-mono text-base sm:text-xs text-zinc-100 focus:border-emerald-500/60 focus:outline-none"
               />
               <div className="flex items-center justify-between gap-2">
                 <div className="text-[11px]">
@@ -167,11 +167,11 @@ export const RpcConfigPanel = (): React.ReactElement => {
           Add Custom EVM Chain (Verified by live eth_chainId)
         </p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-6">
-          <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Name (e.g. Linea)" className="h-8 rounded border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-100" />
-          <input value={newChainId} onChange={(e) => setNewChainId(e.target.value)} placeholder="Chain ID (e.g. 59144)" className="h-8 rounded border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100" />
-          <input value={newSymbol} onChange={(e) => setNewSymbol(e.target.value)} placeholder="Symbol (ETH)" className="h-8 rounded border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100" />
-          <input value={newRpc} onChange={(e) => setNewRpc(e.target.value)} placeholder="https://rpc..." className="h-8 rounded border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100" />
-          <input value={newExplorer} onChange={(e) => setNewExplorer(e.target.value)} placeholder="https://lineascan.build" className="h-8 rounded border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-xs text-zinc-100" />
+          <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Name (e.g. Linea)" className="min-h-[44px] sm:h-8 sm:min-h-0 rounded border border-zinc-800 bg-zinc-900 px-2.5 text-base sm:text-xs text-zinc-100" />
+          <input value={newChainId} onChange={(e) => setNewChainId(e.target.value)} placeholder="Chain ID (e.g. 59144)" className="min-h-[44px] sm:h-8 sm:min-h-0 rounded border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-base sm:text-xs text-zinc-100" />
+          <input value={newSymbol} onChange={(e) => setNewSymbol(e.target.value)} placeholder="Symbol (ETH)" className="min-h-[44px] sm:h-8 sm:min-h-0 rounded border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-base sm:text-xs text-zinc-100" />
+          <input value={newRpc} onChange={(e) => setNewRpc(e.target.value)} placeholder="https://rpc..." className="min-h-[44px] sm:h-8 sm:min-h-0 rounded border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-base sm:text-xs text-zinc-100" />
+          <input value={newExplorer} onChange={(e) => setNewExplorer(e.target.value)} placeholder="https://lineascan.build" className="min-h-[44px] sm:h-8 sm:min-h-0 rounded border border-zinc-800 bg-zinc-900 px-2.5 font-mono text-base sm:text-xs text-zinc-100" />
           <button type="button" disabled={customLoading} onClick={() => void handleAddChain()} className="inline-flex h-8 items-center justify-center gap-1 rounded bg-emerald-500 px-3 text-xs font-semibold text-zinc-950 hover:bg-emerald-400 disabled:opacity-40 cursor-pointer">
             {customLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />} Verify &amp; Add
           </button>

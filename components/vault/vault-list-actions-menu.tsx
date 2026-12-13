@@ -52,16 +52,16 @@ export const VaultListActionsMenu = ({
       type="button"
       onClick={onToggle}
       aria-label="More actions"
-      className="wallets-btn-press inline-flex items-center gap-1.5 px-2.5 py-2 sm:py-1.5 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer"
+      className="wallets-btn-press inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-2.5 py-2 sm:py-1.5 text-xs font-medium text-slate-200 bg-slate-950 hover:bg-slate-900 border border-slate-800 rounded-md cursor-pointer"
     >
       <MoreHorizontal className="w-4 h-4 text-slate-300" />
       <span className="hidden sm:inline">Actions</span>
     </button>
     {isOpen && (
-      <div className="wallets-popover-enter absolute right-0 mt-2 w-64 z-40 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl py-1.5 text-xs divide-y divide-slate-800">
+      <div className="wallets-popover-enter max-sm:fixed max-sm:inset-x-3 max-sm:top-16 max-sm:w-auto sm:absolute sm:right-0 sm:mt-2 sm:w-64 max-w-[calc(100vw-1.5rem)] max-h-[78dvh] overflow-y-auto z-40 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl py-1.5 text-xs divide-y divide-slate-800">
         <div className="py-1">
           {!isBitcoinOnlyFilter && (
-            <label className="px-3.5 py-2 flex items-center gap-2 text-slate-200 hover:bg-slate-800 cursor-pointer select-none">
+            <label className="min-h-[44px] sm:min-h-0 px-3.5 py-2 flex items-center gap-2 text-slate-200 hover:bg-slate-800 cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={includeTokens}
@@ -75,7 +75,7 @@ export const VaultListActionsMenu = ({
             type="button"
             disabled={visibleCount === 0}
             onClick={() => { onClose(); onSelectAllMatching() }}
-            className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
           >
             <CheckSquare className="w-3.5 h-3.5 text-sky-400" />
             <span>Select all ({visibleCount} matching current filters)</span>
@@ -85,7 +85,7 @@ export const VaultListActionsMenu = ({
               type="button"
               disabled={selectedCount === 0 || isCheckingSelected}
               onClick={() => { onClose(); onCheckSelected() }}
-              className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-sky-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left flex items-center gap-2 text-sky-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingSelected ? 'animate-spin' : ''}`} />
               <span>Check selected ({selectedCount} · batches of 50)</span>
@@ -95,7 +95,7 @@ export const VaultListActionsMenu = ({
             type="button"
             disabled={!targetBatchLabel && visibleCount === 0}
             onClick={() => { onClose(); onSelectBatch() }}
-            className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
           >
             <Layers className="w-3.5 h-3.5 text-sky-400" />
             <span>Select group{batchFilter !== 'all' ? ` (${batchFilter})` : ''}</span>
@@ -105,7 +105,7 @@ export const VaultListActionsMenu = ({
               type="button"
               disabled={visibleCount === 0}
               onClick={() => { onClose(); onExportScope() }}
-              className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
               <span>Export {selectedCount > 0 ? `selected (${selectedCount})` : batchFilter !== 'all' ? `group (${batchFilter})` : 'all'}</span>
@@ -116,7 +116,7 @@ export const VaultListActionsMenu = ({
               type="button"
               disabled={isCheckingPageTypes || visibleCount === 0}
               onClick={() => { onClose(); onCheckPageTypes() }}
-              className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+              className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left flex items-center gap-2 text-slate-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingPageTypes ? 'animate-spin' : ''}`} />
               <span>{isCheckingPageTypes ? 'Checking types…' : 'Check page types (max 50)'}</span>
@@ -128,7 +128,7 @@ export const VaultListActionsMenu = ({
             <button
               type="button"
               onClick={() => { onClose(); onOpenUploadSecrets() }}
-              className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-emerald-300 hover:bg-slate-800 cursor-pointer"
+              className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left flex items-center gap-2 text-emerald-300 hover:bg-slate-800 cursor-pointer"
             >
               <CloudUpload className="w-3.5 h-3.5 text-emerald-400" />
               <span>Upload local secrets</span>
@@ -138,7 +138,7 @@ export const VaultListActionsMenu = ({
             type="button"
             disabled={selectedCount === 0}
             onClick={() => { onClose(); onOpenDeleteSelected() }}
-            className="w-full px-3.5 py-2 text-left flex items-center gap-2 text-rose-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left flex items-center gap-2 text-rose-300 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5 text-rose-400" />
             <span>Delete selected ({selectedCount})</span>

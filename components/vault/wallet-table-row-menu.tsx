@@ -157,7 +157,7 @@ export const WalletTableRowMenu = ({
         disabled={isChecking}
         onClick={onCheckRow}
         title={`Check ${entry.name} (${entry.symbol}) balance`}
-        className="wallets-btn-press inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
+        className="wallets-btn-press inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 rounded hover:bg-slate-800 disabled:opacity-40 cursor-pointer shrink-0"
       >
         <RefreshCw className={`w-3 h-3 text-sky-400 shrink-0 ${isChecking ? 'animate-spin' : ''}`} />
         <span>Check</span>
@@ -167,7 +167,7 @@ export const WalletTableRowMenu = ({
         type="button"
         onClick={onCopyAddress}
         title="Copy address"
-        className="wallets-btn-press inline-flex items-center justify-center p-1 text-[11px] font-semibold text-sky-200 bg-sky-950/70 border border-sky-500/40 rounded hover:bg-sky-900/80 cursor-pointer shrink-0"
+        className="wallets-btn-press inline-flex items-center justify-center min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-1 text-[11px] font-semibold text-sky-200 bg-sky-950/70 border border-sky-500/40 rounded hover:bg-sky-900/80 cursor-pointer shrink-0"
       >
         {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-sky-400" />}
       </button>

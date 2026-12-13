@@ -107,7 +107,7 @@ export const QuickUsePickPositionsCard = ({
         </label>
         <label className="flex items-center justify-between sm:justify-end gap-2 font-mono text-slate-300">
           <span className="shrink-0">Strategy:</span>
-          <select aria-label="Position selection strategy" value={strategy} onChange={(e) => handleStrategyChange(e.target.value)} className="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs text-slate-100 font-mono">
+          <select aria-label="Position selection strategy" value={strategy} onChange={(e) => handleStrategyChange(e.target.value)} className="px-2 py-1 rounded bg-slate-950 border border-slate-700 text-base sm:text-xs text-slate-100 font-mono">
             {STRATEGY_OPTIONS.map((opt) => (<option key={opt.value} value={opt.value}>{opt.label}</option>))}
           </select>
         </label>

@@ -173,7 +173,7 @@ export const WalletUniquenessLookup = ({
                 value={result.startPos}
                 onChange={(e) => handleStartChange(e.target.value)}
                 aria-label="Substring start position"
-                className="w-16 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 text-center"
+                className="w-16 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-base sm:text-xs text-slate-100 text-center"
               />
             </label>
             <label className="inline-flex items-center gap-1 text-slate-300">
@@ -185,7 +185,7 @@ export const WalletUniquenessLookup = ({
                 value={result.length}
                 onChange={(e) => handleLengthChange(e.target.value)}
                 aria-label="Substring length"
-                className="w-16 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-slate-100 text-center"
+                className="w-16 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-base sm:text-xs text-slate-100 text-center"
               />
             </label>
           </div>

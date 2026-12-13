@@ -1,9 +1,10 @@
 // components/layout/command-palette.tsx — Ctrl+K / Cmd+K command palette searching wallets, batches, pages, and ENS
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { FolderKanban, Globe, LayoutGrid, Search, Wallet as WalletIcon, X } from 'lucide-react'
+import { useDesktopOnlyAutoFocus, useMobileLayer } from '@/hooks/use-mobile-layer'
 import { isLikelyEnsName, lookupEnsNameForAddress, resolveEnsNameToAddress } from '@/lib/ens'
 import { selectBatches, selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 
@@ -37,6 +38,15 @@ export const CommandPalette = (): React.ReactElement => {
   const [open, setOpen] = useState<boolean>(false)
   const [query, setQuery] = useState<string>('')
   const [ensInfo, setEnsInfo] = useState<string | null>(null)
+  const dialogPanelRef = useRef<HTMLDivElement>(null)
+  const searchInputRef = useDesktopOnlyAutoFocus<HTMLInputElement>(open)
+
+  useMobileLayer({
+    open,
+    layerRefs: [dialogPanelRef],
+    onClose: () => setOpen(false),
+    closeOnEscape: true,
+  })
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
@@ -125,34 +135,34 @@ export const CommandPalette = (): React.ReactElement => {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-300 bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-md cursor-pointer"
+        className="inline-flex items-center justify-center gap-2 min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-2.5 py-1.5 text-xs text-slate-300 bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-md cursor-pointer"
         title="Search wallets, batches, and pages (Ctrl+K)"
       >
         <Search className="w-3.5 h-3.5 text-sky-400" />
         <span className="hidden sm:inline">Search</span>
-        <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-slate-950 border border-slate-800 rounded text-slate-400">Ctrl+K</kbd>
+        <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-slate-950 border border-slate-800 rounded text-slate-400">Ctrl+K</kbd>
       </button>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/80 backdrop-blur-xs pt-20 p-4" onClick={() => setOpen(false)}>
-          <div className="w-full max-w-xl rounded-lg border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center gap-2.5 px-4 py-3 border-b border-slate-800">
+        <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/80 backdrop-blur-xs pt-4 sm:pt-20 p-3 sm:p-4">
+          <div ref={dialogPanelRef} className="w-full max-w-xl max-h-[calc(100dvh-2rem)] flex flex-col rounded-lg border border-slate-700 bg-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex items-center gap-2.5 px-3 sm:px-4 py-2.5 sm:py-3 border-b border-slate-800 shrink-0">
               <Search className="w-4 h-4 text-sky-400 shrink-0" />
               <input
+                ref={searchInputRef}
                 type="text"
-                autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search pages, wallets, batches, 0x addresses, or .eth ENS..."
-                className="w-full bg-transparent text-sm text-slate-100 placeholder-slate-500 focus:outline-none font-mono"
+                className="w-full bg-transparent text-base sm:text-sm text-slate-100 placeholder-slate-500 focus:outline-none font-mono"
               />
-              <button type="button" onClick={() => setOpen(false)} className="text-slate-400 hover:text-slate-200 cursor-pointer">
+              <button type="button" onClick={() => setOpen(false)} aria-label="Close search" className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center text-slate-400 hover:text-slate-200 cursor-pointer shrink-0">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {ensInfo && (
-              <div className="px-4 py-2 bg-sky-950/50 border-b border-sky-500/30 text-xs font-mono text-sky-300 flex items-center gap-2">
+              <div className="px-4 py-2 bg-sky-950/50 border-b border-sky-500/30 text-xs font-mono text-sky-300 flex items-center gap-2 shrink-0">
                 <Globe className="w-3.5 h-3.5 shrink-0" />
                 <span className="break-all">{ensInfo}</span>
               </div>
@@ -167,7 +177,7 @@ export const CommandPalette = (): React.ReactElement => {
                     key={item.id}
                     type="button"
                     onClick={() => handleSelect(item.href)}
-                    className="w-full px-4 py-2.5 text-left hover:bg-slate-800/70 flex items-center justify-between gap-3 cursor-pointer"
+                    className="w-full min-h-[44px] px-4 py-2.5 text-left hover:bg-slate-800/70 flex items-center justify-between gap-3 cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {item.category === 'Page' && <LayoutGrid className="w-4 h-4 text-sky-400 shrink-0" />}

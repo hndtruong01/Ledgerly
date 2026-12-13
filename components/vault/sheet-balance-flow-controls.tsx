@@ -96,15 +96,15 @@ export const SheetBalanceFlowControls = ({
       </label>
       <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Freshness window in hours (default 24h); older checks are Stale">
         <span>Fresh (h):</span>
-        <input type="number" min={1} max={8760} step={1} value={freshHours} onChange={(e) => { const n = Number(e.target.value); setFreshHours(setBalanceFreshnessHours(Number.isFinite(n) && n > 0 ? n : DEFAULT_BALANCE_FRESH_HOURS)) }} aria-label="Freshness threshold hours" className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
+        <input type="number" min={1} max={8760} step={1} value={freshHours} onChange={(e) => { const n = Number(e.target.value); setFreshHours(setBalanceFreshnessHours(Number.isFinite(n) && n > 0 ? n : DEFAULT_BALANCE_FRESH_HOURS)) }} aria-label="Freshness threshold hours" className="w-16 sm:w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-base sm:text-[11px] text-slate-100" />
       </label>
       <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Dust USD threshold (default $1 from shared Prices)">
         <span>Dust ($):</span>
-        <input type="number" min={0} max={100000} step={0.1} value={dustUsd} onChange={(e) => { const n = Number(e.target.value); setDustUsd(setBalanceDustThresholdUsd(Number.isFinite(n) && n >= 0 ? n : DEFAULT_BALANCE_DUST_USD)) }} aria-label="Dust USD threshold" className="w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
+        <input type="number" min={0} max={100000} step={0.1} value={dustUsd} onChange={(e) => { const n = Number(e.target.value); setDustUsd(setBalanceDustThresholdUsd(Number.isFinite(n) && n >= 0 ? n : DEFAULT_BALANCE_DUST_USD)) }} aria-label="Dust USD threshold" className="w-16 sm:w-12 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-base sm:text-[11px] text-slate-100" />
       </label>
       <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Scope for Check balances (Sheet) / listForCheck(mode, olderThanHours)">
         <span>Scope:</span>
-        <select value={scopeMode} disabled={isRunning} onChange={(e) => setScopeMode(parseScopeMode(e.target.value))} aria-label="Check balances scope" className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-amber-200">
+        <select value={scopeMode} disabled={isRunning} onChange={(e) => setScopeMode(parseScopeMode(e.target.value))} aria-label="Check balances scope" className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-base sm:text-[11px] text-amber-200">
           <option value="unchecked">Unchecked only ({counts.unchecked})</option>
           <option value="stale">Stale &gt;{freshHours}h ({counts.stale})</option>
           <option value="errors">Errors only ({counts.errors})</option>
@@ -114,7 +114,7 @@ export const SheetBalanceFlowControls = ({
       </label>
       <label className="inline-flex items-center gap-1 text-[11px] text-slate-300 bg-slate-900/90 border border-slate-800 rounded px-2 py-1" title="Pause seconds between 50-item Sheet balance batches">
         <Clock className="w-3 h-3 text-emerald-400 shrink-0" /><span>Pause (s):</span>
-        <input type="number" min={MIN_BATCH_PAUSE_SEC} max={MAX_BATCH_PAUSE_SEC} value={pauseSeconds} onChange={(e) => { const p = Number(e.target.value); setPauseSeconds(Number.isFinite(p) ? Math.min(MAX_BATCH_PAUSE_SEC, Math.max(MIN_BATCH_PAUSE_SEC, Math.round(p))) : DEFAULT_BATCH_PAUSE_SEC) }} aria-label="Sheet batch pause seconds" className="w-11 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-[11px] text-slate-100" />
+        <input type="number" min={MIN_BATCH_PAUSE_SEC} max={MAX_BATCH_PAUSE_SEC} value={pauseSeconds} onChange={(e) => { const p = Number(e.target.value); setPauseSeconds(Number.isFinite(p) ? Math.min(MAX_BATCH_PAUSE_SEC, Math.max(MIN_BATCH_PAUSE_SEC, Math.round(p))) : DEFAULT_BATCH_PAUSE_SEC) }} aria-label="Sheet batch pause seconds" className="w-16 sm:w-11 bg-slate-950 border border-slate-700 rounded px-1 py-0.5 text-base sm:text-[11px] text-slate-100" />
       </label>
       <button type="button" disabled={isRunning} onClick={() => void handleStart()} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-amber-500/40 bg-amber-950/40 text-amber-200 hover:bg-amber-900/50 cursor-pointer disabled:opacity-50" title="Loop sheetListForCheck(50, mode, olderThanHours), check via RPC queue, sheetUpdateBalances, and sheetSetPrices">
         <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${isRunning && !isPaused ? 'animate-spin' : ''}`} /><span>Check balances (Sheet)</span>

@@ -54,33 +54,33 @@ export const VanityMyPresets = ({
   return (
     <div className="p-4 rounded-lg border border-slate-800 bg-slate-950/60 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-xs font-semibold text-slate-200">My Presets ({presets.length}/{MAX_SAVED_PRESETS})</span>
           <span className="text-[11px] text-slate-400">
             {patternCount === 0 ? 'Add or apply at least 1 pattern in Search before saving a preset' : 'Save current patterns & settings or copy shareable preset link'}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           <input
             type="text" maxLength={40} disabled={disabled} value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleSave() } }}
             placeholder="Preset name (e.g. Vault Suffixes)"
-            className="w-48 px-2.5 py-1 text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
+            className="w-full sm:w-48 min-h-[44px] sm:min-h-0 px-2.5 py-1 text-base sm:text-xs bg-slate-900 border border-slate-800 rounded text-slate-100"
           />
           <button
             type="button"
             disabled={disabled || !presetName.trim() || presets.length >= MAX_SAVED_PRESETS}
             onClick={handleSave}
             title={patternCount === 0 ? 'Add or apply at least 1 pattern in Search first' : 'Save current patterns as preset'}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer"
+            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 rounded cursor-pointer"
           >
             <BookmarkPlus className="w-3.5 h-3.5" />
             <span>Save Preset</span>
           </button>
           <button
             type="button" disabled={disabled || presets.length === 0} onClick={() => void onSyncPresets()}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs text-sky-300 bg-slate-900 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
+            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 text-xs text-sky-300 bg-slate-900 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
           >
             <CloudUpload className="w-3.5 h-3.5" />
             <span>Sync Presets</span>
@@ -94,7 +94,7 @@ export const VanityMyPresets = ({
           {presets.map((pr) => {
             const isPresetCopied = copiedId === `preset-${pr.id}`
             return (
-              <div key={pr.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-slate-800 bg-slate-900 text-xs">
+              <div key={pr.id} className="inline-flex flex-wrap max-w-full items-center gap-1.5 px-2.5 py-1 rounded border border-slate-800 bg-slate-900 text-xs">
                 {editingId === pr.id ? (
                   <>
                     <input
@@ -102,7 +102,7 @@ export const VanityMyPresets = ({
                       maxLength={40}
                       value={editingName}
                       onChange={(e) => setEditingName(e.target.value)}
-                      className="w-28 px-1.5 py-0.5 text-xs bg-slate-950 border border-slate-700 rounded text-slate-100"
+                      className="w-36 sm:w-32 min-h-[44px] sm:min-h-0 px-1.5 py-0.5 text-base sm:text-xs bg-slate-950 border border-slate-700 rounded text-slate-100"
                     />
                     <button
                       type="button"
@@ -110,7 +110,7 @@ export const VanityMyPresets = ({
                         if (editingName.trim()) onRenamePreset(pr.id, editingName.trim())
                         setEditingId(null)
                       }}
-                      className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-emerald-400 hover:text-emerald-300 cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                     </button>
@@ -120,7 +120,7 @@ export const VanityMyPresets = ({
                     <button
                       type="button"
                       onClick={() => onApplyPreset(pr)}
-                      className="font-medium text-sky-300 hover:underline cursor-pointer"
+                      className="min-h-[44px] sm:min-h-0 font-medium text-sky-300 hover:underline cursor-pointer truncate max-w-[160px]"
                       title={`Apply preset (${pr.patterns.length} pattern(s), ${pr.workerCount} workers): ${formatVanityPatternSummary(pr.patterns)}`}
                     >
                       {pr.name}
@@ -129,38 +129,38 @@ export const VanityMyPresets = ({
                     <button
                       type="button"
                       onClick={() => onStartPreset(pr)}
-                      className="text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                      className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-emerald-400 hover:text-emerald-300 cursor-pointer"
                       title={`Start immediately with preset "${pr.name}"`}
                       aria-label={`Start preset ${pr.name}`}
                     >
-                      <Play className="w-3 h-3" />
+                      <Play className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleCopyPresetLink(pr)}
-                      className="text-slate-400 hover:text-sky-300 cursor-pointer"
+                      className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-slate-400 hover:text-sky-300 cursor-pointer"
                       title={`Open from preset: copy shareable link for "${pr.name}"`}
                       aria-label={`Copy link for preset ${pr.name}`}
                     >
-                      {isPresetCopied ? <Check className="w-3 h-3 text-emerald-400" /> : <Link2 className="w-3 h-3" />}
+                      {isPresetCopied ? <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-emerald-400" /> : <Link2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />}
                     </button>
                     <button
                       type="button"
                       disabled={disabled}
                       onClick={() => { setEditingId(pr.id); setEditingName(pr.name) }}
-                      className="text-slate-400 hover:text-slate-200 cursor-pointer"
+                      className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-slate-400 hover:text-slate-200 cursor-pointer"
                       title="Rename preset"
                     >
-                      <Edit3 className="w-3 h-3" />
+                      <Edit3 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     </button>
                     <button
                       type="button"
                       disabled={disabled}
                       onClick={() => onDeletePreset(pr.id)}
-                      className="text-slate-400 hover:text-rose-400 cursor-pointer"
+                      className="min-w-[36px] min-h-[36px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-slate-400 hover:text-rose-400 cursor-pointer"
                       title="Delete preset"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     </button>
                   </>
                 )}

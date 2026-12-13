@@ -124,7 +124,7 @@ export const CopyLinkButton = ({
             aria-label="Auto-start countdown delay in seconds"
             value={autoDelay}
             onChange={(e) => setAutoDelay(Number(e.target.value) || 3)}
-            className="px-1.5 py-1.5 text-[11px] font-mono bg-slate-950/90 border-l border-emerald-700/50 text-emerald-200 focus:outline-none cursor-pointer"
+            className="px-1.5 py-1.5 text-base sm:text-[11px] font-mono bg-slate-950/90 border-l border-emerald-700/50 text-emerald-200 focus:outline-none cursor-pointer"
           >
             {[1, 3, 5, 10, 30].map((s) => (
               <option key={s} value={s}>{s}s</option>

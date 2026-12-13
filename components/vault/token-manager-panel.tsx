@@ -103,7 +103,7 @@ export const TokenManagerPanel = (): React.ReactElement => {
         <select
           value={chain}
           onChange={(e) => setChain(e.target.value)}
-          className="px-3 py-2 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100"
+          className="min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-100"
         >
           {allChains.map((c) => (
             <option key={c.id} value={c.id}>
@@ -117,7 +117,7 @@ export const TokenManagerPanel = (): React.ReactElement => {
           value={contractAddress}
           onChange={(e) => setContractAddress(e.target.value)}
           placeholder="0x... ERC-20 Contract Address"
-          className="sm:col-span-2 px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100"
+          className="sm:col-span-2 min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100"
         />
 
         <button

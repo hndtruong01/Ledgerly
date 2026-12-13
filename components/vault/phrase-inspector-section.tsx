@@ -92,7 +92,7 @@ export const PhraseInspectorSection = ({
         spellCheck={false}
         autoComplete="off"
         placeholder="Paste a 12, 15, 18, 21, or 24-word mnemonic phrase in any of the 10 BIP-39 languages..."
-        className="w-full p-3 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+        className="w-full p-3 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
       />
 
       {inspection.wordCount > 0 && (

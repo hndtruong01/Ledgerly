@@ -69,8 +69,8 @@ const SharedPlanStatusBanner = ({ sharedPlan }: { sharedPlan: VanitySharedPlanSt
   if (sharedPlan.error) {
     return (
       <div role="alert" className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-lg border border-rose-500/50 bg-rose-950/30 text-xs text-rose-200">
-        <span className="flex items-center gap-2"><AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />{sharedPlan.error}</span>
-        <button type="button" onClick={sharedPlan.dismiss} aria-label="Dismiss shared plan error" className="text-slate-400 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+        <span className="flex items-center gap-2 min-w-0"><AlertCircle className="w-4 h-4 text-rose-400 shrink-0" /><span className="break-words">{sharedPlan.error}</span></span>
+        <button type="button" onClick={sharedPlan.dismiss} aria-label="Dismiss shared plan error" className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 text-slate-400 hover:text-white cursor-pointer shrink-0"><X className="w-3.5 h-3.5" /></button>
       </div>
     )
   }
@@ -79,11 +79,11 @@ const SharedPlanStatusBanner = ({ sharedPlan }: { sharedPlan: VanitySharedPlanSt
   const grpCount = sharedPlan.loadedPlan.targetGroups.length
   return (
     <div role="status" className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-lg border border-emerald-500/40 bg-emerald-950/30 text-xs text-emerald-200">
-      <span className="flex items-center gap-2">
+      <span className="flex items-center gap-2 min-w-0">
         <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
         <span>Loaded shared plan ({patCount} pattern{patCount === 1 ? '' : 's'}{grpCount > 0 ? `, ${grpCount} group${grpCount === 1 ? '' : 's'}` : ''}) from MongoDB.</span>
       </span>
-      <button type="button" onClick={sharedPlan.dismiss} aria-label="Dismiss shared plan notice" className="text-slate-400 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+      <button type="button" onClick={sharedPlan.dismiss} aria-label="Dismiss shared plan notice" className="inline-flex items-center justify-center min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 text-slate-400 hover:text-white cursor-pointer shrink-0"><X className="w-3.5 h-3.5" /></button>
     </div>
   )
 }

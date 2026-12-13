@@ -118,16 +118,18 @@ export const WalletTableRow = ({
 
   return (
     <tr className={isFunded ? 'bg-emerald-950/25 hover:bg-emerald-950/35' : selected ? 'bg-sky-950/15 hover:bg-slate-900/70' : 'hover:bg-slate-900/70'}>
-      <td className="py-2.5 px-2 sm:px-2.5 w-8 sm:w-9 align-top">
-        <input type="checkbox" checked={selected} onChange={() => onToggleSelect(row.rowKey)} aria-label={`Select ${row.label}`} className="rounded border-slate-700 bg-slate-950 text-sky-400 focus:ring-0 cursor-pointer" />
+      <td className="py-2.5 px-2 sm:px-2.5 w-10 sm:w-9 align-top">
+        <label className="min-h-[44px] min-w-[36px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center cursor-pointer">
+          <input type="checkbox" checked={selected} onChange={() => onToggleSelect(row.rowKey)} aria-label={`Select ${row.label}`} className="rounded border-slate-700 bg-slate-950 text-sky-400 focus:ring-0 cursor-pointer" />
+        </label>
       </td>
 
       <td className="py-2.5 px-2 sm:px-2.5 min-w-[140px] max-w-[230px] align-top">
         {isEditing && editableId ? (
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-1">
-              <input type="text" value={labelDraft} onChange={(e) => setLabelDraft(e.target.value)} className="w-24 px-1.5 py-0.5 text-xs bg-slate-950 border border-sky-500 rounded text-slate-100" />
-              <button type="button" onClick={() => void handleCommitLabel()} className="wallets-btn-press px-1.5 py-0.5 text-[11px] bg-sky-400 text-slate-950 font-semibold rounded cursor-pointer">Save</button>
+              <input type="text" value={labelDraft} onChange={(e) => setLabelDraft(e.target.value)} className="w-24 min-h-[44px] sm:min-h-0 px-1.5 py-0.5 text-base sm:text-xs bg-slate-950 border border-sky-500 rounded text-slate-100" />
+              <button type="button" onClick={() => void handleCommitLabel()} className="wallets-btn-press min-h-[44px] sm:min-h-0 px-2.5 sm:px-1.5 py-0.5 text-[11px] bg-sky-400 text-slate-950 font-semibold rounded cursor-pointer">Save</button>
             </div>
             <WalletRowTags row={row} editableId={editableId} onSaveTags={onSaveTags} />
           </div>
@@ -140,7 +142,7 @@ export const WalletTableRow = ({
               {tonSchemeBadge && <span className="px-1 py-0.2 text-[9px] font-mono font-semibold rounded bg-sky-500/15 text-sky-300 border border-sky-500/40 shrink-0">{tonSchemeBadge}</span>}
               {needsBackupBadge && <span title="Secret stored locally without a backup export" className="px-1.5 py-0.2 text-[9px] font-mono font-semibold uppercase rounded bg-amber-500/20 text-amber-300 border border-amber-500/50 shrink-0">Not backed up</span>}
               {row.verifiedRestore && <span title="Restore verified by user" className="inline-flex items-center gap-0.5 px-1 py-0.2 text-[9px] font-mono uppercase rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shrink-0"><ShieldCheck className="w-2.5 h-2.5" /><span>Verified</span></span>}
-              {editableId && <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="wallets-btn-press text-slate-500 hover:text-slate-300 cursor-pointer shrink-0" title="Edit label"><Edit3 className="w-3 h-3" /></button>}
+              {editableId && <button type="button" onClick={() => { setLabelDraft(row.label); setIsEditing(true) }} className="wallets-btn-press min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center text-slate-500 hover:text-slate-300 cursor-pointer shrink-0" title="Edit label"><Edit3 className="w-3 h-3" /></button>}
             </div>
             <WalletRowTags row={row} editableId={editableId} onSaveTags={onSaveTags} />
             <span className="text-[10px] font-mono text-slate-400 md:hidden truncate" title={row.address}><Eip8117Address address={row.address} short /></span>
@@ -227,7 +229,7 @@ export const WalletTableRow = ({
                 type="button"
                 onClick={() => void handleCopySecret()}
                 title="Copy secret"
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer shrink-0"
+                className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 sm:px-1.5 py-0.5 text-[10px] font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 rounded cursor-pointer shrink-0"
               >
                 {secretCopied ? <Check className="w-2.5 h-2.5" /> : <Copy className="w-2.5 h-2.5" />}
                 <span>{secretCopied ? 'Copied' : 'Copy'}</span>

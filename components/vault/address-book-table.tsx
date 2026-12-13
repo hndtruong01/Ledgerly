@@ -55,7 +55,7 @@ export const AddressBookTable = ({
 }: AddressBookTableProps): React.ReactElement => {
   return (
     <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/50">
-      <table className="w-full text-left border-collapse text-xs">
+      <table className="w-full min-w-[600px] md:min-w-0 text-left border-collapse text-xs">
         <thead>
           <tr className="border-b border-slate-800 text-[11px] text-slate-400 bg-slate-950/90">
             <th className="py-2.5 px-2.5 w-8">
@@ -105,8 +105,8 @@ export const AddressBookTable = ({
                 <td className="py-2.5 px-3 text-right whitespace-nowrap">
                   <div className="inline-flex items-center gap-1">
                     <QuickUseVanityButton address={e.address} chain={entryChain} label={e.label} compact />
-                    <button type="button" onClick={() => onShowQr({ address: e.address, label: e.label })} className="p-1.5 text-slate-300 hover:text-sky-300 hover:bg-slate-800 rounded cursor-pointer" title="Show QR Code"><QrCode className="w-3.5 h-3.5" /></button>
-                    <button type="button" onClick={() => onDeleteEntry(e.id)} className="p-1.5 text-rose-400 hover:bg-rose-950/50 rounded cursor-pointer" title="Delete entry"><Trash2 className="w-3.5 h-3.5" /></button>
+                    <button type="button" onClick={() => onShowQr({ address: e.address, label: e.label })} className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 text-slate-300 hover:text-sky-300 hover:bg-slate-800 rounded cursor-pointer" title="Show QR Code"><QrCode className="w-3.5 h-3.5" /></button>
+                    <button type="button" onClick={() => onDeleteEntry(e.id)} className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 text-rose-400 hover:bg-rose-950/50 rounded cursor-pointer" title="Delete entry"><Trash2 className="w-3.5 h-3.5" /></button>
                   </div>
                 </td>
               </tr>
@@ -117,8 +117,8 @@ export const AddressBookTable = ({
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t border-slate-800 bg-slate-950/80 text-xs text-slate-400">
         <span>Page <span className="font-mono text-slate-200">{safePage}</span> of <span className="font-mono text-slate-200">{totalPages}</span> ({pageSize}/page)</span>
         <div className="flex items-center gap-1.5">
-          <button type="button" disabled={safePage <= 1} onClick={onPrevPage} className="inline-flex items-center gap-1 px-2 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
-          <button type="button" disabled={safePage >= totalPages} onClick={onNextPage} className="inline-flex items-center gap-1 px-2 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
+          <button type="button" disabled={safePage <= 1} onClick={onPrevPage} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><ChevronLeft className="w-3.5 h-3.5" /><span>Prev</span></button>
+          <button type="button" disabled={safePage >= totalPages} onClick={onNextPage} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 px-2.5 py-1 bg-slate-900 border border-slate-800 rounded text-slate-200 disabled:opacity-40 cursor-pointer"><span>Next</span><ChevronRight className="w-3.5 h-3.5" /></button>
         </div>
       </div>
     </div>

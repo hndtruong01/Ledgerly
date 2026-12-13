@@ -77,18 +77,18 @@ export const WalletDetailDrawer = ({
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/75 backdrop-blur-xs"
       onClick={onClose}
     >
-      <div className="w-full max-w-xl h-full overflow-y-auto border-l border-slate-800 bg-slate-950 p-5 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-xl h-full overflow-y-auto border-l border-slate-800 bg-slate-950 p-3.5 sm:p-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-5 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-semibold text-slate-100">{row.label}</h3>
-              <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-slate-900 border border-slate-700 text-sky-300">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <h3 className="text-sm font-semibold text-slate-100 break-words">{row.label}</h3>
+              <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-slate-900 border border-slate-700 text-sky-300 shrink-0">
                 {row.chain} ({row.chainFamily})
               </span>
             </div>
-            <p className="text-[11px] font-mono text-slate-400 mt-0.5">Batch: {row.batchTag}{row.runId ? ` · Run: ${row.runId}` : ''}</p>
+            <p className="text-[11px] font-mono text-slate-400 mt-0.5 break-all">Batch: {row.batchTag}{row.runId ? ` · Run: ${row.runId}` : ''}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close detail drawer" className="p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-900 cursor-pointer">
+          <button type="button" onClick={onClose} aria-label="Close detail drawer" className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center p-1.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-900 cursor-pointer shrink-0">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -102,15 +102,15 @@ export const WalletDetailDrawer = ({
             <Eip8117Address address={row.address} />
           </div>
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button type="button" onClick={() => void handleCopy()} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer">
+            <button type="button" onClick={() => void handleCopy()} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-sky-400 text-slate-950 hover:bg-sky-300 cursor-pointer">
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied' : 'Copy Address'}</span>
             </button>
-            <button type="button" onClick={() => setQuickUseOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer">
+            <button type="button" onClick={() => setQuickUseOpen(true)} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded bg-amber-400 text-slate-950 hover:bg-amber-300 cursor-pointer">
               <Sparkles className="w-3.5 h-3.5" /><span>Quick Use → Vanity</span>
             </button>
             {onToggleTrack && (
-              <button type="button" onClick={() => onToggleTrack(row)} className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border cursor-pointer ${row.isTracked ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'}`}>
+              <button type="button" onClick={() => onToggleTrack(row)} className={`min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded border cursor-pointer ${row.isTracked ? 'bg-emerald-950/60 border-emerald-500/50 text-emerald-300' : 'bg-slate-950 border-slate-700 text-slate-200 hover:bg-slate-800'}`}>
                 <BookmarkCheck className="w-3.5 h-3.5" /><span>{row.isTracked ? 'Tracked in Watchlist' : 'Track in Watchlist'}</span>
               </button>
             )}

@@ -95,16 +95,16 @@ export const VanityLinkShareCard = ({
     <div className="space-y-1.5 px-3 sm:px-4 py-2.5 rounded-lg border border-slate-800 bg-slate-950/70 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" disabled={savingKind !== null || shareState.patterns.length === 0} onClick={() => void handleCopy('share')} className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:border-slate-600 disabled:opacity-40 cursor-pointer">
+          <button type="button" disabled={savingKind !== null || shareState.patterns.length === 0} onClick={() => void handleCopy('share')} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 text-xs font-medium rounded border border-slate-700 bg-slate-900 text-slate-200 hover:bg-slate-800 hover:border-slate-600 disabled:opacity-40 cursor-pointer">
             {savingKind === 'share' ? <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" /> : copiedKind === 'share' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Link2 className="w-3.5 h-3.5 text-sky-400" />}
             <span>{copiedKind === 'share' ? 'Copied!' : 'Save & Copy Plan Link'}</span>
           </button>
-          <div className="inline-flex items-center gap-1.5 rounded-md border border-indigo-500/40 bg-indigo-950/30 px-2 py-1">
+          <div className="inline-flex flex-wrap items-center gap-1.5 max-w-full rounded-md border border-indigo-500/40 bg-indigo-950/30 px-2 py-1">
             <label htmlFor="vanity-autostart-delay" className="text-[11px] text-indigo-200 font-medium">Quick Start:</label>
-            <select id="vanity-autostart-delay" value={autoDelay} onChange={(e) => setAutoDelay(Number(e.target.value))} className="bg-slate-900 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] font-mono text-sky-300 focus:outline-none cursor-pointer">
+            <select id="vanity-autostart-delay" value={autoDelay} onChange={(e) => setAutoDelay(Number(e.target.value))} className="min-h-[44px] sm:min-h-0 bg-slate-900 border border-slate-700 rounded px-2 sm:px-1.5 py-0.5 text-base sm:text-[11px] font-mono text-sky-300 focus:outline-none cursor-pointer">
               {delayChoices.map((s) => <option key={s} value={s}>{s}s</option>)}
             </select>
-            <button type="button" disabled={savingKind !== null || shareState.patterns.length === 0} onClick={() => void handleCopy('autostart')} className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded border border-indigo-500/50 bg-indigo-900/50 text-indigo-100 hover:bg-indigo-800/60 disabled:opacity-40 cursor-pointer">
+            <button type="button" disabled={savingKind !== null || shareState.patterns.length === 0} onClick={() => void handleCopy('autostart')} className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 text-[11px] font-medium rounded border border-indigo-500/50 bg-indigo-900/50 text-indigo-100 hover:bg-indigo-800/60 disabled:opacity-40 cursor-pointer">
               {savingKind === 'autostart' ? <Loader2 className="w-3 h-3 animate-spin" /> : copiedKind === 'autostart' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
               <span>{copiedKind === 'autostart' ? 'Copied!' : `Copy Quick Start (${autoDelay}s)`}</span>
             </button>
@@ -116,7 +116,7 @@ export const VanityLinkShareCard = ({
       </div>
       {lastGeneratedUrl && (
         <div className="flex items-center gap-2 pt-1">
-          <input type="text" readOnly value={lastGeneratedUrl} aria-label="Generated Vanity link" onFocus={(e) => e.currentTarget.select()} className="flex-1 min-w-0 px-2 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-[11px] text-sky-300" />
+          <input type="text" readOnly value={lastGeneratedUrl} aria-label="Generated Vanity link" onFocus={(e) => e.currentTarget.select()} className="flex-1 min-w-0 px-2 py-1 rounded bg-slate-900 border border-slate-700 font-mono text-base sm:text-[11px] text-sky-300" />
         </div>
       )}
       {saveError && (

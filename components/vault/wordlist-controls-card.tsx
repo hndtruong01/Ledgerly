@@ -63,58 +63,58 @@ export const WordlistControlsCard = ({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-[260px]">
+        <div className="w-full sm:w-auto sm:min-w-[260px]">
           <label className="block text-xs font-medium text-slate-300 mb-1">Chain</label>
-          <div className="grid grid-cols-6 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 min-h-[44px] sm:min-h-0 sm:h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {CHAIN_OPTIONS.map((item) => (
-              <button key={item.id} type="button" disabled={isRunning} onClick={() => setChainTarget(item.id)} className={`text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${chainTarget === item.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{item.label}</button>
+              <button key={item.id} type="button" disabled={isRunning} onClick={() => setChainTarget(item.id)} className={`min-h-[38px] sm:min-h-0 text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${chainTarget === item.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{item.label}</button>
             ))}
           </div>
         </div>
-        <div className="min-w-[285px]">
+        <div className="w-full sm:w-auto sm:min-w-[285px]">
           <label className="block text-xs font-medium text-slate-300 mb-1">Generator Mode</label>
-          <div className="flex items-center gap-1 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1 min-h-[44px] sm:min-h-0 sm:h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {ORDERING_MODES.map((m) => (
-              <button key={m.id} type="button" disabled={isRunning} onClick={() => setOrderingMode(m.id)} className={`px-2.5 h-full text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${orderingMode === m.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{m.label}</button>
+              <button key={m.id} type="button" disabled={isRunning} onClick={() => setOrderingMode(m.id)} className={`flex-1 sm:flex-none min-h-[38px] sm:min-h-0 px-2.5 sm:h-full text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${orderingMode === m.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{m.label}</button>
             ))}
           </div>
         </div>
         {orderingMode === 'random' && (
-          <div className="min-w-[180px]">
+          <div className="w-full sm:w-auto sm:min-w-[180px]">
             <label className="block text-xs font-medium text-slate-300 mb-1">Secret Type</label>
-            <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
-              <button type="button" disabled={isRunning} onClick={() => setSecretType('seed')} className={`text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${secretType === 'seed' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>Seed phrase</button>
-              <button type="button" disabled={isRunning} onClick={() => setSecretType('private-key')} className={`text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${secretType === 'private-key' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{rawKeyLabel}</button>
+            <div className="grid grid-cols-2 gap-1 min-h-[44px] sm:min-h-0 sm:h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+              <button type="button" disabled={isRunning} onClick={() => setSecretType('seed')} className={`min-h-[38px] sm:min-h-0 text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${secretType === 'seed' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>Seed phrase</button>
+              <button type="button" disabled={isRunning} onClick={() => setSecretType('private-key')} className={`min-h-[38px] sm:min-h-0 text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${secretType === 'private-key' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{rawKeyLabel}</button>
             </div>
           </div>
         )}
         {(orderingMode !== 'random' || secretType === 'seed') && (
-          <div className="min-w-[115px]">
+          <div className="w-full sm:w-auto sm:min-w-[115px]">
             <label className="block text-xs font-medium text-slate-300 mb-1">Words</label>
-            <div className="grid grid-cols-2 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+            <div className="grid grid-cols-2 gap-1 min-h-[44px] sm:min-h-0 sm:h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
               {WORD_COUNTS.map((wc) => (
-                <button key={wc} type="button" disabled={isRunning} onClick={() => setWordCount(wc)} className={`text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${wordCount === wc ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{wc}w</button>
+                <button key={wc} type="button" disabled={isRunning} onClick={() => setWordCount(wc)} className={`min-h-[38px] sm:min-h-0 text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed whitespace-nowrap shrink-0 ${wordCount === wc ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{wc}w</button>
               ))}
             </div>
           </div>
         )}
         {chainTarget === 'bitcoin' && (
-          <div className="min-w-[165px]">
+          <div className="w-full sm:w-auto sm:min-w-[165px]">
             <label htmlFor="btc-address-type-select" className="block text-xs font-medium text-slate-300 mb-1">Bitcoin Format</label>
-            <select id="btc-address-type-select" disabled={isRunning} value={addressType} onChange={(e) => { const next = findBitcoinAddressType(e.target.value); if (next) setAddressType(next) }} className="w-full h-9 px-2.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50 cursor-pointer">
+            <select id="btc-address-type-select" disabled={isRunning} value={addressType} onChange={(e) => { const next = findBitcoinAddressType(e.target.value); if (next) setAddressType(next) }} className="w-full min-h-[44px] sm:min-h-0 sm:h-9 px-2.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500 disabled:opacity-50 cursor-pointer">
               {BTC_ADDRESS_TYPES.map((t) => <option key={t} value={t}>{BITCOIN_ADDRESS_TYPE_LABELS[t]}</option>)}
             </select>
           </div>
         )}
-        <div className="ml-auto inline-flex items-center px-2.5 h-9 rounded-md border border-slate-800 bg-slate-950/90 font-mono text-[11px] text-sky-300 whitespace-nowrap shrink-0">{formatChip}</div>
+        <div className="w-full sm:w-auto sm:ml-auto inline-flex items-center px-2.5 min-h-[36px] py-1 rounded-md border border-slate-800 bg-slate-950/90 font-mono text-[11px] text-sky-300 max-w-full overflow-hidden"><span className="truncate">{formatChip}</span></div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-start">
         <div className="lg:col-span-3">
           <label className="block text-xs font-medium text-slate-300 mb-1">Run Mode</label>
-          <div className="grid grid-cols-3 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+          <div className="grid grid-cols-3 gap-1 min-h-[44px] sm:min-h-0 sm:h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {RUN_MODES.map((m) => (
-              <button key={m.id} type="button" disabled={isRunning} onClick={() => setRunMode(m.id)} className={`text-[11px] sm:text-xs font-medium rounded truncate px-1 cursor-pointer disabled:cursor-not-allowed ${runMode === m.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{m.label}</button>
+              <button key={m.id} type="button" disabled={isRunning} onClick={() => setRunMode(m.id)} className={`min-h-[38px] sm:min-h-0 text-[11px] sm:text-xs font-medium rounded truncate px-1 cursor-pointer disabled:cursor-not-allowed ${runMode === m.id ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{m.label}</button>
             ))}
           </div>
         </div>
@@ -122,23 +122,23 @@ export const WordlistControlsCard = ({
           <label className="block text-xs font-medium text-slate-300 mb-1">{runMode === 'quantity' ? 'Quantity (1–1000)' : runMode === 'duration' ? 'Seconds (1–60s)' : 'Rolling Window'}</label>
           {runMode === 'quantity' ? <NumberStepperInput ariaLabel="Target quantity" min={1} max={1000} step={10} disabled={isRunning} value={targetQuantity} onChange={setTargetQuantity} presets={QTY_PRESETS} />
             : runMode === 'duration' ? <NumberStepperInput ariaLabel="Target seconds" min={1} max={60} step={5} disabled={isRunning} value={targetDuration} onChange={setTargetDuration} presets={SECS_PRESETS} />
-              : <div className="h-9 px-3 flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-950/20 text-xs font-mono text-sky-300"><InfinityIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" /><span>Newest 1,000 in memory</span></div>}
+              : <div className="min-h-[44px] sm:h-9 px-3 flex items-center gap-1.5 rounded-md border border-sky-500/40 bg-sky-950/20 text-xs font-mono text-sky-300"><InfinityIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" /><span>Newest 1,000 in memory</span></div>}
         </div>
         <div className="lg:col-span-2">
           <label className="block text-xs font-medium text-slate-300 mb-1">Speed Throttle</label>
-          <div className="grid grid-cols-3 h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
+          <div className="grid grid-cols-3 gap-1 min-h-[44px] sm:min-h-0 sm:h-9 rounded-md border border-slate-800 bg-slate-950 p-1">
             {THROTTLES.map((t) => (
-              <button key={t} type="button" disabled={isRunning} onClick={() => setThrottle(t)} className={`text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed ${throttle === t ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{t}</button>
+              <button key={t} type="button" disabled={isRunning} onClick={() => setThrottle(t)} className={`min-h-[38px] sm:min-h-0 text-xs font-medium rounded cursor-pointer disabled:cursor-not-allowed ${throttle === t ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-200'}`}>{t}</button>
             ))}
           </div>
         </div>
         <div className="lg:col-span-1">
           <label htmlFor="wl-prefix" className="block text-xs font-medium text-slate-300 mb-1">Prefix</label>
-          <input id="wl-prefix" type="text" disabled={isRunning} value={labelPrefix} onChange={(e) => setLabelPrefix(e.target.value)} placeholder="W-" className="w-full h-9 px-2.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500 disabled:opacity-50" />
+          <input id="wl-prefix" type="text" disabled={isRunning} value={labelPrefix} onChange={(e) => setLabelPrefix(e.target.value)} placeholder="W-" className="w-full min-h-[44px] sm:h-9 px-2.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500 disabled:opacity-50" />
         </div>
-        <div className="sm:col-span-2 lg:col-span-2 sticky bottom-2 z-30 sm:static">
+        <div className="sm:col-span-2 lg:col-span-2 sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] z-30 md:static">
           <span className="hidden lg:block text-xs font-medium text-transparent select-none mb-1" aria-hidden="true">Go</span>
-          <button type="button" disabled={!isRunning && !canStart} onClick={isRunning ? onStop : onStart} className={`w-full h-10 sm:h-9 inline-flex items-center justify-center gap-1.5 px-4 text-xs font-semibold rounded-md shadow-lg sm:shadow-none transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${isRunning ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-sky-400 hover:bg-sky-300 text-slate-950'}`}>
+          <button type="button" disabled={!isRunning && !canStart} onClick={isRunning ? onStop : onStart} className={`w-full min-h-[44px] sm:h-9 inline-flex items-center justify-center gap-1.5 px-4 text-xs font-semibold rounded-md shadow-lg md:shadow-none transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 ${isRunning ? 'bg-rose-600 hover:bg-rose-500 text-white' : 'bg-sky-400 hover:bg-sky-300 text-slate-950'}`}>
             {isRunning ? <><Square className="w-3.5 h-3.5 fill-current" /><span>Stop</span></> : <><Play className="w-3.5 h-3.5 fill-current" /><span>Start</span></>}
           </button>
         </div>

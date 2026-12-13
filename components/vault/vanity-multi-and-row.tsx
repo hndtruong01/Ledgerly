@@ -70,12 +70,12 @@ export const VanityMultiAndRow = ({
   return (
     <div className="space-y-1.5 w-full">
       <div className="flex flex-wrap items-center gap-1.5">
-        <div role="group" aria-label="Multi-AND encoding" className="inline-flex rounded border border-slate-800 bg-slate-900 p-0.5 gap-0.5">
+        <div role="group" aria-label="Multi-AND encoding" className="inline-flex flex-wrap max-w-full rounded border border-slate-800 bg-slate-900 p-0.5 gap-0.5">
           {(['evm', 'base58'] as const).map((encOpt) => (
             <button
               key={encOpt} type="button" disabled={disabled} aria-pressed={encoding === encOpt}
               onClick={() => handleToggleEncoding(encOpt)}
-              className={`px-2 py-0.5 text-[11px] font-mono rounded cursor-pointer disabled:opacity-40 ${encoding === encOpt ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}
+              className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-2 py-0.5 text-[11px] font-mono rounded cursor-pointer disabled:opacity-40 ${encoding === encOpt ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300 hover:text-white'}`}
             >
               {encOpt === 'evm' ? 'EVM Hex' : 'Base58'}
             </button>
@@ -85,30 +85,30 @@ export const VanityMultiAndRow = ({
           type="text" disabled={disabled} value={parts.cleanPrefix} aria-label="Optional Multi-AND prefix"
           onChange={(e) => { const v = encoding === 'base58' ? e.target.value.trim() : e.target.value.trim().replace(/^0x/i, ''); onChange({ ...pattern, encoding, prefix: preserveCase ? v : v.toLowerCase(), suffix: parts.cleanSuffix, substrings: parts.substrings }) }}
           placeholder="Prefix (opt)"
-          className="w-28 px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
+          className="w-full sm:w-28 min-w-0 min-h-[44px] sm:min-h-0 px-2 py-1 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
         />
         <input
           type="text" disabled={disabled} value={parts.cleanSuffix} aria-label="Optional Multi-AND suffix"
           onChange={(e) => { const v = encoding === 'base58' ? e.target.value.trim() : e.target.value.trim().replace(/^0x/i, ''); onChange({ ...pattern, encoding, prefix: parts.cleanPrefix, suffix: preserveCase ? v : v.toLowerCase(), substrings: parts.substrings }) }}
           placeholder="Suffix (opt)"
-          className="w-28 px-2 py-1 text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
+          className="w-full sm:w-28 min-w-0 min-h-[44px] sm:min-h-0 px-2 py-1 text-base sm:text-xs font-mono bg-slate-900 border border-slate-800 rounded text-slate-100"
         />
         {parts.substrings.map((sub, idx) => (
-          <span key={`${sub}-${idx}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-950/80 border border-sky-600/50 text-xs font-mono text-sky-200">
-            <span>&quot;{sub}&quot;</span>
-            <button type="button" disabled={disabled} onClick={() => handleRemoveSub(idx)} className="text-slate-400 hover:text-rose-400 cursor-pointer" aria-label={`Remove substring ${sub}`}>
+          <span key={`${sub}-${idx}`} className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-950/80 border border-sky-600/50 text-xs font-mono text-sky-200 max-w-full">
+            <span className="truncate">&quot;{sub}&quot;</span>
+            <button type="button" disabled={disabled} onClick={() => handleRemoveSub(idx)} className="min-w-[28px] min-h-[28px] sm:min-w-0 sm:min-h-0 flex items-center justify-center text-slate-400 hover:text-rose-400 cursor-pointer" aria-label={`Remove substring ${sub}`}>
               <X className="w-3 h-3" />
             </button>
           </span>
         ))}
-        <div className="inline-flex items-center gap-1">
+        <div className="inline-flex items-center gap-1 w-full sm:w-auto min-w-0">
           <input
             type="text" disabled={disabled} value={newSub} onChange={(e) => setNewSub(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); handleAddSub() } }}
             placeholder={encoding === 'base58' ? 'Add AND (Base58)' : 'Add AND (0-9, a-f)'}
-            className={`w-36 px-2 py-1 text-xs font-mono bg-slate-900 border rounded text-slate-100 ${newSubError ? 'border-rose-500' : 'border-slate-800'}`}
+            className={`flex-1 sm:flex-none w-full sm:w-36 min-w-0 min-h-[44px] sm:min-h-0 px-2 py-1 text-base sm:text-xs font-mono bg-slate-900 border rounded text-slate-100 ${newSubError ? 'border-rose-500' : 'border-slate-800'}`}
           />
-          <button type="button" disabled={disabled || !newSub.trim() || Boolean(newSubError)} onClick={handleAddSub} className="p-1 rounded bg-sky-600 hover:bg-sky-500 text-slate-950 disabled:opacity-40 cursor-pointer" aria-label="Add substring">
+          <button type="button" disabled={disabled || !newSub.trim() || Boolean(newSubError)} onClick={handleAddSub} className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1.5 rounded bg-sky-600 hover:bg-sky-500 text-slate-950 disabled:opacity-40 cursor-pointer shrink-0" aria-label="Add substring">
             <Plus className="w-3.5 h-3.5" />
           </button>
         </div>

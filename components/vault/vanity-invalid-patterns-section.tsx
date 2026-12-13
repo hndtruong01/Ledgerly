@@ -44,7 +44,7 @@ export const VanityInvalidPatternsSection = ({
 
   return (
     <section aria-label="Invalid and empty patterns" className={`rounded-lg border p-3 space-y-2.5 ${invalidItems.length > 0 ? 'border-rose-500/40 bg-rose-950/15' : 'border-amber-500/30 bg-slate-950/85'}`}>
-      <button type="button" aria-expanded={isExpanded} onClick={() => setUserOpen((prev) => (prev === null ? !isExpanded : !prev))} className="flex flex-wrap items-center justify-between gap-2 w-full text-xs text-left cursor-pointer group">
+      <button type="button" aria-expanded={isExpanded} onClick={() => setUserOpen((prev) => (prev === null ? !isExpanded : !prev))} className="flex flex-wrap items-center justify-between gap-2 min-h-[44px] sm:min-h-0 w-full text-xs text-left cursor-pointer group">
         <span className="inline-flex flex-wrap items-center gap-2">
           {isExpanded ? <ChevronDown className="w-3.5 h-3.5 text-rose-400 shrink-0" /> : <ChevronRight className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
           <AlertCircle className={`w-3.5 h-3.5 shrink-0 ${invalidItems.length > 0 ? 'text-rose-400' : 'text-amber-400'}`} />

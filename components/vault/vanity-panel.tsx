@@ -39,9 +39,9 @@ import { getAddressesPerSeedForScanMode, type VanitySeedScanMode } from '@/lib/v
 import { clearInProgressVanityRun, loadVanityHistory, loadVanityPresets, saveInProgressVanityRun, saveVanityHistory, saveVanityPresets, type SavedVanityPreset, type VanityRunHistoryEntry, type VanitySyncStatus } from '@/lib/vanity-presets'
 import { clearWorkingVanityState, createDefaultVanityPatterns, VANITY_DEFAULT_CHAIN_MODE, VANITY_DEFAULT_DROP_FULFILLED, VANITY_DEFAULT_GENERATION_MODE, VANITY_DEFAULT_HIST_SORT_PARAM, VANITY_DEFAULT_MAX_ATTEMPTS_CAP, VANITY_DEFAULT_MAX_RUN_MINUTES, VANITY_DEFAULT_PLAN_RUN_MODE, VANITY_DEFAULT_SEED_SCAN_MODE, VANITY_DEFAULT_SEED_WORD_COUNT, VANITY_DEFAULT_SORT_PARAM, VANITY_DEFAULT_STOP_MODE, VANITY_DEFAULT_TARGET_MATCHES, VANITY_DEFAULT_TARGET_SECONDS, type VanitySeedWordCount } from '@/lib/vanity-reset'
 import { hydrateAndSyncVanityPersistence, writeThroughClearRuns, writeThroughClearVanityMatches, writeThroughCreatePresetResult, writeThroughDeletePreset, writeThroughDeleteRun, writeThroughRecordRun, writeThroughRenamePreset } from '@/lib/vanity-sync'
-type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'
-export type { VanitySectionTab }
-const DEFAULT_BASELINE_SPEED = 45000, DEFAULT_SEED_BASELINE_MAIN = 400, UI_NUMBER_INTERVAL_MS = 250
+import { getLiveLogThrottleInterval, isPerformanceModeActive } from '@/lib/vanity-perf-mode'
+type GeneratorStatus = 'idle' | 'running' | 'stopped' | 'error'; export type { VanitySectionTab }
+const DEFAULT_BASELINE_SPEED = 45000, DEFAULT_SEED_BASELINE_MAIN = 400
 const EMPTY_PLAN_SLICE: VanityAddressPlanDraftSlice = { addresses: [], configs: {}, defaultKinds: [], groupByAddress: false }
 export const VanityPanel = (): React.ReactElement => {
   const [activeTab, setActiveTab] = useState<VanitySectionTab>('search'), [chainMode, setChainMode] = useState<'evm' | 'base58'>(VANITY_DEFAULT_CHAIN_MODE), [funnelNotice, setFunnelNotice] = useState<string | null>(null)
@@ -62,7 +62,7 @@ export const VanityPanel = (): React.ReactElement => {
   const [planSlice, setPlanSlice] = useState<VanityAddressPlanDraftSlice>(EMPTY_PLAN_SLICE), [planSyncNonce, setPlanSyncNonce] = useState<number>(0)
   const [activeJumpSection, setActiveJumpSection] = useState<VanityJumpSectionId>('plan')
   const planSectionRef = useRef<HTMLDivElement | null>(null), patternsSectionRef = useRef<HTMLDivElement | null>(null), statsSectionRef = useRef<HTMLDivElement | null>(null), controlsSectionRef = useRef<HTMLDivElement | null>(null), resultsSectionRef = useRef<HTMLDivElement | null>(null)
-  const workerLog = useVanityWorkerLog(workerCount, generationMode)
+  const workerLog = useVanityWorkerLog(workerCount, generationMode, isPerformanceModeActive(patterns.length))
   const sharedPlan = useVanitySharedPlan((plan) => {
     setPatterns(plan.patterns); setTargetGroups(plan.targetGroups); setWorkerCount(plan.options.workerCount); setStopMode(plan.options.stopMode); setTargetMatches(plan.options.targetMatches); setTargetSeconds(plan.options.targetSeconds); setMaxRunMinutes(plan.options.maxRunMinutes); setMaxAttemptsCap(plan.options.maxAttemptsCap); setGenerationMode(plan.options.generationMode); setSeedScanMode(plan.options.seedScanMode); setSeedWordCount(plan.options.seedWordCount); setPlanRunMode(plan.options.planRunMode); setDropFulfilledPatterns(plan.options.dropFulfilledPatterns); autoSaveMatchesRef.current = plan.options.autoSaveMatches; setAutoSaveMatches(plan.options.autoSaveMatches); if (plan.options.sort) setSortParam(plan.options.sort); if (plan.options.histSort) setHistSortParam(plan.options.histSort)
   })
@@ -186,8 +186,8 @@ export const VanityPanel = (): React.ReactElement => {
         if (activeRunRef.current) { activeRunRef.current = { ...activeRunRef.current, attempts: total, durationMs: elapsed, speed: rate || effectiveSpeed, matchCount: seenMatchesRef.current.size }; saveInProgressVanityRun(activeRunRef.current) }
         if (stats) patternStatsRef.current = stats.perPatternStats
         workerLog.pushProgressStats(total, rate, elapsed, stats)
-        const nowMs = performance.now()
-        if (nowMs - lastProgressFlushMsRef.current >= UI_NUMBER_INTERVAL_MS) { lastProgressFlushMsRef.current = nowMs; setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed) }
+        const nowMs = performance.now(), uiInterval = getLiveLogThrottleInterval(isPerformanceModeActive(latestPatternsRef.current.length))
+        if (nowMs - lastProgressFlushMsRef.current >= uiInterval) { lastProgressFlushMsRef.current = nowMs; setAttempts(total); setAttemptsPerSecond(rate); setElapsedMs(elapsed) }
       },
       onSample: (sample, wSpeed, stats, workerIdx) => {
         patternStatsRef.current = stats.perPatternStats
@@ -230,7 +230,7 @@ export const VanityPanel = (): React.ReactElement => {
   const handleStartSingleList = useCallback((nextPats: VanityPatternInput[]): void => handleStartRef.current(confirmedOver24hRef.current, nextPats, undefined, undefined, []), [])
   const handleStartCurrentList = useCallback((): void => handleStartRef.current(false), [])
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 overflow-x-clip">
       <StorageLimitBanner />
       <LowSpecialnessAutoSavePauseModal open={lowSpecialnessModalOpen} lowSpecialnessCount={lowSpecialnessCount} thresholdCount={readStorageManagementConfig().autoSaveLowSpecialnessLimit} specialnessCutoff={readStorageManagementConfig().cleanupSpecialnessThreshold} onContinueAutoSave={() => { lowSpecConfirmedRef.current = true; setLowSpecialnessModalOpen(false); setAutoSaveCapped(false) }} onDisableAutoSave={() => { handleToggleAutoSave(false); setLowSpecialnessModalOpen(false) }} />
       <AutostartCountdownBanner isAutostartRequested={autostart.requested} delaySeconds={autostart.delay} isAllowed={autostart.allowed} isCheckingAuth={autostart.isCheckingAuth} isRunning={status === 'running'} onStartNow={() => handleStart(true)} onCancel={autostart.cancel} />
@@ -239,9 +239,9 @@ export const VanityPanel = (): React.ReactElement => {
       <VanitySearchHeader chainMode={chainMode} onChangeChainMode={(m) => { setChainMode(m); if (m === 'base58') setActiveTab('search') }} workerCount={workerCount} onChangeWorkerCount={(w) => { markEditedDuringRun(); setIsBenchmarking(true); setWorkerCount(w) }} vanitySyncState={vanitySyncState} onSyncMongo={() => void runMongoSync()} status={status} base58Running={base58Running} bulkProgress={bulkProgress} savedCount={confirmedSavesCount} measuredSpeed={measuredModeSpeed} isBenchmarking={isBenchmarking} onRunBenchmark={handleRunBenchmark} onResetCounters={handleResetCounters} onResetNewPattern={handleResetToNewPattern} />
       <VanitySectionTabs activeTab={activeTab} patternCount={patterns.length} presetCount={presets.length} historyCount={history.length} onSelectTab={setActiveTab} />
       {status === 'running' && <VanityActivityLog snapshot={workerLog.snapshot} onTogglePauseLog={workerLog.togglePauseLog} onClearLog={workerLog.clearLog} onJumpToResults={() => handleJumpToSection('results')} />}
-      {funnelNotice && activeTab === 'search' && <div role="status" className="px-3.5 py-2 rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-200 flex items-center justify-between"><span>✓ {funnelNotice}</span><button type="button" onClick={() => setFunnelNotice(null)} className="text-slate-400 hover:text-white cursor-pointer">Dismiss</button></div>}
+      {funnelNotice && activeTab === 'search' && <div role="status" className="px-3.5 py-2 rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-200 flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 break-words">✓ {funnelNotice}</span><button type="button" onClick={() => setFunnelNotice(null)} className="min-h-[44px] sm:min-h-0 px-2 text-slate-400 hover:text-white cursor-pointer shrink-0">Dismiss</button></div>}
       {activeTab === 'search' && chainMode === 'base58' && <VanityBase58Panel resetNonce={resetNonce} workerCount={workerCount} onRunningChange={setBase58Running} />}
-      <div className={activeTab === 'search' && chainMode === 'evm' ? 'space-y-4 pb-16' : 'hidden'}>
+      <div className={activeTab === 'search' && chainMode === 'evm' ? 'space-y-4 pb-[calc(8.5rem+env(safe-area-inset-bottom,0px))] md:pb-16' : 'hidden'}>
         <section className="p-3.5 sm:p-5 bg-slate-900/60 border border-slate-800 rounded-lg space-y-4">
           <VanitySeedControls generationMode={generationMode} onChangeGenerationMode={(m) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setGenerationMode(m) }} seedScanMode={seedScanMode} onChangeSeedScanMode={(s) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setSeedScanMode(s) }} seedWordCount={seedWordCount} onChangeSeedWordCount={(wc) => { markEditedDuringRun(); setMeasuredSpeed(0); setIsBenchmarking(true); setSeedWordCount(wc) }} addressesPerSecond={effectiveSpeed} seedsPerSecond={workerLog.snapshot.seedsPerSec} disabled={false} />
           <div ref={planSectionRef} className="scroll-mt-4">

@@ -73,11 +73,11 @@ export const VaultListFiltersPopover = ({
   const namedLists = getNamedLists()
 
   return (
-    <div className="wallets-popover-enter fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:left-0 sm:top-auto sm:mt-2 w-auto sm:w-[440px] max-w-[calc(100vw-2rem)] max-h-[82vh] overflow-y-auto z-50 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-4 space-y-3">
+    <div className="wallets-popover-enter fixed inset-x-3 top-16 sm:absolute sm:inset-x-auto sm:left-0 sm:top-auto sm:mt-2 w-auto sm:w-[440px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-5.5rem-env(safe-area-inset-bottom,0px))] sm:max-h-[82vh] overflow-y-auto z-50 rounded-lg border border-slate-700 bg-slate-900 shadow-2xl p-3.5 sm:p-4 space-y-3">
       <div className="flex items-center justify-between pb-2 border-b border-slate-800">
         <span className="text-xs font-semibold text-slate-100">Filter &amp; Sort Wallets</span>
         {activeFilterCount > 0 && (
-          <button type="button" onClick={onResetFilters} className="wallets-btn-press inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300 cursor-pointer">
+          <button type="button" onClick={onResetFilters} className="wallets-btn-press inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2 sm:px-0 text-[11px] text-sky-400 hover:text-sky-300 cursor-pointer">
             <RotateCcw className="w-3 h-3" /><span>Reset ({activeFilterCount})</span>
           </button>
         )}
@@ -86,7 +86,7 @@ export const VaultListFiltersPopover = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">List</span>
-          <select value={activeListId} onChange={(e) => onSelectList?.(e.target.value)} aria-label="Filter by list" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={activeListId} onChange={(e) => onSelectList?.(e.target.value)} aria-label="Filter by list" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value={ALL_WALLETS_LIST_ID}>All Wallets</option>
             {namedLists.map((l) => (<option key={l.id} value={l.id}>{l.name}</option>))}
           </select>
@@ -94,7 +94,7 @@ export const VaultListFiltersPopover = ({
 
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">Source</span>
-          <select value={extraFilters.sourceFilter} onChange={(e) => onExtraFiltersChange?.({ ...extraFilters, sourceFilter: parseWalletSourceFilter(e.target.value) })} aria-label="Filter by source" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={extraFilters.sourceFilter} onChange={(e) => onExtraFiltersChange?.({ ...extraFilters, sourceFilter: parseWalletSourceFilter(e.target.value) })} aria-label="Filter by source" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="all">All Sources</option>
             <option value="vanity">Vanity</option><option value="wordlist">Wordlist</option>
             <option value="import">Import</option><option value="recover">Recover</option>
@@ -105,7 +105,7 @@ export const VaultListFiltersPopover = ({
 
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">Group / Batch</span>
-          <select value={batchFilter} onChange={(e) => onBatchFilterChange(e.target.value)} aria-label="Filter by group or batch" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={batchFilter} onChange={(e) => onBatchFilterChange(e.target.value)} aria-label="Filter by group or batch" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="all">All groups ({batchTags.length})</option>
             {batchTags.map((tag) => (<option key={tag} value={tag}>{tag}</option>))}
             <option value="ungrouped">Ungrouped</option>
@@ -114,12 +114,12 @@ export const VaultListFiltersPopover = ({
 
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">Run or Batch ID</span>
-          <input type="text" value={runIdFilter} onChange={(e) => onRunIdFilterChange?.(e.target.value)} placeholder="e.g. wl-run-... or batch-..." aria-label="Filter by run or batch ID" className="w-full px-2.5 py-1.5 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
+          <input type="text" value={runIdFilter} onChange={(e) => onRunIdFilterChange?.(e.target.value)} placeholder="e.g. wl-run-... or batch-..." aria-label="Filter by run or batch ID" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
         </label>
 
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">Chain</span>
-          <select value={chainFilter} onChange={(e) => onChainFilterChange(e.target.value)} aria-label="Filter by chain" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={chainFilter} onChange={(e) => onChainFilterChange(e.target.value)} aria-label="Filter by chain" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="all">All Chains</option>
             {chainOptions.map((c) => (<option key={c.id} value={c.id}>{c.label}</option>))}
           </select>
@@ -127,7 +127,7 @@ export const VaultListFiltersPopover = ({
 
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">Type</span>
-          <select value={typeFilter} onChange={(e) => onTypeFilterChange(parseWalletTypeFilter(e.target.value))} aria-label="Filter by wallet or address type" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={typeFilter} onChange={(e) => onTypeFilterChange(parseWalletTypeFilter(e.target.value))} aria-label="Filter by wallet or address type" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="all">All Types</option>
             <option value="eoa">EOA only</option><option value="contract">Contract only</option>
             <option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
@@ -137,7 +137,7 @@ export const VaultListFiltersPopover = ({
 
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">Balance State</span>
-          <select value={statusFilter} onChange={(e) => onStatusFilterChange(parseBalanceFilterStatus(e.target.value))} aria-label="Filter by balance or activity status" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={statusFilter} onChange={(e) => onStatusFilterChange(parseBalanceFilterStatus(e.target.value))} aria-label="Filter by balance or activity status" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="all">All Wallets</option>
             <option value="not-checked">State: Not checked</option><option value="fresh">State: Fresh</option><option value="stale">State: Stale</option><option value="errors">State: Error</option>
             <option value="empty">Value: Empty</option><option value="dust">Value: Dust</option><option value="funded">Value: Funded</option>
@@ -147,7 +147,7 @@ export const VaultListFiltersPopover = ({
 
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">Key Location</span>
-          <select value={extraFilters.keyLocationFilter !== 'all' ? extraFilters.keyLocationFilter : secretStateFilter === 'watch-only' || secretStateFilter === 'missing' ? secretStateFilter : 'all'} onChange={(e) => { const v = e.target.value; onExtraFiltersChange?.({ ...extraFilters, keyLocationFilter: parseKeyLocationFilter(v) }); onSecretStateFilterChange(parseSecretStateFilter(v === 'watch-only' || v === 'missing' ? v : 'all')) }} aria-label="Filter by key location" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={extraFilters.keyLocationFilter !== 'all' ? extraFilters.keyLocationFilter : secretStateFilter === 'watch-only' || secretStateFilter === 'missing' ? secretStateFilter : 'all'} onChange={(e) => { const v = e.target.value; onExtraFiltersChange?.({ ...extraFilters, keyLocationFilter: parseKeyLocationFilter(v) }); onSecretStateFilterChange(parseSecretStateFilter(v === 'watch-only' || v === 'missing' ? v : 'all')) }} aria-label="Filter by key location" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="all">All Key Locations</option>
             <option value="sheet">Google Sheet</option><option value="mongodb">MongoDB Vault</option>
             <option value="local">Local Device Only</option><option value="watch-only">Watch-only</option><option value="missing">Missing Key</option>
@@ -156,17 +156,17 @@ export const VaultListFiltersPopover = ({
 
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">Created From</span>
-          <input type="date" value={extraFilters.dateFrom} onChange={(e) => onExtraFiltersChange?.({ ...extraFilters, dateFrom: e.target.value })} aria-label="Created from date" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
+          <input type="date" value={extraFilters.dateFrom} onChange={(e) => onExtraFiltersChange?.({ ...extraFilters, dateFrom: e.target.value })} aria-label="Created from date" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
         </label>
 
         <label className="space-y-1">
           <span className="text-[11px] text-slate-400 block">Created To</span>
-          <input type="date" value={extraFilters.dateTo} onChange={(e) => onExtraFiltersChange?.({ ...extraFilters, dateTo: e.target.value })} aria-label="Created to date" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
+          <input type="date" value={extraFilters.dateTo} onChange={(e) => onExtraFiltersChange?.({ ...extraFilters, dateTo: e.target.value })} aria-label="Created to date" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200" />
         </label>
 
         <label className="space-y-1 sm:col-span-2">
           <span className="text-[11px] text-slate-400 block">Sort</span>
-          <select value={sortBy} onChange={(e) => onSortChange(parseBalanceSortField(e.target.value))} aria-label="Sort wallets" className="w-full px-2.5 py-1.5 text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
+          <select value={sortBy} onChange={(e) => onSortChange(parseBalanceSortField(e.target.value))} aria-label="Sort wallets" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="createdAt:desc">Created (Newest First)</option><option value="createdAt:asc">Created (Oldest First)</option>
             <option value="newest">Newest (Legacy)</option><option value="oldest">Oldest (Legacy)</option>
             <option value="label:asc">Label (A → Z)</option><option value="label:desc">Label (Z → A)</option>

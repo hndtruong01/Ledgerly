@@ -53,7 +53,7 @@ export const VanityActivityLog = ({
           <button
             type="button"
             onClick={onTogglePauseLog}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer"
+            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 text-[11px] font-medium text-slate-200 bg-slate-950 border border-slate-800 hover:bg-slate-800 rounded cursor-pointer"
           >
             {snapshot.isPaused ? <Play className="w-3 h-3 text-emerald-400" /> : <Pause className="w-3 h-3 text-amber-400" />}
             <span>{snapshot.isPaused ? 'Resume' : 'Pause'}</span>
@@ -62,7 +62,7 @@ export const VanityActivityLog = ({
             type="button"
             disabled={!canClear}
             onClick={onClearLog}
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-slate-300 bg-slate-950 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
+            className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-3 sm:px-2.5 py-1 text-[11px] font-medium text-slate-300 bg-slate-950 border border-slate-800 hover:bg-slate-800 disabled:opacity-40 rounded cursor-pointer"
           >
             <Trash2 className="w-3 h-3" />
             <span>Clear</span>

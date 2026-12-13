@@ -82,7 +82,7 @@ export const VanityResultCard = ({
               <button
                 type="button" onClick={() => void handleCopyAddress()} title={copiedAddr ? 'Copied!' : 'Copy address'}
                 aria-label={`Copy address ${item.address}`}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-mono text-slate-300 hover:text-white bg-slate-950 border border-slate-800 rounded cursor-pointer"
+                className="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2.5 sm:px-1.5 py-0.5 text-[11px] font-mono text-slate-300 hover:text-white bg-slate-950 border border-slate-800 rounded cursor-pointer"
               >
                 {copiedAddr ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3 text-slate-400" />}
                 <span>{copiedAddr ? 'Copied' : 'Copy'}</span>
@@ -92,7 +92,7 @@ export const VanityResultCard = ({
               {(item.syncStatus === 'Not saved, retry' || item.syncStatus === 'Local only') && (
                 <span className="inline-flex items-center gap-1">
                   <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-rose-950/80 text-rose-300 border border-rose-500/40">Not saved, retry</span>
-                  {onRetrySave && <button type="button" onClick={() => onRetrySave(item)} className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-amber-500/20 text-amber-200 border border-amber-500/50 cursor-pointer">Retry</button>}
+                  {onRetrySave && <button type="button" onClick={() => onRetrySave(item)} className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-amber-500/20 text-amber-200 border border-amber-500/50 cursor-pointer">Retry</button>}
                 </span>
               )}
               {item.syncStatus === 'Not saved' && <span className="px-1.5 py-0.5 text-[10px] font-mono font-semibold rounded bg-slate-800/80 text-slate-300 border border-slate-700/60">{item.targetQualified === false ? `Held (${item.matchedRuleCount ?? 0}/${item.totalGroupRules ?? '?'})` : 'Not saved'}</span>}
@@ -145,11 +145,11 @@ export const VanityResultCard = ({
             </div>
           )}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <select aria-label={`Select chain for ${item.address}`} value={rowChain} onChange={(e) => setRowChain(e.target.value)} className="h-8 rounded border border-slate-800 bg-slate-950 px-2 text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer">
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+          <select aria-label={`Select chain for ${item.address}`} value={rowChain} onChange={(e) => setRowChain(e.target.value)} className="min-h-[44px] sm:min-h-0 sm:h-8 rounded border border-slate-800 bg-slate-950 px-2 text-base sm:text-xs font-mono text-slate-200 focus:border-sky-500 focus:outline-none cursor-pointer">
             {evmChains.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.symbol})</option>)}
           </select>
-          <button type="button" disabled={checkDisabled} aria-busy={isChecking} onClick={() => onCheckRow(item, rowChain)} className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer shrink-0 transition-colors">
+          <button type="button" disabled={checkDisabled} aria-busy={isChecking} onClick={() => onCheckRow(item, rowChain)} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 sm:h-8 px-3 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer shrink-0 transition-colors">
             <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isChecking ? 'animate-spin' : ''}`} />
             <span>{isChecking ? 'Checking…' : 'Check Balance'}</span>
           </button>

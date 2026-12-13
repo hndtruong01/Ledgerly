@@ -76,7 +76,7 @@ export const SafeWalletChallenge = ({
               value={userVal}
               onChange={(e) => handleInputChange(pos, e.target.value)}
               placeholder={`Enter word #${pos}`}
-              className={`w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none transition-colors ${
+              className={`w-full px-3.5 py-2.5 rounded-lg bg-slate-950 border text-base sm:text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none transition-colors ${
                 isFilled
                   ? isMatch
                     ? 'border-emerald-500/50 focus:border-emerald-500'

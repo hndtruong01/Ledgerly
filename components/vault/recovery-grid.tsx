@@ -75,7 +75,7 @@ export const RecoveryGrid = ({
           }}
           placeholder="Paste full phrase with ? for missing words (e.g. abandon ability ? about ... ? zoo)..."
           autoComplete="off"
-          className="flex-1 px-3 py-2 text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+          className="flex-1 px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
         />
         <button
           type="button"

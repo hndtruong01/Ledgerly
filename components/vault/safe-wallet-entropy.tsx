@@ -88,7 +88,7 @@ export const SafeWalletEntropy = ({
           value={userInput}
           onChange={(e) => setUserInput(e.target.value)}
           placeholder="e.g. D6 rolls (41562341253...), Coin tosses (HTHHTTTHT...), or physical randomness"
-          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-xs text-slate-200 font-mono placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
+          className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-slate-800 text-base sm:text-xs text-slate-200 font-mono placeholder:text-slate-600 focus:outline-none focus:border-sky-500"
         />
       </div>
 

@@ -3,6 +3,7 @@
 
 import { useState } from 'react'
 import { Plus, X, Check } from 'lucide-react'
+import { useDesktopOnlyAutoFocus } from '@/hooks/use-mobile-layer'
 import {
   formatWalletCreatedDate,
   getTagChipColorClasses,
@@ -25,6 +26,7 @@ export function WalletRowTags({
   const [editing, setEditing] = useState(false)
   const [draftTag, setDraftTag] = useState('')
   const [saving, setSaving] = useState(false)
+  const tagInputRef = useDesktopOnlyAutoFocus<HTMLInputElement>(editing)
 
   const tags = sanitizeWalletTags(row.tags)
   const createdLabel = formatWalletCreatedDate(row.createdAt)
@@ -109,6 +111,7 @@ export function WalletRowTags({
             onClick={(e) => e.stopPropagation()}
           >
             <input
+              ref={tagInputRef}
               type="text"
               value={draftTag}
               onChange={(e) => setDraftTag(e.target.value)}
@@ -123,9 +126,8 @@ export function WalletRowTags({
               }}
               placeholder="tag1, tag2"
               maxLength={40}
-              autoFocus
               disabled={saving}
-              className="w-24 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
+              className="w-28 sm:w-24 min-h-[44px] sm:min-h-0 rounded border border-zinc-700 bg-zinc-900 px-2 sm:px-1.5 py-1 sm:py-0.5 text-base sm:text-[10px] text-zinc-100 placeholder:text-zinc-600 focus:border-amber-500 focus:outline-none"
             />
             <button
               type="button"
