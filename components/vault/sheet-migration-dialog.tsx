@@ -1,8 +1,9 @@
-// components/vault/sheet-migration-dialog.tsx — Modal for migrating Vanity & Wordlist wallets (default) or all wallets to Google Sheets with per-date count verification and optional DELETE-confirmed MongoDB cleanup
+// components/vault/sheet-migration-dialog.tsx — Modal for migrating Vanity & Wordlist wallets (default) or all wallets to Google Sheets with per-date count verification and optional MongoDB cleanup
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ExternalLink, FileSpreadsheet, FlaskConical, Loader2, Trash2, X, XCircle } from 'lucide-react'
+import { needsDeleteConfirmation } from '@/lib/delete-confirmation'
 import { filterMigrationWallets, type MigrationWalletScope } from '@/lib/sheets/payload-mappers'
 import { checkSheetPingStatus, getInMemorySheetSyncState, type SheetMigrationProgress } from '@/lib/sheets/wallets-sync'
 import { deleteMigratedWalletsFromMongo, runMigrationWithSecretLookup } from '@/lib/sheets/migration-secrets'
@@ -22,7 +23,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
   const [isMigrating, setIsMigrating] = useState<boolean>(false)
   const [sheetStatus, setSheetStatus] = useState<string>(() => getInMemorySheetSyncState().lastStatus ?? 'Ready')
   const [overviewUrl, setOverviewUrl] = useState<string | null>(() => getInMemorySheetSyncState().overviewUrl)
-  const [confirmDeleteText, setConfirmDeleteText] = useState<string>('')
+  const [confirmMongoDeleteOpen, setConfirmMongoDeleteOpen] = useState<boolean>(false)
   const [isDeletingMongo, setIsDeletingMongo] = useState<boolean>(false)
   const [mongoDeleteResult, setMongoDeleteResult] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -30,7 +31,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
 
   useEffect(() => {
     if (!open) {
-      setProgress(null); setIsMigrating(false); setConfirmDeleteText(''); setIsDeletingMongo(false); setMongoDeleteResult(null)
+      setProgress(null); setIsMigrating(false); setConfirmMongoDeleteOpen(false); setIsDeletingMongo(false); setMongoDeleteResult(null)
     }
   }, [open])
 
@@ -46,7 +47,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
 
   const handleStartMigration = async (testBatchLimit?: number): Promise<void> => {
     if (isMigrating || isDeletingMongo) return
-    setIsMigrating(true); setConfirmDeleteText(''); setMongoDeleteResult(null)
+    setIsMigrating(true); setConfirmMongoDeleteOpen(false); setMongoDeleteResult(null)
     try {
       const res = await runMigrationWithSecretLookup({
         wallets: candidateWallets,
@@ -69,7 +70,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
   )
 
   const handleDeleteFromMongo = async (): Promise<void> => {
-    if (confirmDeleteText !== 'DELETE' || isDeletingMongo || migratedIds.length === 0) return
+    if (isDeletingMongo || migratedIds.length === 0) return
     setIsDeletingMongo(true); setMongoDeleteResult(null)
     try {
       const res = await deleteMigratedWalletsFromMongo(migratedIds, (chunkIds) => {
@@ -79,7 +80,7 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
         ok: res.ok,
         text: res.ok ? `Deleted ${res.deletedCount} migrated wallet(s) from MongoDB.` : (res.error ?? 'Failed to delete from MongoDB'),
       })
-      if (res.ok) setConfirmDeleteText('')
+      if (res.ok) setConfirmMongoDeleteOpen(false)
     } finally { setIsDeletingMongo(false) }
   }
 
@@ -151,13 +152,30 @@ export const SheetMigrationDialog = ({ open, wallets, onClose, onSuccess }: Shee
             )}
             {allDatesMatched && (
               <div className="pt-2 space-y-2 border-t border-slate-800 text-[11px]">
-                <p className="text-amber-200 font-sans">Per-date Sheet counts match. Optional: type <strong>DELETE</strong> to remove these {migratedIds.length} migrated wallet(s) from MongoDB (never deleted automatically).</p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input type="text" value={confirmDeleteText} onChange={(e) => setConfirmDeleteText(e.target.value)} placeholder="Type DELETE to confirm" className="flex-1 min-w-[140px] min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-base sm:text-xs font-mono text-slate-100" />
-                  <button type="button" disabled={confirmDeleteText !== 'DELETE' || isDeletingMongo} onClick={() => void handleDeleteFromMongo()} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1 rounded border border-rose-500/60 bg-rose-950/60 text-rose-200 hover:bg-rose-900/80 disabled:opacity-40 font-semibold cursor-pointer">
-                    {isDeletingMongo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5 text-rose-400" />}<span>Delete these from MongoDB</span>
+                <p className="text-amber-200 font-sans">Per-date Sheet counts match. Optional: remove these {migratedIds.length} migrated wallet(s) from MongoDB (never deleted automatically).</p>
+                {!confirmMongoDeleteOpen ? (
+                  <button
+                    type="button"
+                    disabled={isDeletingMongo}
+                    onClick={() => {
+                      if (needsDeleteConfirmation(migratedIds.length)) setConfirmMongoDeleteOpen(true)
+                      else void handleDeleteFromMongo()
+                    }}
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1 rounded border border-rose-500/60 bg-rose-950/60 text-rose-200 hover:bg-rose-900/80 disabled:opacity-40 font-semibold cursor-pointer"
+                  >
+                    {isDeletingMongo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5 text-rose-400" />}
+                    <span>Delete these {migratedIds.length} from MongoDB</span>
                   </button>
-                </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 p-2 rounded border border-rose-500/40 bg-rose-950/30">
+                    <span className="text-rose-200 font-sans">Delete {migratedIds.length} migrated wallets from MongoDB?</span>
+                    <button type="button" disabled={isDeletingMongo} onClick={() => setConfirmMongoDeleteOpen(false)} className="min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded border border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800 cursor-pointer">Cancel</button>
+                    <button type="button" disabled={isDeletingMongo} onClick={() => void handleDeleteFromMongo()} className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 py-1 rounded bg-rose-600 text-white hover:bg-rose-500 disabled:opacity-40 font-semibold cursor-pointer">
+                      {isDeletingMongo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                      <span>Delete {migratedIds.length}</span>
+                    </button>
+                  </div>
+                )}
                 {mongoDeleteResult && <div className={mongoDeleteResult.ok ? 'text-emerald-300' : 'text-rose-400'}>{mongoDeleteResult.text}</div>}
               </div>
             )}

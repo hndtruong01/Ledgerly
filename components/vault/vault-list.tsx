@@ -31,6 +31,7 @@ import { readAddressBookEntries } from '@/lib/address-book'
 import { classifyBatch, subscribeAddressTypes } from '@/lib/address-type'
 import { downloadVaultBackupFile } from '@/lib/backup'
 import { type BulkDeleteProgress, executeChunkedBulkDelete } from '@/lib/bulk-delete-client'
+import { needsDeleteConfirmation } from '@/lib/delete-confirmation'
 import { getAllRegistryChains, getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
 import { ADDRESS_BOOK_LIST_ID, getNamedLists, hydrateNamedListsFromServer, rowBelongsToNamedList, subscribeNamedLists, WATCHLIST_LIST_ID } from '@/lib/named-lists'
 import { getCachedWalletBalance, getHourlyChecksRemaining, getWatchlistCooldownRemainingSec, isAddressCheckInFlight, markWatchlistRefreshStarted } from '@/lib/rpc'
@@ -216,11 +217,17 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
         initialTotalCount: isResume ? deleteProgress?.total ?? Array.from(keysToDelete).length : Array.from(keysToDelete).length,
         initialSnapshot: isResume && undoState ? undoState.snapshot : undefined,
       })
-      setSheetWallets(getInMemorySheetWallets()); setSelectedKeys(new Set(res.remainingRowKeys))
+      const keyArray = Array.from(keysToDelete), deletedSet = new Set(keyArray.filter((k) => !res.remainingRowKeys.includes(k)))
+      setSheetWallets(getInMemorySheetWallets()); setSelectedKeys((prev) => new Set(Array.from(prev).filter((k) => !deletedSet.has(k))))
       if (res.deletedCount > 0) setUndoState({ snapshot: res.deletedSnapshot, count: res.deletedCount, secondsLeft: UNDO_SECONDS })
       if (res.completed) { setDeleteDialogOpen(false); setDeleteProgress(null); onToast?.('deleted', `Deleted ${res.deletedCount.toLocaleString()} wallet(s)`) }
+      else { setDeleteDialogOpen(true) }
     } finally { setIsDeletingChunks(false) }
   }, [isDeletingChunks, storageMode, rowMap, softDeleteBulk, deleteProgress, undoState, onToast])
+  const handleTriggerDeleteKeys = useCallback((keys: ReadonlySet<string> | readonly string[]): void => {
+    const keyList = Array.from(new Set(keys)); if (keyList.length === 0) return
+    setDeleteProgress(null); if (needsDeleteConfirmation(keyList.length)) setDeleteDialogOpen(true); else void runChunkedDelete(keyList, false)
+  }, [runChunkedDelete])
 
   const handleDeriveNextAddress = useCallback(async (row: UnifiedWalletRow): Promise<void> => {
     const res = await deriveAndSaveNextWalletRow({ row, storageMode, wallets: effectiveWallets, localRevealFn: revealSecret, addWallet })
@@ -317,7 +324,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
         onSelectBatch={() => { const t = batchFilter !== 'all' ? batchFilter : batchTags[0]; if (!t) return; if (batchFilter === 'all') setBatchFilter(t); setSelectedKeys(new Set(baseRows.filter((r) => r.batchTag === t || r.batchId === t).map((r) => r.rowKey))) }}
         onCheckSelected={() => void runManagedRowList(filteredAndSortedRows.filter((r) => selectedKeys.has(r.rowKey)), false)}
         isCheckingSelected={isRefreshingBatch}
-        onOpenDeleteSelected={() => { setDeleteProgress(null); setDeleteDialogOpen(true) }}
+        onOpenDeleteSelected={() => handleTriggerDeleteKeys(selectedKeys)}
         onOpenAddAddress={() => { setAddDialogTab('single'); setAddDialogOpen(true) }} onOpenBulkImport={() => { setAddDialogTab('bulk'); setAddDialogOpen(true) }}
         onOpenImportKey={() => { setImportKeyMode('evm'); setImportKeyOpen(true) }} onOpenImportWif={() => { setImportKeyMode('wif'); setImportKeyOpen(true) }} onOpenUploadSecrets={() => setUploadSecretsOpen(true)}
         onOpenGenerateNew={() => onNavigateToCreateImport?.('generate')} onOpenImportSeed={() => onNavigateToCreateImport?.('import')}
@@ -352,7 +359,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
         isCheckingSelected={isRefreshingBatch} checkSelectedProgress={watchlistSummary}
         onCheckSelected={() => void runManagedRowList(filteredAndSortedRows.filter((r) => selectedKeys.has(r.rowKey)), false)} onCancelCheckSelected={handleCancelManagedCheck}
         onAddSelectedToList={(listId) => void handleBulkListAction('add', listId)} onMoveSelectedToList={(listId) => void handleBulkListAction('move', listId)}
-        onOpenDeleteSelected={() => { setDeleteProgress(null); setDeleteDialogOpen(true) }}
+        onOpenDeleteSelected={() => handleTriggerDeleteKeys(selectedKeys)}
       />
       {pageRows.length === 0 ? (
         <div className="p-10 text-center text-xs text-slate-400">{viewMode === 'watchlist' ? 'No tracked wallets in Watchlist.' : 'No wallets or tracked addresses match your current filters.'}</div>
@@ -378,7 +385,7 @@ export const VaultList = ({ activeTab = 'my-wallets', externalBatchFilter, onNav
                   inDatabase={isWalletSecretInDatabase({ walletId: row.walletId, trackedId: row.trackedId, address: row.address }, secretsStatusMap)}
                   onToggleSelect={(rk) => setSelectedKeys((p) => { const n = new Set(p); if (n.has(rk)) n.delete(rk); else n.add(rk); return n })} onDeriveNextAddress={handleDeriveNextAddress} onSaveLabel={async (id, lbl) => { await updateWalletLabel(id, lbl); onToast?.('saved', `Updated label to "${lbl}"`) }}
                   onToggleTrack={(r) => { toggleTrackedAddress({ address: r.address, chain: r.chain, label: row.label, derivationPath: r.derivationPath, sourceWalletId: row.walletId ?? undefined, isInternalBatch: false, isVaultRecovery: row.isVaultRecovery }) }}
-                  onCheckRow={(r, targetChain) => void checkSingleRow(r, true, targetChain).then(() => onToast?.('checked', `Checked ${r.label} on ${(targetChain ?? r.chain).toUpperCase()}`))} onCheckAllChains={(r) => setCheckAllChainsRow(r)} onDeleteRow={(r) => { setSelectedKeys(new Set([r.rowKey])); setDeleteProgress(null); setDeleteDialogOpen(true) }} onCopyAddressNotice={(r) => setCopyNoticeRowKey(r.rowKey)}
+                  onCheckRow={(r, targetChain) => void checkSingleRow(r, true, targetChain).then(() => onToast?.('checked', `Checked ${r.label} on ${(targetChain ?? r.chain).toUpperCase()}`))} onCheckAllChains={(r) => setCheckAllChainsRow(r)} onDeleteRow={(r) => handleTriggerDeleteKeys([r.rowKey])} onCopyAddressNotice={(r) => setCopyNoticeRowKey(r.rowKey)}
                   onOpenDetail={setDetailRow} onFilterByStatus={(st) => handleStatusFilterChange(statusFilter === st ? 'all' : st)}
                 />
               ))}

@@ -1,9 +1,7 @@
 // components/vault/bulk-delete-dialog.tsx — Confirmation modal with 500-chunk progress bar, Resume Delete button, and 10-second Undo toast
 'use client'
 
-import { useEffect, useState } from 'react'
 import { AlertTriangle, Play, RotateCcw, Trash2, X } from 'lucide-react'
-import { useDesktopOnlyAutoFocus } from '@/hooks/use-mobile-layer'
 import type { BulkDeleteProgress } from '@/lib/bulk-delete-client'
 
 export interface BulkDeleteDialogProps {
@@ -31,18 +29,9 @@ export const BulkDeleteDialog = ({
   onConfirm,
   onResume,
 }: BulkDeleteDialogProps): React.ReactElement | null => {
-  const [confirmText, setConfirmText] = useState<string>('')
-  const confirmInputRef = useDesktopOnlyAutoFocus<HTMLInputElement>(open)
-
-  useEffect(() => {
-    if (open) setConfirmText('')
-  }, [open])
-
   if (!open || (totalCount === 0 && !progress)) return null
 
   const secretCount = seedCount + keyCount
-  const requiresTypingDelete = totalCount > 20 || secretCount > 0 || fundedCount > 0
-  const canConfirm = !requiresTypingDelete || confirmText.trim().toUpperCase() === 'DELETE'
   const pct = progress && progress.total > 0 ? Math.min(100, Math.round((progress.deleted / progress.total) * 100)) : 0
   const canResume = Boolean(progress?.failed && progress.remainingRowKeys.length > 0 && onResume && !isDeleting)
 
@@ -122,35 +111,6 @@ export const BulkDeleteDialog = ({
           </div>
         )}
 
-        {requiresTypingDelete && !progress && (
-          <div className="space-y-1.5">
-            <label htmlFor="bulk-delete-confirm-input" className="block text-xs text-rose-300">
-              {totalCount > 20
-                ? 'Deleting more than 20 rows'
-                : fundedCount > 0
-                  ? 'Selection includes Funded wallet(s)'
-                  : 'Selection includes wallet(s) holding a seed or key'}
-              . Type <span className="font-mono font-bold text-rose-200">DELETE</span> to confirm:
-            </label>
-            <input
-              ref={confirmInputRef}
-              id="bulk-delete-confirm-input"
-              type="text"
-              disabled={isDeleting}
-              value={confirmText}
-              onChange={(e) => setConfirmText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && canConfirm && !isDeleting) {
-                  e.preventDefault()
-                  onConfirm()
-                }
-              }}
-              placeholder="Type DELETE"
-              className="w-full min-h-[44px] sm:h-9 px-3 text-base sm:text-xs font-mono bg-slate-900 border border-rose-500/50 rounded-md text-slate-100 focus:outline-none focus:border-rose-400"
-            />
-          </div>
-        )}
-
         <p className="text-[11px] text-slate-400">
           A 10-second <strong className="text-slate-200">Undo</strong> toast will appear after deletion to restore only the records deleted in this run.
         </p>
@@ -176,7 +136,7 @@ export const BulkDeleteDialog = ({
           ) : (
             <button
               type="button"
-              disabled={!canConfirm || isDeleting}
+              disabled={isDeleting}
               onClick={onConfirm}
               className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer"
             >

@@ -1,11 +1,12 @@
 // components/vault/storage-management-panel.tsx — Storage soft limits, database size breakdown, Cleanup Suggestions (50/page + Select All + 500-chunk delete), and Reset Watchlist
 'use client'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { formatVietnamDisplayDateTime } from '@/lib/vietnam-time'
 import { AlertTriangle, BookmarkX, CheckSquare, ChevronLeft, ChevronRight, Database, RotateCcw, Sliders, Square, Trash2 } from 'lucide-react'
 import { BulkDeleteDialog, BulkDeleteUndoToast } from '@/components/vault/bulk-delete-dialog'
 import { buildUnifiedRows, persistedSnapshotToRowBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { executeChunkedBulkDelete, type BulkDeleteProgress } from '@/lib/bulk-delete-client'
+import { needsDeleteConfirmation } from '@/lib/delete-confirmation'
 import { getCachedWalletBalance } from '@/lib/rpc'
 import {
   computeStorageBreakdown,
@@ -36,6 +37,18 @@ export const StorageManagementPanel = (): React.ReactElement => {
   const [isDeleting, setIsDeleting] = useState<boolean>(false)
   const [undoState, setUndoState] = useState<{ snapshot: SoftDeletedWalletBatch; count: number; secondsLeft: number } | null>(null)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const hasUndo = Boolean(undoState)
+
+  useEffect(() => {
+    if (!hasUndo) return
+    const startedAt = Date.now()
+    const timer = setInterval(() => {
+      const rem = 10 - Math.floor((Date.now() - startedAt) / 1000)
+      if (rem <= 0) { setUndoState(null); clearInterval(timer) }
+      else setUndoState((prev) => (prev ? { ...prev, secondsLeft: rem } : null))
+    }, 250)
+    return () => clearInterval(timer)
+  }, [hasUndo])
 
   const allRows = useMemo(() => buildUnifiedRows(wallets, trackedAddresses), [wallets, trackedAddresses])
   const rowMap = useMemo(() => new Map<string, UnifiedWalletRow>(allRows.map((r) => [r.rowKey, r])), [allRows])
@@ -116,6 +129,7 @@ export const StorageManagementPanel = (): React.ReactElement => {
       setStatusMessage(`Deleted ${res.deletedCount.toLocaleString()} cleanup candidate wallet(s)`)
     } else {
       setSelectedCleanupKeys(new Set(res.remainingRowKeys))
+      setDeleteDialogOpen(true)
     }
   }, [selectedCleanupKeys, softDeleteBulk, deleteProgress, undoState])
 
@@ -228,7 +242,16 @@ export const StorageManagementPanel = (): React.ReactElement => {
             <button type="button" onClick={() => setSelectedCleanupKeys(allCleanupSelected ? new Set() : new Set(cleanupCandidates.map((c) => c.row.rowKey)))} className="px-2.5 py-1 text-xs font-medium bg-slate-950 text-slate-200 border border-slate-800 rounded hover:bg-slate-800 cursor-pointer">
               {allCleanupSelected ? `Deselect All (${selectedCleanupKeys.size})` : `Select All (${cleanupCandidates.length})`}
             </button>
-            <button type="button" disabled={selectedCleanupKeys.size === 0} onClick={() => setDeleteDialogOpen(true)} className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-40 rounded cursor-pointer">
+            <button
+              type="button"
+              disabled={selectedCleanupKeys.size === 0 || isDeleting}
+              onClick={() => {
+                setDeleteProgress(null)
+                if (needsDeleteConfirmation(selectedCleanupKeys.size)) setDeleteDialogOpen(true)
+                else void handleRunChunkedCleanupDelete()
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-500 disabled:opacity-40 rounded cursor-pointer"
+            >
               <Trash2 className="w-3.5 h-3.5" /><span>Bulk Delete Selected ({selectedCleanupKeys.size})</span>
             </button>
           </div>

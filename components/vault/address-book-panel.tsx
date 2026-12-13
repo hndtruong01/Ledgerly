@@ -8,12 +8,14 @@ import { useSortableTable } from '@/components/ui/sortable-table'
 import { AddressBookTable, resolveEntryChain, type AddressBookSortColumn } from '@/components/vault/address-book-table'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { PickFromWallets } from '@/components/vault/pick-from-wallets'
+import { PlainBulkDeleteConfirm } from '@/components/vault/plain-bulk-delete-confirm'
 import { QrCodeDialog } from '@/components/vault/qr-code-dialog'
 import {
   deleteAddressBookEntryClient, fetchAddressBookClient, getCachedAddressBook, subscribeAddressBook,
   syncWalletsToAddressBookClient, upsertAddressBookEntryClient, type AddressBookEntry,
 } from '@/lib/address-book'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
+import { needsDeleteConfirmation } from '@/lib/delete-confirmation'
 import {
   compareAddressesHex, compareDates, compareStrings, parseSortParam, serializeSortParam,
   type SortColumnComparatorMap, type TableSortState,
@@ -61,6 +63,7 @@ export const AddressBookPanel = ({
   const [busy, setBusy] = useState<boolean>(false), [checkingTypes, setCheckingTypes] = useState<boolean>(false)
   const [qrTarget, setQrTarget] = useState<{ address: string; label?: string } | null>(null)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set()), [page, setPage] = useState<number>(1)
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState<boolean>(false)
 
   useEffect(() => {
     if (initialAddress) setAddress(initialAddress)
@@ -130,13 +133,14 @@ export const AddressBookPanel = ({
     setBusy(true)
     try {
       await Promise.all(Array.from(selectedIds).map((id) => deleteAddressBookEntryClient(id)))
-      setSelectedIds(new Set())
+      setSelectedIds(new Set()); setConfirmBulkDeleteOpen(false)
     } finally { setBusy(false) }
   }
 
   return (
     <section className="space-y-6">
       <QrCodeDialog address={qrTarget?.address ?? null} label={qrTarget?.label} onClose={() => setQrTarget(null)} />
+      <PlainBulkDeleteConfirm open={confirmBulkDeleteOpen} count={selectedIds.size} itemLabel="Address Book entries" busy={busy} onCancel={() => setConfirmBulkDeleteOpen(false)} onConfirm={() => void handleDeleteSelected()} />
       <div className="rounded-lg border border-slate-800 bg-slate-900/60 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -156,7 +160,7 @@ export const AddressBookPanel = ({
               </button>
             )}
             {selectedIds.size > 0 && (
-              <button type="button" disabled={busy} onClick={() => void handleDeleteSelected()} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/70 rounded-md disabled:opacity-40 cursor-pointer">
+              <button type="button" disabled={busy} onClick={() => { if (needsDeleteConfirmation(selectedIds.size)) setConfirmBulkDeleteOpen(true); else void handleDeleteSelected() }} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-rose-950/50 hover:bg-rose-900/60 border border-rose-800/70 rounded-md disabled:opacity-40 cursor-pointer">
                 <Trash2 className="w-3.5 h-3.5" /><span>Delete selected ({selectedIds.size})</span>
               </button>
             )}

@@ -3,9 +3,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BookmarkPlus, CheckCircle2, ChevronDown, ChevronRight, RotateCcw, Trash2 } from 'lucide-react'
 import { SortableColumnHeader, useSortableTable, type SortableColumnDef } from '@/components/ui/sortable-table'
+import { PlainBulkDeleteConfirm } from '@/components/vault/plain-bulk-delete-confirm'
 import { VanityHistoryExpandedRow } from '@/components/vault/vanity-history-expanded-row'
 import { VanityHistoryFilters, type RunMatchesFilter, type RunSourceFilter } from '@/components/vault/vanity-history-filters'
 import { VaultListPagination } from '@/components/vault/vault-list-pagination'
+import { needsDeleteConfirmation } from '@/lib/delete-confirmation'
 import { getInMemorySheetRuns, getSheetRunsMeta, loadRunsFromSheetCached, markRunsDeletedInCache, mergeMongoAndSheetRuns, type MergedVanityRunEntry, type SheetRunPayload } from '@/lib/sheets/runs-client'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import type { VanityRunHistoryEntry } from '@/lib/vanity-presets'
@@ -41,6 +43,7 @@ export const VanityHistoryTab = ({
   const [matchesFilter, setMatchesFilter] = useState<RunMatchesFilter>('all'), [searchQuery, setSearchQuery] = useState<string>('')
   const [page, setPage] = useState<number>(1), [expandedRunIds, setExpandedRunIds] = useState<Set<string>>(new Set())
   const [savedNoticeId, setSavedNoticeId] = useState<string | null>(null), [deleteNotice, setDeleteNotice] = useState<string | null>(null), [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [pendingBulkDelete, setPendingBulkDelete] = useState<{ clearAll: boolean; count: number } | null>(null)
   const selectedSheetDateRef = useRef<string>(selectedSheetDate); selectedSheetDateRef.current = selectedSheetDate
 
   const refreshSheetRuns = useCallback(async (force: boolean, targetDate?: string): Promise<void> => {
@@ -105,6 +108,13 @@ export const VanityHistoryTab = ({
 
   return (
     <section className="p-3.5 sm:p-6 bg-slate-900/60 border border-slate-800 rounded-lg space-y-5">
+      <PlainBulkDeleteConfirm
+        open={Boolean(pendingBulkDelete)}
+        count={pendingBulkDelete?.count ?? 0}
+        itemLabel={pendingBulkDelete?.clearAll ? 'run history entries' : 'selected run history entries'}
+        onCancel={() => setPendingBulkDelete(null)}
+        onConfirm={() => { if (!pendingBulkDelete) return; const act = pendingBulkDelete; setPendingBulkDelete(null); handleRemoveRuns(act.clearAll ? [] : Array.from(selectedIds), act.clearAll) }}
+      />
       <VanityHistoryFilters
         title={title} totalMergedCount={mergedRuns.length} filteredCount={sortedRows.length} selectedCount={selectedIds.size} allSelected={allSelected} isRefreshing={isRefreshing}
         totals={totals} dateFrom={dateFrom} dateTo={dateTo} sourceFilter={sourceFilter} reasonFilter={reasonFilter} matchesFilter={matchesFilter} searchQuery={searchQuery}
@@ -113,7 +123,8 @@ export const VanityHistoryTab = ({
         onResetFilters={() => { setDateFrom(''); setDateTo(''); setSourceFilter(defaultSourceFilter); setReasonFilter('all'); setMatchesFilter('all'); setSearchQuery(''); setPage(1) }}
         sheetDates={sheetDates} selectedSheetDate={selectedSheetDate} onSelectSheetDate={(d) => { setSelectedSheetDate(d); void refreshSheetRuns(false, d) }}
         onRefresh={() => void refreshSheetRuns(true)} onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedRows.map((r) => r.id)))}
-        onDeleteSelected={() => handleRemoveRuns(Array.from(selectedIds))} onClearAll={() => handleRemoveRuns([], true)}
+        onDeleteSelected={() => { if (needsDeleteConfirmation(selectedIds.size)) setPendingBulkDelete({ clearAll: false, count: selectedIds.size }); else handleRemoveRuns(Array.from(selectedIds)) }}
+        onClearAll={() => { if (needsDeleteConfirmation(mergedRuns.length)) setPendingBulkDelete({ clearAll: true, count: mergedRuns.length }); else handleRemoveRuns([], true) }}
       />
       {deleteNotice && (
         <div role="status" aria-live="polite" className="px-3.5 py-2 rounded-md border border-emerald-500/40 bg-emerald-950/30 text-xs font-mono text-emerald-200 flex items-center justify-between">

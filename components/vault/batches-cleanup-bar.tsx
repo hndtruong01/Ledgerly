@@ -6,6 +6,7 @@ import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Layers, ShieldA
 import { SortableColumnHeader, useSortableTable } from '@/components/ui/sortable-table'
 import { hasPositiveBalance, type RowBalanceState, type UnifiedWalletRow } from '@/components/vault/wallet-balance-types'
 import { type CleanupBatchGroup, downloadCleanupAddressesCsv, groupWatchOnlyBatchCleanupCandidates } from '@/lib/batch-registry'
+import { needsDeleteConfirmation } from '@/lib/delete-confirmation'
 import {
   compareDates,
   compareNumbers,
@@ -48,7 +49,6 @@ export const BatchesCleanupBar = ({
   batches, allRows, balances, activeBatchFilter, onSelectBatchFilter, sortParam, onSortParamChange, onExportBackup, onConfirmCleanupDelete,
 }: BatchesCleanupBarProps): React.ReactElement => {
   const [cleanupOpen, setCleanupOpen] = useState<boolean>(false)
-  const [deleteTyped, setDeleteTyped] = useState<string>('')
   const [csvExported, setCsvExported] = useState<boolean>(false)
   const [selectedBatchIds, setSelectedBatchIds] = useState<Set<string>>(new Set())
 
@@ -101,7 +101,12 @@ export const BatchesCleanupBar = ({
   )
 
   const handleOpenCleanup = (): void => {
-    setDeleteTyped(''); setCsvExported(false); setCleanupOpen(true)
+    if (cleanupRows.length > 0 && !needsDeleteConfirmation(cleanupRows.length)) {
+      onConfirmCleanupDelete(cleanupRows)
+      return
+    }
+    setCsvExported(false)
+    setCleanupOpen(true)
   }
 
   const handleExportCsvFirst = (): void => {
@@ -110,9 +115,9 @@ export const BatchesCleanupBar = ({
   }
 
   const handleConfirmCleanup = (): void => {
-    if (deleteTyped !== 'DELETE' || cleanupRows.length === 0) return
+    if (cleanupRows.length === 0) return
     onConfirmCleanupDelete(cleanupRows)
-    setDeleteTyped(''); setCleanupOpen(false)
+    setCleanupOpen(false)
   }
 
   return (
@@ -274,7 +279,7 @@ export const BatchesCleanupBar = ({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-md bg-slate-950 border border-slate-800">
-                    <span className="text-slate-300">Step 1: Export CSV of addresses before deleting</span>
+                    <span className="text-slate-300">Optional: Export CSV of addresses before deleting (10-second Undo included)</span>
                     <button
                       type="button"
                       onClick={handleExportCsvFirst}
@@ -283,20 +288,6 @@ export const BatchesCleanupBar = ({
                       <FileSpreadsheet className="w-3.5 h-3.5 text-sky-400" />
                       <span>{csvExported ? 'CSV Exported ✓ (Download Again)' : `Export CSV of ${cleanupRows.length} Addresses`}</span>
                     </button>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label htmlFor="cleanup-delete-input" className="block text-slate-300 font-medium">
-                      Step 2: Type <code className="font-mono text-rose-400 font-bold">DELETE</code> to remove {cleanupRows.length} Watch-only batch wallet(s) (with 10-second Undo):
-                    </label>
-                    <input
-                      id="cleanup-delete-input"
-                      type="text"
-                      value={deleteTyped}
-                      onChange={(e) => setDeleteTyped(e.target.value)}
-                      placeholder="Type DELETE"
-                      className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 font-mono text-base sm:text-xs bg-slate-950 border border-slate-700 rounded-md text-slate-100 focus:outline-none focus:border-rose-500"
-                    />
                   </div>
                 </>
               )}
@@ -307,7 +298,7 @@ export const BatchesCleanupBar = ({
                 </button>
                 <button
                   type="button"
-                  disabled={cleanupRows.length === 0 || deleteTyped !== 'DELETE'}
+                  disabled={cleanupRows.length === 0}
                   onClick={handleConfirmCleanup}
                   className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-slate-950 bg-rose-400 hover:bg-rose-300 disabled:opacity-40 rounded cursor-pointer"
                 >
