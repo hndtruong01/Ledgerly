@@ -21,6 +21,7 @@ export interface WalletPickerSectionProps {
   disabled?: boolean
   onToggleAddress: (wallet: PickableWalletOption) => void
   onBulkSelect: (wallets: readonly PickableWalletOption[]) => void
+  onRemoveAddresses?: (addresses: readonly string[]) => void
   onClearSelection: () => void
 }
 
@@ -30,6 +31,7 @@ export const WalletPickerSection = ({
   disabled = false,
   onToggleAddress,
   onBulkSelect,
+  onRemoveAddresses,
   onClearSelection,
 }: WalletPickerSectionProps): React.ReactElement => {
   const [open, setOpen] = useState<boolean>(() => readWalletPickerSessionOpen())
@@ -58,13 +60,21 @@ export const WalletPickerSection = ({
     [allOptions, deferredQuery, listFilter, addressBookSet]
   )
 
-  const tabOptions = useMemo(
-    () => filterOptionsByPickerTab(filteredOptions, selectedSet, activeTab),
-    [filteredOptions, selectedSet, activeTab]
+  const availableTabOptions = useMemo(
+    () => filterOptionsByPickerTab(filteredOptions, selectedSet, 'available'),
+    [filteredOptions, selectedSet]
   )
 
+  const inPlanTabOptions = useMemo(
+    () => filterOptionsByPickerTab(filteredOptions, selectedSet, 'in_plan'),
+    [filteredOptions, selectedSet]
+  )
+
+  const tabOptions = activeTab === 'in_plan' ? inPlanTabOptions : availableTabOptions
+
   const inPlanCount = selectedSet.size
-  const availableCount = Math.max(0, totalBeforeListCount - inPlanCount)
+  const tabAvailableCount = availableTabOptions.length
+  const tabInPlanCount = inPlanTabOptions.length
 
   const handleToggleOpen = (): void => {
     const next = !open
@@ -166,7 +176,7 @@ export const WalletPickerSection = ({
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Available ({availableCount})
+                Available ({tabAvailableCount})
               </button>
               <button
                 type="button"
@@ -177,7 +187,7 @@ export const WalletPickerSection = ({
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                In plan ({inPlanCount})
+                In plan ({tabInPlanCount})
               </button>
             </div>
 
@@ -187,6 +197,7 @@ export const WalletPickerSection = ({
               maxSelect={maxSelect}
               disabled={disabled}
               onBulkAdd={onBulkSelect}
+              onBulkRemove={onRemoveAddresses}
               onClear={onClearSelection}
             />
           </div>

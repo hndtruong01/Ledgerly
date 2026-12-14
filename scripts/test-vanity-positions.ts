@@ -115,8 +115,9 @@ const tenPos: FixedPositionMap = {
   0: '0', 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', 7: '7', 8: '8', 9: '9',
 }
 const feas10Unconfirmed = feasibility(tenPos, false, 100_000, 10_000_000, false)
-assert.equal(feas10Unconfirmed.blocked, true)
+assert.equal(feas10Unconfirmed.blocked, false)
 assert.equal(feas10Unconfirmed.label, 'Unrealistic')
+assert.ok(feas10Unconfirmed.warning && feas10Unconfirmed.warning.includes('Start stays enabled'))
 
 const feas10Confirmed = feasibility(tenPos, false, 100_000, 10_000_000, true)
 assert.equal(feas10Confirmed.blocked, false)
@@ -124,7 +125,7 @@ assert.equal(feas10Confirmed.label, 'Unrealistic')
 
 const val10 = validateFixedPositions(tenPos, false)
 assert.equal(val10.valid, true)
-assert.ok(val10.warning && val10.warning.includes('Above 9 fixed positions'))
+assert.ok(val10.warning && val10.warning.includes('fixed positions require'))
 
 // Substring & Base58 >9 position feasibility check
 assert.equal(computePatternPositionCount({ id: 'p', mode: 'both', prefix: 'deadbeef', suffix: 'cafe' }), 12)
@@ -136,13 +137,14 @@ const b58Ten = validateBase58Pattern({
   effectiveSpeed: 2400,
 })
 assert.equal(b58Ten.valid, true)
-const b58FeasBlocked = feasibilityForPattern({
+const b58FeasWarn = feasibilityForPattern({
   probability: b58Ten.probability,
   positionCount: b58Ten.effectiveVariablePattern.length,
   speed: 2400,
   confirmed: false,
 })
-assert.equal(b58FeasBlocked.blocked, true)
+assert.equal(b58FeasWarn.blocked, false)
+assert.equal(b58FeasWarn.band, 'red')
 const b58FeasConfirmed = feasibilityForPattern({
   probability: b58Ten.probability,
   positionCount: b58Ten.effectiveVariablePattern.length,

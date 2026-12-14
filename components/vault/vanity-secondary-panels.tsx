@@ -18,8 +18,7 @@ import type { VanityGenerationMode, VanitySeedWordCount } from '@/lib/vanity-see
 
 export interface VanitySecondaryPanelsProps {
   activeTab: VanitySectionTab; resetNonce: number; validation: ReturnType<typeof compileVanityConfig>
-  effectiveSpeed: number; meanSeconds: number; medianSeconds: number; confirmedOver24h: boolean
-  onChangeConfirmedOver24h: (val: boolean) => void; isRunning: boolean; patterns: VanityPatternInput[]
+  effectiveSpeed: number; meanSeconds: number; medianSeconds: number; isRunning: boolean; patterns: VanityPatternInput[]
   targetGroups: VanityTargetGroup[]; generationMode: VanityGenerationMode; seedScanMode: VanitySeedScanMode; seedWordCount: VanitySeedWordCount; results: VanityMatchEntry[]
   presets: SavedVanityPreset[]; history: VanityRunHistoryEntry[]; shareState: VanityLinkShareState
   histSortParam: string; onChangeHistSortParam: (s: string) => void; syncNotice: string | null
@@ -38,7 +37,7 @@ export const VanitySecondaryPanels = (p: VanitySecondaryPanelsProps): React.Reac
   if (p.activeTab === 'quick-start') {
     return (
       <div className="space-y-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-4">
-        <VanityDesignWizard key={`wizard-${p.resetNonce}`} validation={p.validation} effectiveSpeed={p.effectiveSpeed} meanSeconds={p.meanSeconds} medianSeconds={p.medianSeconds} confirmedOver24h={p.confirmedOver24h} onChangeConfirmedOver24h={p.onChangeConfirmedOver24h} isRunning={p.isRunning} onApplyPatterns={(nextPats) => p.onApplyPatterns(nextPats)} onAddGoalPattern={(entry) => p.onAddPatternAndSwitch(entry, `Added "${entry.label ?? entry.prefix}" to Search pattern list`)} onSwitchToSearch={p.onSwitchToSearchEvm} onStart={() => p.onFunnelStart('Started guided vanity search')} onStop={p.onStop} latestMatch={p.results[0] ?? null} matchCount={p.results.length} />
+        <VanityDesignWizard key={`wizard-${p.resetNonce}`} validation={p.validation} effectiveSpeed={p.effectiveSpeed} meanSeconds={p.meanSeconds} medianSeconds={p.medianSeconds} isRunning={p.isRunning} onApplyPatterns={(nextPats) => p.onApplyPatterns(nextPats)} onAddGoalPattern={(entry) => p.onAddPatternAndSwitch(entry, `Added "${entry.label ?? entry.prefix}" to Search pattern list`)} onSwitchToSearch={p.onSwitchToSearchEvm} onStart={() => p.onFunnelStart('Started guided vanity search')} onStop={p.onStop} latestMatch={p.results[0] ?? null} matchCount={p.results.length} />
         <VanityWordToHex key={`word2hex-${p.resetNonce}`} effectiveSpeed={p.effectiveSpeed} patternCount={p.patterns.length} disabled={false} onAddHexCandidate={(hex, mode) => p.onAddPatternAndSwitch({ id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: `Leet ${hex}`, labelAuto: true }, `Added Word-to-Hex 0x${hex.toUpperCase()} (${mode}) to Search`)} onStartWithCandidate={(hex, mode, wordLabel) => p.onFunnelStart(`Started Word-to-Hex 0x${hex.toUpperCase()} (${mode})`, [{ id: `pat-${Date.now()}`, mode, prefix: mode === 'suffix' ? '' : hex, suffix: mode === 'suffix' ? hex : '', label: wordLabel.slice(0, 30), labelAuto: true }], [], true)} />
       </div>
     )

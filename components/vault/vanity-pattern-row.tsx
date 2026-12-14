@@ -32,15 +32,15 @@ const isVanityPatternMode = (v: string): v is VanityPatternMode => MODE_OPTIONS.
 
 export interface VanityPatternRowProps {
   index: number; rowId?: string; pattern: VanityPatternInput; compiled?: CompiledVanityPattern; pStat: VanityPatternCounter
-  canRemove?: boolean; disabled: boolean; effectiveSpeed: number; confirmedOver9?: boolean; compact?: boolean; selected?: boolean
+  canRemove?: boolean; disabled: boolean; effectiveSpeed: number; compact?: boolean; selected?: boolean
   targetGroups?: readonly VanityTargetGroup[]; onAssignTargetGroup?: (index: number, selectionValue: string) => void
-  onChangeConfirmedOver9?: (confirmed: boolean) => void; onChangePattern: (index: number, next: VanityPatternInput) => void
+  onChangePattern: (index: number, next: VanityPatternInput) => void
   onRemovePattern: (index: number) => void; onStartWithPattern: (pat: VanityPatternInput) => void; onStartCurrent: () => void
   onToggleSelect?: (rowId: string) => void; onRowRender?: (index: number) => void
 }
 const VanityPatternRowInner = ({
-  index, rowId, pattern, compiled, pStat, canRemove = true, disabled, effectiveSpeed, confirmedOver9 = false, compact = false, selected = false,
-  targetGroups = [], onAssignTargetGroup, onChangeConfirmedOver9, onChangePattern, onRemovePattern, onStartWithPattern, onStartCurrent, onToggleSelect, onRowRender,
+  index, rowId, pattern, compiled, pStat, canRemove = true, disabled, effectiveSpeed, compact = false, selected = false,
+  targetGroups = [], onAssignTargetGroup, onChangePattern, onRemovePattern, onStartWithPattern, onStartCurrent, onToggleSelect, onRowRender,
 }: VanityPatternRowProps): React.ReactElement => {
   onRowRender?.(index)
   const mode: VanityPatternMode = pattern.mode ?? 'prefix'
@@ -78,8 +78,8 @@ const VanityPatternRowInner = ({
   const parsedFixedPos = pattern.fixedPositions ?? parseFixedPositionsSpec(pattern.prefix)
   const positionCount = useMemo(() => computePatternPositionCount(pattern, compiled), [pattern, compiled])
   const rowFeasibility = useMemo(
-    () => (compiled && !rowInvalidErr && isFeasibilityRow ? getMemoizedRowFeasibility(pattern, compiled, effectiveSpeed, confirmedOver9) : null),
-    [pattern, compiled, rowInvalidErr, isFeasibilityRow, effectiveSpeed, confirmedOver9]
+    () => (compiled && !rowInvalidErr && isFeasibilityRow ? getMemoizedRowFeasibility(pattern, compiled, effectiveSpeed, true) : null),
+    [pattern, compiled, rowInvalidErr, isFeasibilityRow, effectiveSpeed]
   )
   const liveEtaSec = compiled ? compiled.oddsOneIn / Math.max(1, effectiveSpeed) : 0
   const chipColor = rowFeasibility?.band === 'green' ? 'border-emerald-600/50 bg-emerald-950/40 text-emerald-300' : rowFeasibility?.band === 'yellow' ? 'border-amber-600/50 bg-amber-950/40 text-amber-300' : 'border-rose-600/50 bg-rose-950/40 text-rose-300'
@@ -120,13 +120,13 @@ const VanityPatternRowInner = ({
               <span>{rowFeasibility ? rowFeasibility.label : `${positionCount} pos`}</span>
               <span className="text-slate-500">·</span>
               <span>~{rowFeasibility ? rowFeasibility.formattedTime : formatDurationEta(liveEtaSec)}</span>
-              {rowFeasibility?.blocked && <strong className="text-rose-400">BLOCKED (&gt;9)</strong>}
+              {rowFeasibility && rowFeasibility.positionCount > 9 && <strong className="text-amber-300">(&gt;9 pos warning)</strong>}
             </span>
           )}
           <span className={`px-2 py-0.5 rounded border text-slate-300 ${hitsFlashing ? 'border-emerald-400 bg-emerald-950/70' : 'border-slate-800 bg-slate-900'}`}>
             {targetCount > 0 ? <span className={isTargetMet ? 'text-emerald-400 font-bold' : 'text-sky-300'}>{pStat.hits}/{targetCount}{isTargetMet ? ' ✓' : ''}</span> : <span>Hits: <strong className={pStat.hits > 0 ? 'text-emerald-400' : 'text-slate-400'}>{pStat.hits}</strong></span>}
           </span>
-          <VanityPatternMenu index={index} pattern={pattern} disabled={disabled} canStartSingle={Boolean(compiled && !rowInvalidErr && !rowFeasibility?.blocked)} onChangePattern={onChangePattern} onStartWithPattern={onStartWithPattern} />
+          <VanityPatternMenu index={index} pattern={pattern} disabled={disabled} canStartSingle={Boolean(compiled && !rowInvalidErr)} onChangePattern={onChangePattern} onStartWithPattern={onStartWithPattern} />
           <button type="button" disabled={disabled} onClick={() => onChangePattern(index, rowDisabled ? { ...pattern, disabled: undefined } : { ...pattern, disabled: true })} className={`min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1 cursor-pointer disabled:opacity-30 ${rowDisabled ? 'text-amber-400 hover:text-emerald-300' : 'text-slate-400 hover:text-amber-300'}`} aria-label={rowDisabled ? `Enable pattern ${index + 1}` : `Disable pattern ${index + 1}`} title={rowDisabled ? 'Enable pattern row' : 'Disable pattern row'}>{rowDisabled ? <PowerOff className="w-3.5 h-3.5" /> : <Power className="w-3.5 h-3.5" />}</button>
           <button type="button" disabled={disabled || !canRemove} onClick={() => onRemovePattern(index)} className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 flex items-center justify-center p-1 text-slate-400 hover:text-rose-400 disabled:opacity-30 cursor-pointer" aria-label={`Remove pattern ${index + 1}`}><Trash2 className="w-3.5 h-3.5" /></button>
         </div>
@@ -135,16 +135,16 @@ const VanityPatternRowInner = ({
       {mode === 'fixed-positions' && <VanityFixedPositionsPicker positions={Object.keys(parsedFixedPos).length > 0 ? parsedFixedPos : { 0: 'a', 39: 'f' }} caseSensitive={Boolean(pattern.caseSensitive)} effectiveSpeed={effectiveSpeed} disabled={disabled} onChange={(nextPos) => onChangePattern(index, clearAuto({ ...pattern, fixedPositions: nextPos, prefix: serializeFixedPositionsSpec(nextPos) }))} />}
       {mode === 'multi-substring-and' && <VanityMultiAndRow pattern={pattern} effectiveSpeed={effectiveSpeed} disabled={disabled} onChange={(next) => onChangePattern(index, clearAuto(next))} />}
       {mode === 'char-count' && <VanityCharCountRow pattern={pattern} effectiveSpeed={effectiveSpeed} disabled={disabled} onChange={(next) => onChangePattern(index, clearAuto(next))} />}
-      {rowFeasibility && (!compact || rowFeasibility.blocked) && <VanityFeasibilityBar feasibility={rowFeasibility} speed={effectiveSpeed} confirmed={confirmedOver9} onChangeConfirmed={onChangeConfirmedOver9} disabled={disabled} />}
+      {rowFeasibility && (!compact || rowFeasibility.positionCount > 9) && <VanityFeasibilityBar feasibility={rowFeasibility} speed={effectiveSpeed} />}
     </div>
   )
 }
 const areRowPropsEqual = (prev: VanityPatternRowProps, next: VanityPatternRowProps): boolean => (
   prev.index === next.index && prev.rowId === next.rowId && prev.pattern === next.pattern && prev.compact === next.compact &&
   prev.selected === next.selected && prev.canRemove === next.canRemove && prev.disabled === next.disabled && prev.effectiveSpeed === next.effectiveSpeed &&
-  prev.confirmedOver9 === next.confirmedOver9 && prev.targetGroups === next.targetGroups &&
+  prev.targetGroups === next.targetGroups &&
   prev.pStat.hits === next.pStat.hits && prev.pStat.tested === next.pStat.tested &&
-  prev.onAssignTargetGroup === next.onAssignTargetGroup && prev.onChangeConfirmedOver9 === next.onChangeConfirmedOver9 &&
+  prev.onAssignTargetGroup === next.onAssignTargetGroup &&
   prev.onChangePattern === next.onChangePattern && prev.onRemovePattern === next.onRemovePattern &&
   prev.onStartWithPattern === next.onStartWithPattern && prev.onStartCurrent === next.onStartCurrent &&
   prev.onToggleSelect === next.onToggleSelect && prev.onRowRender === next.onRowRender && isSameCompiledPatternRow(prev.compiled, next.compiled)

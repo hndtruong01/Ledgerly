@@ -140,6 +140,7 @@ export const ActivityLookupTab = ({
           className="w-full sm:flex-1 min-w-0 sm:min-w-[200px] min-h-[44px] sm:min-h-0 px-3 py-2 text-base sm:text-xs font-mono bg-slate-950 border border-slate-800 rounded-md text-slate-100 focus:outline-none focus:border-sky-500"
         />
         <PickFromWallets
+          inline
           value={addressInput} evmOnly={chain !== 'bitcoin'} chainFilter={chain} disabled={isLoading}
           onSelect={(w) => {
             setAddressInput(w.address)

@@ -116,10 +116,10 @@ export const QuickUsePickPositionsCard = ({
       <QuickUsePositionsStrip addressBody={addressBody} positions={result.positions} maskedPreview={maskedPreview} smartScore={result.smartScore} feasibility={result.feasibility} onToggleSlot={handleToggleSlot} />
 
       <div className="flex flex-wrap items-center gap-2 pt-0.5">
-        <button type="button" disabled={result.feasibility.blocked} onClick={() => onOpenSameTab(result.pattern)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 disabled:opacity-40 text-slate-950 text-xs font-semibold cursor-pointer">
+        <button type="button" onClick={() => onOpenSameTab(result.pattern)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-slate-950 text-xs font-semibold cursor-pointer">
           Open in Vanity
         </button>
-        <button type="button" disabled={result.feasibility.blocked} onClick={() => onOpenNewTab(result.pattern)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-slate-200 text-xs cursor-pointer">
+        <button type="button" onClick={() => onOpenNewTab(result.pattern)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs cursor-pointer">
           <ExternalLink className="w-3.5 h-3.5" /><span>Open in New Tab</span>
         </button>
       </div>

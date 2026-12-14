@@ -20,7 +20,6 @@ export interface VanityManualPatternsSectionProps {
   compactRows: boolean
   disabled: boolean
   effectiveSpeed: number
-  confirmedOver9: boolean
   hasActiveFilter: boolean
   perfMode?: boolean
   forceExpanded?: boolean
@@ -31,7 +30,6 @@ export interface VanityManualPatternsSectionProps {
   onAddPattern: () => void
   onUpdateTargetGroups?: (nextPatterns: VanityPatternInput[], nextGroups: VanityTargetGroup[]) => void
   onAssignTargetGroup?: (index: number, selectionValue: string) => void
-  onChangeConfirmedOver9?: (confirmed: boolean) => void
   onStartWithPattern: (pat: VanityPatternInput) => void
   onStartCurrent: () => void
   onRowRender?: (index: number) => void
@@ -39,9 +37,9 @@ export interface VanityManualPatternsSectionProps {
 
 export const VanityManualPatternsSection = ({
   allPatterns, manualItems, targetGroups, compiledById, patternStats, selectedIds,
-  compactRows, disabled, effectiveSpeed, confirmedOver9, hasActiveFilter, perfMode = false, forceExpanded,
+  compactRows, disabled, effectiveSpeed, hasActiveFilter, perfMode = false, forceExpanded,
   onChangeSelection, onToggleSelectRow, onChangePattern, onRemovePattern, onAddPattern,
-  onUpdateTargetGroups, onAssignTargetGroup, onChangeConfirmedOver9, onStartWithPattern, onStartCurrent, onRowRender,
+  onUpdateTargetGroups, onAssignTargetGroup, onStartWithPattern, onStartCurrent, onRowRender,
 }: VanityManualPatternsSectionProps): React.ReactElement => {
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const [page, setPage] = useState<number>(1)
@@ -116,12 +114,10 @@ export const VanityManualPatternsSection = ({
                   canRemove={true}
                   disabled={disabled}
                   effectiveSpeed={effectiveSpeed}
-                  confirmedOver9={confirmedOver9}
                   compact={compactRows}
                   selected={selectedIds.has(item.rowId)}
                   targetGroups={targetGroups}
                   onAssignTargetGroup={onAssignTargetGroup}
-                  onChangeConfirmedOver9={onChangeConfirmedOver9}
                   onChangePattern={onChangePattern}
                   onRemovePattern={onRemovePattern}
                   onStartWithPattern={onStartWithPattern}

@@ -18,7 +18,7 @@ export const ALL_VANITY_PLAN_KINDS: readonly VanityPlanKind[] = ['prefix', 'suff
 export const DEFAULT_ENABLED_PLAN_KINDS: readonly VanityPlanKind[] = ['prefix', 'suffix', 'traits']
 
 const EMPTY_FEASIBILITY: FeasibilityResult = {
-  tries: 0, timeSeconds: 0, formattedTime: '—', probability: 0, band: 'red', label: 'Unrealistic', positionCount: 0, blocked: true,
+  tries: 0, timeSeconds: 0, formattedTime: '—', probability: 0, band: 'red', label: 'Unrealistic', positionCount: 0, blocked: false,
 }
 
 export const formatShortPlanAddress = (address: string): string => {
@@ -154,7 +154,6 @@ export const buildPlan = (
       kindMap[k] = kCands[0]?.feasibility ?? EMPTY_FEASIBILITY
       if (cfg.enabledKinds.includes(k)) {
         for (const cand of kCands) {
-          if (!options?.includeBlockedOver9 && (cand.feasibility.blocked || cand.feasibility.positionCount > 9 || cand.feasibility.band === 'red')) continue
           rawCandidates.push(cand)
         }
       }

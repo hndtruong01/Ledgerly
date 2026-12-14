@@ -43,8 +43,8 @@ export const VanityAddressPlanCard = ({
   const summary = summarizeAddressPlanRow(config, chipFeasibility)
   const goalCount = config.targetMatches ?? 1
 
-  const handleToggleKind = (kind: VanityPlanKind, isRed: boolean): void => {
-    if (disabled || isRed) return
+  const handleToggleKind = (kind: VanityPlanKind): void => {
+    if (disabled) return
     const exists = config.enabledKinds.includes(kind)
     const nextKinds = exists ? config.enabledKinds.filter((k) => k !== kind) : [...config.enabledKinds, kind]
     onChangeConfig(address, { ...config, enabledKinds: nextKinds })
@@ -114,27 +114,29 @@ export const VanityAddressPlanCard = ({
               {ALL_VANITY_PLAN_KINDS.map((kind) => {
                 const feas = chipFeasibility?.[kind]
                 const band = feas?.band ?? 'green'
-                const isRed = band === 'red' || Boolean(feas?.blocked) || (feas?.positionCount ?? 0) > 9
-                const active = config.enabledKinds.includes(kind) && !isRed
-                const colorCls = isRed
-                  ? 'border-rose-500/40 bg-rose-950/30 text-rose-300/70 opacity-60 cursor-not-allowed'
-                  : active
-                    ? band === 'yellow'
+                const isRed = band === 'red' || (feas?.positionCount ?? 0) > 9
+                const active = config.enabledKinds.includes(kind)
+                const colorCls = active
+                  ? isRed
+                    ? 'border-rose-400 bg-rose-950/70 text-rose-200 font-semibold'
+                    : band === 'yellow'
                       ? 'border-amber-400 bg-amber-950/70 text-amber-200 font-semibold'
                       : 'border-emerald-400 bg-emerald-950/70 text-emerald-200 font-semibold'
+                  : isRed
+                    ? 'border-rose-500/40 bg-rose-950/20 text-rose-300/80 hover:border-rose-400'
                     : 'border-slate-800 bg-slate-950/70 text-slate-300 hover:border-slate-700'
                 return (
                   <button
                     key={kind}
                     type="button"
-                    disabled={disabled || isRed}
+                    disabled={disabled}
                     aria-pressed={active}
-                    onClick={() => handleToggleKind(kind, isRed)}
-                    title={isRed ? `${PLAN_KIND_LABELS[kind]} disabled: exceeds 9-position or feasibility limit (${feas?.positionCount ?? 0} pos)` : `${PLAN_KIND_LABELS[kind]} · ETA ${feas?.formattedTime ?? 'instant'} (${feas?.positionCount ?? 0} pos)`}
+                    onClick={() => handleToggleKind(kind)}
+                    title={isRed ? `${PLAN_KIND_LABELS[kind]} · High compute warning (~${feas?.formattedTime ?? 'long'}, ${feas?.positionCount ?? 0} pos)` : `${PLAN_KIND_LABELS[kind]} · ETA ${feas?.formattedTime ?? 'instant'} (${feas?.positionCount ?? 0} pos)`}
                     className={`inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-2.5 py-1 rounded text-[11px] font-mono tabular-nums border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${colorCls}`}
                   >
                     <span>{PLAN_KIND_LABELS[kind]}</span>
-                    <span className="text-[10px] opacity-80">{isRed ? 'Blocked (>9)' : feas?.formattedTime ?? '—'}</span>
+                    <span className="text-[10px] opacity-80">{feas?.formattedTime ?? '—'}</span>
                   </button>
                 )
               })}

@@ -112,3 +112,18 @@ export const applyAddressesToPlanState = (params: {
   }
   return { nextAddresses, nextConfigs }
 }
+
+export const removeAddressesFromPlanState = (params: {
+  addressesToRemove: readonly string[]
+  prevAddresses: readonly string[]
+  prevConfigs: Record<string, AddressPlanItemConfig>
+}): { nextAddresses: string[]; nextConfigs: Record<string, AddressPlanItemConfig> } => {
+  const removeSet = new Set(params.addressesToRemove.map((a) => a.trim().toLowerCase()).filter(Boolean))
+  if (removeSet.size === 0) return { nextAddresses: [...params.prevAddresses], nextConfigs: { ...params.prevConfigs } }
+  const nextAddresses = params.prevAddresses.filter((a) => !removeSet.has(a.trim().toLowerCase()))
+  const nextConfigs: Record<string, AddressPlanItemConfig> = {}
+  for (const [k, v] of Object.entries(params.prevConfigs)) {
+    if (!removeSet.has(k.toLowerCase())) nextConfigs[k] = v
+  }
+  return { nextAddresses, nextConfigs }
+}

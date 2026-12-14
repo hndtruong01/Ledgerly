@@ -125,7 +125,7 @@ assert(applied.nextConfigs[A2.toLowerCase()]?.addressLabel === 'Sheet-1', 'Expec
 assert(applied.nextConfigs[A3.toLowerCase()]?.addressLabel === 'Pasted address', 'Expected Pasted address fallback label')
 
 const plan = buildPlan(applied.nextAddresses, applied.nextConfigs, { speed: 100_000 })
-assert(plan.patterns.length > 0 && plan.patterns.every((p) => p.feasibility.positionCount <= 9 && !p.feasibility.blocked), 'Built plan must produce valid patterns obeying 9-pos block')
+assert(plan.patterns.length > 0 && plan.patterns.every((p) => !p.feasibility.blocked), 'Built plan must produce valid non-blocking patterns')
 
 // Verify unlimited (>10) wallets can be added and included in buildPlan
 const twentyFiveAddrs = Array.from({ length: 25 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, 'a')}`)

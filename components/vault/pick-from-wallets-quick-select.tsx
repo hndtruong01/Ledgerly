@@ -17,6 +17,7 @@ export interface PickFromWalletsQuickSelectProps {
   maxSelect?: number
   disabled?: boolean
   onBulkAdd: (walletsToAdd: readonly PickableWalletOption[]) => void
+  onBulkRemove?: (addressesToRemove: readonly string[]) => void
   onClear?: () => void
 }
 
@@ -26,6 +27,7 @@ export const PickFromWalletsQuickSelect = ({
   maxSelect,
   disabled = false,
   onBulkAdd,
+  onBulkRemove,
   onClear,
 }: PickFromWalletsQuickSelectProps): React.ReactElement => {
   const [customTopInput, setCustomTopInput] = useState<string>('')
@@ -40,6 +42,13 @@ export const PickFromWalletsQuickSelect = ({
   useEffect(() => {
     setNotice(null)
   }, [visibleOptions])
+
+  const selectedVisibleAddresses = useMemo(() => {
+    const selectedSet = new Set(selectedAddresses.map((a) => a.trim().toLowerCase()).filter(Boolean))
+    return visibleOptions
+      .filter((o) => selectedSet.has(o.address.trim().toLowerCase()))
+      .map((o) => o.address)
+  }, [visibleOptions, selectedAddresses])
 
   const applySelection = (mode: 'all' | 'top', count?: number): void => {
     if (disabled || visibleOptions.length === 0) return
@@ -60,13 +69,20 @@ export const PickFromWalletsQuickSelect = ({
   }
 
   const handleClear = (): void => {
-    if (disabled || selectedAddresses.length === 0) return
+    if (disabled) return
+    if (onBulkRemove) {
+      if (selectedVisibleAddresses.length === 0) return
+      setNotice(null)
+      onBulkRemove(selectedVisibleAddresses)
+      return
+    }
+    if (selectedAddresses.length === 0) return
     setNotice(null)
     onClear?.()
   }
 
   const hasVisible = counts.totalVisible > 0
-  const hasAnySelected = selectedAddresses.length > 0
+  const canClear = onBulkRemove ? selectedVisibleAddresses.length > 0 : selectedAddresses.length > 0
 
   return (
     <div className="px-2 py-1.5 border-b border-slate-800 bg-slate-900/60 space-y-1">
@@ -118,10 +134,10 @@ export const PickFromWalletsQuickSelect = ({
               Go
             </button>
           </div>
-          {onClear && (
+          {(onBulkRemove || onClear) && (
             <button
               type="button"
-              disabled={disabled || !hasAnySelected}
+              disabled={disabled || !canClear}
               onClick={handleClear}
               className="min-h-[44px] sm:min-h-0 px-2.5 sm:px-1.5 py-0.5 rounded border border-slate-700 bg-slate-950 text-[10px] font-mono text-rose-300 hover:border-rose-500/50 hover:bg-rose-950/40 disabled:opacity-40 cursor-pointer"
             >

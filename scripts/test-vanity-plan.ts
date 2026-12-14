@@ -55,7 +55,7 @@ const runUnitTests = (): void => {
     assert(Boolean(pat.label && pat.label.includes(pat.patternKind)), `Pattern label missing kind: ${pat.label}`)
     assert(Boolean(pat.label && pat.label.includes(pat.sourceShort)), `Pattern label missing short address: ${pat.label}`)
     assert(Boolean(pat.batchTag && pat.batchTag.startsWith('plan-')), `Pattern batchTag invalid: ${pat.batchTag}`)
-    assert(pat.feasibility.positionCount <= 9 && !pat.feasibility.blocked, 'Active pattern violated 9-position block')
+    assert(!pat.feasibility.blocked, 'Active pattern must remain non-blocking')
   }
 
   // 2. Deduplication of identical patterns across addresses
@@ -72,7 +72,7 @@ const runUnitTests = (): void => {
   assert(dupPlan.rawCandidateCount === 2, `Expected 2 raw candidates, got ${dupPlan.rawCandidateCount}`)
   assert(dupPlan.dedupedCount === 1, `Expected 1 deduped pattern for identical 0xdead prefix, got ${dupPlan.dedupedCount}`)
 
-  // 3. 9-position feasibility block
+  // 3. >9-position feasibility is non-blocking warning (red band, included in plan)
   const over9Plan = buildPlan(
     [addr0],
     {
@@ -81,8 +81,8 @@ const runUnitTests = (): void => {
     { speed: 100_000 }
   )
   const chipFeas = over9Plan.chipFeasibilityByAddress[addr0.toLowerCase()]
-  assert(Boolean(chipFeas?.prefix.blocked && chipFeas.prefix.band === 'red'), '10-char prefix chip must be red and blocked')
-  assert(over9Plan.patterns.length === 1 && over9Plan.patterns[0]?.patternKind === 'suffix', 'Over-9 prefix must be excluded from active plan')
+  assert(Boolean(chipFeas && !chipFeas.prefix.blocked && chipFeas.prefix.band === 'red'), '10-char prefix chip must be red and non-blocking')
+  assert(over9Plan.patterns.length === 2, `Over-9 prefix must remain included with warning, got ${over9Plan.patterns.length}`)
 
   // 4. 500-pattern cap keeping easiest first + combined estimate (~1 / sum of probabilities)
   const manyWallets: string[] = [

@@ -1,7 +1,7 @@
 // components/vault/quick-use-vanity-dialog.tsx — Quick Use → Vanity modal with primary ranked shared-engine traits and collapsible custom tools
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ChevronDown, ChevronRight, ExternalLink, Sparkles, X } from 'lucide-react'
 import { QuickUseNonEvmPanel } from '@/components/vault/quick-use-non-evm-panel'
@@ -9,6 +9,7 @@ import { QuickUsePickPositionsCard } from '@/components/vault/quick-use-pick-pos
 import { QuickUseRankedList } from '@/components/vault/quick-use-ranked-list'
 import { QuickUseVanityModeList } from '@/components/vault/quick-use-vanity-mode-list'
 import { useAddressTraitContext } from '@/hooks/use-address-trait-context'
+import { useMobileLayer } from '@/hooks/use-mobile-layer'
 import {
   buildVanityQuickUseUrl, computeAddressCharCounts, deriveAllVanityQuickUseCandidates,
   deriveCharCountPattern, deriveDefaultCharCountTargets, deriveRankedQuickUseTraits, type CharCountEntry,
@@ -40,8 +41,11 @@ export const QuickUseVanityDialog = ({
   const [showPositions, setShowPositions] = useState<boolean>(false)
   const [showAllModes, setShowAllModes] = useState<boolean>(false)
   const [showCharPicker, setShowCharPicker] = useState<boolean>(() => rankedHits.length === 0)
+  const panelRef = useRef<HTMLDivElement | null>(null)
   const activeTargets: CharCountEntry[] = Object.entries(selectedChars).map(([char, count]) => ({ char, count }))
   const charDistPattern = useMemo(() => deriveCharCountPattern(activeTargets, comparator), [activeTargets, comparator])
+
+  useMobileLayer({ open: isOpen, onClose, layerRefs: [panelRef], closeOnEscape: true })
 
   if (!isOpen) return null
   const displayLabel = label ?? walletLabel
@@ -67,8 +71,8 @@ export const QuickUseVanityDialog = ({
   const openNewTab = (pattern: VanityPatternInput): void => openHrefNewTab(buildVanityQuickUseUrl(pattern))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-4" onClick={onClose}>
-      <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-950 p-4 sm:p-5 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Quick Use in Vanity">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-3 sm:p-4">
+      <div ref={panelRef} className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-950 p-4 sm:p-5 shadow-2xl space-y-4 max-h-[90dvh] overflow-y-auto" role="dialog" aria-modal="true" aria-label="Quick Use in Vanity">
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 text-sky-400 shrink-0"><Sparkles className="w-4 h-4" /></div>

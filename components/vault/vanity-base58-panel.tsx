@@ -2,11 +2,12 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, BookOpen, Check, Gauge, KeyRound, Loader2, Play, RefreshCw, ShieldCheck, Square, Wallet } from 'lucide-react'
+import { AlertCircle, AlertTriangle, BookOpen, Check, Gauge, KeyRound, Loader2, Play, RefreshCw, ShieldCheck, Square, Wallet } from 'lucide-react'
 import {
   BASE58_ALPHABET, BASE58_CHAIN_SPECS, BASE58_DICTIONARY_WORDS, BECH32_ALPHABET, BECH32_DICTIONARY_WORDS, HEX_ALPHABET, HEX_DICTIONARY_WORDS,
   validateBase58Pattern, verifyBase58MatchByRederivation, type Base58PlacementMode, type Base58VanityChain, type Base58VerifiedMatch, type NonEvmSecretMode,
 } from '@/lib/vanity-base58'
+import { evaluateVanityRunAllowance } from '@/lib/vanity-estimate-allow'
 import { NON_EVM_SEED_PATHS, verifyNonEvmSeedMatchByRederivation } from '@/lib/vanity-non-evm-seed'
 import { runNonEvmBenchmark, startNonEvmVanityPool } from '@/lib/vanity-non-evm-pool'
 import type { BitcoinAddressType } from '@/lib/btc'
@@ -32,7 +33,6 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
   const [chain, setChain] = useState<Base58VanityChain>(DEFAULT_BASE58_WORKING_STATE.chain), [mode, setMode] = useState<Base58PlacementMode>(DEFAULT_BASE58_WORKING_STATE.mode)
   const [pattern, setPattern] = useState<string>(DEFAULT_BASE58_WORKING_STATE.pattern), [caseSensitive, setCaseSensitive] = useState<boolean>(DEFAULT_BASE58_WORKING_STATE.caseSensitive)
   const [secretMode, setSecretMode] = useState<NonEvmSecretMode>(DEFAULT_BASE58_WORKING_STATE.secretMode)
-  const [confirmedOver24h, setConfirmedOver24h] = useState<boolean>(false)
   const [measuredSpeed, setMeasuredSpeed] = useState<number>(BASE58_CHAIN_SPECS.solana.defaultBaselineSpeed * workerCount)
   const [liveSpeed, setLiveSpeed] = useState<number>(0), [isBenchmarking, setIsBenchmarking] = useState<boolean>(false)
   const [isRunning, setIsRunning] = useState<boolean>(false), [workerError, setWorkerError] = useState<string | null>(null)
@@ -45,8 +45,17 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
   const effectiveSpeed = liveSpeed > 0 ? liveSpeed : measuredSpeed > 0 ? measuredSpeed : fallbackSpeed
   const validation = useMemo(() => validateBase58Pattern({ rawPattern: pattern, chain, mode, caseSensitive, effectiveSpeed }), [pattern, chain, mode, caseSensitive, effectiveSpeed])
   const b58Feasibility = useMemo(
-    () => (validation.valid ? feasibilityForPattern({ probability: validation.probability, positionCount: validation.effectiveVariablePattern.length, speed: effectiveSpeed, confirmed: confirmedOver24h }) : null),
-    [validation.valid, validation.probability, validation.effectiveVariablePattern.length, effectiveSpeed, confirmedOver24h]
+    () => (validation.valid ? feasibilityForPattern({ probability: validation.probability, positionCount: validation.effectiveVariablePattern.length, speed: effectiveSpeed }) : null),
+    [validation.valid, validation.probability, validation.effectiveVariablePattern.length, effectiveSpeed]
+  )
+  const runAllowance = useMemo(
+    () => evaluateVanityRunAllowance({
+      valid: validation.valid,
+      error: validation.error,
+      expectedSeconds: validation.expectedSeconds,
+      positionCount: b58Feasibility?.positionCount,
+    }),
+    [validation.valid, validation.error, validation.expectedSeconds, b58Feasibility?.positionCount]
   )
   useEffect(() => { onRunningChange?.(isRunning) }, [isRunning, onRunningChange])
   const stopLoop = useCallback((): void => {
@@ -59,7 +68,7 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
     onHydrateOrReset: (next, isReset) => {
       setChain(next.chain); setMode(next.mode); setPattern(next.pattern); setCaseSensitive(next.caseSensitive)
       setSecretMode(next.secretMode === 'seed-12' ? 'seed-12' : 'raw-key')
-      if (isReset) { setConfirmedOver24h(false); setShowWords(false); setAttempts(0); setElapsedMs(0); setWorkerError(null) }
+      if (isReset) { setShowWords(false); setAttempts(0); setElapsedMs(0); setWorkerError(null) }
     },
   })
   const runChainBenchmark = useCallback((targetChain: Base58VanityChain, targetSecret: NonEvmSecretMode, wCount: number): void => {
@@ -77,7 +86,7 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
     if (!isRunning) runChainBenchmark(chain, secretMode, workerCount)
     return () => { benchRef.current?.cancel(); benchRef.current = null }
   }, [chain, secretMode, workerCount, isRunning, runChainBenchmark])
-  const startDisabled = !validation.valid || Boolean(b58Feasibility?.blocked) || ((validation.exceeds30d || validation.exceeds24h) && !confirmedOver24h)
+  const startDisabled = !runAllowance.canStart
   const handleStart = (): void => {
     if (startDisabled) return
     stopLoop(); setWorkerError(null); setIsRunning(true); setAttempts(0); setElapsedMs(0); setLiveSpeed(0)
@@ -146,8 +155,8 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
         <div className="flex flex-wrap items-center gap-2 min-w-0">
           <KeyRound className="w-3.5 h-3.5 text-sky-400 shrink-0" /><span className="text-slate-400">Secret Mode:</span>
           <div className="inline-flex flex-wrap max-w-full rounded border border-slate-800 bg-slate-900 p-0.5 gap-0.5">
-            <button type="button" disabled={isRunning} onClick={() => { setSecretMode('raw-key'); setConfirmedOver24h(false) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded text-[11px] cursor-pointer disabled:opacity-40 ${secretMode === 'raw-key' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}>Raw Key (Fastest)</button>
-            <button type="button" disabled={isRunning} onClick={() => { setSecretMode('seed-12'); setConfirmedOver24h(false) }} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded text-[11px] cursor-pointer disabled:opacity-40 ${secretMode === 'seed-12' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}>12-Word Seed</button>
+            <button type="button" disabled={isRunning} onClick={() => setSecretMode('raw-key')} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded text-[11px] cursor-pointer disabled:opacity-40 ${secretMode === 'raw-key' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}>Raw Key (Fastest)</button>
+            <button type="button" disabled={isRunning} onClick={() => setSecretMode('seed-12')} className={`min-h-[44px] sm:min-h-0 px-2.5 py-0.5 rounded text-[11px] cursor-pointer disabled:opacity-40 ${secretMode === 'seed-12' ? 'bg-sky-400 text-slate-950 font-semibold' : 'text-slate-300'}`}>12-Word Seed</button>
           </div>
         </div>
         <span className="text-[11px] font-mono text-slate-400 break-words min-w-0">Output: <span className="text-sky-300 break-all sm:break-normal">{keyFormatNote}</span></span>
@@ -155,13 +164,13 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
       <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
         <div>
           <label className="block text-[11px] text-slate-400 mb-1">Address Family</label>
-          <select disabled={isRunning} value={chain} onChange={(e) => { if (isBase58Chain(e.target.value)) { setChain(e.target.value); if (BASE58_CHAIN_SPECS[e.target.value].encoding !== 'base58') setCaseSensitive(false); setConfirmedOver24h(false) } }} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100 disabled:opacity-50">
+          <select disabled={isRunning} value={chain} onChange={(e) => { if (isBase58Chain(e.target.value)) { setChain(e.target.value); if (BASE58_CHAIN_SPECS[e.target.value].encoding !== 'base58') setCaseSensitive(false) } }} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100 disabled:opacity-50">
             {Object.values(BASE58_CHAIN_SPECS).map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
           </select>
         </div>
         <div>
           <label className="block text-[11px] text-slate-400 mb-1">Placement Mode</label>
-          <select disabled={isRunning} value={mode} onChange={(e) => { if (isBase58Mode(e.target.value)) { setMode(e.target.value); setConfirmedOver24h(false) } }} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100 disabled:opacity-50">
+          <select disabled={isRunning} value={mode} onChange={(e) => { if (isBase58Mode(e.target.value)) { setMode(e.target.value) } }} className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded text-slate-100 disabled:opacity-50">
             <option value="prefix">Prefix {spec.fixedLeadingChar ? `(after '${spec.fixedLeadingChar}')` : '(start)'}</option>
             <option value="suffix">Suffix (end of address)</option>
             <option value="contains">Contains (anywhere in {spec.variablePositions} positions)</option>
@@ -170,14 +179,14 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
         <div className="md:col-span-2 min-w-0">
           <label className="block text-[11px] text-slate-400 mb-1">{encLabel} Target Pattern {spec.fixedLeadingChar && mode === 'prefix' ? `(after ${spec.fixedLeadingChar})` : ''}</label>
           <div className="flex flex-wrap items-center gap-2">
-            <input type="text" disabled={isRunning} value={pattern} onChange={(e) => { setPattern(e.target.value); setConfirmedOver24h(false) }} placeholder={enc === 'hex' ? 'e.g. dead or 8888' : enc === 'bech32' ? 'e.g. sat or 777' : 'e.g. Ace or 777'} className={`min-w-0 w-full sm:w-auto flex-1 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border rounded text-slate-100 focus:outline-none disabled:opacity-50 ${!validation.valid && pattern.trim().length > 0 ? 'border-rose-500' : 'border-slate-800 focus:border-sky-400'}`} />
-            {isBase58 ? <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-xs text-slate-300 cursor-pointer"><input type="checkbox" disabled={isRunning} checked={caseSensitive} onChange={(e) => { setCaseSensitive(e.target.checked); setConfirmedOver24h(false) }} className="rounded border-slate-700 bg-slate-900 text-sky-400" /><span>Case-sensitive</span></label> : <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap">Lowercase</span>}
+            <input type="text" disabled={isRunning} value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder={enc === 'hex' ? 'e.g. dead or 8888' : enc === 'bech32' ? 'e.g. sat or 777' : 'e.g. Ace or 777'} className={`min-w-0 w-full sm:w-auto flex-1 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-base sm:text-xs font-mono bg-slate-950 border rounded text-slate-100 focus:outline-none disabled:opacity-50 ${!validation.valid && pattern.trim().length > 0 ? 'border-rose-500' : 'border-slate-800 focus:border-sky-400'}`} />
+            {isBase58 ? <label className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 text-xs text-slate-300 cursor-pointer"><input type="checkbox" disabled={isRunning} checked={caseSensitive} onChange={(e) => setCaseSensitive(e.target.checked)} className="rounded border-slate-700 bg-slate-900 text-sky-400" /><span>Case-sensitive</span></label> : <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap">Lowercase</span>}
           </div>
           {!validation.valid && <p className="mt-1 flex items-center gap-1 text-[11px] text-rose-400 font-mono break-words"><AlertCircle className="w-3.5 h-3.5 shrink-0" /><span>{validation.error}</span></p>}
         </div>
       </div>
       {workerError && <p className="flex items-center gap-1.5 text-xs text-rose-400 font-mono"><AlertCircle className="w-3.5 h-3.5 shrink-0" /><span>{workerError}</span></p>}
-      {b58Feasibility && <VanityFeasibilityBar feasibility={b58Feasibility} speed={effectiveSpeed} confirmed={confirmedOver24h} onChangeConfirmed={setConfirmedOver24h} disabled={isRunning} />}
+      {b58Feasibility && <VanityFeasibilityBar feasibility={b58Feasibility} speed={effectiveSpeed} />}
       {validation.valid && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-3 rounded border border-slate-800 bg-slate-950/80 text-xs font-mono">
           <div><span className="text-slate-400 block text-[10px]">Exact {encLabel} Odds</span><span className="text-sky-300 font-semibold">1 in {validation.oddsOneIn.toLocaleString()}</span></div>
@@ -185,11 +194,11 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
           <div><span className="text-slate-400 block text-[10px]">Completed Progress</span><span className="text-slate-200">{attempts.toLocaleString()} tries ({(elapsedMs / 1000).toFixed(1)}s)</span></div>
         </div>
       )}
-      {validation.valid && (validation.exceeds24h || validation.exceeds30d) && b58Feasibility && b58Feasibility.positionCount <= 9 && (
-        <label className="flex items-center gap-2 p-2.5 rounded border border-amber-700/60 bg-amber-950/30 text-xs text-amber-200 cursor-pointer">
-          <input type="checkbox" checked={confirmedOver24h} onChange={(e) => setConfirmedOver24h(e.target.checked)} className="rounded border-amber-600 bg-slate-900 text-amber-400" />
-          <span>Expected search time exceeds 24 hours (~{formatDurationEta(validation.expectedSeconds)}). Confirm to enable Start.</span>
-        </label>
+      {runAllowance.warningNote && (
+        <div role="status" className={`flex items-center gap-2 p-2.5 rounded border text-xs ${runAllowance.severity === 'warn-30d' ? 'border-rose-600/60 bg-rose-950/30 text-rose-200' : 'border-amber-700/60 bg-amber-950/30 text-amber-200'}`}>
+          <AlertTriangle className={`w-4 h-4 shrink-0 ${runAllowance.severity === 'warn-30d' ? 'text-rose-400' : 'text-amber-400'}`} />
+          <span>{runAllowance.warningNote}</span>
+        </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -198,7 +207,7 @@ export const VanityBase58Panel = ({ resetNonce = 0, workerCount = 4, onRunningCh
         </div>
         <button type="button" onClick={() => setShowWords((p) => !p)} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded border border-slate-800 bg-slate-950 text-xs text-sky-300 hover:border-sky-500/40 cursor-pointer"><BookOpen className="w-3.5 h-3.5" /><span>{showWords ? 'Hide' : 'Browse'} {encLabel} Words ({wordCountLen})</span></button>
       </div>
-      {showWords && <VanityBase58DictionaryBrowser chain={chain} mode={mode} caseSensitive={caseSensitive} effectiveSpeed={effectiveSpeed} onSelectWord={(w) => { setPattern(w); setConfirmedOver24h(false) }} />}
+      {showWords && <VanityBase58DictionaryBrowser chain={chain} mode={mode} caseSensitive={caseSensitive} effectiveSpeed={effectiveSpeed} onSelectWord={(w) => setPattern(w)} />}
       {matches.length > 0 && (
         <div className="space-y-2.5 pt-2 border-t border-slate-800">
           <h4 className="text-xs font-semibold text-slate-200 flex items-center gap-1.5"><ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /><span>Verified Matches ({matches.length})</span></h4>

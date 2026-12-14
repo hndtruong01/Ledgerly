@@ -2,7 +2,7 @@
 'use client'
 
 import React, { useRef, useState } from 'react'
-import { AlertTriangle, Ban, Play, RefreshCw, RotateCcw, SlidersHorizontal, Square } from 'lucide-react'
+import { AlertTriangle, Play, RefreshCw, RotateCcw, SlidersHorizontal, Square } from 'lucide-react'
 import { NumberStepperInput } from '@/components/ui/number-stepper-input'
 import { useMobileLayer } from '@/hooks/use-mobile-layer'
 import { CONFIRM_EXPECTED_SECONDS, formatDurationEta, MAX_ALLOWED_EXPECTED_SECONDS, type VanityStopMode } from '@/lib/vanity'
@@ -20,8 +20,6 @@ export interface VanitySafeguardsBarProps {
   onChangeMaxAttemptsCap: (a: number) => void
   meanSeconds: number
   medianSeconds: number
-  confirmedOver24h: boolean
-  onChangeConfirmedOver24h: (checked: boolean) => void
   isRunning: boolean
   startDisabled: boolean
   hasPendingChanges: boolean
@@ -47,7 +45,7 @@ const parseStopModeValue = (val: string): VanityStopMode =>
 export const VanitySafeguardsBar = ({
   stopMode, onChangeStopMode, targetMatches, onChangeTargetMatches, targetSeconds, onChangeTargetSeconds,
   maxRunMinutes, onChangeMaxRunMinutes, maxAttemptsCap, onChangeMaxAttemptsCap,
-  meanSeconds, medianSeconds, confirmedOver24h, onChangeConfirmedOver24h,
+  meanSeconds, medianSeconds,
   isRunning, startDisabled, hasPendingChanges, onStart, onStop, onApplyChanges, onNewRun,
   autoSaveMatches, onToggleAutoSave, probBarPct, elapsedMs, attempts,
 }: VanitySafeguardsBarProps): React.ReactElement => {
@@ -119,18 +117,17 @@ export const VanitySafeguardsBar = ({
         </div>
       </div>
 
-      {exceeds24h && (
-        <label className="flex items-center gap-2 p-2.5 text-xs text-amber-200 bg-amber-950/30 border border-amber-600/50 rounded-md cursor-pointer">
-          <input type="checkbox" checked={confirmedOver24h} onChange={(e) => onChangeConfirmedOver24h(e.target.checked)} className="rounded border-amber-500 bg-slate-950 text-amber-400" />
-          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-          <span>Expected time ({formatDurationEta(meanSeconds)} mean, {formatDurationEta(medianSeconds)} med) exceeds 24h. Confirm to start.</span>
-        </label>
-      )}
-      {exceeds30d && !confirmedOver24h && (
-        <div className="flex items-center gap-2 p-2.5 text-xs font-semibold text-rose-200 bg-rose-950/50 border border-rose-500/70 rounded-md">
-          <Ban className="w-4 h-4 text-rose-400 shrink-0" /><span>Pattern exceeds 30 days ({formatDurationEta(meanSeconds)}). Confirm above or shorten pattern.</span>
+      {exceeds30d ? (
+        <div role="status" className="flex items-center gap-2 p-2.5 text-xs font-semibold text-rose-200 bg-rose-950/50 border border-rose-500/70 rounded-md">
+          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          <span>Very high compute estimate ({formatDurationEta(meanSeconds)} mean, {formatDurationEta(medianSeconds)} med). Search remains enabled; stop limits apply.</span>
         </div>
-      )}
+      ) : exceeds24h ? (
+        <div role="status" className="flex items-center gap-2 p-2.5 text-xs text-amber-200 bg-amber-950/30 border border-amber-600/50 rounded-md">
+          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>High compute estimate ({formatDurationEta(meanSeconds)} mean, {formatDurationEta(medianSeconds)} med, &gt;24h expected). Search remains enabled; stop limits apply.</span>
+        </div>
+      ) : null}
     </div>
   )
 }

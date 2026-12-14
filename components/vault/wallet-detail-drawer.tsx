@@ -1,6 +1,6 @@
 // components/vault/wallet-detail-drawer.tsx — Slide-in detail drawer with full address, character breakdown, distinctive traits, categories audit, and Quick Use
 'use client'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { BookmarkCheck, Check, Copy, ShieldAlert, Sparkles, X } from 'lucide-react'
 import { Eip8117Address, Eip8117ToggleButton } from '@/components/ui/eip8117-address'
 import { DbSecretRevealBox } from '@/components/vault/db-secret-reveal-box'
@@ -10,6 +10,7 @@ import { WalletDetailCategoriesCard } from '@/components/vault/wallet-detail-cat
 import { WalletDetailCharCard } from '@/components/vault/wallet-detail-char-card'
 import { WalletDetailDistinctiveCard } from '@/components/vault/wallet-detail-distinctive-card'
 import { WalletUniquenessLookup } from '@/components/vault/wallet-uniqueness-lookup'
+import { useMobileLayer } from '@/hooks/use-mobile-layer'
 import { calculateExposureLevel, getWalletExposure } from '@/lib/exposure-ledger'
 import { formatVietnamDisplayDateTime } from '@/lib/vietnam-time'
 import { analyzeWalletCohort, type WalletAddressProfile } from '@/lib/wallet-analytics'
@@ -33,6 +34,7 @@ export const WalletDetailDrawer = ({
 }: WalletDetailDrawerProps): React.ReactElement | null => {
   const [copied, setCopied] = useState<boolean>(false)
   const [quickUseOpen, setQuickUseOpen] = useState<boolean>(false)
+  const drawerPanelRef = useRef<HTMLDivElement | null>(null)
 
   const profile = useMemo(() => {
     if (!row) return null
@@ -51,6 +53,13 @@ export const WalletDetailDrawer = ({
     if (!row) return null
     return getWalletExposure(row.walletId ?? row.trackedId ?? row.address)
   }, [row])
+
+  useMobileLayer({
+    open: Boolean(row && profile) && !quickUseOpen,
+    onClose,
+    layerRefs: [drawerPanelRef],
+    closeOnEscape: true,
+  })
 
   if (!row || !profile) return null
 
@@ -75,9 +84,8 @@ export const WalletDetailDrawer = ({
     <div
       role="dialog" aria-modal="true" aria-label={`Wallet details for ${row.label}`}
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/75 backdrop-blur-xs"
-      onClick={onClose}
     >
-      <div className="w-full max-w-xl h-full overflow-y-auto border-l border-slate-800 bg-slate-950 p-3.5 sm:p-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-5 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+      <div ref={drawerPanelRef} className="w-full max-w-xl h-full overflow-y-auto border-l border-slate-800 bg-slate-950 p-3.5 sm:p-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] sm:pb-5 shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 min-w-0">

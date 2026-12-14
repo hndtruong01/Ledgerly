@@ -1,24 +1,18 @@
-// components/vault/vanity-feasibility-bar.tsx — Shared memoized feasibility bar (Feasible, Hard, Unrealistic) with >9 position confirmation
+// components/vault/vanity-feasibility-bar.tsx — Shared memoized feasibility bar (Feasible, Hard, Unrealistic) with informational high-estimate warning
 'use client'
 
 import React from 'react'
-import { Ban } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import type { FeasibilityResult } from '@/lib/vanity-positions'
 
 export interface VanityFeasibilityBarProps {
   feasibility: FeasibilityResult
   speed?: number
-  confirmed?: boolean
-  onChangeConfirmed?: (confirmed: boolean) => void
-  disabled?: boolean
 }
 
 const VanityFeasibilityBarInner = ({
   feasibility,
   speed,
-  confirmed = false,
-  onChangeConfirmed,
-  disabled = false,
 }: VanityFeasibilityBarProps): React.ReactElement => {
   const barWidthPct = Math.min(
     100,
@@ -50,8 +44,8 @@ const VanityFeasibilityBarInner = ({
             ({feasibility.positionCount} pos
             {safeSpeed ? ` @ ${safeSpeed.toLocaleString('en-US')}/s` : ''})
           </span>
-          {feasibility.blocked ? (
-            <span className="text-rose-400 font-semibold ml-1">· BLOCKED (&gt;9)</span>
+          {feasibility.positionCount > 9 ? (
+            <span className="text-amber-300 font-semibold ml-1">· High compute (&gt;9)</span>
           ) : null}
         </span>
         <span className="text-slate-300">
@@ -72,28 +66,16 @@ const VanityFeasibilityBarInner = ({
 
       {feasibility.positionCount > 9 && (
         <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] font-mono"
+          role="status"
+          className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] font-mono"
         >
-          <span className="inline-flex items-center gap-1.5 text-rose-300">
-            <Ban className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          <span className="inline-flex items-center gap-1.5 text-amber-200">
+            <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span>
               {feasibility.warning ??
-                `Start blocked above 9 positions (${feasibility.positionCount} selected).`}
+                `High compute estimate (${feasibility.positionCount} positions). Start remains enabled.`}
             </span>
           </span>
-          {onChangeConfirmed && (
-            <label className="inline-flex items-center gap-1.5 text-amber-200 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                disabled={disabled}
-                checked={confirmed}
-                onChange={(e) => onChangeConfirmed(e.target.checked)}
-                className="rounded border-amber-500 bg-slate-900 text-amber-400 cursor-pointer"
-              />
-              <span>Confirm &gt;9 positions to enable Start</span>
-            </label>
-          )}
         </div>
       )}
     </div>

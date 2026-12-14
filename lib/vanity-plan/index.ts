@@ -28,6 +28,7 @@ export {
   filterPickableBySource,
   isValidEvmAddressInput,
   parsePastedEvmAddresses,
+  removeAddressesFromPlanState,
   type AddressPlanSourceCounts,
   type AddressPlanSourceFilter,
   type ParsedPasteAddressesResult,

@@ -15,14 +15,12 @@ export interface VanityInvalidPatternsSectionProps {
   compactRows: boolean
   disabled: boolean
   effectiveSpeed: number
-  confirmedOver9: boolean
   selectedIds: ReadonlySet<string>
   forceOpen?: boolean
   onToggleSelectRow: (rowId: string) => void
   onChangePattern: (index: number, next: VanityPatternInput) => void
   onRemovePattern: (index: number) => void
   onAssignTargetGroup?: (index: number, selectionValue: string) => void
-  onChangeConfirmedOver9?: (confirmed: boolean) => void
   onStartWithPattern: (pat: VanityPatternInput) => void
   onStartCurrent: () => void
   onRowRender?: (index: number) => void
@@ -30,8 +28,8 @@ export interface VanityInvalidPatternsSectionProps {
 
 export const VanityInvalidPatternsSection = ({
   invalidItems, emptyItems, targetGroups, compactRows, disabled, effectiveSpeed,
-  confirmedOver9, selectedIds, forceOpen, onToggleSelectRow, onChangePattern, onRemovePattern,
-  onAssignTargetGroup, onChangeConfirmedOver9, onStartWithPattern, onStartCurrent, onRowRender,
+  selectedIds, forceOpen, onToggleSelectRow, onChangePattern, onRemovePattern,
+  onAssignTargetGroup, onStartWithPattern, onStartCurrent, onRowRender,
 }: VanityInvalidPatternsSectionProps): React.ReactElement | null => {
   const combined = useMemo(() => [...invalidItems, ...emptyItems], [invalidItems, emptyItems])
   const [userOpen, setUserOpen] = useState<boolean | null>(null)
@@ -66,12 +64,10 @@ export const VanityInvalidPatternsSection = ({
               canRemove={true}
               disabled={disabled}
               effectiveSpeed={effectiveSpeed}
-              confirmedOver9={confirmedOver9}
               compact={compactRows}
               selected={selectedIds.has(item.rowId)}
               targetGroups={targetGroups}
               onAssignTargetGroup={onAssignTargetGroup}
-              onChangeConfirmedOver9={onChangeConfirmedOver9}
               onChangePattern={onChangePattern}
               onRemovePattern={onRemovePattern}
               onStartWithPattern={onStartWithPattern}

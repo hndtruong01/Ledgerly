@@ -14,6 +14,7 @@ import {
   ADDRESS_PLAN_ROWS_PER_PAGE, applyAddressesToPlanState, applyKindsToAllConfigs, buildPlan,
   createDefaultAddressPlanConfig, filterPlanAddresses, MAX_PLAN_ADDRESSES, MAX_PLAN_PATTERNS,
   paginatePlanAddresses, parseStoredPlanDefaultKinds, PLAN_DEFAULT_KINDS_STORAGE_KEY,
+  removeAddressesFromPlanState,
   type AddressPlanItemConfig, type AddressPlanRowStatusFilter, type VanityPlanKind, type VanityPlanRunMode,
 } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityTargetGroup } from '@/lib/vanity-rules'
@@ -116,6 +117,10 @@ export const VanityAddressPlanPanel = ({
     setExpandedAddresses((prev) => { const next = new Set(prev); if (next.has(lower)) next.delete(lower); else next.add(lower); return next })
   }
   const handleClearAllAddresses = (): void => { setAddresses([]); setConfigs({}); setExpandedAddresses(new Set()); setSearchQuery(''); setStatusFilter('all'); setRowPage(1) }
+  const handleRemoveFilteredAddresses = (toRemove: readonly string[]): void => {
+    const next = removeAddressesFromPlanState({ addressesToRemove: toRemove, prevAddresses: addresses, prevConfigs: configs })
+    setAddresses(next.nextAddresses); setConfigs(next.nextConfigs)
+  }
   const flashNotice = (msg: string): void => { setAppliedNotice(msg); setTimeout(() => setAppliedNotice(null), 3000) }
   const handleApplyKindsToAll = (): void => {
     setConfigs((prev) => applyKindsToAllConfigs(addresses, prev, defaultKinds))
@@ -140,7 +145,7 @@ export const VanityAddressPlanPanel = ({
           {isCollapsed ? <ChevronRight className="w-4 h-4 text-sky-400 shrink-0" /> : <ChevronDown className="w-4 h-4 text-sky-400 shrink-0" />}
           <h3 className="text-xs font-semibold text-slate-100 group-hover:text-sky-300 transition-colors">Address plan</h3>
           <span className="text-[11px] font-mono text-slate-400 tabular-nums break-words min-w-0">
-            MongoDB ({totalBeforeListCount}) · {addresses.length} selected · {planResult.cappedCount}/{MAX_PLAN_PATTERNS} patterns{isCollapsed && hardest ? ` · ETA ${hardestEtaShort}` : ' · 9-pos limit'}
+            MongoDB ({totalBeforeListCount}) · {addresses.length} selected · {planResult.cappedCount}/{MAX_PLAN_PATTERNS} patterns{isCollapsed && hardest ? ` · ETA ${hardestEtaShort}` : ''}
           </span>
         </button>
         <div className="flex flex-wrap items-start gap-2 w-full sm:w-auto min-w-0">
@@ -156,6 +161,7 @@ export const VanityAddressPlanPanel = ({
             disabled={disabled}
             onToggleAddress={handlePickWallet}
             onBulkSelect={handleBulkSelectWallets}
+            onRemoveAddresses={handleRemoveFilteredAddresses}
             onClearSelection={handleClearAllAddresses}
           />
 

@@ -103,6 +103,7 @@ export const RecoveryOptionsBar = ({
             <span>Pick target from saved wallets</span>
           </label>
           <PickFromWallets
+            inline
             value={targetAddress}
             onSelect={(w) => onChangeTargetAddress(w.address)}
             evmOnly

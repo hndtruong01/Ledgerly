@@ -161,6 +161,7 @@ export const ActivityHistoryTab = ({
             className="bg-slate-950 border border-slate-700 text-slate-200 text-base sm:text-xs rounded-md px-2.5 py-2 sm:py-1.5 font-mono w-full sm:w-56"
           />
           <PickFromWallets
+            inline
             value={selectedAddress} chainFilter={selectedChain}
             onSelect={(w) => {
               setSelectedAddress(w.address)

@@ -167,6 +167,7 @@ export const VanityResultsToolbar = ({
           </span>
           <AddToListDropdown disabled={selectedCount === 0 || isBulkSaving} onAddToList={(listId) => onSaveSelected(listId === 'watchlist', listId)} />
           <PickFromWallets
+            inline
             evmOnly buttonLabel="Pick from Wallets"
             onSelect={(w) => {
               onLabelPrefixChange(`${w.label.slice(0, 18)}-`)

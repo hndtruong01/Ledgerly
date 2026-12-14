@@ -81,7 +81,6 @@ export const feasibilityForPattern = (params: {
   const formattedTime = formatDurationSeconds(timeSeconds)
 
   if (count > 9) {
-    const isBlocked = !params.confirmed
     return {
       tries,
       timeSeconds,
@@ -90,10 +89,8 @@ export const feasibilityForPattern = (params: {
       band: 'red',
       label: 'Unrealistic',
       positionCount: count,
-      blocked: isBlocked,
-      warning: isBlocked
-        ? `Feasibility blocks Start above 9 positions (selected ${count}; confirm to enable Start).`
-        : `Confirmed > 9 positions (${count} positions, ~${formattedTime}).`,
+      blocked: false,
+      warning: `High compute estimate (${count} positions, ~${formattedTime}). Start stays enabled.`,
     }
   }
 

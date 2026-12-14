@@ -113,10 +113,10 @@ export const summarizeAddressPlanRow = (
   }
 
   const band: 'green' | 'yellow' | 'red' = hasBlockedActive ? 'red' : hasYellow ? 'yellow' : 'green'
-  const etaText = hasBlockedActive
-    ? 'Blocked (>9 pos)'
-    : hardestFeas
-      ? `${hardestFeas.formattedTime} (${hardestFeas.positionCount} pos)`
+  const etaText = hardestFeas
+    ? `${hardestFeas.formattedTime} (${hardestFeas.positionCount} pos)`
+    : hasBlockedActive
+      ? 'High compute (>9 pos)'
       : '—'
 
   return {

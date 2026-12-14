@@ -188,7 +188,7 @@ function main(): void {
   const cDock = globalThis.document.createElement('div')
   const rDock = createRoot(cDock)
   flushSync(() => {
-    rDock.render(<VanityStickyDock isRunning={false} startDisabled={false} needsConfirmOver24h={false} hasPendingChanges={false} patternCount={10} matchCount={7} attempts={0} attemptsPerSecond={0} activeSection="plan" onStart={() => {}} onStop={() => {}} onApplyChanges={() => {}} onJumpToSection={() => {}} onJumpToFound={() => { jumped += 1 }} />)
+    rDock.render(<VanityStickyDock isRunning={false} startDisabled={false} hasPendingChanges={false} patternCount={10} matchCount={7} attempts={0} attemptsPerSecond={0} activeSection="plan" onStart={() => {}} onStop={() => {}} onApplyChanges={() => {}} onJumpToSection={() => {}} onJumpToFound={() => { jumped += 1 }} />)
   })
   const foundBtns = findNodesWithAttr(cDock, 'data-dock-found-counter')
   assert(foundBtns.length === 1 && serializeText(foundBtns[0]).includes('Found (7)'), 'bottom bar renders Found (7) counter button')

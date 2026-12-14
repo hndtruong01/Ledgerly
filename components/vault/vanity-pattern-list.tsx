@@ -35,8 +35,8 @@ export interface VanityPatternListProps {
   onChangePattern: (index: number, next: VanityPatternInput) => void; onAddPattern: () => void; onRemovePattern: (index: number) => void
   onUpdateTargetGroups?: (nextPatterns: VanityPatternInput[], nextGroups: VanityTargetGroup[]) => void
   onStartWithPatterns: (nextPatterns: VanityPatternInput[]) => void; onStartCurrent: () => void
-  validation: VanitySearchConfigValidation; effectiveSpeed: number; confirmedOver9?: boolean
-  onChangeConfirmedOver9?: (confirmed: boolean) => void; patternStats?: VanityPerPatternCounters; disabled: boolean
+  validation: VanitySearchConfigValidation; effectiveSpeed: number
+  patternStats?: VanityPerPatternCounters; disabled: boolean
   results?: readonly VanityMatchSummaryInput[]; isRunning?: boolean
   onEditInPlan?: (sourceAddress?: string) => void; onJumpToResults?: () => void
   defaultViewOverride?: PatternsViewOverride; forceManualExpanded?: boolean; onRowRender?: (index: number) => void
@@ -44,8 +44,8 @@ export interface VanityPatternListProps {
 
 const VanityPatternListInner = ({
   patterns, targetGroups, onChangePattern, onAddPattern, onRemovePattern, onUpdateTargetGroups,
-  onStartWithPatterns, onStartCurrent, validation, effectiveSpeed, confirmedOver9 = false,
-  onChangeConfirmedOver9, patternStats = EMPTY_STATS, disabled, results = EMPTY_RESULTS, isRunning = false,
+  onStartWithPatterns, onStartCurrent, validation, effectiveSpeed,
+  patternStats = EMPTY_STATS, disabled, results = EMPTY_RESULTS, isRunning = false,
   onEditInPlan, onJumpToResults, defaultViewOverride = 'auto', forceManualExpanded, onRowRender,
 }: VanityPatternListProps): React.ReactElement => {
   const safeGroups = targetGroups ?? EMPTY_TARGET_GROUPS
@@ -155,8 +155,8 @@ const VanityPatternListInner = ({
       )}
 
       <VanityPlanManagedSection items={planItems} viewMode={viewRes.mode} compiledById={compiledById} groupStatsById={groupStatsById} patternStats={patternStats} results={results} effectiveSpeed={listSpeed} compact={compactRows} isRunning={isRunning} perfMode={perfMode} onEditInPlan={onEditInPlan} onRowRender={onRowRender} />
-      <VanityManualPatternsSection allPatterns={patterns} manualItems={manualItems} targetGroups={safeGroups} compiledById={compiledById} patternStats={patternStats} selectedIds={selectedIds} compactRows={compactRows} disabled={disabled} effectiveSpeed={listSpeed} confirmedOver9={confirmedOver9} hasActiveFilter={activeFilters} perfMode={perfMode} forceExpanded={forceManualExpanded} onChangeSelection={setSelectedIds} onToggleSelectRow={handleToggleSelectRow} onChangePattern={onChangePattern} onRemovePattern={onRemovePattern} onAddPattern={onAddPattern} onUpdateTargetGroups={onUpdateTargetGroups} onAssignTargetGroup={onUpdateTargetGroups ? handleAssignRowTarget : undefined} onChangeConfirmedOver9={onChangeConfirmedOver9} onStartWithPattern={handleStartSinglePattern} onStartCurrent={onStartCurrent} onRowRender={onRowRender} />
-      <VanityInvalidPatternsSection invalidItems={invalidItems} emptyItems={emptyItems} targetGroups={safeGroups} compactRows={compactRows} disabled={disabled} effectiveSpeed={listSpeed} confirmedOver9={confirmedOver9} selectedIds={selectedIds} forceOpen={filter.onlyInvalid || filter.onlyEmpty ? true : undefined} onToggleSelectRow={handleToggleSelectRow} onChangePattern={onChangePattern} onRemovePattern={onRemovePattern} onAssignTargetGroup={onUpdateTargetGroups ? handleAssignRowTarget : undefined} onChangeConfirmedOver9={onChangeConfirmedOver9} onStartWithPattern={handleStartSinglePattern} onStartCurrent={onStartCurrent} onRowRender={onRowRender} />
+      <VanityManualPatternsSection allPatterns={patterns} manualItems={manualItems} targetGroups={safeGroups} compiledById={compiledById} patternStats={patternStats} selectedIds={selectedIds} compactRows={compactRows} disabled={disabled} effectiveSpeed={listSpeed} hasActiveFilter={activeFilters} perfMode={perfMode} forceExpanded={forceManualExpanded} onChangeSelection={setSelectedIds} onToggleSelectRow={handleToggleSelectRow} onChangePattern={onChangePattern} onRemovePattern={onRemovePattern} onAddPattern={onAddPattern} onUpdateTargetGroups={onUpdateTargetGroups} onAssignTargetGroup={onUpdateTargetGroups ? handleAssignRowTarget : undefined} onStartWithPattern={handleStartSinglePattern} onStartCurrent={onStartCurrent} onRowRender={onRowRender} />
+      <VanityInvalidPatternsSection invalidItems={invalidItems} emptyItems={emptyItems} targetGroups={safeGroups} compactRows={compactRows} disabled={disabled} effectiveSpeed={listSpeed} selectedIds={selectedIds} forceOpen={filter.onlyInvalid || filter.onlyEmpty ? true : undefined} onToggleSelectRow={handleToggleSelectRow} onChangePattern={onChangePattern} onRemovePattern={onRemovePattern} onAssignTargetGroup={onUpdateTargetGroups ? handleAssignRowTarget : undefined} onStartWithPattern={handleStartSinglePattern} onStartCurrent={onStartCurrent} onRowRender={onRowRender} />
 
       {showRedWarning && (
         <div className="flex items-start gap-2.5 p-2.5 text-xs text-rose-200 bg-rose-950/40 border border-rose-500/50 rounded-md">

@@ -99,6 +99,7 @@ export const BatchTargetMatcher = ({
           <div className="px-4 pb-4 pt-2 border-t border-slate-800/80 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <PickFromWallets
+                inline
                 evmOnly ownWalletsOnly disabled={disabled} buttonLabel="Pick from Wallets" placeholder="Search own wallets…"
                 onSelect={(w) => { const lower = w.address.toLowerCase(); if (!selectedSet.has(lower)) onChangeSelectedAddresses([...selectedAddresses, lower]) }}
               />

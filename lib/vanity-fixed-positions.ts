@@ -105,7 +105,7 @@ export const validateFixedPositions = (
 
   let warning: string | null = null
   if (count > 9) {
-    warning = `Above 9 fixed positions (${count} selected) — Start is blocked unless confirmed.`
+    warning = `High compute estimate: ${count} fixed positions require ~${oddsOneIn.toLocaleString()} average attempts.`
   } else if (count >= 8) {
     warning = `Setting ${count} fixed positions requires ${oddsOneIn.toLocaleString()} average attempts.`
   }

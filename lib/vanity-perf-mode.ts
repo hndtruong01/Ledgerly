@@ -43,11 +43,11 @@ export const getMemoizedRowFeasibility = (
   pattern: VanityPatternInput,
   compiled: CompiledVanityPattern | undefined,
   speed: number,
-  confirmedOver9: boolean
+  warningOnly: boolean = false
 ): FeasibilityResult | null => {
   if (!compiled) return null
 
-  const sig = computePatternSignature(pattern, speed, confirmedOver9)
+  const sig = computePatternSignature(pattern, speed, warningOnly)
   const cached = ROW_FEASIBILITY_CACHE.get(sig)
   if (cached) return cached
 
@@ -56,7 +56,7 @@ export const getMemoizedRowFeasibility = (
     probability: compiled.probability,
     positionCount,
     speed,
-    confirmed: confirmedOver9,
+    confirmed: warningOnly,
   })
 
   if (ROW_FEASIBILITY_CACHE.size >= MAX_FEASIBILITY_CACHE_SIZE) {

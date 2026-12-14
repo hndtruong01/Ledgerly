@@ -2,7 +2,7 @@
 'use client'
 
 import React, { useMemo, useState } from 'react'
-import { AlertTriangle, Award, Ban, BookOpen, CheckCircle2, Compass, Flame, FlipHorizontal, Hash, Loader2, Play, Plus, RefreshCw, Sliders, Sparkles, Square, Wallet } from 'lucide-react'
+import { AlertTriangle, Award, BookOpen, CheckCircle2, Compass, Flame, FlipHorizontal, Hash, Loader2, Play, Plus, RefreshCw, Sliders, Sparkles, Square, Wallet } from 'lucide-react'
 import { Eip8117Address } from '@/components/ui/eip8117-address'
 import { VanityOddsModeToggle, VanityOddsReadout } from '@/components/vault/vanity-odds-display'
 import type { VanityMatchEntry } from '@/components/vault/vanity-results-list'
@@ -17,7 +17,7 @@ export type DesignGoalId = 'leading-zeros' | 'word' | 'number-pattern' | 'symmet
 
 export interface VanityDesignWizardProps {
   validation: VanitySearchConfigValidation; effectiveSpeed: number; meanSeconds: number; medianSeconds: number
-  confirmedOver24h: boolean; onChangeConfirmedOver24h: (checked: boolean) => void; isRunning: boolean
+  isRunning: boolean
   onApplyPatterns: (next: VanityPatternInput[]) => void; onAddGoalPattern?: (entry: VanityPatternInput) => void
   onStart: () => void; onStop: () => void; onSwitchToSearch?: () => void
   latestMatch: VanityMatchEntry | null; matchCount: number
@@ -35,7 +35,7 @@ const FEATURED_WORDS: readonly string[] = ['dead', 'beef', 'cafe', 'babe', 'face
 const WORD_PLACEMENT_MODES: readonly HexPlacementMode[] = ['prefix', 'suffix', 'contains']
 
 export const VanityDesignWizard = ({
-  validation, effectiveSpeed, meanSeconds, medianSeconds, confirmedOver24h, onChangeConfirmedOver24h,
+  validation, effectiveSpeed, meanSeconds, medianSeconds,
   isRunning, onApplyPatterns, onAddGoalPattern, onStart, onStop, onSwitchToSearch, latestMatch, matchCount,
 }: VanityDesignWizardProps): React.ReactElement => {
   const wallets = useWalletStore(selectWallets), tracked = useWalletStore(selectTrackedAddresses)
@@ -49,7 +49,7 @@ export const VanityDesignWizard = ({
 
   const wordAnalysis = useMemo(() => analyzeWordToHex(wordText, false), [wordText])
   const exceeds24h = meanSeconds > CONFIRM_EXPECTED_SECONDS, exceeds30d = meanSeconds > MAX_ALLOWED_EXPECTED_SECONDS
-  const startBlocked = !validation.valid || exceeds30d || (exceeds24h && !confirmedOver24h)
+  const startDisabled = !validation.valid
 
   const buildGoalPattern = (
     nextGoal: DesignGoalId,
@@ -224,12 +224,12 @@ export const VanityDesignWizard = ({
             {isRunning ? (
               <button type="button" onClick={onStop} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-4 py-2 rounded-md text-xs font-semibold bg-amber-500 text-slate-950 hover:bg-amber-400 cursor-pointer"><Square className="w-3.5 h-3.5" /><span>Stop Search</span></button>
             ) : (
-              <button type="button" disabled={startBlocked} onClick={onStart} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-4 py-2 rounded-md text-xs font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start Guided Search</span></button>
+              <button type="button" disabled={startDisabled} onClick={onStart} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-4 py-2 rounded-md text-xs font-semibold bg-sky-400 text-slate-950 hover:bg-sky-300 disabled:opacity-40 cursor-pointer"><Play className="w-3.5 h-3.5" /><span>Start Guided Search</span></button>
             )}
           </div>
         </div>
-        {exceeds30d && <div role="alert" className="flex items-center gap-2 p-2.5 rounded border border-rose-500/60 bg-rose-950/40 text-xs text-rose-200"><Ban className="w-4 h-4 text-rose-400 shrink-0" /><span>Safeguard Blocked (&gt;30 days expected): Mean time ({formatDurationEta(meanSeconds)}) exceeds the 30-day browser cap. Pick a shorter pattern or Contains mode.</span></div>}
-        {!exceeds30d && exceeds24h && <label className="flex items-center gap-2 p-2.5 rounded border border-amber-500/50 bg-amber-950/30 text-xs text-amber-200 cursor-pointer"><AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" /><input type="checkbox" checked={confirmedOver24h} onChange={(e) => onChangeConfirmedOver24h(e.target.checked)} className="rounded border-amber-500 bg-slate-950 text-amber-400" /><span>Safeguard Confirm (&gt;24h expected): I understand this pattern has a mean ETA of {formatDurationEta(meanSeconds)} and wish to proceed.</span></label>}
+        {exceeds30d && <div role="status" className="flex items-center gap-2 p-2.5 rounded border border-rose-500/60 bg-rose-950/40 text-xs text-rose-200"><AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" /><span>High compute warning (&gt;30 days expected): Mean time ({formatDurationEta(meanSeconds)}). Search remains enabled; stop limits still apply.</span></div>}
+        {!exceeds30d && exceeds24h && <div role="status" className="flex items-center gap-2 p-2.5 rounded border border-amber-500/50 bg-amber-950/30 text-xs text-amber-200"><AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" /><span>High compute warning (&gt;24h expected): Mean ETA {formatDurationEta(meanSeconds)}. Search remains enabled; stop limits still apply.</span></div>}
       </div>
 
       <div className="rounded-lg border border-slate-800 bg-slate-950/90 p-3.5 space-y-2">

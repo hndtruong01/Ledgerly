@@ -28,7 +28,6 @@ export const ExposureLedgerModal = ({
   onClearSecretAfterMigration,
 }: ExposureLedgerModalProps): React.ReactElement | null => {
   const [record, setRecord] = useState<WalletExposureRecord>(() => getWalletExposure(walletId))
-  const [confirmInput, setConfirmInput] = useState<string>('')
   const [migrationDone, setMigrationDone] = useState<boolean>(false)
 
   if (!isOpen) return null
@@ -36,7 +35,6 @@ export const ExposureLedgerModal = ({
   const { level, reasons } = calculateExposureLevel(record)
 
   const handleMigrate = (): void => {
-    if (confirmInput.trim().toUpperCase() !== 'CONFIRM') return
     const updated = recordExposureEvent(walletId, 'moved_to_hardware', 'Secret cleared from browser memory; marked as moved to paper/hardware')
     setRecord(updated)
     setMigrationDone(true)
@@ -108,19 +106,11 @@ export const ExposureLedgerModal = ({
               <span>Secret cleared and successfully recorded as migrated to hardware/paper.</span>
             </div>
           ) : (
-            <div className="space-y-2 pt-1">
-              <input
-                type="text"
-                placeholder='Type "CONFIRM" to wipe stored secret'
-                value={confirmInput}
-                onChange={(e) => setConfirmInput(e.target.value)}
-                className="w-full min-h-[44px] sm:min-h-0 bg-slate-950 border border-slate-700 text-slate-200 text-base sm:text-xs rounded-lg px-3 py-2 font-mono uppercase focus:outline-none focus:border-rose-500"
-              />
+            <div className="pt-1">
               <button
                 type="button"
                 onClick={handleMigrate}
-                disabled={confirmInput.trim().toUpperCase() !== 'CONFIRM'}
-                className="w-full min-h-[44px] sm:min-h-0 py-2 bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
+                className="w-full min-h-[44px] sm:min-h-0 py-2 bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors"
               >
                 Clear Secret from Browser &amp; Record Migration
               </button>
