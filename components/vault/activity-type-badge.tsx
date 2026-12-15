@@ -45,8 +45,10 @@ export const ActivityTypeBadge = ({
   const known = getKnownAddressLabel(address, userAddressBookMap)
   const fallbackSubLabel = detectContractWalletPattern(verifiedContractName)
 
+  const cachedKind: 'EOA' | 'Contract' | 'Address' | null =
+    cached?.kind === 'EOA' || cached?.kind === 'Contract' || cached?.kind === 'Address' ? cached.kind : null
   const effectiveKind: 'EOA' | 'Contract' | 'Address' | null =
-    cached?.kind ?? (contractType === 'contract' ? 'Contract' : contractType === 'eoa' ? 'EOA' : null)
+    cachedKind ?? (contractType === 'contract' ? 'Contract' : contractType === 'eoa' ? 'EOA' : null)
   const effectiveSubLabel = cached?.subLabel ?? fallbackSubLabel
 
   const handleCheck = async (e: React.MouseEvent): Promise<void> => {

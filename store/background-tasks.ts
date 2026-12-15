@@ -13,6 +13,7 @@ import type {
   PersistedTaskEntry, SheetTaskRunConfig, TaskBatchCallback, TypeCheckBatchPatchItem,
 } from '@/lib/tasks/task-manager-types'
 import { runExplicitSheetBalanceTask, runWalletBalanceBatchChunk, type FetchBalanceItemFn, type SyncBalanceRecordFn } from '@/lib/tasks/task-runners'
+import { bindDocumentVisibilityListener } from '@/lib/tasks/task-visibility'
 import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { useWalletStore } from '@/store/wallets'
 import type { ChainRpcMap, RowBalanceState } from '@/types/wallet'
@@ -47,9 +48,7 @@ const applyStoreTypes = (items: readonly TypeCheckBatchPatchItem[]): void => {
 }
 
 export const useBackgroundTaskStore = create<BackgroundTaskManagerState>()((set, get) => {
-  const updateTask = (id: string, patch: Partial<BackgroundTaskRecord>): void => {
-    set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch, updatedAt: new Date().toISOString() } : t)) }))
-  }
+  const updateTask = (id: string, patch: Partial<BackgroundTaskRecord>): void => set((s) => ({ tasks: s.tasks.map((t) => (t.id === id ? { ...t, ...patch, updatedAt: new Date().toISOString() } : t)) }))
   const findTask = (id: string): BackgroundTaskRecord | undefined => get().tasks.find((x) => x.id === id)
   const persist = (): Promise<unknown> => savePendingTasksSnapshot(get().tasks, runtimeDeps.storageDeps)
   const tickMs = (): number => Math.max(2, runtimeDeps.tickMs ?? 1000)
@@ -148,19 +147,12 @@ export const useBackgroundTaskStore = create<BackgroundTaskManagerState>()((set,
     enqueueAddressTypeCheck: async ({ label, scopeKey, addresses, userRpcMap }) => {
       if (userRpcMap) rpcMapRef = userRpcMap
       const clean = dedupePublicTaskItems(addresses); if (clean.length === 0) return { accepted: false, reason: 'empty' }
-      return enqueueBase(createTaskRecord({
-        id: makeId(), type: 'address-type-check', label: label?.trim() || `Type check (${clean.length})`,
-        scopeKey: buildTaskScopeKey('address-type-check', scopeKey, clean), items: clean,
-      }))
+      return enqueueBase(createTaskRecord({ id: makeId(), type: 'address-type-check', label: label?.trim() || `Type check (${clean.length})`, scopeKey: buildTaskScopeKey('address-type-check', scopeKey, clean), items: clean }))
     },
     enqueueWalletBalanceCheck: async ({ label, scopeKey, addresses = [], cooldownSec, sheetConfig }) => {
-      const clean = dedupePublicTaskItems(addresses)
-      if (!sheetConfig && clean.length === 0) return { accepted: false, reason: 'empty' }
+      const clean = dedupePublicTaskItems(addresses); if (!sheetConfig && clean.length === 0) return { accepted: false, reason: 'empty' }
       const effectiveKey = sheetConfig ? `sheet:${sheetConfig.mode}:${sheetConfig.targetChain ?? 'all'}` : scopeKey
-      return enqueueBase(createTaskRecord({
-        id: makeId(), type: 'wallet-balance-check', label: label?.trim() || (sheetConfig ? `Sheet check (${sheetConfig.mode})` : `Balance check (${clean.length})`),
-        scopeKey: buildTaskScopeKey('wallet-balance-check', effectiveKey, clean), items: clean, cooldownSec, sheetConfig,
-      }))
+      return enqueueBase(createTaskRecord({ id: makeId(), type: 'wallet-balance-check', label: label?.trim() || (sheetConfig ? `Sheet check (${sheetConfig.mode})` : `Balance check (${clean.length})`), scopeKey: buildTaskScopeKey('wallet-balance-check', effectiveKey, clean), items: clean, cooldownSec, sheetConfig }))
     },
     pauseTask: (id) => { updateTask(id, { status: 'paused' }); void persist(); notifyWake() },
     resumeTask: (id) => {
@@ -201,9 +193,5 @@ export const useBackgroundTaskStore = create<BackgroundTaskManagerState>()((set,
   }
 })
 
-export const bindTaskVisibilityListener = (): (() => void) => {
-  if (typeof document === 'undefined') return () => {}
-  const sync = (): void => { useBackgroundTaskStore.getState().setVisibilityHidden(document.visibilityState === 'hidden') }
-  document.addEventListener('visibilitychange', sync); sync()
-  return () => document.removeEventListener('visibilitychange', sync)
-}
+export const bindTaskVisibilityListener = (): (() => void) =>
+  bindDocumentVisibilityListener((hidden) => useBackgroundTaskStore.getState().setVisibilityHidden(hidden))

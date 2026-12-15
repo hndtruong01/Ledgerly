@@ -6,6 +6,7 @@ import {
   detectBitcoinMultisigFromEsploraTxs,
   EIP1167_MINIMAL_PROXY_PREFIX,
   getCachedAddressClassification,
+  setCachedAddressClassification,
   matchEvmContractBytecodePattern,
   matchesAddressTypeFilter,
 } from '../lib/address-type'
@@ -115,8 +116,9 @@ async function main(): Promise<void> {
   const usdtContract = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
   const safeSingleton = '0xd9Db270c1B5E3Bd161E8c8503c55cEABeE709552'
 
-  assert(!matchesAddressTypeFilter(standardEoa, 'ethereum', 'eoa'), 'Unchecked address should be Unknown before classify')
-  assert(matchesAddressTypeFilter(standardEoa, 'ethereum', 'unknown'), 'Unchecked address should match Unknown filter')
+  assert(!matchesAddressTypeFilter(standardEoa, 'ethereum', 'eoa'), 'Unchecked address should not be EOA before classify')
+  assert(matchesAddressTypeFilter(standardEoa, 'ethereum', 'not-checked'), 'Unchecked address should match not-checked filter')
+  assert(!matchesAddressTypeFilter(standardEoa, 'ethereum', 'unknown'), 'Unchecked address should not match unknown filter')
 
   const eoaRes = await classify(standardEoa, 'ethereum')
   const contractRes = await classify(usdtContract, 'ethereum')
@@ -142,9 +144,22 @@ async function main(): Promise<void> {
 
   // Verify filter matching
   assert(matchesAddressTypeFilter(standardEoa, 'ethereum', 'eoa'), 'EOA filter should match EOA')
+  assert(!matchesAddressTypeFilter(standardEoa, 'ethereum', 'not-checked'), 'Classified EOA should not match not-checked filter')
+  assert(!matchesAddressTypeFilter(standardEoa, 'ethereum', 'unknown'), 'Classified EOA should not match unknown filter')
   assert(!matchesAddressTypeFilter(standardEoa, 'ethereum', 'contract'), 'Contract filter should not match EOA')
   assert(matchesAddressTypeFilter(usdtContract, 'ethereum', 'contract'), 'Contract filter should match Contract')
   assert(matchesAddressTypeFilter(btcSingleSig, 'bitcoin', 'btc-address'), 'Address (BTC) filter should match Bitcoin Address')
+
+  const unknownAddr = '0x1111111111111111111111111111111111111111'
+  setCachedAddressClassification({ kind: 'Unknown', subLabel: null, displayLabel: 'Unknown', chain: 'ethereum', address: unknownAddr, checkedAt: new Date().toISOString() })
+  assert(matchesAddressTypeFilter(unknownAddr, 'ethereum', 'unknown'), 'Classified undetermined address must match unknown filter')
+  assert(!matchesAddressTypeFilter(unknownAddr, 'ethereum', 'not-checked'), 'Classified undetermined address must not match not-checked filter')
+
+  const uncheckedTestAddr = '0x2222222222222222222222222222222222222222'
+  assert(matchesAddressTypeFilter(uncheckedTestAddr, 'ethereum', 'not-checked', { storedType: 'pending' }), 'storedType pending with no cache must match not-checked')
+  assert(matchesAddressTypeFilter(uncheckedTestAddr, 'ethereum', 'not-checked', { storedType: 'Unchecked' }), 'storedType Unchecked with no cache must match not-checked')
+  assert(!matchesAddressTypeFilter(uncheckedTestAddr, 'ethereum', 'unknown', { storedType: 'pending' }), 'storedType pending must not match unknown')
+  assert(!matchesAddressTypeFilter(uncheckedTestAddr, 'ethereum', 'not-checked', { storedType: 'EOA' }), 'storedType EOA must not match not-checked')
 
   // Verify classifyBatch cap of 25 and automatic skipping of 'Coinbase' pseudo-address
   const batchRes = await classifyBatch([standardEoa, usdtContract, safeSingleton, 'Coinbase'], 'ethereum', { max: 25 })

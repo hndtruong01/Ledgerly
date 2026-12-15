@@ -50,7 +50,7 @@ const statusSchema = z
     return 'zero'
   })
 
-const storedContractTypeSchema = z.enum(['EOA', 'Contract', 'Address', 'Unchecked', 'pending'])
+const storedContractTypeSchema = z.enum(['EOA', 'Contract', 'Address', 'Unchecked', 'pending', 'Unknown'])
 
 export const balanceSnapshotSchema = z
   .object({

@@ -177,11 +177,18 @@ export const filterAndSortWalletRows = (params: {
       if (row.walletType !== typeFilter) return false
     } else if (typeFilter === 'eoa' || typeFilter === 'contract' || typeFilter === 'btc-address' || typeFilter === 'unknown' || typeFilter === 'not-checked') {
       const targetChain = normChainFilter !== 'all' ? normChainFilter : row.chain, cached = getCachedAddressClassification(row.address, targetChain), stored = row.chainTypes?.[targetChain]
-      if (typeFilter === 'unknown' || typeFilter === 'not-checked') { if (cached !== null || (stored && stored !== 'Unchecked' && stored !== 'pending')) return false }
-      else if (typeFilter === 'eoa') { if (cached?.kind !== 'EOA' && stored !== 'EOA') return false }
+      if (typeFilter === 'not-checked') {
+        if (cached !== null || (stored && stored !== 'Unchecked' && stored !== 'pending')) return false
+      } else if (typeFilter === 'unknown') {
+        const isClassified = cached !== null || (Boolean(stored) && stored !== 'Unchecked' && stored !== 'pending')
+        if (!isClassified) return false
+        const isEoa = cached?.kind === 'EOA' || stored === 'EOA'
+        const isContract = cached?.kind === 'Contract' || stored === 'Contract'
+        const isBtc = (cached?.kind === 'Address' && (row.chainFamily === 'bitcoin' || targetChain === 'bitcoin')) || (row.chainFamily === 'bitcoin' && !isContract)
+        if (isEoa || isContract || isBtc) return false
+      } else if (typeFilter === 'eoa') { if (cached?.kind !== 'EOA' && stored !== 'EOA') return false }
       else if (typeFilter === 'contract') { if (cached?.kind !== 'Contract' && stored !== 'Contract') return false }
       else if (typeFilter === 'btc-address') { if (cached?.kind !== 'Address' && row.chainFamily !== 'bitcoin') return false }
-      else if (!matchesAddressTypeFilter(row.address, targetChain, typeFilter)) return false
     }
     if (secretStateFilter !== 'all' && row.secretState !== secretStateFilter) return false
     if (!matchesWalletGroup(row, batchFilter, batches)) return false

@@ -11,7 +11,7 @@ export type ContractPatternSubLabel = 'EIP-1167 Proxy' | 'ERC-4337 Account' | 'S
 export type AddressTypeFilterOption = 'all' | 'eoa' | 'contract' | 'btc-address' | 'unknown' | 'not-checked'
 
 export interface AddressClassification {
-  kind: 'EOA' | 'Contract' | 'Address'; subLabel: ContractPatternSubLabel | null; displayLabel: string
+  kind: AddressTypeKind; subLabel: ContractPatternSubLabel | null; displayLabel: string
   chain: string; address: string; bytecodeHash?: string | null; checkedAt: string
 }
 
@@ -19,22 +19,11 @@ const STORAGE_PREFIX = 'ledgerly.address_type.v1:'
 const memoryCache = new Map<string, AddressClassification>()
 const listeners = new Set<() => void>()
 
-export const EIP1167_MINIMAL_PROXY_PREFIX = '363d3d373d3d3d363d73'
-export const EIP1167_MINIMAL_PROXY_SUFFIX = '5af43d82803e903d91602b57fd5bf3'
-export const ERC4337_VALIDATE_USER_OP_V06 = '19822f7c'
-export const ERC4337_VALIDATE_USER_OP_V07 = '75625604'
-export const ERC4337_CREATE_ACCOUNT_SELECTOR = '5fbfb9cf'
-export const ERC4337_ENTRYPOINT_V06 = '5ff137d4b0fdcd49dca30c7cf57e578a026d2789'
-export const ERC4337_ENTRYPOINT_V07 = '0000000071727de22e5e9d8baf0edac6f37da032'
-export const SAFE_PROXY_MASTER_COPY_SELECTOR = 'a619486e'
-export const SAFE_EXEC_TRANSACTION_SELECTOR = '6a761202'
-export const SAFE_GET_OWNERS_SELECTOR = 'a0e67e2b'
-export const SAFE_GET_THRESHOLD_SELECTOR = 'e75235b8'
-
-const SAFE_SINGLETON_ADDRESSES = [
-  'd9db270c1b5e3bd161e8c8503c55ceabee709552', '3e5c63644e683549055b9be8653de26e0b4cd36e',
-  '41675c099f32341bf84bfc5382af534df5c7461a', '29fcb43b46531bca003ddc8fcb67ffe91900c762',
-]
+export const EIP1167_MINIMAL_PROXY_PREFIX = '363d3d373d3d3d363d73', EIP1167_MINIMAL_PROXY_SUFFIX = '5af43d82803e903d91602b57fd5bf3'
+export const ERC4337_VALIDATE_USER_OP_V06 = '19822f7c', ERC4337_VALIDATE_USER_OP_V07 = '75625604', ERC4337_CREATE_ACCOUNT_SELECTOR = '5fbfb9cf'
+export const ERC4337_ENTRYPOINT_V06 = '5ff137d4b0fdcd49dca30c7cf57e578a026d2789', ERC4337_ENTRYPOINT_V07 = '0000000071727de22e5e9d8baf0edac6f37da032'
+export const SAFE_PROXY_MASTER_COPY_SELECTOR = 'a619486e', SAFE_EXEC_TRANSACTION_SELECTOR = '6a761202', SAFE_GET_OWNERS_SELECTOR = 'a0e67e2b', SAFE_GET_THRESHOLD_SELECTOR = 'e75235b8'
+const SAFE_SINGLETON_ADDRESSES = ['d9db270c1b5e3bd161e8c8503c55ceabee709552', '3e5c63644e683549055b9be8653de26e0b4cd36e', '41675c099f32341bf84bfc5382af534df5c7461a', '29fcb43b46531bca003ddc8fcb67ffe91900c762']
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const bytesToHex = (bytes: Uint8Array): string => Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('')
@@ -78,7 +67,7 @@ export const clearAddressTypeCache = (): void => {
   notifyListeners()
 }
 
-export const formatClassificationDisplay = (kind: 'EOA' | 'Contract' | 'Address', subLabel: ContractPatternSubLabel | null): string =>
+export const formatClassificationDisplay = (kind: AddressTypeKind, subLabel: ContractPatternSubLabel | null): string =>
   subLabel ? `${kind} (${subLabel})` : kind
 
 export function matchEvmContractBytecodePattern(bytecodeHex: string): ContractPatternSubLabel | null {
@@ -114,7 +103,7 @@ export function detectBitcoinMultisigFromEsploraTxs(address: string, txs: unknow
 }
 
 const isCachedClassification = (v: unknown): v is AddressClassification =>
-  isRecord(v) && (v.kind === 'EOA' || v.kind === 'Contract' || v.kind === 'Address') && typeof v.address === 'string' && typeof v.chain === 'string'
+  isRecord(v) && (v.kind === 'EOA' || v.kind === 'Contract' || v.kind === 'Address' || v.kind === 'Unknown') && typeof v.address === 'string' && typeof v.chain === 'string'
 
 export function getCachedAddressClassification(address: string, chain: string): AddressClassification | null {
   if (!address?.trim()) return null
@@ -187,10 +176,20 @@ export async function classifyBatch(addresses: string[], chain: string, options?
   return out
 }
 
-export function matchesAddressTypeFilter(address: string, chain: string, filter: AddressTypeFilterOption): boolean {
+export function matchesAddressTypeFilter(address: string, chain: string, filter: AddressTypeFilterOption, options?: { storedType?: string | null }): boolean {
   if (!filter || filter === 'all') return true
   if (!isActionableChainAddress(address, chain)) return false
-  const cached = getCachedAddressClassification(address, chain)
-  if (filter === 'unknown' || filter === 'not-checked') return cached === null
-  return cached ? (filter === 'eoa' ? cached.kind === 'EOA' : filter === 'contract' ? cached.kind === 'Contract' : filter === 'btc-address' ? cached.kind === 'Address' : true) : false
+  const cached = getCachedAddressClassification(address, chain), stored = options?.storedType
+  const hasStored = Boolean(stored && stored !== 'Unchecked' && stored !== 'pending')
+  if (filter === 'not-checked') return cached === null && !hasStored
+  if (filter === 'unknown') {
+    if (cached === null && !hasStored) return false
+    const isEoa = cached?.kind === 'EOA' || stored === 'EOA', isContract = cached?.kind === 'Contract' || stored === 'Contract'
+    const isBtc = (cached?.kind === 'Address' && (isBitcoinChain(chain) || normalizeChainSlug(chain) === 'bitcoin')) || stored === 'Address'
+    return !isEoa && !isContract && !isBtc
+  }
+  const isEoa = cached ? cached.kind === 'EOA' : stored === 'EOA'
+  const isContract = cached ? cached.kind === 'Contract' : stored === 'Contract'
+  const isBtc = cached ? (cached.kind === 'Address' && (isBitcoinChain(chain) || normalizeChainSlug(chain) === 'bitcoin')) : stored === 'Address'
+  return filter === 'eoa' ? isEoa : filter === 'contract' ? isContract : filter === 'btc-address' ? isBtc : false
 }

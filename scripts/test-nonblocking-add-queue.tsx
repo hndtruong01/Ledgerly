@@ -178,7 +178,7 @@ async function main(): Promise<void> {
     if (runningTask) await useBackgroundTaskStore.getState().cancelTask(runningTask.id)
     unblock()
     await flushAsyncTicks(20)
-    assert(requestedUrls.every((u) => !/sheets|script\.google/i.test(u)))
+    assert(requestedUrls.every((u) => !/sheet-store|sheets|script\.google/i.test(u)))
     console.log('PASS: zero Sheets calls & clean task termination verified')
 
     filterRoot.unmount()
