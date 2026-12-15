@@ -11,7 +11,7 @@ import {
 } from '@/lib/wallet-table-filters'
 
 const parseWalletTypeFilter = (val: string): WalletTypeFilter => {
-  if (val === 'seed' || val === 'key' || val === 'watch' || val === 'eoa' || val === 'contract' || val === 'btc-address' || val === 'unknown') return val
+  if (val === 'seed' || val === 'key' || val === 'watch' || val === 'eoa' || val === 'contract' || val === 'btc-address' || val === 'unknown' || val === 'not-checked') return val
   return 'all'
 }
 
@@ -130,7 +130,7 @@ export const VaultListFiltersPopover = ({
           <select value={typeFilter} onChange={(e) => onTypeFilterChange(parseWalletTypeFilter(e.target.value))} aria-label="Filter by wallet or address type" className="w-full min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
             <option value="all">All Types</option>
             <option value="eoa">EOA only</option><option value="contract">Contract only</option>
-            <option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
+            <option value="btc-address">Address (BTC)</option><option value="not-checked">Type not checked</option><option value="unknown">Unknown</option>
             <option value="seed">Wallet: Seed</option><option value="key">Wallet: Key / WIF</option><option value="watch">Wallet: Watch</option>
           </select>
         </label>

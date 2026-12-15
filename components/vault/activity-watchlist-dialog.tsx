@@ -1,15 +1,16 @@
-// components/vault/activity-watchlist-dialog.tsx — Bulk Add-to-Watchlist / Add-to-List modal dialog with chunked 500-item progress and batch-of-50 address type check
+// components/vault/activity-watchlist-dialog.tsx — Non-blocking Add-to-List dialog: saves 500-item chunks with type "pending", closes immediately, and enqueues background type check
 'use client'
 
 import { useMemo, useState } from 'react'
-import { Loader2, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { useNamedListsState } from '@/components/vault/named-lists-selector'
 import { isActionableChainAddress } from '@/lib/address-type'
-import { runTypeCheckWhileAdding, type TypeCheckWhileAddingProgress } from '@/lib/addresses/type-check-while-adding'
 import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { WATCHLIST_LIST_ID } from '@/lib/named-lists'
+import { inferChainFamily } from '@/lib/wallet-store-helpers'
 import { getSharedWatchlistTrackedCount, WATCHLIST_BULK_CHUNK_SIZE } from '@/lib/watchlist-bulk'
+import { useBackgroundTaskStore } from '@/store/background-tasks'
 import { selectRpcUrls, selectTrackedAddresses, useWalletStore } from '@/store/wallets'
 import type { SeenInEntry, StoredContractType, WatchlistBulkItemInput } from '@/types/wallet'
 
@@ -42,7 +43,6 @@ export const ActivityWatchlistDialog = ({
   const [checkTypeOnAdd, setCheckTypeOnAdd] = useState<boolean>(true)
   const [noteInput, setNoteInput] = useState<string>('')
   const [isSaving, setIsSaving] = useState<boolean>(false)
-  const [typeProgress, setTypeProgress] = useState<TypeCheckWhileAddingProgress | null>(null)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
 
   const validAddresses = useMemo(
@@ -53,44 +53,57 @@ export const ActivityWatchlistDialog = ({
 
   const handleConfirmAddWatchlist = async (): Promise<void> => {
     if (validAddresses.length === 0 || isSaving) return
-    setIsSaving(true); setTypeProgress(null); setBulkProgress(null)
+    setIsSaving(true)
+    setBulkProgress(null)
     try {
-      const cleanPrefix = labelPrefix.trim() || 'Activity', cleanBatch = batchTag.trim() || 'Activity'
+      const cleanPrefix = labelPrefix.trim() || 'Activity'
+      const cleanBatch = batchTag.trim() || 'Activity'
       const shouldTrack = selectedListId === WATCHLIST_LIST_ID
       const listIds = selectedListId ? [selectedListId] : [WATCHLIST_LIST_ID]
+      const initialType: StoredContractType = checkTypeOnAdd ? 'pending' : 'Unchecked'
+      const chainKey = chain.toLowerCase()
 
-      const typeMap = checkTypeOnAdd
-        ? await runTypeCheckWhileAdding({
-            items: validAddresses.map((g) => ({ address: g.address, chain })),
-            userRpcMap: rpcUrls,
-            onProgress: setTypeProgress,
-          })
-        : new Map()
+      const bulkInputs: WatchlistBulkItemInput[] = validAddresses.map((item, idx) => ({
+        label: `${cleanPrefix}-${idx + 1}-${item.address.slice(0, 6)}`,
+        chain,
+        address: item.address,
+        batchTag: cleanBatch,
+        track: shouldTrack,
+        listIds,
+        contractType: initialType,
+        chainTypes: { [chainKey]: initialType },
+        isInternalBatch: false,
+        seenIn: item.seenIn,
+        note: noteInput.trim() || `Seen in ${item.seenIn.length} tx(s) on ${chain}`,
+      }))
 
-      const bulkInputs: WatchlistBulkItemInput[] = validAddresses.map((item, idx) => {
-        const key = `${chain.toLowerCase()}:${item.address.toLowerCase()}`
-        const resolved = typeMap.get(key)
-        const contractType: StoredContractType = resolved?.contractType ?? 'Unchecked'
-        const chainTypes: Record<string, StoredContractType> = resolved?.chainTypes ?? { [chain.toLowerCase()]: 'Unchecked' }
-        return {
-          label: `${cleanPrefix}-${idx + 1}-${item.address.slice(0, 6)}`,
-          chain,
-          address: item.address,
-          batchTag: cleanBatch,
-          track: shouldTrack,
-          listIds,
-          contractType,
-          chainTypes,
-          isInternalBatch: false,
-          seenIn: item.seenIn,
-          note: noteInput.trim() || `Seen in ${item.seenIn.length} tx(s) on ${chain}`,
-        }
-      })
       const result = await addWatchAddressesBulk(bulkInputs, { chunkSize: WATCHLIST_BULK_CHUNK_SIZE, onProgress: setBulkProgress })
       const destList = namedLists.find((l) => l.id === selectedListId)?.name ?? 'Watchlist'
-      onCompleted(`Added ${result.allowedCount} address(es) to ${destList}`)
+
+      if (checkTypeOnAdd && validAddresses.length > 0) {
+        const idByAddr = new Map<string, string>()
+        for (const saved of result.addedItems) idByAddr.set(saved.address.trim().toLowerCase(), saved.id)
+        void useBackgroundTaskStore.getState().enqueueAddressTypeCheck({
+          label: `Type check (${destList})`,
+          addresses: validAddresses.map((g) => ({
+            address: g.address,
+            chain,
+            id: idByAddr.get(g.address.trim().toLowerCase()),
+            chainFamily: inferChainFamily({ chain, address: g.address }),
+          })),
+          userRpcMap: rpcUrls,
+        })
+      }
+
+      onCompleted(
+        checkTypeOnAdd
+          ? `Added ${result.allowedCount} address(es) to ${destList} · type check running in background`
+          : `Added ${result.allowedCount} address(es) to ${destList}`,
+      )
       onClose()
-    } finally { setIsSaving(false) }
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
@@ -103,14 +116,6 @@ export const ActivityWatchlistDialog = ({
         <p className="text-slate-400">
           Saves {validAddresses.length} unique address(es) ({fromSelectedCount} From, {toSelectedCount} To) in chunks of {WATCHLIST_BULK_CHUNK_SIZE}. Watchlist currently tracks {currentTrackedCount} address(es).
         </p>
-        {typeProgress && (
-          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded border border-sky-500/30 bg-sky-950/30 text-xs font-mono text-sky-200">
-            <span className="inline-flex items-center gap-1.5">
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
-              Type check: {typeProgress.progressLine}
-            </span>
-          </div>
-        )}
         {bulkProgress && <BulkSaveProgressBar progress={bulkProgress} label={`Bulk Save (${WATCHLIST_BULK_CHUNK_SIZE}/req)`} chunkSize={WATCHLIST_BULK_CHUNK_SIZE} />}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <label className="space-y-1">

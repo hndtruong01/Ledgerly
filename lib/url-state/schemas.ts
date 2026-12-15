@@ -138,7 +138,7 @@ export const walletsUrlSchema = z.object({
   runId: z.string().max(80).default(''),
   compare: z.string().max(240).default(''),
   tag: z.string().max(40).default('all'),
-  type: z.enum(['all', 'seed', 'key', 'watch', 'eoa', 'contract', 'btc-address', 'unknown']),
+  type: z.enum(['all', 'seed', 'key', 'watch', 'eoa', 'contract', 'btc-address', 'unknown', 'not-checked']),
   chain: z.string().max(32),
   filter: z.enum(['all', 'funded', 'dust', 'empty', 'zero', 'fresh', 'stale', 'active', 'unchecked', 'not-checked', 'errors', 'tracked']),
   sort: z.enum(WALLETS_SORT_VALUES),

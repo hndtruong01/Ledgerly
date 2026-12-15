@@ -18,7 +18,7 @@ export type { RowBalanceState, ShortBalanceStatus, UnifiedWalletRow, WalletCheck
 export type BalanceFilterStatus = 'all' | 'funded' | 'dust' | 'zero' | 'empty' | 'fresh' | 'stale' | 'active' | 'not-checked' | 'unchecked' | 'errors' | 'tracked'
 export type WalletSortColumn = 'createdAt' | 'label' | 'chain' | 'batch' | 'address' | 'balance' | 'secret'
 export type BalanceSortField = WalletsUrlState['sort']
-export type WalletTypeFilter = 'all' | 'seed' | 'key' | 'watch' | 'eoa' | 'contract' | 'btc-address' | 'unknown'
+export type WalletTypeFilter = 'all' | 'seed' | 'key' | 'watch' | 'eoa' | 'contract' | 'btc-address' | 'unknown' | 'not-checked'
 export type SecretStateFilter = 'all' | SecretStorageState
 export const WALLET_SORT_COLUMNS: readonly WalletSortColumn[] = ['createdAt', 'label', 'chain', 'batch', 'address', 'balance', 'secret']
 const WALLET_LEGACY_SORT_ALIASES: Readonly<Record<string, SortState<WalletSortColumn>>> = {
@@ -175,9 +175,9 @@ export const filterAndSortWalletRows = (params: {
     }
     if (typeFilter === 'seed' || typeFilter === 'key' || typeFilter === 'watch') {
       if (row.walletType !== typeFilter) return false
-    } else if (typeFilter === 'eoa' || typeFilter === 'contract' || typeFilter === 'btc-address' || typeFilter === 'unknown') {
+    } else if (typeFilter === 'eoa' || typeFilter === 'contract' || typeFilter === 'btc-address' || typeFilter === 'unknown' || typeFilter === 'not-checked') {
       const targetChain = normChainFilter !== 'all' ? normChainFilter : row.chain, cached = getCachedAddressClassification(row.address, targetChain), stored = row.chainTypes?.[targetChain]
-      if (typeFilter === 'unknown') { if (cached !== null || (stored && stored !== 'Unchecked')) return false }
+      if (typeFilter === 'unknown' || typeFilter === 'not-checked') { if (cached !== null || (stored && stored !== 'Unchecked' && stored !== 'pending')) return false }
       else if (typeFilter === 'eoa') { if (cached?.kind !== 'EOA' && stored !== 'EOA') return false }
       else if (typeFilter === 'contract') { if (cached?.kind !== 'Contract' && stored !== 'Contract') return false }
       else if (typeFilter === 'btc-address') { if (cached?.kind !== 'Address' && row.chainFamily !== 'bitcoin') return false }

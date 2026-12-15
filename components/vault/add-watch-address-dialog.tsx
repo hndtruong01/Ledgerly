@@ -2,17 +2,17 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, FileSpreadsheet, Loader2, Plus, ShieldCheck, X } from 'lucide-react'
+import { CheckCircle2, FileSpreadsheet, Plus, ShieldCheck, X } from 'lucide-react'
 import { BulkSaveProgressBar } from '@/components/vault/bulk-save-progress-bar'
 import { LookalikeBadge } from '@/components/vault/lookalike-badge'
 import { useNamedListsState } from '@/components/vault/named-lists-selector'
-import { checkSingleAddressTypeQueued, runTypeCheckWhileAdding, type TypeCheckWhileAddingProgress } from '@/lib/addresses/type-check-while-adding'
 import type { BulkSaveProgress } from '@/lib/bulk-sync-client'
 import { getAllRegistryChains } from '@/lib/chains/registry'
 import { WATCHLIST_LIST_ID } from '@/lib/named-lists'
 import { applySourcePrefixToLabel, parseTagsInput, readSourcePrefix, writeSourcePrefix } from '@/lib/wallet-naming'
 import { MAX_BULK_WATCH_LINES, parseBulkWatchAddresses, validateWatchEvmAddress } from '@/lib/watch-address-utils'
 import { getSharedWatchlistTrackedCount, WATCHLIST_BULK_CHUNK_SIZE } from '@/lib/watchlist-bulk'
+import { useBackgroundTaskStore } from '@/store/background-tasks'
 import { selectCustomChains, selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 import type { StoredContractType } from '@/types/wallet'
 
@@ -40,10 +40,9 @@ export const AddWatchAddressDialog = ({
   const [singleAddress, setSingleAddress] = useState<string>(''), [singleLabel, setSingleLabel] = useState<string>('')
   const [bulkText, setBulkText] = useState<string>(''), [bulkLabelPrefix, setBulkLabelPrefix] = useState<string>('Watch-')
   const [isSaving, setIsSaving] = useState<boolean>(false), [statusMsg, setStatusMsg] = useState<string | null>(null)
-  const [typeProgress, setTypeProgress] = useState<TypeCheckWhileAddingProgress | null>(null)
   const [bulkProgress, setBulkProgress] = useState<BulkSaveProgress | null>(null)
 
-  useEffect(() => { if (open) { setTab(initialTab); setSourcePrefix(readSourcePrefix('add')); setTypeProgress(null); setBulkProgress(null) } }, [open, initialTab])
+  useEffect(() => { if (open) { setTab(initialTab); setSourcePrefix(readSourcePrefix('add')); setBulkProgress(null); setStatusMsg(null) } }, [open, initialTab])
 
   const allChains = useMemo(() => getAllRegistryChains(customChains), [customChains])
   const currentTrackedCount = useMemo(() => getSharedWatchlistTrackedCount(trackedAddresses), [trackedAddresses])
@@ -84,7 +83,7 @@ export const AddWatchAddressDialog = ({
   const handleSaveSingle = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault()
     if (singleValidation.status !== 'valid' || !singleValidation.normalizedAddress || isSaving) return
-    setIsSaving(true); setStatusMsg(null); setTypeProgress(null)
+    setIsSaving(true); setStatusMsg(null)
     try {
       const normalizedAddress = singleValidation.normalizedAddress
       const fallbackBase = `Watch ${normalizedAddress.slice(0, 6)}`
@@ -92,54 +91,41 @@ export const AddWatchAddressDialog = ({
       const parsedTags = parseTagsInput(tagsInput)
       const listIds = resolveSelectedListIds()
       const shouldTrack = trackOnSave || selectedListId === WATCHLIST_LIST_ID
+      const initialType: StoredContractType = checkTypeOnAdd ? 'pending' : 'Unchecked'
 
-      let contractType: StoredContractType = 'Unchecked'
-      let chainTypes: Record<string, StoredContractType> = { [chain.toLowerCase()]: 'Unchecked' }
-      if (checkTypeOnAdd) {
-        setTypeProgress({ completed: 0, total: 1, currentBatch: 1, totalBatches: 1, waitingSec: 0, progressLine: 'checked 0 of 1, next batch in 0s' })
-        const typeRes = await checkSingleAddressTypeQueued(normalizedAddress, chain, rpcUrls)
-        contractType = typeRes.contractType
-        chainTypes = typeRes.chainTypes
-        setTypeProgress({ completed: 1, total: 1, currentBatch: 1, totalBatches: 1, waitingSec: 0, progressLine: 'checked 1 of 1, next batch in 0s' })
-      }
-
-      await addWatchAddress({
+      const savedRecord = await addWatchAddress({
         address: normalizedAddress, label: savedLabel, chain, chainFamily: singleValidation.chainFamily,
         ...(singleValidation.addressType ? { addressType: singleValidation.addressType } : {}),
         ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
         ...(listIds.length > 0 ? { listIds } : {}),
-        contractType, chainTypes,
+        contractType: initialType, chainTypes: { [chain.toLowerCase()]: initialType },
         batchTag: tag, track: shouldTrack, isInternalBatch: false,
       })
-      setSingleAddress(''); setSingleLabel(''); setStatusMsg(`Saved watch address (${contractType}) and synced to /api/addresses.`)
+      if (checkTypeOnAdd) {
+        void useBackgroundTaskStore.getState().enqueueAddressTypeCheck({
+          label: `Type check (${savedLabel})`,
+          addresses: [{ address: normalizedAddress, chain, id: savedRecord.id, chainFamily: singleValidation.chainFamily }],
+          userRpcMap: rpcUrls,
+        })
+      }
+      setSingleAddress(''); setSingleLabel('')
       onSavedToast?.(`Saved watch address ${savedLabel} (${chain.toUpperCase()})`)
-      setTimeout(() => { setStatusMsg(null); onClose() }, 600)
+      onClose()
     } finally { setIsSaving(false) }
   }
 
   const handleSaveBulk = async (): Promise<void> => {
     const validRows = bulkSummary.rows.filter((r) => r.status === 'valid' && Boolean(r.normalizedAddress))
     if (validRows.length === 0 || isSaving) return
-    setIsSaving(true); setStatusMsg(null); setTypeProgress(null); setBulkProgress(null)
+    setIsSaving(true); setStatusMsg(null); setBulkProgress(null)
     try {
       const parsedTags = parseTagsInput(tagsInput)
       const listIds = resolveSelectedListIds()
       const shouldTrack = trackOnSave || selectedListId === WATCHLIST_LIST_ID
-
-      const typeMap = checkTypeOnAdd
-        ? await runTypeCheckWhileAdding({
-            items: validRows.map((r) => ({ address: r.normalizedAddress ?? r.rawAddress, chain: r.chain })),
-            userRpcMap: rpcUrls,
-            onProgress: setTypeProgress,
-          })
-        : new Map()
+      const initialType: StoredContractType = checkTypeOnAdd ? 'pending' : 'Unchecked'
 
       const bulkInputs = validRows.map((row) => {
         const addr = row.normalizedAddress ?? row.rawAddress
-        const key = `${row.chain.toLowerCase()}:${addr.toLowerCase()}`
-        const resolvedType = typeMap.get(key)
-        const contractType: StoredContractType = resolvedType?.contractType ?? 'Unchecked'
-        const chainTypes: Record<string, StoredContractType> = resolvedType?.chainTypes ?? { [row.chain.toLowerCase()]: 'Unchecked' }
         return {
           address: addr,
           label: applySourcePrefixToLabel(row.label, sourcePrefix, row.label),
@@ -148,18 +134,32 @@ export const AddWatchAddressDialog = ({
           ...(row.addressType ? { addressType: row.addressType } : {}),
           ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
           ...(listIds.length > 0 ? { listIds } : {}),
-          contractType,
-          chainTypes,
+          contractType: initialType,
+          chainTypes: { [row.chain.toLowerCase()]: initialType },
           batchTag: row.tag,
           track: shouldTrack,
           isInternalBatch: false,
         }
       })
       const result = await addWatchAddressesBulk(bulkInputs, { chunkSize: WATCHLIST_BULK_CHUNK_SIZE, onProgress: setBulkProgress })
-      const msg = `Imported ${result.allowedCount} watch-only address${result.allowedCount === 1 ? '' : 'es'} in chunks of ${WATCHLIST_BULK_CHUNK_SIZE}.`
-      setBulkText(''); setStatusMsg(msg)
+      if (checkTypeOnAdd) {
+        const idByAddr = new Map<string, string>()
+        for (const saved of result.addedItems) idByAddr.set(saved.address.trim().toLowerCase(), saved.id)
+        void useBackgroundTaskStore.getState().enqueueAddressTypeCheck({
+          label: `Type check (Watch bulk ${result.allowedCount})`,
+          addresses: validRows.map((r) => {
+            const addr = r.normalizedAddress ?? r.rawAddress
+            return { address: addr, chain: r.chain, id: idByAddr.get(addr.trim().toLowerCase()), chainFamily: r.chainFamily }
+          }),
+          userRpcMap: rpcUrls,
+        })
+      }
+      const msg = checkTypeOnAdd
+        ? `Imported ${result.allowedCount} watch-only address${result.allowedCount === 1 ? '' : 'es'} · type check running in background`
+        : `Imported ${result.allowedCount} watch-only address${result.allowedCount === 1 ? '' : 'es'} in chunks of ${WATCHLIST_BULK_CHUNK_SIZE}.`
+      setBulkText('')
       onSavedToast?.(msg)
-      setTimeout(() => { setStatusMsg(null); onClose() }, 700)
+      onClose()
     } finally { setIsSaving(false) }
   }
 
@@ -227,15 +227,6 @@ export const AddWatchAddressDialog = ({
             </div>
           </div>
 
-          {typeProgress && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded border border-sky-500/30 bg-sky-950/30 text-xs font-mono text-sky-200">
-              <span className="inline-flex items-center gap-1.5">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
-                Type check (50/batch): {typeProgress.progressLine}
-              </span>
-              <span>Batch {typeProgress.currentBatch}/{typeProgress.totalBatches}</span>
-            </div>
-          )}
           {bulkProgress && <BulkSaveProgressBar progress={bulkProgress} label={`Watchlist Bulk Save (${WATCHLIST_BULK_CHUNK_SIZE}/chunk)`} chunkSize={WATCHLIST_BULK_CHUNK_SIZE} />}
 
           {tab === 'single' ? (

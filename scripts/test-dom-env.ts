@@ -33,7 +33,7 @@ export const setupHappyDomEnv = (viewport = { width: 390, height: 844 }): DomEnv
 
   const keys = [
     'window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node',
-    'HTMLInputElement', 'HTMLSelectElement', 'HTMLButtonElement',
+    'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'HTMLButtonElement',
     'Event', 'CustomEvent', 'MouseEvent', 'PointerEvent', 'KeyboardEvent', 'FocusEvent',
     'localStorage', 'sessionStorage', 'getComputedStyle', 'visualViewport',
     'requestAnimationFrame', 'cancelAnimationFrame',

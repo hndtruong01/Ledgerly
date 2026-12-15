@@ -2,7 +2,7 @@
 'use client'
 
 import React, { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle, HelpCircle, Loader2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle, Clock, HelpCircle, Loader2 } from 'lucide-react'
 import { getCachedAddressClassification, subscribeAddressTypes } from '@/lib/address-type'
 import { getChainBadgeLabel, getChainRegistryEntry, normalizeChainSlug, sortAndDedupeChainSlugs } from '@/lib/chains/registry'
 import type { ChainConfig, UnifiedWalletRow } from '@/types/wallet'
@@ -90,12 +90,14 @@ export const WalletChainChips = ({
                       ? 'bg-purple-950 text-purple-300 border border-purple-500/40'
                       : chainType.startsWith('Address')
                         ? 'bg-amber-950 text-amber-300 border border-amber-500/40'
+                      : chainType === 'pending'
+                        ? 'bg-sky-950/90 text-sky-300 border border-sky-500/40'
                         : chainType === 'Unchecked'
                           ? 'bg-slate-900/90 text-slate-400 border border-slate-700'
                           : 'bg-slate-900 text-slate-300'
                   }`}
                 >
-                  {chainType}
+                  {chainType === 'pending' ? 'Pending' : chainType}
                 </span>
               )}
             </button>
@@ -118,12 +120,14 @@ export const WalletChainChips = ({
           >
             {isCheckingType ? (
               <Loader2 className="w-2.5 h-2.5 animate-spin text-sky-400" />
+            ) : activeDisplay === 'pending' ? (
+              <Clock className="w-2.5 h-2.5 text-sky-400" />
             ) : activeDisplay && activeDisplay !== 'Unchecked' ? (
               <CheckCircle className="w-2.5 h-2.5 text-emerald-400" />
             ) : (
               <HelpCircle className="w-2.5 h-2.5 text-slate-400" />
             )}
-            <span>{isCheckingType ? 'Checking...' : activeDisplay ? `Type: ${activeDisplay}` : 'Check type'}</span>
+            <span>{isCheckingType ? 'Checking...' : activeDisplay === 'pending' ? 'Type: Pending' : activeDisplay ? `Type: ${activeDisplay}` : 'Check type'}</span>
           </button>
         )}
 

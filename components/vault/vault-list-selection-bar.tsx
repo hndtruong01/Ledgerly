@@ -15,6 +15,7 @@ export interface VaultListSelectionBarProps {
   isCheckingSelected?: boolean
   checkSelectedProgress?: ManagedCheckProgress | null
   onCheckSelected?: () => void
+  onCheckSelectedTypes?: () => void
   onCancelCheckSelected?: () => void
   onAddSelectedToList?: (listId: string) => void
   onMoveSelectedToList?: (listId: string) => void
@@ -31,6 +32,7 @@ export const VaultListSelectionBar = ({
   isCheckingSelected = false,
   checkSelectedProgress = null,
   onCheckSelected,
+  onCheckSelectedTypes,
   onCancelCheckSelected,
   onAddSelectedToList,
   onMoveSelectedToList,
@@ -81,12 +83,21 @@ export const VaultListSelectionBar = ({
         {onCheckSelected && (
           <button
             type="button"
-            disabled={isCheckingSelected}
             onClick={onCheckSelected}
-            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 disabled:opacity-40 font-medium cursor-pointer"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-sky-950/80 border border-sky-500/40 text-sky-200 hover:bg-sky-900/70 font-medium cursor-pointer"
           >
             <RefreshCw className={`w-3 h-3 ${isCheckingSelected ? 'animate-spin' : ''}`} />
             <span>{isCheckingSelected && checkSelectedProgress ? checkSelectedProgress.progressLine : `Check selected (${selectedCount})`}</span>
+          </button>
+        )}
+        {onCheckSelectedTypes && (
+          <button
+            type="button"
+            onClick={onCheckSelectedTypes}
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-950/80 border border-indigo-500/40 text-indigo-200 hover:bg-indigo-900/70 font-medium cursor-pointer"
+          >
+            <RefreshCw className="w-3 h-3" />
+            <span>Check types ({selectedCount})</span>
           </button>
         )}
         {isCheckingSelected && onCancelCheckSelected && (

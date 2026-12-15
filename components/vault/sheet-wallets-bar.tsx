@@ -1,19 +1,24 @@
-// components/vault/sheet-wallets-bar.tsx — Unified Check balances panel and Per-Chain Value Table with clickable state filter badges
+// components/vault/sheet-wallets-bar.tsx — Unified non-blocking Check balances bar (enqueues MongoDB scopes locally, reuses sheetListForCheck only on explicit Sheet-mode start) + Per-Chain Value Table
 'use client'
 
-import { useCallback, useRef, useState } from 'react'
 import { PerChainValueTable } from '@/components/vault/per-chain-value-table'
 import type { BalanceFilterStatus } from '@/components/vault/wallet-balance-types'
 import { WalletsCheckBalancesPanel } from '@/components/vault/wallets-check-balances-panel'
-import type { ManagedCheckProgress } from '@/lib/addresses/paged-check-runner'
-import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
-import { defaultFetchSheetPrices, runSheetBalanceFlowLoop, type SheetBalanceFlowProgress, type SheetBalanceUpdateItem, type SheetCheckItem, type SheetCheckScopeMode } from '@/lib/sheets/balance-flow'
-import { getBalanceFreshnessHours } from '@/lib/sheets/balance-state'
-import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
+import type { StorageBackendId } from '@/lib/storage-backend'
+import {
+  type BalanceScopeSelection,
+  formatBalanceScopeLabel,
+  rowsToBalanceTaskItems,
+  scopeModeFromSelection,
+  selectBalanceScopeRows,
+} from '@/lib/tasks/balance-scope-helpers'
+import { useBackgroundTaskStore } from '@/store/background-tasks'
 import type { ChainConfig, RowBalanceState, UnifiedWalletRow } from '@/types/wallet'
 
 export interface SheetWalletsBarProps {
+  storageMode?: StorageBackendId
   targetChain?: string
+  includeTokens?: boolean
   customRpcUrl: string
   onCustomRpcUrlChange: (url: string) => void
   pauseBetweenBatchesSec: number
@@ -23,79 +28,108 @@ export interface SheetWalletsBarProps {
   cooldownSec: number
   trackedCount: number
   selectedCount: number
-  isLocalRunning: boolean
-  isLocalPaused: boolean
-  localSummary: ManagedCheckProgress | null
-  onRunWatchlist: () => void
-  onRunAllVisible: () => void
-  onRunSelected: () => void
-  onPauseLocal: () => void
-  onResumeLocal: () => void
-  onCancelLocal: () => void
+  selectedRows?: readonly UnifiedWalletRow[]
   rows?: readonly UnifiedWalletRow[]
+  visibleRows?: readonly UnifiedWalletRow[]
   resolvedBalances?: Readonly<Record<string, RowBalanceState>>
   customChains?: readonly ChainConfig[]
   statusFilter?: BalanceFilterStatus
   onStatusFilterChange?: (next: BalanceFilterStatus) => void
-  onSheetBalanceChecked?: (item: SheetCheckItem, chain: string, state: RowBalanceState) => void
-  onSheetSyncFailures?: (items: readonly SheetBalanceUpdateItem[]) => void
-  onSheetBalanceLoopCompleted?: (progress: SheetBalanceFlowProgress) => void
+  onToast?: (kind: 'saved' | 'deleted' | 'checked', message: string) => void
 }
 
 export const SheetWalletsBar = ({
-  targetChain, customRpcUrl, onCustomRpcUrlChange, pauseBetweenBatchesSec, onPauseBetweenBatchesChange,
-  hourlyQuotaLeft, onQuotaConfigChange, cooldownSec, trackedCount, selectedCount,
-  isLocalRunning, isLocalPaused, localSummary, onRunWatchlist, onRunAllVisible, onRunSelected, onPauseLocal, onResumeLocal, onCancelLocal,
-  rows = [], resolvedBalances = {}, customChains = [], statusFilter, onStatusFilterChange, onSheetBalanceChecked, onSheetSyncFailures, onSheetBalanceLoopCompleted,
+  storageMode = 'mongodb',
+  targetChain,
+  includeTokens = false,
+  customRpcUrl,
+  onCustomRpcUrlChange,
+  pauseBetweenBatchesSec,
+  onPauseBetweenBatchesChange,
+  hourlyQuotaLeft,
+  onQuotaConfigChange,
+  cooldownSec,
+  trackedCount,
+  selectedCount,
+  selectedRows = [],
+  rows = [],
+  visibleRows,
+  resolvedBalances = {},
+  customChains = [],
+  statusFilter,
+  onStatusFilterChange,
+  onToast,
 }: SheetWalletsBarProps): React.ReactElement => {
-  const storeCustomChains = useWalletStore(selectCustomChains), tokens = useWalletStore(selectTokens), rpcUrls = useWalletStore(selectRpcUrls)
-  const [isSheetRunning, setIsSheetRunning] = useState<boolean>(false), [isSheetPaused, setIsSheetPaused] = useState<boolean>(false)
-  const [sheetProgress, setSheetProgress] = useState<SheetBalanceFlowProgress | null>(null)
-  const cancelRef = useRef<boolean>(false), pausedRef = useRef<boolean>(false), runIdRef = useRef<number>(0)
-
-  const checkSingleAddress = useCallback(async (item: SheetCheckItem, chain: string): Promise<RowBalanceState> => {
-    const trimmedCustomRpc = customRpcUrl.trim() || undefined, effectiveRpcUrls = trimmedCustomRpc ? { ...rpcUrls, [chain]: trimmedCustomRpc } : rpcUrls
-    const state = await fetchAddressBalanceQueued({ address: item.address, chain, customChains: storeCustomChains, tokens, rpcUrls: effectiveRpcUrls, customRpcUrl: trimmedCustomRpc, bypassCache: true })
-    onSheetBalanceChecked?.(item, chain, state)
-    return state
-  }, [storeCustomChains, tokens, rpcUrls, customRpcUrl, onSheetBalanceChecked])
-
-  const handleRunSheetScope = async (mode: SheetCheckScopeMode, includeRunResults: boolean, allowedMineAddresses: ReadonlySet<string>): Promise<void> => {
-    if (isSheetRunning) return
-    const runId = ++runIdRef.current
-    cancelRef.current = false; pausedRef.current = false; setIsSheetPaused(false); setIsSheetRunning(true)
-    try {
-      const finalProgress = await runSheetBalanceFlowLoop({
-        batchSize: 50, pauseBetweenBatchesSec, mode, olderThanHours: getBalanceFreshnessHours(),
-        includeRunResults, allowedMineAddresses,
-        ...(targetChain && targetChain !== 'all' ? { targetChain } : {}),
-        shouldCancel: () => cancelRef.current || runIdRef.current !== runId,
-        isPaused: () => pausedRef.current && !cancelRef.current && runIdRef.current === runId,
-        checkSingleAddress, fetchCurrentPrices: defaultFetchSheetPrices,
-        onBatchSyncFailures: (failedItems) => { if (runIdRef.current === runId) onSheetSyncFailures?.(failedItems) },
-        onProgress: (snap) => { if (runIdRef.current === runId) setSheetProgress({ ...snap }) },
+  const handleRunScope = async (
+    scope: BalanceScopeSelection,
+    includeRunResults: boolean,
+    allowedMineAddresses: ReadonlySet<string>,
+    freshHours: number,
+    dustUsd: number,
+  ): Promise<void> => {
+    const useExplicitSheet = storageMode === 'sheet' && scope.startsWith('sheet:')
+    const enqueue = useBackgroundTaskStore.getState().enqueueWalletBalanceCheck
+    if (useExplicitSheet) {
+      const mode = scopeModeFromSelection(scope)
+      const res = await enqueue({
+        label: `Sheet ${mode} check`,
+        scopeKey: `sheet:${mode}:${targetChain ?? 'all'}:${includeRunResults ? 'all' : 'mine'}`,
+        cooldownSec: pauseBetweenBatchesSec,
+        sheetConfig: {
+          mode,
+          olderThanHours: freshHours,
+          includeRunResults,
+          allowedMineAddresses: Array.from(allowedMineAddresses),
+          ...(targetChain && targetChain !== 'all' ? { targetChain } : {}),
+          ...(customRpcUrl.trim() ? { customRpcUrl: customRpcUrl.trim() } : {}),
+        },
       })
-      if (runIdRef.current === runId) { setSheetProgress({ ...finalProgress }); onSheetBalanceLoopCompleted?.(finalProgress) }
-    } finally {
-      if (runIdRef.current === runId) { pausedRef.current = false; setIsSheetRunning(false); setIsSheetPaused(false) }
+      onToast?.('checked', res.accepted ? `Started background Sheet check (${mode})` : 'That Sheet balance check is already queued or running')
+      return
     }
+
+    const basePool = scope === 'all-visible' && visibleRows ? visibleRows : includeRunResults ? rows : rows.filter((r) => allowedMineAddresses.has(r.address.toLowerCase()) || (r.walletId ? allowedMineAddresses.has(r.walletId) : false))
+    const matchedRows = selectBalanceScopeRows({
+      scope,
+      scopedRows: basePool.length > 0 || scope === 'all-visible' ? basePool : rows,
+      selectedRows,
+      resolvedBalances,
+      targetChain,
+      freshHours,
+      dustUsd,
+      customChains,
+    })
+    const items = rowsToBalanceTaskItems({ rows: matchedRows, targetChain, includeTokens, customRpcUrl })
+    if (items.length === 0) {
+      onToast?.('checked', 'No wallets matched that balance check scope')
+      return
+    }
+    const label = formatBalanceScopeLabel(scope, items.length)
+    const res = await enqueue({
+      label,
+      scopeKey: `wallets:${scope}:${targetChain ?? 'all'}:${includeTokens ? 'tok' : 'nat'}:${items.length}`,
+      addresses: items,
+      cooldownSec: pauseBetweenBatchesSec,
+    })
+    onToast?.('checked', res.accepted ? `Started ${label}` : 'A balance check for that scope is already queued or running')
   }
 
   return (
     <div className="border-b border-slate-800 bg-slate-950/60 px-4 py-3 space-y-2.5">
       <WalletsCheckBalancesPanel
-        rows={rows} resolvedBalances={resolvedBalances} targetChain={targetChain} trackedCount={trackedCount} selectedCount={selectedCount}
-        pauseBetweenBatchesSec={pauseBetweenBatchesSec} onPauseBetweenBatchesChange={onPauseBetweenBatchesChange}
-        customRpcUrl={customRpcUrl} onCustomRpcUrlChange={onCustomRpcUrlChange}
-        hourlyQuotaLeft={hourlyQuotaLeft} onQuotaConfigChange={onQuotaConfigChange} cooldownSec={cooldownSec}
-        isLocalRunning={isLocalRunning} isLocalPaused={isLocalPaused} localSummary={localSummary}
-        onRunWatchlist={onRunWatchlist} onRunAllVisible={onRunAllVisible} onRunSelected={onRunSelected}
-        onPauseLocal={onPauseLocal} onResumeLocal={onResumeLocal} onCancelLocal={onCancelLocal}
-        isSheetRunning={isSheetRunning} isSheetPaused={isSheetPaused} sheetProgress={sheetProgress}
-        onRunSheetScope={(m, inc, set) => void handleRunSheetScope(m, inc, set)}
-        onPauseSheet={() => { pausedRef.current = true; setIsSheetPaused(true); setSheetProgress((p) => (p ? { ...p, isPaused: true, statusText: 'Paused' } : null)) }}
-        onResumeSheet={() => { pausedRef.current = false; setIsSheetPaused(false); setSheetProgress((p) => (p ? { ...p, isPaused: false, statusText: 'Resuming...' } : null)) }}
-        onCancelSheet={() => { cancelRef.current = true; pausedRef.current = false; setIsSheetPaused(false); setSheetProgress((p) => (p ? { ...p, cancelled: true, isPaused: false, statusText: 'Cancelled' } : null)) }}
+        rows={rows}
+        resolvedBalances={resolvedBalances}
+        targetChain={targetChain}
+        trackedCount={trackedCount}
+        selectedCount={selectedCount}
+        pauseBetweenBatchesSec={pauseBetweenBatchesSec}
+        onPauseBetweenBatchesChange={onPauseBetweenBatchesChange}
+        customRpcUrl={customRpcUrl}
+        onCustomRpcUrlChange={onCustomRpcUrlChange}
+        hourlyQuotaLeft={hourlyQuotaLeft}
+        onQuotaConfigChange={onQuotaConfigChange}
+        cooldownSec={cooldownSec}
+        onRunScope={(scope, inc, mineSet, fh, dust) => void handleRunScope(scope, inc, mineSet, fh, dust)}
       />
       <PerChainValueTable
         rows={rows}

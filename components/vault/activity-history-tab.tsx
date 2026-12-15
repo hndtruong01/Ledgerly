@@ -20,7 +20,7 @@ import { selectCustomChains, selectRpcUrls, selectWallets, useWalletStore } from
 type HistorySortCol = 'time' | 'hash' | 'from' | 'to' | 'value'
 const HISTORY_SORT_COLS: readonly HistorySortCol[] = ['time', 'hash', 'from', 'to', 'value']
 const parseFilterOption = (v: string): AddressTypeFilterOption =>
-  v === 'eoa' || v === 'contract' || v === 'btc-address' || v === 'unknown' ? v : 'all'
+  v === 'eoa' || v === 'contract' || v === 'btc-address' || v === 'unknown' || v === 'not-checked' ? v : 'all'
 
 interface ActivityHistoryTabProps {
   initialAddress?: string
@@ -170,7 +170,7 @@ export const ActivityHistoryTab = ({
             }}
           />
           <select value={typeFilter} onChange={(e) => setTypeFilter(parseFilterOption(e.target.value))} aria-label="Filter history by address type" className="bg-slate-950 border border-slate-700 text-slate-200 text-base sm:text-xs rounded-md px-2.5 py-2 sm:py-1.5">
-            <option value="all">Type: All</option><option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
+            <option value="all">Type: All</option><option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="not-checked">Type not checked</option><option value="unknown">Unknown</option>
           </select>
         </div>
 

@@ -25,7 +25,7 @@ import { selectRpcUrls, selectTrackedAddresses, selectWallets, useWalletStore } 
 
 const PAGE_SIZE = 50
 const parseAddressTypeFilterOption = (raw: string): AddressTypeFilterOption =>
-  raw === 'eoa' || raw === 'contract' || raw === 'btc-address' || raw === 'unknown' ? raw : 'all'
+  raw === 'eoa' || raw === 'contract' || raw === 'btc-address' || raw === 'unknown' || raw === 'not-checked' ? raw : 'all'
 
 const ADDRESS_BOOK_SORT_COLUMNS: readonly AddressBookSortColumn[] = ['label', 'group', 'source', 'address', 'createdAt']
 const DEFAULT_ADDRESS_BOOK_SORT: TableSortState<AddressBookSortColumn> = { column: 'createdAt', direction: 'desc' }
@@ -166,7 +166,7 @@ export const AddressBookPanel = ({
             )}
             <select value={typeFilter} onChange={(e) => { setTypeFilter(parseAddressTypeFilterOption(e.target.value)); setPage(1) }} aria-label="Filter Address Book by type" className="min-h-[44px] sm:min-h-0 px-2.5 py-1.5 text-base sm:text-xs bg-slate-950 border border-slate-800 rounded-md text-slate-200">
               <option value="all">Type: All ({entries.length})</option>
-              <option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="unknown">Unknown</option>
+              <option value="eoa">EOA only</option><option value="contract">Contract only</option><option value="btc-address">Address (BTC)</option><option value="not-checked">Type not checked</option><option value="unknown">Unknown</option>
             </select>
             <button type="button" disabled={checkingTypes || visibleEntries.length === 0} onClick={() => void handleCheckVisibleTypes()} title="Batch classify visible addresses (max 50 per click)" className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-sky-200 bg-slate-950 hover:bg-slate-900 border border-sky-500/40 rounded-md disabled:opacity-40 cursor-pointer">
               {checkingTypes ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-sky-400" /> : <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />}

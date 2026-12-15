@@ -37,7 +37,7 @@ interface VaultListToolbarProps {
   sortBy: BalanceSortField; onSortChange: (s: BalanceSortField) => void
   shareUrl?: string; isCheckingPageTypes?: boolean; onCheckPageTypes?: () => void
   onSelectAllMatching: () => void; onSelectBatch: () => void
-  onCheckSelected?: () => void; isCheckingSelected?: boolean
+  onCheckSelected?: () => void; onCheckSelectedTypes?: () => void; isCheckingSelected?: boolean
   onExportScope?: () => void
   onOpenDeleteSelected: () => void; onOpenAddAddress: () => void
   onOpenImportKey: () => void; onOpenImportWif: () => void; onOpenUploadSecrets?: () => void
@@ -52,7 +52,7 @@ export const VaultListToolbar = ({
   runIdFilter = '', onRunIdFilterChange, statusFilter, onStatusFilterChange,
   extraFilters = DEFAULT_WALLET_TABLE_EXTRA_FILTERS, onExtraFiltersChange,
   sortBy, onSortChange, shareUrl, isCheckingPageTypes = false, onCheckPageTypes,
-  onSelectAllMatching, onSelectBatch, onCheckSelected, isCheckingSelected = false, onExportScope, onOpenDeleteSelected,
+  onSelectAllMatching, onSelectBatch, onCheckSelected, onCheckSelectedTypes, isCheckingSelected = false, onExportScope, onOpenDeleteSelected,
   onOpenAddAddress, onOpenImportKey, onOpenImportWif, onOpenUploadSecrets,
   onOpenGenerateNew, onOpenImportSeed, onOpenBulkImport,
 }: VaultListToolbarProps): React.ReactElement => {
@@ -176,6 +176,7 @@ export const VaultListToolbar = ({
             isCheckingPageTypes={isCheckingPageTypes}
             onSelectAllMatching={onSelectAllMatching}
             onCheckSelected={onCheckSelected}
+            onCheckSelectedTypes={onCheckSelectedTypes}
             onSelectBatch={onSelectBatch}
             onExportScope={onExportScope}
             onCheckPageTypes={onCheckPageTypes}

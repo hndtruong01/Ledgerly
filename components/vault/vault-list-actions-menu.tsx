@@ -19,6 +19,7 @@ export interface VaultListActionsMenuProps {
   isCheckingPageTypes?: boolean
   onSelectAllMatching: () => void
   onCheckSelected?: () => void
+  onCheckSelectedTypes?: () => void
   onSelectBatch: () => void
   onExportScope?: () => void
   onCheckPageTypes?: () => void
@@ -41,6 +42,7 @@ export const VaultListActionsMenu = ({
   isCheckingPageTypes = false,
   onSelectAllMatching,
   onCheckSelected,
+  onCheckSelectedTypes,
   onSelectBatch,
   onExportScope,
   onCheckPageTypes,
@@ -83,12 +85,23 @@ export const VaultListActionsMenu = ({
           {onCheckSelected && (
             <button
               type="button"
-              disabled={selectedCount === 0 || isCheckingSelected}
+              disabled={selectedCount === 0}
               onClick={() => { onClose(); onCheckSelected() }}
               className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left flex items-center gap-2 text-sky-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-sky-400 ${isCheckingSelected ? 'animate-spin' : ''}`} />
               <span>Check selected ({selectedCount} · batches of 50)</span>
+            </button>
+          )}
+          {onCheckSelectedTypes && (
+            <button
+              type="button"
+              disabled={selectedCount === 0}
+              onClick={() => { onClose(); onCheckSelectedTypes() }}
+              className="w-full min-h-[44px] sm:min-h-0 px-3.5 py-2 text-left flex items-center gap-2 text-indigo-200 hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Check types ({selectedCount} selected)</span>
             </button>
           )}
           <button

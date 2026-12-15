@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation'
 import { ChevronDown, CloudOff, Menu, RefreshCw, TrendingUp, X } from 'lucide-react'
 import { CommandPalette } from '@/components/layout/command-palette'
 import { HeaderGasChip } from '@/components/layout/header-gas-chip'
+import { HeaderTasksChip } from '@/components/layout/header-tasks-chip'
 import { HeaderVersionPopover } from '@/components/layout/header-version-popover'
 import { useMobileLayer } from '@/hooks/use-mobile-layer'
 import { fetchMarketDataClient, formatUsdPrice, subscribeMarketSnapshot } from '@/lib/market-client'
@@ -184,6 +185,7 @@ export const Header = (): React.ReactElement => {
           )}
 
           <div ref={baseRightRef} className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <HeaderTasksChip />
             <CommandPalette />
             {syncStatus === 'offline' && (
               <span className="inline-flex items-center gap-1 text-[11px] text-amber-400 whitespace-nowrap shrink-0" title={syncError ?? 'API unreachable; using localStorage offline cache'}>

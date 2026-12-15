@@ -45,7 +45,7 @@ export interface VanityResultsToolbarProps {
 }
 
 const parseAddressTypeFilter = (val: string): AddressTypeFilterOption => {
-  if (val === 'eoa' || val === 'contract' || val === 'btc-address' || val === 'unknown') return val
+  if (val === 'eoa' || val === 'contract' || val === 'btc-address' || val === 'unknown' || val === 'not-checked') return val
   return 'all'
 }
 
@@ -128,6 +128,7 @@ export const VanityResultsToolbar = ({
             <option value="eoa">EOA only</option>
             <option value="contract">Contract only</option>
             <option value="btc-address">Address (BTC)</option>
+            <option value="not-checked">Type not checked</option>
             <option value="unknown">Unknown</option>
           </select>
           {onSourceFilterChange && (

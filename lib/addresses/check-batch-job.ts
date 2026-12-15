@@ -22,8 +22,8 @@ import { hasPositiveBalance, type ChainConfig, type ChainRpcMap, type Erc20Token
 export const checkBatchFilterSchema = z.object({
   q: z.string().optional(), searchQuery: z.string().optional(),
   chain: z.string().optional(), chainFilter: z.string().optional(),
-  type: z.enum(['all', 'seed', 'key', 'watch', 'eoa', 'contract', 'btc-address', 'unknown']).optional(),
-  typeFilter: z.enum(['all', 'seed', 'key', 'watch', 'eoa', 'contract', 'btc-address', 'unknown']).optional(),
+  type: z.enum(['all', 'seed', 'key', 'watch', 'eoa', 'contract', 'btc-address', 'unknown', 'not-checked']).optional(),
+  typeFilter: z.enum(['all', 'seed', 'key', 'watch', 'eoa', 'contract', 'btc-address', 'unknown', 'not-checked']).optional(),
   batch: z.string().optional(), batchFilter: z.string().optional(),
   runId: z.string().optional(), runIdFilter: z.string().optional(),
   status: z.enum(['all', 'funded', 'zero', 'empty', 'fresh', 'active', 'not-checked', 'unchecked', 'errors', 'tracked']).optional(),
@@ -99,6 +99,9 @@ export const filterWalletDocuments = (docs: readonly WalletAddressDocument[], fi
     } else if (typeFilter === 'eoa' || typeFilter === 'contract') {
       const storedType = doc.chainTypes?.[chainFilter !== 'all' ? chainFilter : doc.chain] ?? doc.contractType
       if ((typeFilter === 'eoa' && storedType !== 'EOA') || (typeFilter === 'contract' && storedType !== 'Contract')) return false
+    } else if (typeFilter === 'not-checked' || typeFilter === 'unknown') {
+      const storedType = doc.chainTypes?.[chainFilter !== 'all' ? chainFilter : doc.chain] ?? doc.contractType
+      if (storedType && storedType !== 'Unchecked' && storedType !== 'pending') return false
     } else if (typeFilter === 'btc-address' && (doc.chainFamily ?? inferChainFamily({ chain: doc.chain, address: doc.address })) !== 'bitcoin') return false
 
     const batchTag = extractDocBatchTag(doc)

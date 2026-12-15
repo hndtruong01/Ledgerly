@@ -22,7 +22,7 @@ export type WalletType = 'seed' | 'key'
 export type WalletStorageOrigin = 'mongodb' | 'sheet'
 export type SecretStorageState = 'stored' | 'missing' | 'watch-only'
 export type WalletActivityState = 'Fresh' | 'Active'
-export type StoredContractType = 'EOA' | 'Contract' | 'Address' | 'Unchecked'
+export type StoredContractType = 'EOA' | 'Contract' | 'Address' | 'Unchecked' | 'pending'
 export type NamedListColor = 'emerald' | 'sky' | 'amber' | 'violet' | 'rose' | 'indigo' | 'cyan'
 
 export interface PersistedTokenAmount { raw: string; formatted: string }

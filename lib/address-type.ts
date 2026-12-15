@@ -8,7 +8,7 @@ import type { ChainRpcMap } from '@/types/wallet'
 
 export type AddressTypeKind = 'EOA' | 'Contract' | 'Address' | 'Unknown'
 export type ContractPatternSubLabel = 'EIP-1167 Proxy' | 'ERC-4337 Account' | 'Safe' | 'Multisig'
-export type AddressTypeFilterOption = 'all' | 'eoa' | 'contract' | 'btc-address' | 'unknown'
+export type AddressTypeFilterOption = 'all' | 'eoa' | 'contract' | 'btc-address' | 'unknown' | 'not-checked'
 
 export interface AddressClassification {
   kind: 'EOA' | 'Contract' | 'Address'; subLabel: ContractPatternSubLabel | null; displayLabel: string
@@ -191,6 +191,6 @@ export function matchesAddressTypeFilter(address: string, chain: string, filter:
   if (!filter || filter === 'all') return true
   if (!isActionableChainAddress(address, chain)) return false
   const cached = getCachedAddressClassification(address, chain)
-  if (filter === 'unknown') return cached === null
+  if (filter === 'unknown' || filter === 'not-checked') return cached === null
   return cached ? (filter === 'eoa' ? cached.kind === 'EOA' : filter === 'contract' ? cached.kind === 'Contract' : filter === 'btc-address' ? cached.kind === 'Address' : true) : false
 }
