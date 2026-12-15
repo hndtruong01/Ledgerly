@@ -24,12 +24,12 @@ const run = async (): Promise<void> => {
   assert.equal(deriveShortCommitSha('ABCDEF1234567890'), 'abcdef1')
   pass('short_commit_sha_derivation_and_dev_fallback')
 
-  // 2. Tag label formatting ("v<version>" when SHA present, "dev" locally or if version missing)
+  // 2. Tag label formatting (always "v<version>" when version is set, including local dev builds; "dev" only if missing)
   assert.equal(formatVersionTagLabel({ version: '0.1.0', sha: 'abcdef1' }), 'v0.1.0')
   assert.equal(formatVersionTagLabel({ version: 'v0.1.0', sha: 'abcdef1' }), 'v0.1.0')
-  assert.equal(formatVersionTagLabel({ version: '0.1.0', sha: 'dev' }), 'dev')
+  assert.equal(formatVersionTagLabel({ version: '0.1.0', sha: 'dev' }), 'v0.1.0')
   assert.equal(formatVersionTagLabel({ version: '', sha: 'abcdef1' }), 'dev')
-  pass('version_tag_label_v_version_or_dev')
+  pass('version_tag_label_always_shows_v_version')
 
   // 3. Build ID + Vietnam time formatting + Copy text
   const info = deriveBuildVersionInfo({
@@ -62,6 +62,10 @@ const run = async (): Promise<void> => {
     delete process.env.NEXT_PUBLIC_BUILD_TIME
     delete process.env.VERCEL_GIT_COMMIT_SHA
 
+    const rawPkg: unknown = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'package.json'), 'utf8'))
+    const pkgRec = rawPkg && typeof rawPkg === 'object' && !Array.isArray(rawPkg) ? Object.fromEntries(Object.entries(rawPkg)) : {}
+    const pkgVersion = typeof pkgRec.version === 'string' ? pkgRec.version.trim() : '0.0.0'
+
     const localRes = await GET()
     assert.equal(localRes.status, 200)
     assert.ok((localRes.headers.get('cache-control') ?? '').includes('no-store'))
@@ -69,8 +73,9 @@ const run = async (): Promise<void> => {
     assert.ok(localJson && typeof localJson === 'object' && !Array.isArray(localJson))
     const localRec = Object.fromEntries(Object.entries(localJson))
     assert.deepEqual(Object.keys(localRec).sort(), ['buildId', 'buildTime', 'sha', 'version'])
-    assert.equal(localRec.version, '0.1.0')
+    assert.equal(localRec.version, pkgVersion)
     assert.equal(localRec.sha, 'dev')
+    assert.equal(formatVersionTagLabel({ version: String(localRec.version), sha: String(localRec.sha) }), `v${pkgVersion}`)
     console.log(`API_VERSION_LOCAL=${JSON.stringify(localRec)}`)
 
     process.env.NEXT_PUBLIC_APP_VERSION = '0.1.0'

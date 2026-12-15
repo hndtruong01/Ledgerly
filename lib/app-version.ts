@@ -52,7 +52,7 @@ export const deriveBuildVersionInfo = (input: BuildVersionInput = {}): BuildVers
 
 export const formatVersionTagLabel = (info: Pick<BuildVersionInfo, 'version' | 'sha'>): string => {
   const ver = normalizeAppVersion(info.version)
-  if (!ver || info.sha === LOCAL_DEV_SHA) return LOCAL_DEV_SHA
+  if (!ver) return LOCAL_DEV_SHA
   return `v${ver}`
 }
 

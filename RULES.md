@@ -72,3 +72,8 @@ types -> lib -> store -> components -> app. Imports flow one way only.
 - Every report includes the literal `git diff --stat` against the previous commit.
 - Commit after each task with a descriptive message.
 
+## 10. App Versioning
+- **Canonical source**: `package.json` `"version"` (`X.Y.Z` Semver) is the sole source of truth, injected at build time (`NEXT_PUBLIC_APP_VERSION`) and served by `/api/version`.
+- **Mandatory patch bump**: Every code (`app/`, `components/`, `hooks/`, `lib/`, `store/`, `types/`, `middleware.ts`), UI, or configuration (`next.config.*`, `package.json` deps/scripts, `eslint*`, `tsconfig*`, `postcss*`, `.env.example`) change MUST increment the patch number (`X.Y.(Z+1)`) in `package.json` before verification and commit, unless the user explicitly asks for a minor or major bump.
+- **Exempt changes**: Read-only tasks and edits strictly limited to docs, reports, or offline diagnostic scripts without touching app/UI/config files do not require a version bump.
+- **Nav display**: `HeaderVersionPopover` beside the `Ledgerly` brand link in the top navigation bar must always render `vX.Y.Z` (including local/dev builds when no commit SHA is present), never falling back to `"dev"` while a valid Semver version exists.
