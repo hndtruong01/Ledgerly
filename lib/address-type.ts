@@ -1,14 +1,18 @@
 // lib/address-type.ts — Shared address classifier (EVM eth_getCode EOA/Contract + EIP-1167/ERC-4337/Safe sub-labels, Bitcoin Address/Multisig via Esplora, permanent localStorage cache)
 import { sha256 } from '@noble/hashes/sha256'
+import {
+  type AddressTypeFilterOption,
+  type AddressTypeKind,
+  matchesClassifiedAddressType,
+} from '@/lib/address-type-filter'
 import { isValidBitcoinAddress } from '@/lib/btc'
 import { BITCOIN_ESPLORA_ENDPOINTS, isBitcoinChain } from '@/lib/btc-esplora'
 import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
 import { executeHardenedRpcCall, isPublicEvmAddress } from '@/lib/rpc'
-import type { ChainRpcMap } from '@/types/wallet'
+import type { ChainFamily, ChainRpcMap } from '@/types/wallet'
 
-export type AddressTypeKind = 'EOA' | 'Contract' | 'Address' | 'Unknown'
+export type { AddressTypeFilterOption, AddressTypeKind }
 export type ContractPatternSubLabel = 'EIP-1167 Proxy' | 'ERC-4337 Account' | 'Safe' | 'Multisig'
-export type AddressTypeFilterOption = 'all' | 'eoa' | 'contract' | 'btc-address' | 'unknown' | 'not-checked'
 
 export interface AddressClassification {
   kind: AddressTypeKind; subLabel: ContractPatternSubLabel | null; displayLabel: string
@@ -176,20 +180,20 @@ export async function classifyBatch(addresses: string[], chain: string, options?
   return out
 }
 
-export function matchesAddressTypeFilter(address: string, chain: string, filter: AddressTypeFilterOption, options?: { storedType?: string | null }): boolean {
+export function matchesAddressTypeFilter(
+  address: string,
+  chain: string,
+  filter: AddressTypeFilterOption,
+  options?: { storedType?: string | null; chainFamily?: ChainFamily },
+): boolean {
   if (!filter || filter === 'all') return true
-  if (!isActionableChainAddress(address, chain)) return false
-  const cached = getCachedAddressClassification(address, chain), stored = options?.storedType
-  const hasStored = Boolean(stored && stored !== 'Unchecked' && stored !== 'pending')
-  if (filter === 'not-checked') return cached === null && !hasStored
-  if (filter === 'unknown') {
-    if (cached === null && !hasStored) return false
-    const isEoa = cached?.kind === 'EOA' || stored === 'EOA', isContract = cached?.kind === 'Contract' || stored === 'Contract'
-    const isBtc = (cached?.kind === 'Address' && (isBitcoinChain(chain) || normalizeChainSlug(chain) === 'bitcoin')) || stored === 'Address'
-    return !isEoa && !isContract && !isBtc
-  }
-  const isEoa = cached ? cached.kind === 'EOA' : stored === 'EOA'
-  const isContract = cached ? cached.kind === 'Contract' : stored === 'Contract'
-  const isBtc = cached ? (cached.kind === 'Address' && (isBitcoinChain(chain) || normalizeChainSlug(chain) === 'bitcoin')) : stored === 'Address'
-  return filter === 'eoa' ? isEoa : filter === 'contract' ? isContract : filter === 'btc-address' ? isBtc : false
+  const cached = getCachedAddressClassification(address, chain)
+  return matchesClassifiedAddressType({
+    filter,
+    chain,
+    chainFamily: options?.chainFamily,
+    isActionable: isActionableChainAddress(address, chain),
+    cachedKind: cached?.kind ?? null,
+    storedType: options?.storedType ?? null,
+  })
 }

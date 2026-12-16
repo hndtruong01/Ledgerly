@@ -1,5 +1,6 @@
 // components/vault/wallet-balance-types.ts — Unified wallet & balance row types (EVM, Bitcoin, Solana, Tron, Aptos, TON), persisted snapshot converter, and deduplicated queued fetcher
-import { getCachedAddressClassification, matchesAddressTypeFilter } from '@/lib/address-type'
+import { getCachedAddressClassification, isActionableChainAddress } from '@/lib/address-type'
+import { matchesClassifiedAddressType } from '@/lib/address-type-filter'
 import { fetchAddressBalanceQueued } from '@/lib/balance-fetcher'
 import { getChainRegistryEntry, normalizeChainSlug } from '@/lib/chains/registry'
 import { isWalletSecretInDatabase } from '@/lib/secret-status-client'
@@ -176,19 +177,13 @@ export const filterAndSortWalletRows = (params: {
     if (typeFilter === 'seed' || typeFilter === 'key' || typeFilter === 'watch') {
       if (row.walletType !== typeFilter) return false
     } else if (typeFilter === 'eoa' || typeFilter === 'contract' || typeFilter === 'btc-address' || typeFilter === 'unknown' || typeFilter === 'not-checked') {
-      const targetChain = normChainFilter !== 'all' ? normChainFilter : row.chain, cached = getCachedAddressClassification(row.address, targetChain), stored = row.chainTypes?.[targetChain]
-      if (typeFilter === 'not-checked') {
-        if (cached !== null || (stored && stored !== 'Unchecked' && stored !== 'pending')) return false
-      } else if (typeFilter === 'unknown') {
-        const isClassified = cached !== null || (Boolean(stored) && stored !== 'Unchecked' && stored !== 'pending')
-        if (!isClassified) return false
-        const isEoa = cached?.kind === 'EOA' || stored === 'EOA'
-        const isContract = cached?.kind === 'Contract' || stored === 'Contract'
-        const isBtc = (cached?.kind === 'Address' && (row.chainFamily === 'bitcoin' || targetChain === 'bitcoin')) || (row.chainFamily === 'bitcoin' && !isContract)
-        if (isEoa || isContract || isBtc) return false
-      } else if (typeFilter === 'eoa') { if (cached?.kind !== 'EOA' && stored !== 'EOA') return false }
-      else if (typeFilter === 'contract') { if (cached?.kind !== 'Contract' && stored !== 'Contract') return false }
-      else if (typeFilter === 'btc-address') { if (cached?.kind !== 'Address' && row.chainFamily !== 'bitcoin') return false }
+      const targetChain = normChainFilter !== 'all' ? normChainFilter : row.chain
+      const ok = matchesClassifiedAddressType({
+        filter: typeFilter, chain: targetChain, chainFamily: row.chainFamily,
+        isActionable: isActionableChainAddress(row.address, targetChain),
+        cachedKind: getCachedAddressClassification(row.address, targetChain)?.kind ?? null, storedType: row.chainTypes?.[targetChain] ?? null,
+      })
+      if (!ok) return false
     }
     if (secretStateFilter !== 'all' && row.secretState !== secretStateFilter) return false
     if (!matchesWalletGroup(row, batchFilter, batches)) return false
