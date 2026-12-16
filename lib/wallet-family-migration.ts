@@ -1,14 +1,9 @@
 // lib/wallet-family-migration.ts — Unify wallets by (chainFamily, address), merge EVM duplicates, union chains, notes, tags & balances
+import { resolveMergedContractType } from '@/lib/addresses/contract-type-merge'
 import { getEvmRegistryChains, normalizeChainId, sortAndDedupeChainSlugs } from '@/lib/chains/registry'
 import { applyLocalBalanceSnapshot, inferBitcoinAddressType, inferChainFamily } from '@/lib/wallet-store-helpers'
 import type { ChainFamily, PersistedBalanceSnapshot, StoredContractType, TrackedAddress, Wallet } from '@/types/wallet'
-
-export interface MigrationResultCounts {
-  inputCount: number
-  uniqueCount: number
-  mergedDuplicatesCount: number
-  byFamily: Record<ChainFamily, number>
-}
+export interface MigrationResultCounts { inputCount: number; uniqueCount: number; mergedDuplicatesCount: number; byFamily: Record<ChainFamily, number> }
 
 export const getFamilyAddressKey = (family: ChainFamily, address: string): string => {
   const clean = address.trim()
@@ -122,14 +117,15 @@ export const mergeChainTypesMaps = (
   chainB?: string
 ): Record<string, StoredContractType> => {
   const out: Record<string, StoredContractType> = {}
-  if (typesA) {
-    for (const [k, v] of Object.entries(typesA)) out[normalizeChainId(k)] = v
+  const setIfBetter = (k: string, v: StoredContractType): void => {
+    const clean = normalizeChainId(k)
+    const merged = resolveMergedContractType(out[clean], v)
+    if (merged) out[clean] = merged
   }
-  if (contractTypeA && chainA) out[normalizeChainId(chainA)] = contractTypeA
-  if (typesB) {
-    for (const [k, v] of Object.entries(typesB)) out[normalizeChainId(k)] = v
-  }
-  if (contractTypeB && chainB) out[normalizeChainId(chainB)] = contractTypeB
+  if (typesA) for (const [k, v] of Object.entries(typesA)) setIfBetter(k, v)
+  if (contractTypeA && chainA) setIfBetter(chainA, contractTypeA)
+  if (typesB) for (const [k, v] of Object.entries(typesB)) setIfBetter(k, v)
+  if (contractTypeB && chainB) setIfBetter(chainB, contractTypeB)
   return out
 }
 

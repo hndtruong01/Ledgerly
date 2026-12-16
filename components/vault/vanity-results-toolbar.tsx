@@ -38,7 +38,6 @@ export interface VanityResultsToolbarProps {
   isGeneratorRunning: boolean
   isCheckingBatch: boolean
   isBulkSaving?: boolean
-  maxCheckPerClick: number
   onCheckSelected: () => void
   onSaveSelected: (addToWatchlist: boolean, listId?: string) => void
   onClear: () => void
@@ -55,7 +54,7 @@ export const VanityResultsToolbar = ({
   sourceFilter = 'all', onSourceFilterChange, sourceOptions = [],
   kindFilter = 'all', onKindFilterChange, kindOptions = [],
   allSelected, selectedCount, onToggleSelectAll, isCheckingTypes, virtualizedRowsCount, onCheckPageTypes,
-  includeTokens, onIncludeTokensChange, isGeneratorRunning, isCheckingBatch, isBulkSaving = false, maxCheckPerClick,
+  includeTokens, onIncludeTokensChange, isGeneratorRunning, isCheckingBatch, isBulkSaving = false,
   onCheckSelected, onSaveSelected, onClear,
 }: VanityResultsToolbarProps): React.ReactElement => {
   const [confirmingClear, setConfirmingClear] = useState<boolean>(false)
@@ -66,7 +65,7 @@ export const VanityResultsToolbar = ({
       ? 'Disabled: Batch balance check is already in progress'
       : selectedCount === 0
         ? 'Disabled: Select at least one discovered match row first'
-        : `Check balances for ${Math.min(selectedCount, maxCheckPerClick)} selected match(es)`
+        : `Check balances for ${selectedCount} selected match(es) via background tasks (50/batch, 60s cadence)`
 
   const saveVaultTooltip = selectedCount === 0
     ? 'Disabled: Select at least one discovered match row to save to Vault'
@@ -153,7 +152,7 @@ export const VanityResultsToolbar = ({
           <span title={checkSelectedTooltip} className="inline-flex">
             <button type="button" disabled={checkSelectedDisabled} onClick={onCheckSelected} title={checkSelectedTooltip} className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-sky-400 hover:bg-sky-300 disabled:opacity-40 disabled:cursor-not-allowed rounded cursor-pointer whitespace-nowrap">
               <RefreshCw className={`w-3.5 h-3.5 ${isCheckingBatch ? 'animate-spin' : ''}`} />
-              <span>Check selected ({Math.min(selectedCount, maxCheckPerClick)}/{maxCheckPerClick})</span>
+              <span>{isCheckingBatch ? 'Checking…' : `Check selected (${selectedCount})`}</span>
             </button>
           </span>
           <span title={saveVaultTooltip} className="inline-flex">

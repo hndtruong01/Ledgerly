@@ -10,13 +10,14 @@ import { VanityResultCard } from '@/components/vault/vanity-result-card'
 import { VanityResultTableRow } from '@/components/vault/vanity-result-row'
 import { VanityResultsToolbar } from '@/components/vault/vanity-results-toolbar'
 import { useVanityBulkSave } from '@/components/vault/use-vanity-bulk-save'
-import { fetchAddressBalanceQueued, hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
+import { hasPositiveBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { classifyBatch, matchesAddressTypeFilter, subscribeAddressTypes, type AddressTypeFilterOption } from '@/lib/address-type'
 import { getEvmRegistryChains, normalizeChainSlug } from '@/lib/chains/registry'
-import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
+import { getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
 import { parseSortParam, serializeSortParam } from '@/lib/sortable-table'
 import type { MatchSyncStatus } from '@/lib/autostart-manager'
 import { readStorageBackendMode } from '@/lib/storage-backend'
+import { mergeResolvedTaskBalances, runQueuedRowBalanceCheck, useTaskBalanceCheck } from '@/components/vault/use-task-balance-check'
 import { selectCustomChains, selectRpcUrls, selectTokens, useWalletStore } from '@/store/wallets'
 
 export type VanityMatchSyncStatus = MatchSyncStatus | 'Not saved, retry'
@@ -37,7 +38,7 @@ interface VanityResultsListProps {
   onClearResults: () => void
 }
 
-const MAX_CHECK_PER_CLICK = 20, ROW_HEIGHT_PX = 56, OVERSCAN_ROWS = 6, VIEWPORT_HEIGHT_PX = 480
+const ROW_HEIGHT_PX = 56, OVERSCAN_ROWS = 6, VIEWPORT_HEIGHT_PX = 480
 type VanityMatchSortCol = 'address' | 'attempts' | 'time' | 'balance'
 const VANITY_MATCH_SORT_COLS: readonly VanityMatchSortCol[] = ['address', 'attempts', 'time', 'balance']
 
@@ -50,7 +51,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const [chain, setChain] = useState<string>('ethereum'), [includeTokens, setIncludeTokens] = useState<boolean>(false)
   const [typeFilter, setTypeFilter] = useState<AddressTypeFilterOption>('all'), [typeTick, setTypeTick] = useState<number>(0)
   const [sourceFilter, setSourceFilter] = useState<string>('all'), [kindFilter, setKindFilter] = useState<string>('all')
-  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
+  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingTypes, setIsCheckingTypes] = useState<boolean>(false)
   const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining()), [scrollTop, setScrollTop] = useState<number>(0)
   const { bulkProgress, isBulkSaving, controlState, statusNote, setStatusNote, startBulkSave, pauseBulkSave, resumeBulkSave, cancelBulkSave } = useVanityBulkSave({
     chain, labelPrefix, activeRunId, onUpdateMatchStatuses,
@@ -59,18 +60,18 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const failedMatches = useMemo(() => results.filter((r) => (r.syncStatus === 'Not saved, retry' || r.syncStatus === 'Local only') && r.targetQualified !== false), [results])
   const sourceOptions = useMemo(() => Array.from(new Set(results.map((r) => r.sourceAddress).filter((x): x is string => Boolean(x)))), [results])
   const kindOptions = useMemo(() => Array.from(new Set(results.map((r) => r.patternKind).filter((x): x is string => Boolean(x)))), [results])
+  const { taskBalanceUpdates, hasActiveTask, isEnqueueing, enqueueCheck } = useTaskBalanceCheck({
+    scopePrefix: 'vanity-selected:',
+    onBatchComplete: (_t, _b, toastText) => { setRemainingChecks(getHourlyChecksRemaining()); if (toastText) setStatusNote(toastText) },
+  })
   useEffect(() => subscribeAddressTypes(() => setTypeTick((t) => t + 1)), [])
 
   const rowKeyFor = useCallback((addr: string, chainKey: string = chain): string => `${chainKey.toLowerCase()}:${addr.toLowerCase()}`, [chain])
 
-  const resolvedBalances = useMemo(() => {
-    const next: Record<string, RowBalanceState> = { ...balances }
-    for (const r of results) {
-      const rk = rowKeyFor(r.address), cached = !next[rk] ? getCachedWalletBalance(chain, r.address) : null
-      if (cached) next[rk] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber, nonce: cached.entry.nonce ?? null, hasCode: cached.entry.hasCode ?? false, txCount: cached.entry.txCount ?? null, activityState: cached.entry.activityState }
-    }
-    return next
-  }, [results, balances, chain, rowKeyFor])
+  const resolvedBalances = useMemo(() => mergeResolvedTaskBalances({
+    items: results, balances, taskBalanceUpdates,
+    getEntryMeta: (r) => ({ rowKey: rowKeyFor(r.address), chain, address: r.address }),
+  }), [results, balances, taskBalanceUpdates, chain, rowKeyFor])
 
   const filteredResults = useMemo(() => {
     void typeTick
@@ -102,32 +103,28 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
   const virtualizedRows = useMemo(() => sortedResults.slice(startIndex, endIndex), [sortedResults, startIndex, endIndex])
   const topSpacerPx = startIndex * ROW_HEIGHT_PX, bottomSpacerPx = Math.max(0, (sortedResults.length - endIndex) * ROW_HEIGHT_PX)
 
-  const executeCheckAddress = useCallback(async (item: VanityMatchEntry, bypassCache: boolean, targetChain?: string): Promise<void> => {
-    const checkChain = normalizeChainSlug(targetChain ?? chain), rk = rowKeyFor(item.address, checkChain)
-    setBalances((p) => ({ ...p, [rk]: { eth: p[rk]?.eth ?? null, usdt: p[rk]?.usdt ?? null, usdc: p[rk]?.usdc ?? null, status: p[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking via hardened RPC queue...', updatedAt: p[rk]?.updatedAt ?? null, isStale: Boolean(p[rk]?.eth), endpointUsed: p[rk]?.endpointUsed ?? null, blockNumber: p[rk]?.blockNumber ?? null } }))
-    const rawState = await fetchAddressBalanceQueued({ address: item.address, chain: checkChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens, consumeQuota: true })
-    let syncFailed = false
-    if (item.syncStatus === 'Saved' && rawState.snapshot) {
-      const synced = await updateAddressBalance({ id: item.id, chain: checkChain, address: item.address, label: item.matchedLabel ?? `Vanity-${item.matchedPattern}`, storageOrigin: readStorageBackendMode('vanity'), balance: rawState.snapshot })
-      if (!synced) syncFailed = true
-    }
-    const nextState: RowBalanceState = syncFailed ? { ...rawState, syncFailed: true } : rawState
-    setBalances((p) => ({ ...p, [rk]: nextState })); setRemainingChecks(getHourlyChecksRemaining())
-  }, [chain, customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, includeTokens, updateAddressBalance])
-
   const handleCheckRow = async (item: VanityMatchEntry, targetChain?: string): Promise<void> => {
-    const checkChain = normalizeChainSlug(targetChain ?? chain)
+    const checkChain = normalizeChainSlug(targetChain ?? chain), rk = rowKeyFor(item.address, checkChain)
     if (isGeneratorRunning || isAddressCheckInFlight(checkChain, item.address)) return
     if (getHourlyChecksRemaining() <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
-    await executeCheckAddress(item, true, checkChain)
+    await runQueuedRowBalanceCheck({
+      rowKey: rk, address: item.address, chain: checkChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk],
+      bypassCache: true, includeTokens, setBalances, setRemainingChecks,
+      onSnapshot: async (raw) => (item.syncStatus === 'Saved' && raw.snapshot)
+        ? updateAddressBalance({ id: item.id, chain: checkChain, address: item.address, label: item.matchedLabel ?? `Vanity-${item.matchedPattern}`, storageOrigin: readStorageBackendMode('vanity'), balance: raw.snapshot })
+        : true,
+    })
   }
 
   const handleCheckSelected = async (): Promise<void> => {
-    if (isGeneratorRunning || isCheckingBatch) return
-    const picked = sortedResults.filter((r) => selectedIds.has(r.id)).slice(0, MAX_CHECK_PER_CLICK); if (picked.length === 0) return
-    const rem = getHourlyChecksRemaining(); if (rem <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
-    setIsCheckingBatch(true)
-    try { await Promise.all(picked.slice(0, rem).map((item) => executeCheckAddress(item, false, chain))) } finally { setIsCheckingBatch(false) }
+    if (isGeneratorRunning) return
+    const picked = sortedResults.filter((r) => selectedIds.has(r.id)); if (picked.length === 0) return
+    const storageOrigin = readStorageBackendMode('vanity')
+    const accepted = await enqueueCheck({
+      label: `Vanity check (${picked.length})`, scopeTag: `${chain}:${includeTokens ? 'tok' : 'nat'}`,
+      addresses: picked.map((item) => ({ address: item.address, chain, id: item.id, label: item.matchedLabel ?? `Vanity-${item.matchedPattern}`, chainFamily: 'evm', includeTokens, ...(item.syncStatus === 'Saved' ? { storageOrigin } : { skipPersist: true }) })),
+    })
+    setStatusNote(accepted ? `Queued ${picked.length} match(es) in Tasks (50/batch, 60s cadence)` : 'Balance check for this selection is already active')
   }
 
   const handleCheckPageTypes = async (): Promise<void> => {
@@ -136,10 +133,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
     try { await classifyBatch(virtualizedRows.slice(0, 50).map((r) => r.address), chain, { max: 50, userRpcMap: rpcUrls }) } finally { setIsCheckingTypes(false) }
   }
 
-  const saveMatchesToDatabase = async (itemsToSave: VanityMatchEntry[], addToWatchlist: boolean, listId?: string): Promise<void> => {
-    await startBulkSave(itemsToSave, addToWatchlist, listId)
-  }
-
+  const saveMatchesToDatabase = (itemsToSave: VanityMatchEntry[], addToWatchlist: boolean, listId?: string): Promise<void> => startBulkSave(itemsToSave, addToWatchlist, listId)
   const handleSaveSelected = async (addToWatchlist: boolean, listId?: string): Promise<void> => {
     const picked = sortedResults.filter((r) => selectedIds.has(r.id)); if (picked.length === 0) return
     await saveMatchesToDatabase(picked, addToWatchlist, listId)
@@ -163,7 +157,7 @@ export const VanityResultsList = ({ results, isGeneratorRunning = false, activeR
         sortedCount={sortedResults.length} totalCount={results.length} remainingChecks={remainingChecks} statusNote={statusNote} labelPrefix={labelPrefix} onLabelPrefixChange={setLabelPrefix} chain={chain} onChainChange={setChain} evmChains={evmChains} typeFilter={typeFilter} onTypeFilterChange={setTypeFilter}
         sourceFilter={sourceFilter} onSourceFilterChange={setSourceFilter} sourceOptions={sourceOptions} kindFilter={kindFilter} onKindFilterChange={setKindFilter} kindOptions={kindOptions} allSelected={allSelected} selectedCount={selectedIds.size}
         onToggleSelectAll={() => setSelectedIds(allSelected ? new Set() : new Set(sortedResults.map((r) => r.id)))} isCheckingTypes={isCheckingTypes} virtualizedRowsCount={virtualizedRows.length} onCheckPageTypes={() => void handleCheckPageTypes()} includeTokens={includeTokens} onIncludeTokensChange={setIncludeTokens}
-        isGeneratorRunning={isGeneratorRunning} isCheckingBatch={isCheckingBatch} isBulkSaving={isBulkSaving} maxCheckPerClick={MAX_CHECK_PER_CLICK} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w, listId) => void handleSaveSelected(w, listId)} onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
+        isGeneratorRunning={isGeneratorRunning} isCheckingBatch={isEnqueueing || hasActiveTask} isBulkSaving={isBulkSaving} onCheckSelected={() => void handleCheckSelected()} onSaveSelected={(w, listId) => void handleSaveSelected(w, listId)} onClear={() => { setSelectedIds(new Set()); setRevealedId(null); onClearResults() }}
       />
       <div className="px-3.5 py-2 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-slate-400">Render discovered vanity results in clean cards or compact table rows</span>

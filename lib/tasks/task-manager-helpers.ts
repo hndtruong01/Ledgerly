@@ -47,6 +47,7 @@ export const sanitizePublicTaskItem = (raw: unknown): PublicTaskAddressItem | nu
   const storageOrigin = raw.storageOrigin === 'mongodb' || raw.storageOrigin === 'sheet' ? raw.storageOrigin : undefined
   const includeTokens = typeof raw.includeTokens === 'boolean' ? raw.includeTokens : undefined
   const customRpcUrl = typeof raw.customRpcUrl === 'string' && raw.customRpcUrl.trim() ? raw.customRpcUrl.trim() : undefined
+  const skipPersist = raw.skipPersist === true ? true : undefined
   return {
     address: rawAddr,
     chain: normChain,
@@ -56,6 +57,7 @@ export const sanitizePublicTaskItem = (raw: unknown): PublicTaskAddressItem | nu
     ...(storageOrigin ? { storageOrigin } : {}),
     ...(includeTokens !== undefined ? { includeTokens } : {}),
     ...(customRpcUrl ? { customRpcUrl } : {}),
+    ...(skipPersist ? { skipPersist } : {}),
   }
 }
 

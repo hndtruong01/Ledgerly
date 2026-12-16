@@ -16,6 +16,7 @@ export interface PublicTaskAddressItem {
   storageOrigin?: WalletStorageOrigin
   includeTokens?: boolean
   customRpcUrl?: string
+  skipPersist?: boolean
 }
 
 export interface TypeCheckBatchPatchItem {

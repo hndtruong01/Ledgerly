@@ -1,4 +1,4 @@
-// lib/addresses/check-batch-job.ts — Server-side batch balance check job store, UI-compatible filter matcher, and sequential 20-wallet chunked execution
+// lib/addresses/check-batch-job.ts — Server-side batch balance check job store, UI-compatible filter matcher, and sequential 50-wallet chunked execution
 import { randomUUID } from 'crypto'
 import { z } from 'zod'
 import { MANAGED_CHECK_BATCH_SIZE } from '@/lib/addresses/paged-check-runner'

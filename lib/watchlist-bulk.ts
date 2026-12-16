@@ -1,4 +1,5 @@
 // lib/watchlist-bulk.ts — Unlimited Watchlist shared count source, O(N) single-pass chunk state merger, and 500-item chunked bulk sync
+import { resolveMergedContractType } from '@/lib/addresses/contract-type-merge'
 import { saveWalletsChunkedBulk, WATCHLIST_BULK_CHUNK_SIZE, type BulkSaveProgress, type BulkWalletSaveItem } from '@/lib/bulk-sync-client'
 import { getAllEvmChainSlugs, getFamilyAddressKey, mergeBalancesMaps, mergeChainsList, mergeChainTypesMaps, mergeListIds, mergeNotes, mergeTags } from '@/lib/wallet-family-migration'
 import { sanitizeWalletTags } from '@/lib/wallet-naming'
@@ -101,7 +102,7 @@ export const applyWatchlistChunkToState = (
         input.contractType,
         cleanChain,
       )
-      const resolvedContractType = input.contractType ?? existingT.contractType ?? mergedChainTypes[cleanChain]
+      const resolvedContractType = resolveMergedContractType(existingT.contractType, input.contractType) ?? mergedChainTypes[cleanChain]
       const updatedT: TrackedAddress = {
         ...existingT, createdAt: existingT.createdAt || nowIso, updatedAt: nowIso,
         ...(input.runId ? { runId: input.runId } : {}),

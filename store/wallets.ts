@@ -374,7 +374,7 @@ export const useWalletStore = create<WalletStoreState>()(
             ...(track ? { trackedAt: existingT.trackedAt ?? nowIso } : {}),
             chains: mergedChains, balances: mergedBalances, ...(mergedTags.length ? { tags: mergedTags } : {}), ...(mergedNote ? { note: mergedNote } : {}),
             ...(listIds?.length ? { listIds: Array.from(new Set([...(existingT.listIds ?? []), ...listIds])) } : {}),
-            ...(contractType ? { contractType } : {}),
+            ...(mergedChainTypes[cleanChain] ?? existingT.contractType ?? contractType ? { contractType: mergedChainTypes[cleanChain] ?? existingT.contractType ?? contractType } : {}),
             ...(Object.keys(mergedChainTypes).length > 0 ? { chainTypes: mergedChainTypes } : {}),
             ...(isInternalBatch !== undefined ? { isInternalBatch } : {}),
             ...(isVaultRecovery !== undefined ? { isVaultRecovery } : {}),

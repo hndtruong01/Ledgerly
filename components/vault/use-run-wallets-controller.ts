@@ -2,18 +2,19 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { fetchAddressBalanceQueued, persistedSnapshotToRowBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
+import { persistedSnapshotToRowBalance, type RowBalanceState } from '@/components/vault/wallet-balance-types'
 import { normalizeChainSlug } from '@/lib/chains/registry'
 import { assignAddressesToNamedList, getNamedLists, subscribeNamedLists, WATCHLIST_LIST_ID, type NamedListDefinition } from '@/lib/named-lists'
-import { getCachedWalletBalance, getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
+import { getHourlyChecksRemaining, isAddressCheckInFlight } from '@/lib/rpc'
 import { fetchBatchSecretsPaged, subscribeBatchSecrets, type BatchWalletLookupTarget } from '@/lib/secret-batch-client'
 import { sheetListByRun, updateRunWalletBalanceInCache, type MergedVanityRunEntry, type RunWalletPublicItem } from '@/lib/sheets/runs-client'
 import { resolveStorageBackendForSource } from '@/lib/storage-backend'
 import { computeAddressSpecialnessScore } from '@/lib/storage-management'
+import { mergeResolvedTaskBalances, runQueuedRowBalanceCheck, useTaskBalanceCheck } from '@/components/vault/use-task-balance-check'
 import { selectCustomChains, selectRpcUrls, selectTokens, selectTrackedAddresses, selectWallets, useWalletStore } from '@/store/wallets'
 import type { ChainConfig, WalletStorageOrigin } from '@/types/wallet'
 
-export const RUN_WALLETS_INITIAL_LIMIT = 50, RUN_WALLETS_PAGE_LIMIT = 200, MAX_RUN_WALLETS_CHECK_PER_CLICK = 20
+export const RUN_WALLETS_INITIAL_LIMIT = 50, RUN_WALLETS_PAGE_LIMIT = 200
 const resolveRunRowStorageOrigin = (item: RunWalletPublicItem): WalletStorageOrigin =>
   item.storageOrigin === 'sheet' ? 'sheet' : resolveStorageBackendForSource(item.source === 'wordlist' ? 'wordlist' : 'vanity')
 
@@ -39,9 +40,22 @@ export const useRunWalletsController = (run: MergedVanityRunEntry): RunWalletsCo
   const lists = useMemo(() => { void listsTick; return getNamedLists() }, [listsTick])
   const [targetListId, setTargetListId] = useState<string>(lists[0]?.id ?? WATCHLIST_LIST_ID)
   const [addedNotice, setAddedNotice] = useState<string | null>(null), [statusNote, setStatusNote] = useState<string | null>(null)
-  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [isCheckingBatch, setIsCheckingBatch] = useState<boolean>(false)
-  const [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining())
+  const [balances, setBalances] = useState<Record<string, RowBalanceState>>({}), [remainingChecks, setRemainingChecks] = useState<number>(() => getHourlyChecksRemaining())
   const loadSeqRef = useRef<number>(0), sheetOffsetRef = useRef<number>(0), bgActiveRef = useRef<boolean>(false)
+  const { taskBalanceUpdates, hasActiveTask, isEnqueueing, enqueueCheck } = useTaskBalanceCheck({
+    scopePrefix: `run-wallets:${run.id}:`,
+    onBatchComplete: (task, batch, toastText) => {
+      if (batch.type !== 'wallet-balance-check') return
+      const snapByAddr = new Map<string, NonNullable<RunWalletPublicItem['balance']>>()
+      for (const it of batch.items) {
+        if (!it.balanceState.snapshot || it.syncFailed) continue
+        updateRunWalletBalanceInCache(run.id, it.id ?? it.address, it.address, it.balanceState.snapshot); snapByAddr.set(it.address.toLowerCase(), it.balanceState.snapshot)
+      }
+      if (snapByAddr.size > 0) setSheetItems((prev) => prev.map((p) => { const s = snapByAddr.get(p.address.toLowerCase()); return s ? { ...p, balance: s } : p }))
+      setRemainingChecks(getHourlyChecksRemaining())
+      setStatusNote(toastText ?? `Batch ${task.currentBatch}/${task.totalBatches}: ${task.checked}/${task.total}`)
+    },
+  })
 
   const appendUniqueSheetItems = useCallback((incoming: readonly RunWalletPublicItem[], replace: boolean): void => {
     setSheetItems((prev) => {
@@ -108,52 +122,38 @@ export const useRunWalletsController = (run: MergedVanityRunEntry): RunWalletsCo
 
   const rowKeyFor = useCallback((item: RunWalletPublicItem): string => `${normalizeChainSlug(item.chain, item.chainFamily, item.address)}:${item.address.toLowerCase()}`, [])
 
-  const resolvedBalances = useMemo(() => {
-    const next: Record<string, RowBalanceState> = { ...balances }
-    for (const item of loadedWallets) {
-      const rk = rowKeyFor(item), cleanChain = normalizeChainSlug(item.chain, item.chainFamily, item.address)
-      if (!next[rk]) {
-        const cached = getCachedWalletBalance(cleanChain, item.address)
-        if (cached) next[rk] = { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, status: 'OK', errorTooltip: cached.entry.endpointUsed ?? 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: !cached.isFresh, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber, nonce: cached.entry.nonce ?? null, hasCode: cached.entry.hasCode ?? false, txCount: cached.entry.txCount ?? null, activityState: cached.entry.activityState }
-        else if (item.balance) next[rk] = persistedSnapshotToRowBalance(item.balance, cleanChain)
-      }
-    }
-    return next
-  }, [loadedWallets, balances, rowKeyFor])
-
-  const checkSingleRunWallet = useCallback(async (item: RunWalletPublicItem, bypassCache: boolean): Promise<void> => {
-    const checkChain = normalizeChainSlug(item.chain, item.chainFamily, item.address), rk = rowKeyFor(item)
-    setBalances((prev) => ({ ...prev, [rk]: { eth: prev[rk]?.eth ?? null, usdt: prev[rk]?.usdt ?? null, usdc: prev[rk]?.usdc ?? null, status: prev[rk]?.status ?? 'Not checked', isRefreshing: true, errorTooltip: 'Checking via hardened RPC queue...', updatedAt: prev[rk]?.updatedAt ?? null, isStale: Boolean(prev[rk]?.eth), endpointUsed: prev[rk]?.endpointUsed ?? null, blockNumber: prev[rk]?.blockNumber ?? null } }))
-    const rawState = await fetchAddressBalanceQueued({ address: item.address, chain: checkChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk], bypassCache, includeTokens: false, consumeQuota: true })
-    let syncFailed = false
-    if (rawState.snapshot) {
-      const synced = await updateAddressBalance({ id: item.walletId, chain: checkChain, address: item.address, label: item.label, storageOrigin: resolveRunRowStorageOrigin(item), balance: rawState.snapshot })
-      if (!synced) syncFailed = true
-      else { updateRunWalletBalanceInCache(run.id, item.walletId, item.address, rawState.snapshot); setSheetItems((prev) => prev.map((p) => (p.id === item.id ? { ...p, balance: rawState.snapshot } : p))) }
-    }
-    setBalances((prev) => ({ ...prev, [rk]: syncFailed ? { ...rawState, syncFailed: true } : rawState })); setRemainingChecks(getHourlyChecksRemaining())
-  }, [customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, updateAddressBalance, run.id])
+  const resolvedBalances = useMemo(() => mergeResolvedTaskBalances({
+    items: loadedWallets, balances, taskBalanceUpdates,
+    getEntryMeta: (item) => {
+      const cleanChain = normalizeChainSlug(item.chain, item.chainFamily, item.address)
+      return { rowKey: rowKeyFor(item), chain: cleanChain, address: item.address, fallback: item.balance ? persistedSnapshotToRowBalance(item.balance, cleanChain) : null }
+    },
+  }), [loadedWallets, balances, taskBalanceUpdates, rowKeyFor])
 
   const handleCheckRow = useCallback(async (item: RunWalletPublicItem): Promise<void> => {
-    const checkChain = normalizeChainSlug(item.chain, item.chainFamily, item.address)
+    const checkChain = normalizeChainSlug(item.chain, item.chainFamily, item.address), rk = rowKeyFor(item)
     if (isAddressCheckInFlight(checkChain, item.address)) return
     if (getHourlyChecksRemaining() <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
-    await checkSingleRunWallet(item, true)
-  }, [checkSingleRunWallet])
+    await runQueuedRowBalanceCheck({
+      rowKey: rk, address: item.address, chain: checkChain, customChains, tokens, rpcUrls, prevBalance: resolvedBalances[rk],
+      bypassCache: true, includeTokens: false, setBalances, setRemainingChecks,
+      onSnapshot: async (raw) => {
+        if (!raw.snapshot) return true
+        const ok = await updateAddressBalance({ id: item.walletId, chain: checkChain, address: item.address, label: item.label, storageOrigin: resolveRunRowStorageOrigin(item), balance: raw.snapshot })
+        if (ok) { updateRunWalletBalanceInCache(run.id, item.walletId, item.address, raw.snapshot); setSheetItems((prev) => prev.map((p) => (p.id === item.id ? { ...p, balance: raw.snapshot } : p))) }
+        return ok
+      },
+    })
+  }, [customChains, tokens, rpcUrls, resolvedBalances, rowKeyFor, updateAddressBalance, run.id])
 
   const handleCheckSelected = useCallback(async (): Promise<void> => {
-    if (isCheckingBatch) return
-    const picked = allMergedWallets.filter((w) => selectedIds.has(w.id)).slice(0, MAX_RUN_WALLETS_CHECK_PER_CLICK)
-    if (picked.length === 0) return
-    const rem = getHourlyChecksRemaining()
-    if (rem <= 0) { setStatusNote('Hourly cap reached (60/60 checks used).'); return }
-    setIsCheckingBatch(true)
-    try {
-      const batch = picked.slice(0, rem)
-      await Promise.all(batch.map((item) => checkSingleRunWallet(item, false)))
-      setStatusNote(`Checked ${batch.length} wallet(s)`); window.setTimeout(() => setStatusNote(null), 2500)
-    } finally { setIsCheckingBatch(false) }
-  }, [isCheckingBatch, allMergedWallets, selectedIds, checkSingleRunWallet])
+    const picked = allMergedWallets.filter((w) => selectedIds.has(w.id)); if (picked.length === 0) return
+    const accepted = await enqueueCheck({
+      label: `Run wallets (${picked.length})`,
+      addresses: picked.map((item) => ({ address: item.address, chain: normalizeChainSlug(item.chain, item.chainFamily, item.address), id: item.walletId, label: item.label, chainFamily: item.chainFamily, storageOrigin: resolveRunRowStorageOrigin(item) })),
+    })
+    setStatusNote(accepted ? `Queued ${picked.length} wallet(s) in Tasks (50/batch, 60s cadence)` : 'Balance check for this run selection is already active')
+  }, [allMergedWallets, selectedIds, enqueueCheck])
 
   const allSelected = loadedWallets.length > 0 && loadedWallets.every((w) => selectedIds.has(w.id))
   const toggleSelectAll = useCallback((): void => setSelectedIds((prev) => { if (allSelected) return new Set(); const n = new Set(prev); for (const w of loadedWallets) n.add(w.id); return n }), [allSelected, loadedWallets])
@@ -169,7 +169,7 @@ export const useRunWalletsController = (run: MergedVanityRunEntry): RunWalletsCo
   }, [allMergedWallets, selectedIds, targetListId, lists])
 
   return {
-    loadedWallets, totalAvailableCount, hasMorePages, loading, loadingMore, isCheckingBatch, remainingChecks,
+    loadedWallets, totalAvailableCount, hasMorePages, loading, loadingMore, isCheckingBatch: isEnqueueing || hasActiveTask, remainingChecks,
     secretTick, lists, targetListId, selectedIds, allSelected, addedNotice, statusNote, customChains,
     resolvedBalances, rowKeyFor, setTargetListId, toggleSelectAll, toggleSelectRow,
     loadRunWallets, loadNextPage, handleAddSelectedToList, handleCheckRow, handleCheckSelected,

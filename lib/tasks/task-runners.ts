@@ -74,7 +74,7 @@ export const runWalletBalanceBatchChunk = async (params: {
     })
 
     let syncFailed = false
-    if (state.snapshot && syncBalanceFn) {
+    if (state.snapshot && syncBalanceFn && !item.skipPersist) {
       const ok = await syncBalanceFn({
         id: item.id ?? null,
         chain: normChain,

@@ -22,6 +22,7 @@ import type { WalletAddressDocument } from '@/lib/db/mongo'
 export type WalletWriteActionType = 'manual-save' | 'auto-save-on-match' | 'metadata-update'
 
 let activeAuthorizedWriteDepth = 0
+const activeActionTypeStack: WalletWriteActionType[] = []
 
 const FORBIDDEN_WRITE_METHODS = new Set<string>([
   'insertOne',
@@ -33,6 +34,72 @@ const FORBIDDEN_WRITE_METHODS = new Set<string>([
   'findOneAndReplace',
   'bulkWrite',
 ])
+
+const isPlainRecord = (v: unknown): v is Record<string, unknown> =>
+  Boolean(v && typeof v === 'object' && !Array.isArray(v))
+
+const hasUncheckedContractSet = ($set: Record<string, unknown>): boolean => {
+  if ($set.contractType === 'pending' || $set.contractType === 'Unchecked') return true
+  if (isPlainRecord($set.chainTypes)) {
+    for (const val of Object.values($set.chainTypes)) {
+      if (val === 'pending' || val === 'Unchecked') return true
+    }
+  }
+  return false
+}
+
+const assertUpdatePayloadSafe = (
+  methodName: string,
+  update: unknown,
+  isUpsert: boolean,
+  actionType?: WalletWriteActionType,
+): void => {
+  if (!isPlainRecord(update)) return
+  const $set = isPlainRecord(update.$set) ? update.$set : undefined
+  if (!$set) return
+  if ($set.type === 'watch' && (actionType !== 'metadata-update' || isUpsert)) {
+    throw new Error(
+      `Runtime Guard Violation: wallet_addresses.${methodName}() cannot $set type "watch" (watch is insert-only; use $setOnInsert or skip existing).`,
+    )
+  }
+  if (actionType !== 'metadata-update' && hasUncheckedContractSet($set)) {
+    throw new Error(
+      `Runtime Guard Violation: wallet_addresses.${methodName}() cannot $set unclassified contractType ("pending"/"Unchecked"); use $setOnInsert for new rows.`,
+    )
+  }
+}
+
+export const assertSafeWalletAddressesWriteOperation = (
+  methodName: string,
+  args: readonly unknown[],
+  actionType: WalletWriteActionType | undefined = activeActionTypeStack[activeActionTypeStack.length - 1],
+): void => {
+  if (methodName === 'bulkWrite' && Array.isArray(args[0])) {
+    for (const op of args[0]) {
+      if (!isPlainRecord(op)) continue
+      if (isPlainRecord(op.updateOne)) {
+        assertUpdatePayloadSafe(methodName, op.updateOne.update, Boolean(op.updateOne.upsert), actionType)
+      } else if (isPlainRecord(op.updateMany)) {
+        assertUpdatePayloadSafe(methodName, op.updateMany.update, Boolean(op.updateMany.upsert), actionType)
+      } else if (isPlainRecord(op.replaceOne) && isPlainRecord(op.replaceOne.replacement)) {
+        if (op.replaceOne.replacement.type === 'watch' && actionType !== 'metadata-update') {
+          throw new Error('Runtime Guard Violation: wallet_addresses.bulkWrite() cannot replaceOne with type "watch".')
+        }
+      }
+    }
+    return
+  }
+  if (methodName === 'updateOne' || methodName === 'updateMany' || methodName === 'findOneAndUpdate') {
+    const opts = isPlainRecord(args[2]) ? args[2] : undefined
+    assertUpdatePayloadSafe(methodName, args[1], Boolean(opts?.upsert), actionType)
+    return
+  }
+  if ((methodName === 'replaceOne' || methodName === 'findOneAndReplace') && isPlainRecord(args[1])) {
+    if (args[1].type === 'watch' && actionType !== 'metadata-update') {
+      throw new Error(`Runtime Guard Violation: wallet_addresses.${methodName}() cannot replace with type "watch".`)
+    }
+  }
+}
 
 export const assertAuthorizedWalletAddressesWrite = (methodName: string): void => {
   if (activeAuthorizedWriteDepth <= 0) {
@@ -50,6 +117,7 @@ export const wrapWalletAddressesCollectionWithGuard = <TCol extends object>(
       if (typeof prop === 'string' && FORBIDDEN_WRITE_METHODS.has(prop)) {
         return (...args: unknown[]) => {
           assertAuthorizedWalletAddressesWrite(prop)
+          assertSafeWalletAddressesWriteOperation(prop, args)
           const fn: unknown = Reflect.get(target, prop, receiver)
           if (typeof fn === 'function') {
             return fn.apply(target, args)
@@ -69,10 +137,6 @@ export interface AuthorizedWalletAddressWriteInput<TCol extends object, TResult>
   execute: (col: TCol) => Promise<TResult>
 }
 
-/**
- * Single server-side function capable of executing a write against the `wallet_addresses` MongoDB collection.
- * Enforces explicit actionType and live Auto-Save state before unlocking the collection Proxy for the operation.
- */
 export const writeWalletAddressRecord = async <TCol extends object, TResult>(
   col: TCol,
   input: AuthorizedWalletAddressWriteInput<TCol, TResult>
@@ -81,9 +145,11 @@ export const writeWalletAddressRecord = async <TCol extends object, TResult>(
     throw new Error('Runtime Guard Violation: Refusing auto-save-on-match write when Auto-Save is OFF.')
   }
   activeAuthorizedWriteDepth += 1
+  activeActionTypeStack.push(input.actionType)
   try {
     return await input.execute(col)
   } finally {
+    activeActionTypeStack.pop()
     activeAuthorizedWriteDepth = Math.max(0, activeAuthorizedWriteDepth - 1)
   }
 }

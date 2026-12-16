@@ -1,4 +1,4 @@
-// components/vault/batch-generator-toolbar.tsx — Sticky opaque action bar for Wordlist results (header text, address search, Select first N / visible / Invert, Show balance toggle, Check types, Check selected max 20, Save, Export, Clear)
+// components/vault/batch-generator-toolbar.tsx — Sticky opaque action bar for Wordlist results (header text, address search, Select first N / visible / Invert, Show balance toggle, Check types, Check selected, Save, Export, Clear)
 'use client'
 
 import React, { useState } from 'react'
@@ -7,7 +7,6 @@ import { AlertTriangle, Check, CheckCircle2, Copy, Download, EyeOff, PlusCircle,
 import type { AddressTypeFilterOption } from '@/lib/address-type'
 import type { BitcoinAddressType, ChainConfig, ChainFamily } from '@/types/wallet'
 
-export const MAX_GENERATE_CHECK_PER_CLICK = 20
 export type BatchExportAction = 'csv' | 'txt' | 'copy'
 
 export interface BatchGeneratorToolbarProps {
@@ -42,12 +41,11 @@ export const BatchGeneratorToolbar = ({
 }: BatchGeneratorToolbarProps): React.ReactElement => {
   const [firstNInput, setFirstNInput] = useState<string>('50')
   const totalGenerated = Math.max(totalCount, totalGeneratedCount)
-  const checkBatchCount = Math.min(selectedCount, MAX_GENERATE_CHECK_PER_CLICK)
   const checkDisabled = selectedCount === 0 || isGeneratorRunning || isCheckingBalances
   const isEvm = chainFamily === 'evm'
   const chainBadgeText = chainFamily === 'bitcoin' ? `Bitcoin · ${addressType}` : chainFamily === 'solana' ? 'Solana · Ed25519' : chainFamily === 'tron' ? 'Tron · secp256k1' : chainSlug === 'sui' ? 'Sui · Ed25519' : chainSlug === 'aptos' ? 'Aptos · Ed25519' : 'EVM · secp256k1'
   const nonEvmNetworkChip = chainFamily === 'bitcoin' ? 'Bitcoin (BTC · Esplora)' : chainFamily === 'solana' ? 'Solana (SOL · Mainnet)' : chainFamily === 'tron' ? 'Tron (TRX · Mainnet)' : chainSlug === 'sui' ? 'Sui (SUI · Mainnet)' : 'Aptos (APT · Mainnet)'
-  const checkTooltip = selectedCount === 0 ? 'Tick rows to check' : isGeneratorRunning ? 'Stop generator before checking balances' : `Check balances for ${checkBatchCount} ticked row(s) (max 20 per click)`
+  const checkTooltip = selectedCount === 0 ? 'Tick rows to check' : isGeneratorRunning ? 'Stop generator before checking balances' : `Check balances for ${selectedCount} ticked row(s) via background tasks (50/batch, 60s cadence)`
 
   const handleSelectFirstN = (): void => {
     const parsed = Math.max(1, Math.min(1000, parseInt(firstNInput, 10) || 1))
@@ -155,7 +153,7 @@ export const BatchGeneratorToolbar = ({
           <span title={checkTooltip} className="inline-block">
             <button type="button" disabled={checkDisabled} onClick={onCheckSelectedBalances} title={checkTooltip} className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-emerald-100 bg-emerald-950 border border-emerald-500/50 hover:bg-emerald-900 disabled:opacity-40 disabled:cursor-not-allowed rounded cursor-pointer whitespace-nowrap ${BTN_FOCUS}`}>
               <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${isCheckingBalances ? 'animate-spin motion-reduce:animate-none' : ''}`} />
-              <span>{isCheckingBalances ? 'Checking…' : `Check selected (${checkBatchCount}/${MAX_GENERATE_CHECK_PER_CLICK})`}</span>
+              <span>{isCheckingBalances ? 'Checking…' : `Check selected (${selectedCount})`}</span>
             </button>
           </span>
 

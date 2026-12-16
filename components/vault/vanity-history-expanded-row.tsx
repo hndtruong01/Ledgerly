@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { Check, Copy, FolderPlus, RefreshCw } from 'lucide-react'
 import { Eip8117Address } from '@/components/ui/eip8117-address'
-import { MAX_RUN_WALLETS_CHECK_PER_CLICK, RUN_WALLETS_PAGE_LIMIT, useRunWalletsController } from '@/components/vault/use-run-wallets-controller'
+import { RUN_WALLETS_PAGE_LIMIT, useRunWalletsController } from '@/components/vault/use-run-wallets-controller'
 import { classifyWalletBalance, hasPositiveBalance } from '@/components/vault/wallet-balance-types'
 import { getMemberListIdsForRow } from '@/lib/named-lists'
 import { getCachedBatchSecret } from '@/lib/secret-batch-client'
@@ -76,8 +76,8 @@ export const VanityHistoryExpandedRow = ({ run }: VanityHistoryExpandedRowProps)
           {addedNotice && <span className="text-emerald-300 font-mono text-[11px]">{addedNotice}</span>}
           {loadedWallets.length > 0 && (
             <>
-              <button type="button" disabled={selectedIds.size === 0 || isCheckingBatch} onClick={() => void handleCheckSelected()} className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-sky-400 text-slate-950 rounded hover:bg-sky-300 disabled:opacity-40 cursor-pointer">
-                <RefreshCw className={`w-3 h-3 ${isCheckingBatch ? 'animate-spin' : ''}`} /><span>{isCheckingBatch ? 'Checking…' : `Check selected (${Math.min(selectedIds.size, MAX_RUN_WALLETS_CHECK_PER_CLICK)}/${MAX_RUN_WALLETS_CHECK_PER_CLICK})`}</span>
+              <button type="button" disabled={selectedIds.size === 0 || isCheckingBatch} onClick={() => void handleCheckSelected()} title={`Check balances for ${selectedIds.size} selected wallet(s) via background tasks (50/batch, 60s cadence)`} className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-sky-400 text-slate-950 rounded hover:bg-sky-300 disabled:opacity-40 cursor-pointer">
+                <RefreshCw className={`w-3 h-3 ${isCheckingBatch ? 'animate-spin' : ''}`} /><span>{isCheckingBatch ? 'Checking…' : `Check selected (${selectedIds.size})`}</span>
               </button>
               <select value={targetListId} onChange={(e) => setTargetListId(e.target.value)} aria-label="Target list for run wallets" className="px-2 py-1 bg-slate-900 border border-slate-700 rounded text-slate-100 text-base sm:text-[11px]">
                 {lists.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
