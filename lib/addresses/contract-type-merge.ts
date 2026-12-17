@@ -1,4 +1,4 @@
-// lib/addresses/contract-type-merge.ts — Safe classification precedence and insert-only watch upsert helpers
+// lib/addresses/contract-type-merge.ts — Safe classification precedence and watch-safe upsert helpers
 import type { WalletAddressDocument } from '@/lib/db/mongo'
 import type { StoredContractType } from '@/types/wallet'
 
@@ -31,7 +31,22 @@ export const buildWalletUpsertUpdate = (
   hasExisting: boolean,
 ): WalletUpsertUpdate => {
   if ((doc.type ?? 'watch') === 'watch') {
-    return { $setOnInsert: doc }
+    if (!hasExisting) return { $setOnInsert: doc }
+    const classifiedChainTypes = doc.chainTypes
+      ? Object.entries(doc.chainTypes).filter(([, v]) => isClassifiedContractType(v))
+      : []
+    const watchSet: Partial<WalletAddressDocument> = {
+      chains: doc.chains,
+      tags: doc.tags,
+      listIds: doc.listIds,
+      seenIn: doc.seenIn,
+      updatedAt: doc.updatedAt,
+      ...(doc.tracked ? { tracked: true, ...(doc.trackedAt ? { trackedAt: doc.trackedAt } : {}) } : {}),
+      ...(doc.note ? { note: doc.note } : {}),
+      ...(isClassifiedContractType(doc.contractType) ? { contractType: doc.contractType } : {}),
+      ...(classifiedChainTypes.length > 0 ? { chainTypes: Object.fromEntries(classifiedChainTypes) } : {}),
+    }
+    return { $set: watchSet }
   }
   const setFields: Partial<WalletAddressDocument> = { ...doc }
   const setOnInsertFields: Partial<WalletAddressDocument> = {}

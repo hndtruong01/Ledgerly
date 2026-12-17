@@ -19,6 +19,7 @@ export type FetchBalanceItemFn = (params: {
   customRpcUrl?: string
   bypassCache?: boolean
   includeTokens?: boolean
+  consumeQuota?: boolean
 }) => Promise<RowBalanceState>
 
 export type SyncBalanceRecordFn = (params: {
@@ -71,6 +72,7 @@ export const runWalletBalanceBatchChunk = async (params: {
       customRpcUrl: customRpc,
       bypassCache: true,
       includeTokens: Boolean(item.includeTokens),
+      consumeQuota: true,
     })
 
     let syncFailed = false

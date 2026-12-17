@@ -1,6 +1,7 @@
 // lib/vanity-plan/address-input.ts — Pure source attribution helpers (MongoDB/Sheet) and multi-address 0x paste parser for Address Plan
 import { createDefaultAddressPlanConfig } from '@/lib/vanity-plan/build-plan'
-import type { AddressPlanItemConfig, VanityPlanKind } from '@/lib/vanity-plan/types'
+import { normalizePlanTypeParams } from '@/lib/vanity-plan/default-kinds'
+import type { AddressPlanItemConfig, VanityPlanKind, VanityPlanTypeParams } from '@/lib/vanity-plan/types'
 import type { PickableWalletOption } from '@/lib/pickable-wallets'
 
 export type AddressPlanSourceFilter = 'all' | 'mongodb' | 'sheet'
@@ -92,11 +93,13 @@ export const applyAddressesToPlanState = (params: {
   maxAddresses?: number
   knownLabels?: ReadonlyMap<string, string>
   defaultKinds?: readonly VanityPlanKind[]
+  defaultParams?: Partial<VanityPlanTypeParams>
 }): { nextAddresses: string[]; nextConfigs: Record<string, AddressPlanItemConfig> } => {
   const seen = new Set(params.prevAddresses.map((a) => a.toLowerCase()))
   const nextAddresses = [...params.prevAddresses]
   const nextConfigs: Record<string, AddressPlanItemConfig> = { ...params.prevConfigs }
   const hasLimit = typeof params.maxAddresses === 'number' && Number.isFinite(params.maxAddresses)
+  const mergedParams = params.defaultParams ? normalizePlanTypeParams(params.defaultParams) : undefined
   for (const rawAddr of params.addressesToAdd) {
     const clean = rawAddr.trim()
     const lower = clean.toLowerCase()
@@ -104,10 +107,11 @@ export const applyAddressesToPlanState = (params: {
     seen.add(lower)
     nextAddresses.push(clean)
     if (!nextConfigs[lower]) {
-      nextConfigs[lower] = createDefaultAddressPlanConfig(
+      const base = createDefaultAddressPlanConfig(
         params.knownLabels?.get(lower) ?? 'Pasted address',
         params.defaultKinds,
       )
+      nextConfigs[lower] = mergedParams ? { ...base, ...mergedParams } : base
     }
   }
   return { nextAddresses, nextConfigs }

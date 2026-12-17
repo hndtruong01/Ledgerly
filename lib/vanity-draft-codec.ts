@@ -1,7 +1,6 @@
 // lib/vanity-draft-codec.ts — Compact field encoder/decoder and byte-size estimator for Vanity working drafts (zero secrets)
 import { BASE58_CHAIN_SPECS, type Base58PlacementMode, type Base58VanityChain } from '@/lib/vanity-base58'
-import { createDefaultAddressPlanConfig } from '@/lib/vanity-plan/build-plan'
-import type { AddressPlanItemConfig, VanityPlanKind } from '@/lib/vanity-plan/types'
+import { compactAddressConfig, expandAddressConfig } from '@/lib/vanity-plan/config-codec'
 import { MAX_VANITY_PATTERN_LABEL_LENGTH, type VanityPatternInput, type VanityPatternMode, type VanityTargetGroup } from '@/lib/vanity-rules'
 import { hasSecretFieldsInPlanPayload } from '@/lib/vanity-shared-plan'
 import { sanitizeTargetGroups } from '@/lib/vanity-target-groups'
@@ -27,7 +26,6 @@ const VALID_MODES: ReadonlyArray<VanityPatternMode> = [
   'prefix', 'suffix', 'both', 'contains', 'repeat-start', 'repeat-anywhere',
   'mirror', 'same-ends', 'char-count', 'palindrome-anywhere', 'multi-substring-and', 'fixed-positions',
 ]
-const VALID_STRATEGIES: ReadonlyArray<NonNullable<AddressPlanItemConfig['fixedStrategy']>> = ['smart', 'ends', 'spread', 'block', 'random', 'manual']
 const VALID_B58_MODES: ReadonlyArray<Base58PlacementMode> = ['prefix', 'suffix', 'contains']
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const clampInt = (v: unknown, min: number, max: number): number | undefined => {
@@ -62,22 +60,7 @@ const compactPattern = (p: VanityPatternInput, idx: number): CompactVanityPatter
   ...(p.targetGroupLabel ? { gl: p.targetGroupLabel.slice(0, MAX_VANITY_PATTERN_LABEL_LENGTH) } : {}),
 })
 
-const compactAddressConfig = (cfg: AddressPlanItemConfig): CompactAddressPlanConfig => ({
-  ek: [...cfg.enabledKinds],
-  ...(cfg.prefixLen !== undefined && cfg.prefixLen !== 4 ? { pl: cfg.prefixLen } : {}),
-  ...(cfg.suffixLen !== undefined && cfg.suffixLen !== 4 ? { sl: cfg.suffixLen } : {}),
-  ...(cfg.bothPrefixLen !== undefined && cfg.bothPrefixLen !== 2 ? { bpl: cfg.bothPrefixLen } : {}),
-  ...(cfg.bothSuffixLen !== undefined && cfg.bothSuffixLen !== 2 ? { bsl: cfg.bothSuffixLen } : {}),
-  ...(cfg.fixedCount !== undefined && cfg.fixedCount !== 4 ? { fc: cfg.fixedCount } : {}),
-  ...(cfg.fixedStrategy && cfg.fixedStrategy !== 'smart' ? { fs: cfg.fixedStrategy } : {}),
-  ...(cfg.fixedBlockStart !== undefined ? { fb: cfg.fixedBlockStart } : {}),
-  ...(cfg.fixedManualSlots?.length ? { fms: [...cfg.fixedManualSlots] } : {}),
-  ...(cfg.containsLen !== undefined && cfg.containsLen !== 4 ? { cl: cfg.containsLen } : {}),
-  ...(cfg.containsOffset !== undefined && cfg.containsOffset !== 18 ? { co: cfg.containsOffset } : {}),
-  ...(cfg.targetMatches !== undefined && cfg.targetMatches !== 1 ? { tm: cfg.targetMatches } : {}),
-  ...(cfg.caseSensitive ? { cs: 1 } : {}),
-  ...(cfg.addressLabel ? { lb: cfg.addressLabel.slice(0, 48) } : {}),
-})
+
 
 export const compactVanityDraft = (draft: VanityDraftState): CompactVanityDraftV2 => {
   const defOpts = createDefaultVanityDraftOptions()
@@ -189,33 +172,7 @@ const expandPattern = (raw: unknown, idx: number): VanityPatternInput | null => 
   }
 }
 
-const expandAddressConfig = (raw: unknown): AddressPlanItemConfig | null => {
-  if (!isRecord(raw)) return null
-  const ekRaw = Array.isArray(raw.ek) ? raw.ek : Array.isArray(raw.enabledKinds) ? raw.enabledKinds : []
-  const enabledKinds = ekRaw.filter(isPlanKind)
-  const def = createDefaultAddressPlanConfig(undefined, enabledKinds)
-  const fsRaw = raw.fs ?? raw.fixedStrategy
-  const fixedStrategy = typeof fsRaw === 'string' ? VALID_STRATEGIES.find((s) => s === fsRaw) ?? def.fixedStrategy : def.fixedStrategy
-  const fmsRaw = raw.fms ?? raw.fixedManualSlots
-  const fixedManualSlots = Array.isArray(fmsRaw) ? fmsRaw.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < 40).slice(0, 9) : undefined
-  const lbRaw = typeof raw.lb === 'string' ? raw.lb.slice(0, 48) : (typeof raw.addressLabel === 'string' ? raw.addressLabel.slice(0, 48) : undefined)
-  return {
-    enabledKinds,
-    prefixLen: clampInt(raw.pl ?? raw.prefixLen, 1, 12) ?? def.prefixLen,
-    suffixLen: clampInt(raw.sl ?? raw.suffixLen, 1, 12) ?? def.suffixLen,
-    bothPrefixLen: clampInt(raw.bpl ?? raw.bothPrefixLen, 1, 12) ?? def.bothPrefixLen,
-    bothSuffixLen: clampInt(raw.bsl ?? raw.bothSuffixLen, 1, 12) ?? def.bothSuffixLen,
-    fixedCount: clampInt(raw.fc ?? raw.fixedCount, 1, 12) ?? def.fixedCount,
-    fixedStrategy,
-    ...(clampInt(raw.fb ?? raw.fixedBlockStart, 0, 39) !== undefined ? { fixedBlockStart: clampInt(raw.fb ?? raw.fixedBlockStart, 0, 39) } : {}),
-    ...(fixedManualSlots?.length ? { fixedManualSlots } : {}),
-    containsLen: clampInt(raw.cl ?? raw.containsLen, 1, 12) ?? def.containsLen,
-    containsOffset: clampInt(raw.co ?? raw.containsOffset, 0, 39) ?? def.containsOffset,
-    targetMatches: clampInt(raw.tm ?? raw.targetMatches, 1, 50) ?? def.targetMatches,
-    caseSensitive: raw.cs === 1 || raw.caseSensitive === true,
-    ...(lbRaw ? { addressLabel: lbRaw } : {}),
-  }
-}
+const expandAddressConfigLegacyWrapper = (raw: unknown): ReturnType<typeof expandAddressConfig> => expandAddressConfig(raw, isPlanKind)
 
 export const expandVanityDraft = (raw: unknown): VanityDraftState | null => {
   if (!isRecord(raw) || Number(raw.v) !== VANITY_DRAFT_SCHEMA_VERSION) return null
@@ -246,7 +203,7 @@ export const expandVanityDraft = (raw: unknown): VanityDraftState | null => {
     }
     const rawCfgs = isRecord(rawAp.c) ? rawAp.c : isRecord(rawAp.configs) ? rawAp.configs : {}
     for (const [k, v] of Object.entries(rawCfgs)) {
-      const cfg = expandAddressConfig(v)
+      const cfg = expandAddressConfigLegacyWrapper(v)
       if (cfg && /^0x[0-9a-f]{40}$/.test(k.trim().toLowerCase())) apDraft.configs[k.trim().toLowerCase()] = cfg
     }
     const dkRaw = Array.isArray(rawAp.dk) ? rawAp.dk : Array.isArray(rawAp.defaultKinds) ? rawAp.defaultKinds : []

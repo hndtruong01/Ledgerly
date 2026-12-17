@@ -64,7 +64,7 @@ export const useBackgroundTaskStore = create<BackgroundTaskManagerState>()((set,
       fetchSingle: async (it, ch) => {
         const res = await (runtimeDeps.fetchBalanceFn ?? fetchAddressBalanceQueued)({
           address: it.address, chain: ch, customChains: ws.customChains, tokens: ws.tokens,
-          rpcUrls: cfg.customRpcUrl ? { ...ws.rpcUrls, [ch]: cfg.customRpcUrl } : ws.rpcUrls, customRpcUrl: cfg.customRpcUrl, bypassCache: true,
+          rpcUrls: cfg.customRpcUrl ? { ...ws.rpcUrls, [ch]: cfg.customRpcUrl } : ws.rpcUrls, customRpcUrl: cfg.customRpcUrl, bypassCache: true, consumeQuota: true,
         })
         const key = `${ch}:${it.address.toLowerCase()}`
         set((s) => ({ latestBalanceUpdates: { ...s.latestBalanceUpdates, [key]: res, [`wallet:${it.walletId}`]: res } }))

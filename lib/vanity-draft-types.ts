@@ -93,10 +93,15 @@ export interface CompactAddressPlanConfig {
   bsl?: number
   fc?: number
   fs?: AddressPlanItemConfig['fixedStrategy']
+  fsd?: number
   fb?: number
   fms?: number[]
   cl?: number
+  cm?: 'random'
+  csd?: number
   co?: number
+  om?: 'up-to' | 'allow'
+  omp?: number
   tm?: number
   cs?: 1
   lb?: string

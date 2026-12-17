@@ -1,4 +1,4 @@
-// lib/vanity-plan/index.ts — Public exports for Vanity Address Plan builder, feasibility, and types
+// lib/vanity-plan/index.ts — Public exports for Vanity Address Plan builder, slot allocation, defaults, and types
 export {
   ALL_VANITY_PLAN_KINDS,
   buildPlan,
@@ -13,15 +13,25 @@ export {
 } from './build-plan'
 export type {
   AddressPlanItemConfig,
+  AddressPlanPerAddressOdds,
+  AddressPlanSlotAllocation,
   BuildPlanOptions,
+  PlanContainsMode,
+  PlanFixedStyle,
+  PlanOverlapMode,
   PlannedVanityPattern,
+  PlanSlotInfo,
+  PlanSlotRole,
   TypesPerAddressEntry,
   TypesPerAddressMap,
   VanityPlanBuildResult,
   VanityPlanCombinedEstimate,
   VanityPlanKind,
   VanityPlanRunMode,
+  VanityPlanTypeParams,
 } from './types'
+export { computeAddressSlotAllocation } from './slot-allocation'
+export { computePerAddressOdds, dedupeAndSuppressSubsets, extractAnchoredConstraintMap } from './overlap-dedupe'
 export {
   applyAddressesToPlanState,
   computePickableSourceCounts,
@@ -36,11 +46,20 @@ export {
 export { mergePlanPatternsIntoRows, type MergePlanPatternsResult } from './merge-plan'
 export {
   applyKindsToAllConfigs,
+  applySettingsToConfigs,
+  createDefaultPlanTypeParams,
+  formatFixedSkipNote,
+  formatPlanChipSummary,
   normalizePlanKindList,
+  normalizePlanTypeParams,
+  parseCustomSlotList,
   parseStoredPlanDefaultKinds,
+  parseStoredPlanDefaultSettings,
   PLAN_DEFAULT_KINDS_STORAGE_KEY,
+  PLAN_DEFAULT_SETTINGS_STORAGE_KEY,
   PLAN_KIND_LABELS,
   togglePlanKind,
+  type PlanDefaultSettings,
 } from './default-kinds'
 export {
   ADDRESS_PLAN_ROWS_PER_PAGE,

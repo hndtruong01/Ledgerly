@@ -1,4 +1,4 @@
-// lib/vanity-plan/types.ts — Types for Vanity Address Plan generation, per-kind feasibility, and run modes
+// lib/vanity-plan/types.ts — Types for Vanity Address Plan generation, per-kind parameters, slot allocation, overlap, and odds
 import type { FeasibilityResult, PositionStrategy } from '@/lib/vanity-positions'
 import type { VanityPatternInput, VanityTargetGroup } from '@/lib/vanity-rules'
 
@@ -12,6 +12,58 @@ export type VanityPlanKind =
 
 export type VanityPlanRunMode = 'together' | 'one-by-one'
 
+export type PlanFixedStyle = 'inner' | 'spread' | 'random' | 'custom' | PositionStrategy
+export type PlanContainsMode = 'middle' | 'random'
+export type PlanOverlapMode = 'avoid' | 'up-to' | 'allow'
+export type PlanSlotRole = 'prefix' | 'suffix' | 'both' | 'contains' | 'fixed' | 'free'
+
+export interface VanityPlanTypeParams {
+  prefixLen: number
+  suffixLen: number
+  bothPrefixLen: number
+  bothSuffixLen: number
+  fixedCount: number
+  fixedStrategy: PlanFixedStyle
+  fixedSeed: number
+  fixedManualSlots: number[]
+  containsLen: number
+  containsMode: PlanContainsMode
+  containsSeed: number
+  overlapMode: PlanOverlapMode
+  overlapMaxPercent: number
+}
+
+export interface PlanSlotInfo {
+  slot: number
+  char: string
+  role: PlanSlotRole
+  occupiedBy: VanityPlanKind[]
+}
+
+export interface AddressPlanSlotAllocation {
+  address: string
+  occupiedSlots: number[]
+  containsSlots: number[]
+  containsOffset: number | null
+  fixedSlots: number[]
+  freeSlots: number[]
+  slots: PlanSlotInfo[]
+  requestedFixedCount: number
+  actualFixedCount: number
+  wasFixedClamped: boolean
+  skippedCustomOverlapSlots: number[]
+  clampNote?: string
+  skipNote?: string
+}
+
+export interface AddressPlanPerAddressOdds {
+  patternCount: number
+  combinedProbability: number
+  expectedAttempts: number
+  formattedTime: string
+  note?: string
+}
+
 export interface AddressPlanItemConfig {
   enabledKinds: readonly VanityPlanKind[]
   prefixLen?: number
@@ -19,11 +71,16 @@ export interface AddressPlanItemConfig {
   bothPrefixLen?: number
   bothSuffixLen?: number
   fixedCount?: number
-  fixedStrategy?: PositionStrategy
+  fixedStrategy?: PlanFixedStyle
+  fixedSeed?: number
   fixedBlockStart?: number
   fixedManualSlots?: readonly number[]
   containsLen?: number
+  containsMode?: PlanContainsMode
+  containsSeed?: number
   containsOffset?: number
+  overlapMode?: PlanOverlapMode
+  overlapMaxPercent?: number
   targetMatches?: number
   caseSensitive?: boolean
   addressLabel?: string
@@ -46,6 +103,7 @@ export interface PlannedVanityPattern extends VanityPatternInput {
   sourceLabel?: string
   patternKind: VanityPlanKind
   batchTag: string
+  planSlots?: readonly number[]
   feasibility: FeasibilityResult
 }
 
@@ -63,7 +121,12 @@ export interface VanityPlanBuildResult {
   rawCandidateCount: number
   dedupedCount: number
   cappedCount: number
+  droppedDuplicatesCount: number
+  droppedSubsetsCount: number
+  droppedCount: number
   wasCapped: boolean
   combined: VanityPlanCombinedEstimate
   chipFeasibilityByAddress: Record<string, Record<VanityPlanKind, FeasibilityResult>>
+  perAddressOddsByAddress: Record<string, AddressPlanPerAddressOdds>
+  slotAllocationByAddress: Record<string, AddressPlanSlotAllocation>
 }

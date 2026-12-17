@@ -99,7 +99,7 @@ export const executeBulkAddressesUpsert = async (params: {
       succeededCount += 1
       continue
     }
-    if (ex && (ex.type === 'key' || ex.type === 'seed' || incomingType === 'watch')) {
+    if (ex && (ex.type === 'key' || ex.type === 'seed')) {
       succeededCount += 1
       continue
     }
@@ -139,6 +139,7 @@ export const executeBulkAddressesUpsert = async (params: {
     }
 
     const resolvedContractType = resolveMergedContractType(ex?.contractType, d.contractType)
+    const mergedNote = mergeNotes(ex?.note, d.note)
     const doc: WalletAddressDocument = {
       id: ex?.id ?? d.id ?? createWalletEntityId('wal'),
       userId,
@@ -146,7 +147,7 @@ export const executeBulkAddressesUpsert = async (params: {
       chainFamily: family,
       ...(d.batchId || ex?.batchId ? { batchId: d.batchId ?? ex?.batchId } : {}),
       ...(d.runId || ex?.runId ? { runId: d.runId ?? ex?.runId } : {}),
-      label: d.label.trim(),
+      label: ex && incomingType === 'watch' ? ex.label : d.label.trim(),
       chain,
       chains: mergeChainsList(ex?.chains, d.chains, chain),
       address: d.address.trim(),
@@ -159,7 +160,7 @@ export const executeBulkAddressesUpsert = async (params: {
       updatedAt: nowIso,
       tags: mergeAddressTags(ex?.tags, d.tags),
       listIds: mergeAddressListIds(ex?.listIds, d.listIds),
-      ...(d.note ?? ex?.note ? { note: d.note ?? ex?.note } : {}),
+      ...(mergedNote ? { note: mergedNote } : {}),
       ...(resolvedContractType ? { contractType: resolvedContractType } : {}),
       chainTypes: mergeChainTypesMaps(ex?.chainTypes, d.chainTypes, ex?.contractType, ex?.chain, d.contractType, chain),
       seenIn: mergeSeenInEntries(ex?.seenIn, d.seenIn),
@@ -172,13 +173,16 @@ export const executeBulkAddressesUpsert = async (params: {
     succeededCount += 1
   }
 
-  const ops: AnyBulkWriteOperation<WalletAddressDocument>[] = Array.from(stagedByAddr.values()).map((entry) => ({
-    updateOne: {
-      filter: { addressLower: entry.doc.addressLower },
-      update: buildWalletUpsertUpdate(entry.doc, entry.hasExisting),
-      upsert: true,
-    },
-  }))
+  const ops: AnyBulkWriteOperation<WalletAddressDocument>[] = Array.from(stagedByAddr.values()).map((entry) => {
+    const isExistingWatch = entry.hasExisting && (entry.doc.type ?? 'watch') === 'watch'
+    return {
+      updateOne: {
+        filter: isExistingWatch ? { addressLower: entry.doc.addressLower, type: 'watch' } : { addressLower: entry.doc.addressLower },
+        update: buildWalletUpsertUpdate(entry.doc, entry.hasExisting),
+        upsert: !isExistingWatch,
+      },
+    }
+  })
 
   if (ops.length > 0) {
     await writeWalletAddressRecord(col, {

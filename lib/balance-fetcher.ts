@@ -81,30 +81,31 @@ export const fetchAddressBalanceQueued = (params: {
   const effectiveCustomRpc = params.customRpcUrl?.trim() || (storedChainRpc && storedChainRpc !== entry.defaultRpcUrl ? storedChainRpc : undefined)
   const quotaOpts = { customRpcUrl: effectiveCustomRpc, customCap: params.customQuotaCap }
 
-  return dedupeAddressCheck(chain, address, effectiveIncludeTokens, async (): Promise<RowBalanceState> => {
-    const cached = getCachedWalletBalance(chain, address)
-    if (cached?.isFresh && !params.bypassCache && (!effectiveIncludeTokens || cached.entry.tokensIncluded)) {
-      const isFun = (parseFloat(cached.entry.eth || '0') || 0) > 0 || (parseFloat(cached.entry.usdt || '0') || 0) > 0 || (parseFloat(cached.entry.usdc || '0') || 0) > 0
-      const actState: 'Fresh' | 'Active' = cached.entry.activityState ?? (isFun || (cached.entry.nonce ?? 0) > 0 || (cached.entry.txCount ?? 0) > 0 || Boolean(cached.entry.hasCode) ? 'Active' : 'Fresh')
-      const snap: PersistedBalanceSnapshot = {
-        eth: { raw: cached.entry.ethRaw ?? cached.entry.eth ?? '0', formatted: cached.entry.eth ?? (isBtc ? '0.00000000' : '0.0000') },
-        usdt: { raw: cached.entry.usdtRaw ?? cached.entry.usdt ?? '0', formatted: cached.entry.usdt ?? '0.0000' },
-        usdc: { raw: cached.entry.usdcRaw ?? cached.entry.usdc ?? '0', formatted: cached.entry.usdc ?? '0.0000' },
-        symbol: entry.symbol, status: isFun ? 'ok' : 'zero', endpoint: cached.entry.endpointUsed ?? '', blockNumber: cached.entry.blockNumber ?? null, checkedAt: cached.entry.updatedAt,
-        ...(cached.entry.nonce !== undefined && cached.entry.nonce !== null ? { nonce: cached.entry.nonce } : {}),
-        ...(cached.entry.hasCode !== undefined ? { hasCode: cached.entry.hasCode } : {}),
-        ...(cached.entry.txCount !== undefined && cached.entry.txCount !== null ? { txCount: cached.entry.txCount } : {}),
-        activityState: actState,
-      }
-      return { eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, symbol: entry.symbol, status: 'OK', isRefreshing: false, errorTooltip: cached.entry.endpointUsed ? `Cached (60s TTL) · ${cached.entry.endpointUsed}` : 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: false, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber, nonce: cached.entry.nonce ?? null, hasCode: cached.entry.hasCode ?? false, txCount: cached.entry.txCount ?? null, activityState: actState, snapshot: snap }
+  const cached = getCachedWalletBalance(chain, address)
+  if (cached?.isFresh && !params.bypassCache && (!effectiveIncludeTokens || cached.entry.tokensIncluded)) {
+    const isFun = (parseFloat(cached.entry.eth || '0') || 0) > 0 || (parseFloat(cached.entry.usdt || '0') || 0) > 0 || (parseFloat(cached.entry.usdc || '0') || 0) > 0
+    const actState: 'Fresh' | 'Active' = cached.entry.activityState ?? (isFun || (cached.entry.nonce ?? 0) > 0 || (cached.entry.txCount ?? 0) > 0 || Boolean(cached.entry.hasCode) ? 'Active' : 'Fresh')
+    const snap: PersistedBalanceSnapshot = {
+      eth: { raw: cached.entry.ethRaw ?? cached.entry.eth ?? '0', formatted: cached.entry.eth ?? (isBtc ? '0.00000000' : '0.0000') },
+      usdt: { raw: cached.entry.usdtRaw ?? cached.entry.usdt ?? '0', formatted: cached.entry.usdt ?? '0.0000' },
+      usdc: { raw: cached.entry.usdcRaw ?? cached.entry.usdc ?? '0', formatted: cached.entry.usdc ?? '0.0000' },
+      symbol: entry.symbol, status: isFun ? 'ok' : 'zero', endpoint: cached.entry.endpointUsed ?? '', blockNumber: cached.entry.blockNumber ?? null, checkedAt: cached.entry.updatedAt,
+      ...(cached.entry.nonce !== undefined && cached.entry.nonce !== null ? { nonce: cached.entry.nonce } : {}),
+      ...(cached.entry.hasCode !== undefined ? { hasCode: cached.entry.hasCode } : {}),
+      ...(cached.entry.txCount !== undefined && cached.entry.txCount !== null ? { txCount: cached.entry.txCount } : {}),
+      activityState: actState,
     }
+    return Promise.resolve({ eth: cached.entry.eth, usdt: cached.entry.usdt, usdc: cached.entry.usdc, symbol: entry.symbol, status: 'OK', isRefreshing: false, errorTooltip: cached.entry.endpointUsed ? `Cached (60s TTL) · ${cached.entry.endpointUsed}` : 'Cached (60s TTL)', updatedAt: cached.entry.updatedAt, isStale: false, endpointUsed: cached.entry.endpointUsed, blockNumber: cached.entry.blockNumber, nonce: cached.entry.nonce ?? null, hasCode: cached.entry.hasCode ?? false, txCount: cached.entry.txCount ?? null, activityState: actState, snapshot: snap })
+  }
 
-    if (consumeQuota && !hasAddressCheckQuota(chain, address, quotaOpts)) {
-      const fb = buildFallbackState(prevBalance, cached ?? undefined), nowIso = formatVietnamIsoTimestamp()
-      const cap = resolveEffectiveHourlyCap(quotaOpts)
-      const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '', formatted: fb.eth ?? '' }, usdt: { raw: fb.usdt ?? '', formatted: fb.usdt ?? '' }, usdc: { raw: fb.usdc ?? '', formatted: fb.usdc ?? '' }, symbol: entry.symbol, status: 'rate_limited', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? nowIso, lastErrorAt: nowIso }
-      return { ...fb, symbol: entry.symbol, status: 'Rate limited', isRefreshing: false, errorTooltip: `HTTP 429: Hourly limit of ${cap === 'unlimited' ? 60 : cap} address checks reached`, snapshot: snap }
-    }
+  if (consumeQuota && !hasAddressCheckQuota(chain, address, quotaOpts)) {
+    const fb = buildFallbackState(prevBalance, cached ?? undefined), nowIso = formatVietnamIsoTimestamp()
+    const cap = resolveEffectiveHourlyCap(quotaOpts)
+    const snap: PersistedBalanceSnapshot = { eth: { raw: fb.eth ?? '', formatted: fb.eth ?? '' }, usdt: { raw: fb.usdt ?? '', formatted: fb.usdt ?? '' }, usdc: { raw: fb.usdc ?? '', formatted: fb.usdc ?? '' }, symbol: entry.symbol, status: 'rate_limited', endpoint: fb.endpointUsed ?? '', blockNumber: fb.blockNumber ?? null, checkedAt: fb.updatedAt ?? nowIso, lastErrorAt: nowIso }
+    return Promise.resolve({ ...fb, symbol: entry.symbol, status: 'Rate limited', isRefreshing: false, errorTooltip: `HTTP 429: Hourly limit of ${cap === 'unlimited' ? 60 : cap} address checks reached`, snapshot: snap })
+  }
+
+  return dedupeAddressCheck(chain, address, effectiveIncludeTokens, async (): Promise<RowBalanceState> => {
 
     const candidateUrls = isBtc ? [...BITCOIN_ESPLORA_ENDPOINTS] : isEvm ? getChainRpcUrls(chain, rpcUrls, customChains) : entry.rpcUrls
     const cdStatus = checkEndpointsCooldown(candidateUrls)
