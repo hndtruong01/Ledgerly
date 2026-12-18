@@ -56,3 +56,12 @@ export {
   type PartialKeyRecoveryPoolOptions,
   type PartialKeyRecoveryPoolHandle,
 } from './pool'
+
+export {
+  clearSavedRecoveryProgress,
+  computeBigIntPercent,
+  computeTemplateSignature,
+  loadSavedRecoveryProgress,
+  saveRecoveryProgress,
+  type PersistedRecoveryProgress,
+} from './storage'

@@ -46,8 +46,9 @@ export const runPartialKeyRecoverySearch = (
     while (currentOffset < batchLimit) {
       const fillIn = indexToFillIn(currentOffset, parsed.slots)
       const privKey = materializePrivateKey(parsed.normalizedTemplate, parsed.slots, fillIn)
-      const privKeyHex = privKey.startsWith('0x') ? privKey : `0x${privKey}`
-      const derivedAddr = privateKeyToAddress(privKeyHex as `0x${string}`).toLowerCase()
+      const cleanHex = privKey.startsWith('0x') ? privKey.slice(2) : privKey
+      const privKeyHex: `0x${string}` = `0x${cleanHex}`
+      const derivedAddr = privateKeyToAddress(privKeyHex).toLowerCase()
 
       testedCount += 1
       currentOffset += BigInt(1)

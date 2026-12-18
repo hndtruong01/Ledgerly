@@ -1,8 +1,9 @@
-// lib/partial-key-recovery/pool.ts — Dedicated worker pool orchestrator for parallel sharded Partial Key Recovery searches
+// lib/partial-key-recovery/pool.ts — Dedicated Web Worker pool orchestrator for sharded Partial Key Recovery
 import { saveCanonicalWalletRecord } from '../canonical-wallet-save'
-import { writeWalletAddressRecord } from '@/lib/db/wallet-addresses-write-guard'
 import { createRecoveryShards } from './sharding'
+import { parseKeyTemplate } from './template'
 import type { KeyGranularity, KeyRecoveryShard } from './types'
+import type { PartialKeyWorkerCommand } from './worker'
 import { runPartialKeyRecoverySearch } from './worker-runner'
 import type { PartialKeyRecoveryWorkerMessage } from './worker-types'
 
@@ -11,7 +12,9 @@ export interface PartialKeyRecoveryPoolOptions {
   readonly granularity: KeyGranularity
   readonly workerCount: number
   readonly targetAddress?: string
+  readonly matchAddresses?: readonly string[]
   readonly savedOffsets?: readonly bigint[]
+  readonly spawnWorker?: () => Worker
   readonly onProgress?: (shardIndex: number, tested: number, offset: bigint, rate: number) => void
   readonly onMatch?: (shardIndex: number, foundKey: string, derivedAddress: string, index: bigint) => void
   readonly onFinished?: (allFound: boolean, totalTested: number) => void
@@ -26,117 +29,114 @@ export interface PartialKeyRecoveryPoolHandle {
   readonly getCurrentOffsets: () => bigint[]
 }
 
+const createDefaultWorker = (): Worker | null => {
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return null
+  try {
+    return new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' })
+  } catch {
+    return null
+  }
+}
+
 export const startPartialKeyRecoveryPool = (
   options: PartialKeyRecoveryPoolOptions,
 ): PartialKeyRecoveryPoolHandle => {
   const {
-    template,
-    granularity,
-    workerCount,
-    targetAddress,
-    savedOffsets,
-    onProgress,
-    onMatch,
-    onFinished,
-    onError,
+    template, granularity, workerCount, targetAddress, matchAddresses, savedOffsets,
+    spawnWorker, onProgress, onMatch, onFinished, onError,
   } = options
 
-  // For pure verification & synchronous simulation (or fallback when Workers are restricted),
-  // we use concurrent async execution over shards.
-  const tempParsed = runPartialKeyRecoverySearch as unknown
-  void tempParsed
+  const parsed = parseKeyTemplate(template, granularity)
+  if (!parsed.isValid) {
+    setTimeout(() => onError?.(parsed.error ?? 'Invalid template'), 0)
+    return { shards: [], pause: () => {}, resume: () => {}, stop: () => {}, getCurrentOffsets: () => [] }
+  }
 
-  let isStopped = false
-  let isPaused = false
-  const activeOffsets: bigint[] = []
+  const shards = createRecoveryShards(parsed.totalCombinations, Math.max(1, workerCount))
+  const activeOffsets: bigint[] = shards.map((sh, i) => savedOffsets?.[i] ?? sh.startIndex)
+  const shardTested: number[] = shards.map(() => 0)
+  const workers: Worker[] = []
+  let isStopped = false, hasFinished = false, finishedCount = 0, anyFound = false
 
-  // Create shards
-  // We need total combinations first
-  import('./template').then(({ parseKeyTemplate }) => {
-    const parsed = parseKeyTemplate(template, granularity)
-    if (!parsed.isValid) {
-      onError?.(parsed.error ?? 'Invalid template')
-      return
+  const terminateAll = (): void => {
+    for (const w of workers) {
+      try { w.postMessage({ type: 'stop' } satisfies PartialKeyWorkerCommand); w.terminate() } catch { /* ignore */ }
     }
+  }
 
-    const shards = createRecoveryShards(parsed.totalCombinations, Math.max(1, workerCount))
-    for (let i = 0; i < shards.length; i += 1) {
-      const sh = shards[i]
-      activeOffsets[i] = savedOffsets?.[i] ?? sh?.startIndex ?? BigInt(0)
+  const completeShard = (idx: number, tested: number, found: boolean): void => {
+    if (hasFinished) return
+    finishedCount += 1
+    shardTested[idx] = tested
+    if (found) anyFound = true
+    if (finishedCount === shards.length || (anyFound && Boolean(targetAddress?.trim()))) {
+      hasFinished = true
+      isStopped = true
+      terminateAll()
+      onFinished?.(anyFound, shardTested.reduce((acc, n) => acc + n, 0))
     }
+  }
 
-    let finishedCount = 0
-    let totalTested = 0
-    let anyFound = false
-    let hasFinished = false
+  const handleMessage = (shard: KeyRecoveryShard, idx: number, msg: PartialKeyRecoveryWorkerMessage): void => {
+    if (isStopped && msg.type !== 'match') return
+    if (msg.type === 'progress') {
+      activeOffsets[idx] = BigInt(msg.currentOffset)
+      shardTested[idx] = msg.testedCount
+      onProgress?.(msg.shardIndex, msg.testedCount, BigInt(msg.currentOffset), msg.ratePerSec)
+    } else if (msg.type === 'match') {
+      anyFound = true
+      activeOffsets[idx] = BigInt(msg.index)
+      try {
+        void saveCanonicalWalletRecord({
+          label: `Recovered Shard #${shard.shardIndex + 1}`,
+          chain: 'ethereum',
+          chainFamily: 'evm',
+          address: msg.derivedAddress,
+          type: 'key',
+          privateKey: msg.foundKey,
+          derivationPath: 'partial-key-recovery',
+          actionType: 'manual-save',
+          skipRemoteSync: false,
+        })
+      } catch { /* ignore in test/offline mode */ }
+      onMatch?.(msg.shardIndex, msg.foundKey, msg.derivedAddress, BigInt(msg.index))
+      if (targetAddress?.trim()) completeShard(idx, msg.testedCount, true)
+    } else if (msg.type === 'finished') {
+      activeOffsets[idx] = BigInt(msg.finalOffset)
+      completeShard(idx, msg.testedCount, msg.found)
+    } else if (msg.type === 'error') {
+      onError?.(msg.message)
+    }
+  }
 
-    const handleCompletion = (tested: number, found: boolean): void => {
-      if (hasFinished) return
-      finishedCount += 1
-      totalTested += tested
-      if (found) anyFound = true
-      if (finishedCount === shards.length || anyFound) {
-        hasFinished = true
-        isStopped = true
-        onFinished?.(anyFound, totalTested)
+  shards.forEach((shard, idx) => {
+    const startOff = activeOffsets[idx] ?? shard.startIndex
+    const worker = spawnWorker ? spawnWorker() : createDefaultWorker()
+    if (worker) {
+      workers.push(worker)
+      worker.onmessage = (ev: MessageEvent<PartialKeyRecoveryWorkerMessage>) => handleMessage(shard, idx, ev.data)
+      worker.onerror = (err: ErrorEvent) => onError?.(err.message || 'Recovery worker failure')
+      const cmd: PartialKeyWorkerCommand = {
+        type: 'start', template, granularity, shardIndex: shard.shardIndex, totalShards: shard.totalShards,
+        startIndex: shard.startIndex.toString(), endIndex: shard.endIndex.toString(), startOffset: startOff.toString(),
+        ...(targetAddress?.trim() ? { targetAddress: targetAddress.trim() } : {}),
+        ...(matchAddresses?.length ? { matchAddresses } : {}),
       }
-    }
-
-    shards.forEach((shard, idx) => {
-      const startOff = activeOffsets[idx] ?? shard.startIndex
-      const postMsg = (msg: PartialKeyRecoveryWorkerMessage): void => {
-        if (isStopped && msg.type !== 'match') return
-        if (msg.type === 'progress') {
-          activeOffsets[idx] = BigInt(msg.currentOffset)
-          onProgress?.(msg.shardIndex, msg.testedCount, BigInt(msg.currentOffset), msg.ratePerSec)
-        } else if (msg.type === 'match') {
-          anyFound = true
-          activeOffsets[idx] = BigInt(msg.index)
-          try {
-            void saveCanonicalWalletRecord({
-              label: `Recovered Shard #${shard.shardIndex + 1}`,
-              chain: 'ethereum',
-              chainFamily: 'evm',
-              address: msg.derivedAddress,
-              type: 'key',
-              privateKey: msg.foundKey,
-              derivationPath: 'partial-key-recovery',
-              actionType: 'manual-save',
-              skipRemoteSync: false,
-            })
-          } catch { /* ignore */ }
-          onMatch?.(msg.shardIndex, msg.foundKey, msg.derivedAddress, BigInt(msg.index))
-          handleCompletion(msg.testedCount, true)
-        } else if (msg.type === 'finished') {
-          activeOffsets[idx] = BigInt(msg.finalOffset)
-          handleCompletion(msg.testedCount, msg.found)
-        } else if (msg.type === 'error') {
-          onError?.(msg.message)
-        }
-      }
-
-      // Run asynchronously without blocking event loop
+      worker.postMessage(cmd)
+    } else {
       setTimeout(() => {
-        if (isStopped) return
-        runPartialKeyRecoverySearch(
-          {
-            template,
-            granularity,
-            shard,
-            startOffset: startOff,
-            targetAddress,
-          },
-          postMsg,
-        )
+        if (!isStopped) {
+          runPartialKeyRecoverySearch({ template, granularity, shard, startOffset: startOff, targetAddress }, (m) => handleMessage(shard, idx, m))
+        }
       }, 10)
-    })
+    }
   })
 
   return {
-    shards: [],
-    pause: () => { isPaused = true },
-    resume: () => { isPaused = false },
-    stop: () => { isStopped = true },
+    shards,
+    pause: () => workers.forEach((w) => w.postMessage({ type: 'pause' } satisfies PartialKeyWorkerCommand)),
+    resume: () => workers.forEach((w) => w.postMessage({ type: 'resume' } satisfies PartialKeyWorkerCommand)),
+    stop: () => { isStopped = true; terminateAll() },
     getCurrentOffsets: () => [...activeOffsets],
   }
 }
