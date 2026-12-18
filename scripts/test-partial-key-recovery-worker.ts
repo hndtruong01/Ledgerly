@@ -5,6 +5,7 @@ import {
   createRecoveryShards,
   indexToPrivateKey,
   parseKeyTemplate,
+  privateKeyToIndex,
   runPartialKeyRecoverySearch,
   startPartialKeyRecoveryPool,
   type PartialKeyRecoveryWorkerMessage,
@@ -103,6 +104,93 @@ const run = async (): Promise<void> => {
   assert.equal(poolFinishedCalled, true)
   handle.stop()
   console.log('PASS case 2: Worker pool successfully coordinated shards, matched target, and invoked secure callbacks')
+
+  // Case 3: Byte-granularity equivalence test over a small space (2 blank bytes = 65,536 keys)
+  const byteTargetKey: `0x${string}` = '0x0123456789abcdef0123456789abcdef0123456789abcdef01234567c3a9ef10'
+  const byteTargetAddr = privateKeyToAddress(byteTargetKey).toLowerCase()
+  const byteTemplate = '0123456789abcdef0123456789abcdef0123456789abcdef01234567????ef10'
+  const parsedByte = parseKeyTemplate(byteTemplate, 'byte')
+  assert.equal(parsedByte.isValid, true)
+  assert.equal(parsedByte.blankCount, 2)
+  assert.equal(parsedByte.totalCombinations, BigInt(256) ** BigInt(2))
+  assert.equal(parsedByte.slots.every((s) => s.charLength === 2 && s.radix === 256), true)
+
+  const byteShards = createRecoveryShards(parsedByte.totalCombinations, 4)
+  let byteMatchedKey = ''
+  let byteMatchedAddr = ''
+  let byteMatchedIndex = ''
+  let byteCompleted = 0
+
+  await new Promise<void>((resolve) => {
+    for (const shard of byteShards) {
+      runPartialKeyRecoverySearch(
+        { template: byteTemplate, granularity: 'byte', shard, startOffset: shard.startIndex, targetAddress: byteTargetAddr },
+        (msg) => {
+          if (msg.type === 'match') {
+            byteMatchedKey = msg.foundKey
+            byteMatchedAddr = msg.derivedAddress
+            byteMatchedIndex = msg.index
+          } else if (msg.type === 'finished') {
+            byteCompleted += 1
+            if (byteCompleted === byteShards.length) resolve()
+          }
+        },
+      )
+    }
+  })
+
+  assert.equal(`0x${byteMatchedKey}`, byteTargetKey)
+  assert.equal(byteMatchedAddr, byteTargetAddr)
+  assert.equal(byteMatchedIndex, String(0xc3 * 256 + 0xa9))
+  console.log(`PASS case 3: Byte-granularity equivalence test found planted key at byte index ${byteMatchedIndex} matching ${byteTargetAddr}`)
+
+  // Case 4: Non-adjacent scattered blank pattern across 5 shards confirms zero duplicates & worker match
+  const scatteredTemplate = '0_23456789abcdef01?3456789abcdef012345?789abcdef0123456789abc_ef'
+  const parsedScattered = parseKeyTemplate(scatteredTemplate, 'nibble')
+  assert.equal(parsedScattered.isValid, true)
+  assert.deepEqual(parsedScattered.slots.map((s) => s.charOffset), [1, 18, 38, 61])
+  assert.equal(parsedScattered.totalCombinations, BigInt(16) ** BigInt(4))
+
+  const scatteredShards = createRecoveryShards(parsedScattered.totalCombinations, 5)
+  assert.equal(scatteredShards.length, 5)
+  const seenKeys = new Set<string>()
+  const seenIndices = new Set<bigint>()
+
+  for (const shard of scatteredShards) {
+    for (let idx = shard.startIndex; idx < shard.endIndex; idx += BigInt(1)) {
+      const candidate = indexToPrivateKey(idx, parsedScattered)
+      assert.equal(seenKeys.has(candidate), false, `Duplicate candidate '${candidate}' at index ${idx}`)
+      seenKeys.add(candidate)
+      const roundTrip = privateKeyToIndex(candidate, parsedScattered)
+      assert.equal(roundTrip, idx)
+      assert.equal(seenIndices.has(roundTrip), false)
+      seenIndices.add(roundTrip)
+    }
+  }
+  assert.equal(seenKeys.size, Number(parsedScattered.totalCombinations))
+
+  const scatteredKey: `0x${string}` = '0x0d23456789abcdef01b3456789abcdef0123457789abcdef0123456789abcaef'
+  const scatteredAddr = privateKeyToAddress(scatteredKey).toLowerCase()
+  let scatteredMatched = ''
+  let scatteredFinished = 0
+
+  await new Promise<void>((resolve) => {
+    for (const shard of scatteredShards) {
+      runPartialKeyRecoverySearch(
+        { template: scatteredTemplate, granularity: 'nibble', shard, startOffset: shard.startIndex, targetAddress: scatteredAddr },
+        (msg) => {
+          if (msg.type === 'match') scatteredMatched = msg.foundKey
+          if (msg.type === 'finished') {
+            scatteredFinished += 1
+            if (scatteredFinished === scatteredShards.length) resolve()
+          }
+        },
+      )
+    }
+  })
+
+  assert.equal(`0x${scatteredMatched}`, scatteredKey)
+  console.log(`PASS case 4: Non-adjacent scattered blank pattern enumerated ${seenKeys.size} unique keys across ${scatteredShards.length} shards with zero duplicates and matched ${scatteredAddr}`)
 }
 
 void run()
