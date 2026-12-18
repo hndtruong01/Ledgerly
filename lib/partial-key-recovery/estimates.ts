@@ -1,5 +1,5 @@
 // lib/partial-key-recovery/estimates.ts — Live combination count formatting and speed-based time estimation (information only, non-blocking)
-import type { KeyRecoverySpeedEstimate } from './types'
+import type { KeyRecoverySpeedEstimate } from './recovery-types'
 
 const ZERO_BIGINT = BigInt(0)
 const MILLION_BIGINT = BigInt(1000000)

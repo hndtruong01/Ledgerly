@@ -1,5 +1,5 @@
 // lib/partial-key-recovery/cursor.ts — Resumable cursor tracking progress within a shard from an exact saved offset
-import type { KeyRecoveryCursor, KeyRecoveryShard } from './types'
+import type { KeyRecoveryCursor, KeyRecoveryShard } from './recovery-types'
 
 const ONE_BIGINT = BigInt(1)
 

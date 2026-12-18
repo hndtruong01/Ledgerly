@@ -1,5 +1,5 @@
 // lib/partial-key-recovery/key-template.ts — 64-hex-char template parser with nibble/byte granularity and combination counting
-import type { BlankSlot, KeyGranularity, ParsedKeyTemplate } from './types'
+import type { BlankSlot, KeyGranularity, ParsedKeyTemplate } from './recovery-types'
 
 const HEX_CHARS = new Set('0123456789abcdefABCDEF')
 const BLANK_CHARS = new Set('_?')

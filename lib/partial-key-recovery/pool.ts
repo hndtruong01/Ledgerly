@@ -2,7 +2,7 @@
 import { saveCanonicalWalletRecord } from '../canonical-wallet-save'
 import { createRecoveryShards } from './sharding'
 import { parseKeyTemplate } from './key-template'
-import type { KeyGranularity, KeyRecoveryShard } from './types'
+import type { KeyGranularity, KeyRecoveryShard } from './recovery-types'
 import type { PartialKeyWorkerCommand } from './worker'
 import { runPartialKeyRecoverySearch } from './worker-runner'
 import type { PartialKeyRecoveryWorkerMessage } from './worker-types'

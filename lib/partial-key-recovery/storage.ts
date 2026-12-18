@@ -1,5 +1,5 @@
 // lib/partial-key-recovery/storage.ts — Non-secret shard offset persistence in localStorage (never stores keys or full templates)
-import type { KeyGranularity } from './types'
+import type { KeyGranularity } from './recovery-types'
 
 const STORAGE_KEY = 'ledgerly:partial-key-recovery:progress:v1'
 

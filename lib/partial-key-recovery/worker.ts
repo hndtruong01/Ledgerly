@@ -2,7 +2,7 @@
 import { privateKeyToAddress } from 'viem/accounts'
 import { indexToFillIn, materializePrivateKey } from './enumerator'
 import { parseKeyTemplate } from './key-template'
-import type { KeyGranularity } from './types'
+import type { KeyGranularity } from './recovery-types'
 import type { PartialKeyRecoveryWorkerMessage } from './worker-types'
 
 const BATCH_SIZE = 512

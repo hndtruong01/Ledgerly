@@ -1,5 +1,5 @@
 // lib/partial-key-recovery/enumerator.ts — Deterministic combinadic bijection mapping global index to unique fill-in and private key
-import type { BlankSlot, ParsedKeyTemplate } from './types'
+import type { BlankSlot, ParsedKeyTemplate } from './recovery-types'
 
 const ZERO_BIGINT = BigInt(0)
 const ONE_BIGINT = BigInt(1)

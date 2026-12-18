@@ -1,5 +1,5 @@
 // lib/partial-key-recovery/worker-types.ts — Message and coordination types for Partial Key Recovery worker threads
-import type { KeyGranularity, KeyRecoveryShard } from './types'
+import type { KeyGranularity, KeyRecoveryShard } from './recovery-types'
 
 export interface PartialKeyRecoveryWorkerStartPayload {
   readonly template: string

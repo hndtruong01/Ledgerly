@@ -6,7 +6,7 @@ export type {
   KeyRecoveryShard,
   KeyRecoverySpeedEstimate,
   ParsedKeyTemplate,
-} from './types'
+} from './recovery-types'
 
 export type {
   PartialKeyRecoveryWorkerStartPayload,

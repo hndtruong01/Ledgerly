@@ -1,5 +1,5 @@
 // lib/partial-key-recovery/sharding.ts — Partition combination space into contiguous non-overlapping shards for worker distribution
-import type { KeyRecoveryShard } from './types'
+import type { KeyRecoveryShard } from './recovery-types'
 
 const ZERO_BIGINT = BigInt(0)
 
