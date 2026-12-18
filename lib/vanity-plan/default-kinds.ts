@@ -191,3 +191,10 @@ export const applyKindsToAllConfigs = (
   prevConfigs: Record<string, AddressPlanItemConfig>,
   kinds: readonly VanityPlanKind[],
 ): Record<string, AddressPlanItemConfig> => applySettingsToConfigs(addresses, prevConfigs, kinds)
+
+export const persistPlanDefaultSettings = (kinds: readonly VanityPlanKind[], params: VanityPlanTypeParams): void => {
+  try {
+    window.localStorage.setItem(PLAN_DEFAULT_KINDS_STORAGE_KEY, JSON.stringify(kinds))
+    window.localStorage.setItem(PLAN_DEFAULT_SETTINGS_STORAGE_KEY, JSON.stringify({ defaultKinds: kinds, params }))
+  } catch { /* ignore */ }
+}

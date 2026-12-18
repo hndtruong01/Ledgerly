@@ -15,9 +15,9 @@ import {
   ADDRESS_PLAN_ROWS_PER_PAGE, applyAddressesToPlanState, applySettingsToConfigs, buildPlan,
   createDefaultAddressPlanConfig, createDefaultPlanTypeParams, filterPlanAddresses,
   MAX_PLAN_ADDRESSES, MAX_PLAN_PATTERNS, paginatePlanAddresses, parseStoredPlanDefaultSettings,
-  PLAN_DEFAULT_KINDS_STORAGE_KEY, PLAN_DEFAULT_SETTINGS_STORAGE_KEY, removeAddressesFromPlanState,
-  type AddressPlanItemConfig, type AddressPlanRowStatusFilter, type VanityPlanKind,
-  type VanityPlanRunMode, type VanityPlanTypeParams,
+  persistPlanDefaultSettings, PLAN_DEFAULT_KINDS_STORAGE_KEY, PLAN_DEFAULT_SETTINGS_STORAGE_KEY,
+  removeAddressesFromPlanState, type AddressPlanItemConfig, type AddressPlanRowStatusFilter,
+  type VanityPlanKind, type VanityPlanRunMode, type VanityPlanTypeParams,
 } from '@/lib/vanity-plan'
 import type { VanityPatternInput, VanityTargetGroup } from '@/lib/vanity-rules'
 
@@ -35,13 +35,6 @@ export interface VanityAddressPlanPanelProps {
   onStartPlanRun: (patterns: VanityPatternInput[], mode: VanityPlanRunMode, dropFulfilled: boolean, targetGroups?: VanityTargetGroup[]) => void
   draftPlan?: VanityAddressPlanDraftSlice; draftSyncNonce?: number
   onChangeDraftPlan?: (next: VanityAddressPlanDraftSlice) => void; disabled?: boolean
-}
-
-const persistDefaults = (kinds: VanityPlanKind[], params: VanityPlanTypeParams): void => {
-  try {
-    window.localStorage.setItem(PLAN_DEFAULT_KINDS_STORAGE_KEY, JSON.stringify(kinds))
-    window.localStorage.setItem(PLAN_DEFAULT_SETTINGS_STORAGE_KEY, JSON.stringify({ defaultKinds: kinds, params }))
-  } catch { /* ignore */ }
 }
 
 export const VanityAddressPlanPanel = ({
@@ -63,8 +56,7 @@ export const VanityAddressPlanPanel = ({
   const [selectedRowAddresses, setSelectedRowAddresses] = useState<Set<string>>(() => new Set())
   const [rowPage, setRowPage] = useState<number>(1)
   const lastSyncRef = useRef<number>(draftSyncNonce), suppressEmitRef = useRef<boolean>(false)
-  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null), savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const { allOptions: knownOwnWallets, totalBeforeListCount } = usePickableWallets({ evmOnly: true, includeSheet: false, sourceFilter: 'mongodb', open: false })
   const knownLabelByAddr = useMemo(() => new Map(knownOwnWallets.map((w) => [w.address.trim().toLowerCase(), w.label])), [knownOwnWallets])
@@ -76,13 +68,11 @@ export const VanityAddressPlanPanel = ({
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current)
     if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
   }, [])
-
   useEffect(() => {
     if (draftSyncNonce === lastSyncRef.current || !draftPlan) return
     lastSyncRef.current = draftSyncNonce; suppressEmitRef.current = true
     setAddresses(draftPlan.addresses); setConfigs(draftPlan.configs); setDefaultKinds(draftPlan.defaultKinds); setGroupByAddress(draftPlan.groupByAddress); setRowPage(1)
   }, [draftSyncNonce, draftPlan])
-
   useEffect(() => {
     try {
       const stored = parseStoredPlanDefaultSettings(window.localStorage.getItem(PLAN_DEFAULT_SETTINGS_STORAGE_KEY), window.localStorage.getItem(PLAN_DEFAULT_KINDS_STORAGE_KEY))
@@ -91,17 +81,15 @@ export const VanityAddressPlanPanel = ({
       setDefaultParams(stored.params)
     } catch { /* ignore */ }
   }, [draftPlan])
-
   useEffect(() => {
     if (suppressEmitRef.current) { suppressEmitRef.current = false; return }
     onChangeDraftPlan?.({ addresses, configs, defaultKinds, groupByAddress })
   }, [addresses, configs, defaultKinds, groupByAddress, onChangeDraftPlan])
 
-  const updateDefaultKinds = useCallback((next: VanityPlanKind[]): void => { setDefaultKinds(next); persistDefaults(next, defaultParams) }, [defaultParams])
-  const updateDefaultParams = useCallback((next: VanityPlanTypeParams): void => { setDefaultParams(next); persistDefaults(defaultKinds, next) }, [defaultKinds])
+  const updateDefaultKinds = useCallback((next: VanityPlanKind[]): void => { setDefaultKinds(next); persistPlanDefaultSettings(next, defaultParams) }, [defaultParams])
+  const updateDefaultParams = useCallback((next: VanityPlanTypeParams): void => { setDefaultParams(next); persistPlanDefaultSettings(defaultKinds, next) }, [defaultKinds])
   const handleSaveDefaults = useCallback((): void => {
-    persistDefaults(defaultKinds, defaultParams)
-    setDefaultsSavedNotice(true)
+    persistPlanDefaultSettings(defaultKinds, defaultParams); setDefaultsSavedNotice(true)
     if (savedTimerRef.current) clearTimeout(savedTimerRef.current)
     savedTimerRef.current = setTimeout(() => setDefaultsSavedNotice(false), 2000)
   }, [defaultKinds, defaultParams])

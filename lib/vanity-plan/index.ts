@@ -55,6 +55,7 @@ export {
   parseCustomSlotList,
   parseStoredPlanDefaultKinds,
   parseStoredPlanDefaultSettings,
+  persistPlanDefaultSettings,
   PLAN_DEFAULT_KINDS_STORAGE_KEY,
   PLAN_DEFAULT_SETTINGS_STORAGE_KEY,
   PLAN_KIND_LABELS,
