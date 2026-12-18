@@ -1,7 +1,7 @@
 // lib/partial-key-recovery/worker-runner.ts — Core worker search loop mapping shard indices to keys and deriving addresses
 import { privateKeyToAddress } from 'viem/accounts'
 import { indexToFillIn, materializePrivateKey } from './enumerator'
-import { parseKeyTemplate } from './template'
+import { parseKeyTemplate } from './key-template'
 import type { PartialKeyRecoveryWorkerStartPayload, PartialKeyRecoveryWorkerMessage } from './worker-types'
 
 const BATCH_SIZE = 250

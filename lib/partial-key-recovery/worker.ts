@@ -1,7 +1,7 @@
 // lib/partial-key-recovery/worker.ts — Dedicated Web Worker for sharded combinadic Partial Key Recovery (250ms batching & pause/resume)
 import { privateKeyToAddress } from 'viem/accounts'
 import { indexToFillIn, materializePrivateKey } from './enumerator'
-import { parseKeyTemplate } from './template'
+import { parseKeyTemplate } from './key-template'
 import type { KeyGranularity } from './types'
 import type { PartialKeyRecoveryWorkerMessage } from './worker-types'
 

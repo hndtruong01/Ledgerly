@@ -20,7 +20,7 @@ export type {
 export {
   parseKeyTemplate,
   sanitizeKeyTemplateInput,
-} from './template'
+} from './key-template'
 
 export {
   fillInToIndex,

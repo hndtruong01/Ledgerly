@@ -1,7 +1,7 @@
 // lib/partial-key-recovery/pool.ts — Dedicated Web Worker pool orchestrator for sharded Partial Key Recovery
 import { saveCanonicalWalletRecord } from '../canonical-wallet-save'
 import { createRecoveryShards } from './sharding'
-import { parseKeyTemplate } from './template'
+import { parseKeyTemplate } from './key-template'
 import type { KeyGranularity, KeyRecoveryShard } from './types'
 import type { PartialKeyWorkerCommand } from './worker'
 import { runPartialKeyRecoverySearch } from './worker-runner'
