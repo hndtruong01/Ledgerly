@@ -1,0 +1,58 @@
+// lib/partial-key-recovery/index.ts — Public API for Partial Key Recovery combinadics, sharding, and resumption
+export type {
+  BlankSlot,
+  KeyGranularity,
+  KeyRecoveryCursor,
+  KeyRecoveryShard,
+  KeyRecoverySpeedEstimate,
+  ParsedKeyTemplate,
+} from './types'
+
+export type {
+  PartialKeyRecoveryWorkerStartPayload,
+  PartialKeyRecoveryProgressEvent,
+  PartialKeyRecoveryMatchEvent,
+  PartialKeyRecoveryFinishedEvent,
+  PartialKeyRecoveryErrorEvent,
+  PartialKeyRecoveryWorkerMessage,
+} from './worker-types'
+
+export {
+  parseKeyTemplate,
+  sanitizeKeyTemplateInput,
+} from './template'
+
+export {
+  fillInToIndex,
+  indexToFillIn,
+  indexToPrivateKey,
+  materializePrivateKey,
+  privateKeyToIndex,
+} from './enumerator'
+
+export {
+  createRecoveryShards,
+  findShardForIndex,
+} from './sharding'
+
+export {
+  advanceRecoveryCursor,
+  createRecoveryCursor,
+  getNextKeyIndex,
+} from './cursor'
+
+export {
+  computeSpeedEstimate,
+  formatCombinationCount,
+  formatRecoveryDuration,
+} from './estimates'
+
+export {
+  runPartialKeyRecoverySearch,
+} from './worker-runner'
+
+export {
+  startPartialKeyRecoveryPool,
+  type PartialKeyRecoveryPoolOptions,
+  type PartialKeyRecoveryPoolHandle,
+} from './pool'
