@@ -10,6 +10,7 @@ export type {
 
 export type {
   PartialKeyRecoveryWorkerStartPayload,
+  PartialKeyRecoveryLogSample,
   PartialKeyRecoveryProgressEvent,
   PartialKeyRecoveryMatchEvent,
   PartialKeyRecoveryFinishedEvent,
@@ -65,3 +66,25 @@ export {
   saveRecoveryProgress,
   type PersistedRecoveryProgress,
 } from './storage'
+
+export {
+  buildRecoveryLogSnapshot,
+  clearRecoveryWorkerLog,
+  createRecoveryLogState,
+  flushRecoveryLogIfDue,
+  forceRecoveryLogSnapshot,
+  PKR_LOG_INTERVAL_MS,
+  PKR_LOG_RING_CAPACITY,
+  pushRecoveryShardProgress,
+  recordRecoveryLogMatch,
+  resetRecoveryLogForRun,
+  setRecoveryLogRunStatus,
+  syncIdleRecoveryShards,
+  type RecoveryLogEvent,
+  type RecoveryMatchSaveState,
+  type RecoveryRecentMatchSnapshot,
+  type RecoveryShardCardSnapshot,
+  type RecoveryWorkerCardStatus,
+  type RecoveryWorkerLogSnapshot,
+  type RecoveryWorkerLogState,
+} from './worker-log'

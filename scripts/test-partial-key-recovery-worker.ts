@@ -2,10 +2,15 @@
 import assert from 'node:assert/strict'
 import { privateKeyToAddress } from 'viem/accounts'
 import {
+  clearRecoveryWorkerLog,
+  createRecoveryLogState,
   createRecoveryShards,
   indexToPrivateKey,
   parseKeyTemplate,
   privateKeyToIndex,
+  pushRecoveryShardProgress,
+  recordRecoveryLogMatch,
+  resetRecoveryLogForRun,
   runPartialKeyRecoverySearch,
   startPartialKeyRecoveryPool,
   type PartialKeyRecoveryWorkerMessage,
@@ -74,7 +79,7 @@ const run = async (): Promise<void> => {
     granularity: 'nibble',
     workerCount: 2,
     targetAddress: targetAddr,
-    onMatch: (shardIdx, key, addr) => {
+    onMatch: (_shardIdx, key, addr) => {
       poolMatchCalled = true
       const normKey = key.startsWith('0x') ? key : `0x${key}`
       assert.equal(normKey, targetPrivKey)
@@ -191,6 +196,46 @@ const run = async (): Promise<void> => {
 
   assert.equal(`0x${scatteredMatched}`, scatteredKey)
   console.log(`PASS case 4: Non-adjacent scattered blank pattern enumerated ${seenKeys.size} unique keys across ${scatteredShards.length} shards with zero duplicates and matched ${scatteredAddr}`)
+
+  // Case 5: Multi-address own-vault scan & zero-secret 20-event worker log ring buffer
+  const multiKey1: `0x${string}` = '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab0001'
+  const multiKey2: `0x${string}` = '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab8001'
+  const multiAddr1 = privateKeyToAddress(multiKey1).toLowerCase()
+  const multiAddr2 = privateKeyToAddress(multiKey2).toLowerCase()
+  const logState = createRecoveryLogState(shards, parsed.totalCombinations)
+  resetRecoveryLogForRun(logState, shards, parsed.totalCombinations)
+
+  const multiFound: string[] = []
+  let multiFinished = 0
+  await new Promise<void>((resolve) => {
+    for (const shard of shards) {
+      runPartialKeyRecoverySearch(
+        { template, granularity: 'nibble', shard, startOffset: shard.startIndex, matchAddresses: [multiAddr1, multiAddr2] },
+        (msg) => {
+          if (msg.type === 'progress') {
+            pushRecoveryShardProgress(logState, msg.shardIndex, msg.testedCount, BigInt(msg.currentOffset), msg.ratePerSec, {
+              totalTested: msg.testedCount, keysPerSec: msg.ratePerSec, elapsedMs: msg.elapsedMs, etaSeconds: 0,
+            }, msg.latestSample)
+          } else if (msg.type === 'match') {
+            multiFound.push(msg.derivedAddress)
+            recordRecoveryLogMatch(logState, { id: `m-${msg.index}`, address: msg.derivedAddress, shardIndex: msg.shardIndex, index: msg.index, saveState: 'not-saved' }, true)
+          } else if (msg.type === 'finished') {
+            multiFinished += 1
+            if (multiFinished === shards.length) resolve()
+          }
+        },
+      )
+    }
+  })
+
+  assert.equal(multiFound.includes(multiAddr1), true)
+  assert.equal(multiFound.includes(multiAddr2), true)
+  const serializedSnap = JSON.stringify(logState.lastSnapshot, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
+  assert.equal(serializedSnap.includes('89ab0001'), false)
+  assert.equal(serializedSnap.includes('89ab8001'), false)
+  clearRecoveryWorkerLog(logState)
+  assert.equal(logState.lastSnapshot.recentMatches.length, 0)
+  console.log('PASS case 5: Own-vault multi-match completed all shards and worker log retained zero private keys')
 }
 
 void run()

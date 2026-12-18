@@ -23,7 +23,7 @@ export interface VanitySecondaryPanelsProps {
   targetGroups: VanityTargetGroup[]; generationMode: VanityGenerationMode; seedScanMode: VanitySeedScanMode; seedWordCount: VanitySeedWordCount; results: VanityMatchEntry[]
   presets: SavedVanityPreset[]; history: VanityRunHistoryEntry[]; shareState: VanityLinkShareState
   histSortParam: string; onChangeHistSortParam: (s: string) => void; syncNotice: string | null
-  workerCount: number; stopMode: VanityStopMode; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
+  workerCount: number; autoSaveMatches: boolean; getLiveAutoSaveToggle: () => boolean; stopMode: VanityStopMode; targetMatches: number; targetSeconds: number; maxRunMinutes: number; maxAttemptsCap: number
   onApplyPatterns: (pats: VanityPatternInput[], groups?: VanityTargetGroup[]) => void
   onAddPatternAndSwitch: (entry: VanityPatternInput, msg: string) => void
   onSwitchToSearchEvm: () => void; onFunnelStart: (msg: string, pats?: VanityPatternInput[], groups?: VanityTargetGroup[], bypass?: boolean) => void
@@ -71,7 +71,11 @@ export const VanitySecondaryPanels = (p: VanitySecondaryPanelsProps): React.Reac
   if (p.activeTab === 'partial-key-recovery') {
     return (
       <div className="space-y-5 pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] md:pb-4">
-        <PartialKeyRecoveryPanel defaultWorkerCount={p.workerCount} />
+        <PartialKeyRecoveryPanel
+          defaultWorkerCount={p.workerCount}
+          autoSaveMatches={p.autoSaveMatches}
+          getLiveAutoSaveToggle={p.getLiveAutoSaveToggle}
+        />
       </div>
     )
   }

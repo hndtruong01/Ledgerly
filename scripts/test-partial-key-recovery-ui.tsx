@@ -74,22 +74,31 @@ const run = async (): Promise<void> => {
     assert.ok(host.textContent?.includes('Enter a valid 40-hex 0x EVM address'))
     console.log('PASS case 3: Warning-colored combination/ETA note renders without blocking Start; optional target address field validates cleanly')
 
+    assert.ok(host.textContent?.includes('2 cores · 2 shards'), 'Panel syncs live with Vanity worker count')
+    assert.ok(host.textContent?.includes('Live Worker Activity Log'), 'Live Worker Activity Log renders inside Key Recovery')
+    const w1CardBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('W1') && b.textContent?.includes('Shard #1'))
+    assert.ok(w1CardBtn instanceof HTMLButtonElement, 'W1 shard worker card must render')
+    await act(async () => { w1CardBtn.click() })
+    assert.ok(host.textContent?.includes('Last 0 / 20 samples (W1'), 'Clicking shard worker card opens 20-sample drawer')
+
     await act(async () => {
       root.render(
         <PartialKeyRecoveryMatchCard
-          match={{ id: 'm1', address: PLANTED_ADDR, shardIndex: 0, index: '52719', saveState: 'saved' }}
+          match={{ id: 'm1', address: PLANTED_ADDR, shardIndex: 0, index: '52719', saveState: 'not-saved' }}
           onResolveSecret={() => PLANTED_KEY}
+          onSaveMatch={() => {}}
         />,
       )
     })
     assert.ok(host.textContent?.includes('0xfcad'), 'Address must render on match card')
+    assert.ok(host.textContent?.includes('Save to Vault'), 'Save to Vault button renders when Auto-Save is OFF')
     assert.equal(host.textContent?.includes(PLANTED_KEY.slice(2)), false, 'Private key must NEVER appear inline before reveal')
     const revealBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes('Reveal Key (15s)'))
     assert.ok(revealBtn instanceof HTMLButtonElement, '15s ephemeral reveal button must exist')
     await act(async () => { revealBtn.click() })
     assert.ok(host.textContent?.includes(PLANTED_KEY), 'Key appears inside ephemeral reveal panel after tap')
     assert.ok(host.textContent?.includes('Hide (15s)'), '15-second countdown timer active')
-    console.log('PASS case 4: Match card displays address only and reveals secret via 15-second ephemeral reveal')
+    console.log('PASS case 4: Core sync, Live Worker Log card drawer, manual Save to Vault, and 15s ephemeral reveal verified')
   } finally {
     await act(async () => { root.unmount() })
     host.remove()

@@ -1,11 +1,10 @@
-// lib/partial-key-recovery/pool.ts — Dedicated Web Worker pool orchestrator for sharded Partial Key Recovery
-import { saveCanonicalWalletRecord } from '../canonical-wallet-save'
-import { createRecoveryShards } from './sharding'
+// lib/partial-key-recovery/pool.ts — Pure Web Worker pool orchestrator for sharded Partial Key Recovery (zero store/save side effects)
 import { parseKeyTemplate } from './key-template'
 import type { KeyGranularity, KeyRecoveryShard } from './recovery-types'
+import { createRecoveryShards } from './sharding'
 import type { PartialKeyWorkerCommand } from './worker'
 import { runPartialKeyRecoverySearch } from './worker-runner'
-import type { PartialKeyRecoveryWorkerMessage } from './worker-types'
+import type { PartialKeyRecoveryLogSample, PartialKeyRecoveryWorkerMessage } from './worker-types'
 
 export interface PartialKeyRecoveryPoolOptions {
   readonly template: string
@@ -15,7 +14,13 @@ export interface PartialKeyRecoveryPoolOptions {
   readonly matchAddresses?: readonly string[]
   readonly savedOffsets?: readonly bigint[]
   readonly spawnWorker?: () => Worker
-  readonly onProgress?: (shardIndex: number, tested: number, offset: bigint, rate: number) => void
+  readonly onProgress?: (
+    shardIndex: number,
+    tested: number,
+    offset: bigint,
+    rate: number,
+    latestSample?: PartialKeyRecoveryLogSample,
+  ) => void
   readonly onMatch?: (shardIndex: number, foundKey: string, derivedAddress: string, index: bigint) => void
   readonly onFinished?: (allFound: boolean, totalTested: number) => void
   readonly onError?: (message: string) => void
@@ -77,28 +82,15 @@ export const startPartialKeyRecoveryPool = (
     }
   }
 
-  const handleMessage = (shard: KeyRecoveryShard, idx: number, msg: PartialKeyRecoveryWorkerMessage): void => {
+  const handleMessage = (idx: number, msg: PartialKeyRecoveryWorkerMessage): void => {
     if (isStopped && msg.type !== 'match') return
     if (msg.type === 'progress') {
       activeOffsets[idx] = BigInt(msg.currentOffset)
       shardTested[idx] = msg.testedCount
-      onProgress?.(msg.shardIndex, msg.testedCount, BigInt(msg.currentOffset), msg.ratePerSec)
+      onProgress?.(msg.shardIndex, msg.testedCount, BigInt(msg.currentOffset), msg.ratePerSec, msg.latestSample)
     } else if (msg.type === 'match') {
       anyFound = true
       activeOffsets[idx] = BigInt(msg.index)
-      try {
-        void saveCanonicalWalletRecord({
-          label: `Recovered Shard #${shard.shardIndex + 1}`,
-          chain: 'ethereum',
-          chainFamily: 'evm',
-          address: msg.derivedAddress,
-          type: 'key',
-          privateKey: msg.foundKey,
-          derivationPath: 'partial-key-recovery',
-          actionType: 'manual-save',
-          skipRemoteSync: false,
-        })
-      } catch { /* ignore in test/offline mode */ }
       onMatch?.(msg.shardIndex, msg.foundKey, msg.derivedAddress, BigInt(msg.index))
       if (targetAddress?.trim()) completeShard(idx, msg.testedCount, true)
     } else if (msg.type === 'finished') {
@@ -114,7 +106,7 @@ export const startPartialKeyRecoveryPool = (
     const worker = spawnWorker ? spawnWorker() : createDefaultWorker()
     if (worker) {
       workers.push(worker)
-      worker.onmessage = (ev: MessageEvent<PartialKeyRecoveryWorkerMessage>) => handleMessage(shard, idx, ev.data)
+      worker.onmessage = (ev: MessageEvent<PartialKeyRecoveryWorkerMessage>) => handleMessage(idx, ev.data)
       worker.onerror = (err: ErrorEvent) => onError?.(err.message || 'Recovery worker failure')
       const cmd: PartialKeyWorkerCommand = {
         type: 'start', template, granularity, shardIndex: shard.shardIndex, totalShards: shard.totalShards,
@@ -126,7 +118,10 @@ export const startPartialKeyRecoveryPool = (
     } else {
       setTimeout(() => {
         if (!isStopped) {
-          runPartialKeyRecoverySearch({ template, granularity, shard, startOffset: startOff, targetAddress }, (m) => handleMessage(shard, idx, m))
+          runPartialKeyRecoverySearch(
+            { template, granularity, shard, startOffset: startOff, targetAddress, matchAddresses },
+            (m) => handleMessage(idx, m),
+          )
         }
       }, 10)
     }

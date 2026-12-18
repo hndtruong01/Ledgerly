@@ -24,7 +24,7 @@ import { useVanityAutoSave } from '@/components/vault/use-vanity-auto-save'
 import { useVanitySharedPlan } from '@/components/vault/use-vanity-shared-plan'
 import { useVanityWorkerLog } from '@/components/vault/use-vanity-worker-log'
 import { setVanityRunActive } from '@/lib/app-runtime-guard'
-import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, DEFAULT_ROLLING_BUFFER_CAP, readCurrentHeapUsageMb, readRollingBufferCap, VANITY_AUTO_SAVE_KEY, writeStoredPref } from '@/lib/autostart-manager'
+import { acquireWakeLock, AutoSaveQueueManager, computeMemoryGuardThresholdMb, DEFAULT_ROLLING_BUFFER_CAP, readCurrentHeapUsageMb, readRollingBufferCap, readStoredPref, VANITY_AUTO_SAVE_KEY, writeStoredPref } from '@/lib/autostart-manager'
 import { saveMeasuredVanitySpeed } from '@/lib/address-traits/speed-store'
 import type { BulkSaveProgress } from '@/lib/storage-backend'
 import { readStorageManagementConfig } from '@/lib/storage-management'
@@ -99,6 +99,7 @@ export const VanityPanel = (): React.ReactElement => {
     return () => { active = false }
   }, [])
   const autoSave = useVanityAutoSave({ autoSaveMatchesRef, autoSaveQueueRef, bufferCapRef, lowSpecCountRef, lowSpecConfirmedRef, setResults, setHistory, setBulkProgress, setConfirmedSavesCount, setLowSpecialnessCount, setLowSpecialnessModalOpen, setAutoSaveCapped })
+  const readLiveAutoSave = useCallback(() => autoSaveMatchesRef.current && readStoredPref(VANITY_AUTO_SAVE_KEY, false), [])
   const handleToggleAutoSave = (val: boolean): void => { autoSaveMatchesRef.current = val; setAutoSaveMatches(val); writeStoredPref(VANITY_AUTO_SAVE_KEY, val); autoSave.onAutoSaveToggled(val) }
   const applyPatternsChange = useCallback((updater: VanityPatternInput[] | ((prev: VanityPatternInput[]) => VanityPatternInput[]), nextGroups?: VanityTargetGroup[]): void => { markEditedDuringRun(); setPatterns(updater); if (nextGroups !== undefined) setTargetGroups(nextGroups) }, [markEditedDuringRun])
   const showFunnelToSearch = useCallback((msg: string): void => { setChainMode('evm'); setActiveTab('search'); setFunnelNotice(msg); setTimeout(() => setFunnelNotice((cur) => (cur === msg ? null : cur)), 4000) }, [])
@@ -159,7 +160,6 @@ export const VanityPanel = (): React.ReactElement => {
     setPresets((prev) => saveVanityPresets([preset, ...prev.filter((p) => p.id !== preset.id)]))
     setVanitySyncState('syncing'); setSyncNotice('Saving…'); const res = await writeThroughCreatePresetResult(preset); setVanitySyncState(res.ok ? 'synced' : 'offline'); setSyncNotice(res.ok ? `Saved "${preset.name}"` : `Saved locally (${res.error ?? 'MongoDB offline'})`); setTimeout(() => setSyncNotice(null), 4000)
   }
-
   const handleStart = (overridePatterns?: VanityPatternInput[], overrideRunMode?: VanityPlanRunMode, overrideDrop?: boolean, overrideGroups?: VanityTargetGroup[], overrideSeed?: { generationMode?: VanitySecretGenerationMode; seedScanMode?: VanitySeedScanMode; seedWordCount?: VanitySeedWordCount }): void => {
     const activePatterns = overridePatterns ?? patterns, activeGroups = overrideGroups ?? targetGroups, activeValidation = overridePatterns || overrideGroups ? compileVanityConfig({ patterns: activePatterns, targetGroups: activeGroups }) : validation
     const effectiveGen = overrideSeed?.generationMode ?? generationMode, effectiveScan = overrideSeed?.seedScanMode ?? seedScanMode, effectiveWc = overrideSeed?.seedWordCount ?? seedWordCount
@@ -259,7 +259,7 @@ export const VanityPanel = (): React.ReactElement => {
         <VanityStickyDock isRunning={status === 'running'} startDisabled={!validation.valid} hasPendingChanges={hasPendingChanges} patternCount={patterns.length} matchCount={results.length} attempts={attempts} attemptsPerSecond={attemptsPerSecond} activeSection={activeJumpSection} onStart={() => handleStart()} onStop={() => { handleStopAll(); setStatus('stopped') }} onApplyChanges={() => handleStart()} onJumpToSection={handleJumpToSection} onJumpToFound={handleJumpToFound} />
       </div>
       <VanitySecondaryPanels
-        activeTab={activeTab} resetNonce={resetNonce} validation={validation} effectiveSpeed={effectiveSpeed} meanSeconds={meanSeconds} medianSeconds={medianSeconds} isRunning={status === 'running'} patterns={patterns} targetGroups={targetGroups} generationMode={generationMode} seedScanMode={seedScanMode} seedWordCount={seedWordCount} results={results} presets={presets} history={history} shareState={shareState} histSortParam={histSortParam} onChangeHistSortParam={setHistSortParam} syncNotice={syncNotice} workerCount={workerCount} stopMode={stopMode} targetMatches={targetMatches} targetSeconds={targetSeconds} maxRunMinutes={maxRunMinutes} maxAttemptsCap={maxAttemptsCap}
+        activeTab={activeTab} resetNonce={resetNonce} validation={validation} effectiveSpeed={effectiveSpeed} meanSeconds={meanSeconds} medianSeconds={medianSeconds} isRunning={status === 'running'} patterns={patterns} targetGroups={targetGroups} generationMode={generationMode} seedScanMode={seedScanMode} seedWordCount={seedWordCount} results={results} presets={presets} history={history} shareState={shareState} histSortParam={histSortParam} onChangeHistSortParam={setHistSortParam} syncNotice={syncNotice} workerCount={workerCount} autoSaveMatches={autoSaveMatches} getLiveAutoSaveToggle={readLiveAutoSave} stopMode={stopMode} targetMatches={targetMatches} targetSeconds={targetSeconds} maxRunMinutes={maxRunMinutes} maxAttemptsCap={maxAttemptsCap}
         onApplyPatterns={(nextPats, nextGroups) => applyPatternsChange(nextPats, nextGroups)} onAddPatternAndSwitch={handleAddPatternAndSwitch} onSwitchToSearchEvm={() => { setChainMode('evm'); setActiveTab('search') }}
         onFunnelStart={(msg, pats, groups) => { showFunnelToSearch(msg); handleStart(pats, undefined, undefined, groups) }} onStop={handleStopAll} onCreatePreset={(pr) => void handleCreatePreset(pr)}
         onApplyPreset={(pr) => { applyPatternsChange(pr.patterns, pr.targetGroups ?? []); setWorkerCount(pr.workerCount); setStopMode(pr.stopMode); setTargetMatches(pr.targetMatches); setMaxRunMinutes(pr.maxRunMinutes); setMaxAttemptsCap(pr.maxAttemptsCap); if (pr.generationMode) setGenerationMode(pr.generationMode); if (pr.seedScanMode) setSeedScanMode(pr.seedScanMode); setSeedWordCount(pr.seedWordCount ?? VANITY_DEFAULT_SEED_WORD_COUNT); showFunnelToSearch(`Loaded preset "${pr.name}" into Search`) }}

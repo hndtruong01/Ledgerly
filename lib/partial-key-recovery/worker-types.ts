@@ -7,7 +7,14 @@ export interface PartialKeyRecoveryWorkerStartPayload {
   readonly shard: KeyRecoveryShard
   readonly startOffset: bigint
   readonly targetAddress?: string
+  readonly matchAddresses?: readonly string[]
   readonly chainFamily?: 'evm' | 'secp256k1'
+}
+
+export interface PartialKeyRecoveryLogSample {
+  readonly address: string
+  readonly offset: string
+  readonly timeMs: number
 }
 
 export interface PartialKeyRecoveryProgressEvent {
@@ -17,6 +24,7 @@ export interface PartialKeyRecoveryProgressEvent {
   readonly currentOffset: string
   readonly elapsedMs: number
   readonly ratePerSec: number
+  readonly latestSample?: PartialKeyRecoveryLogSample
 }
 
 export interface PartialKeyRecoveryMatchEvent {
