@@ -5,6 +5,7 @@ export const PKR_RECENT_MATCHES_MAX = 5
 
 export type RecoveryWorkerCardStatus = 'idle' | 'warming' | 'running' | 'paused' | 'stopped' | 'finished'
 export type RecoveryMatchSaveState = 'not-saved' | 'saving' | 'saved' | 'not-synced'
+export type RecoveryEngineMode = 'linear' | 'kangaroo'
 
 export interface RecoveryLogEvent {
   readonly id: number
@@ -50,6 +51,9 @@ export interface RecoveryWorkerLogSnapshot {
   readonly isPaused: boolean
   readonly isHidden: boolean
   readonly runStatus: RecoveryWorkerCardStatus
+  readonly engineMode: RecoveryEngineMode
+  readonly kangarooDpCount: number
+  readonly kangarooExpectedSteps: number
 }
 
 export interface InternalShardSlot {
@@ -68,6 +72,9 @@ export interface InternalShardSlot {
 
 export interface RecoveryWorkerLogState {
   runStatus: RecoveryWorkerCardStatus
+  engineMode: RecoveryEngineMode
+  kangarooDpCount: number
+  kangarooExpectedSteps: number
   isPaused: boolean
   isHidden: boolean
   nextEventId: number

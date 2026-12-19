@@ -1,12 +1,28 @@
 // lib/partial-key-recovery/index.ts — Public API for Partial Key Recovery combinadics, sharding, and resumption
 export type {
   BlankSlot,
+  ContiguousBlankRange,
   KeyGranularity,
   KeyRecoveryCursor,
   KeyRecoveryShard,
   KeyRecoverySpeedEstimate,
   ParsedKeyTemplate,
 } from './recovery-types'
+
+export {
+  computeOptimalDpMaskBits,
+  createKangarooJumpTable,
+  findContiguousBlankRange,
+  solveKangarooCollision,
+  type KangarooJumpTable,
+} from './kangaroo-math'
+
+export {
+  parseSecp256k1PublicKey,
+  recoverPublicKeyFromRpcTx,
+  resolvePublicKeyFromTxHash,
+  type ParsedPublicKeyInfo,
+} from './public-key-resolver'
 
 export type {
   PartialKeyRecoveryWorkerStartPayload,
@@ -75,11 +91,13 @@ export {
   forceRecoveryLogSnapshot,
   PKR_LOG_INTERVAL_MS,
   PKR_LOG_RING_CAPACITY,
+  pushRecoveryKangarooProgress,
   pushRecoveryShardProgress,
   recordRecoveryLogMatch,
   resetRecoveryLogForRun,
   setRecoveryLogRunStatus,
   syncIdleRecoveryShards,
+  type RecoveryEngineMode,
   type RecoveryLogEvent,
   type RecoveryMatchSaveState,
   type RecoveryRecentMatchSnapshot,

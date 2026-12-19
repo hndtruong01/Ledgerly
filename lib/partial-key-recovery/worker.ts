@@ -1,8 +1,13 @@
 // lib/partial-key-recovery/worker.ts — Dedicated Web Worker for batched-affine Partial Key Recovery (250ms progress + safe address samples)
 import { createTemplateBatchStepper } from './batch-stepper'
+import { startKangarooWalker, type KangarooWalkerHandle } from './kangaroo-walker'
 import { parseKeyTemplate } from './key-template'
 import type { KeyGranularity } from './recovery-types'
-import type { PartialKeyRecoveryLogSample, PartialKeyRecoveryWorkerMessage } from './worker-types'
+import type {
+  PartialKeyRecoveryLogSample,
+  PartialKeyRecoveryWorkerMessage,
+  PartialKeyWorkerStartKangarooCmd,
+} from './worker-types'
 
 const BATCH_SIZE = 2048
 const PROGRESS_INTERVAL_MS = 250
@@ -23,6 +28,7 @@ export interface PartialKeyWorkerStartCmd {
 
 export type PartialKeyWorkerCommand =
   | PartialKeyWorkerStartCmd
+  | PartialKeyWorkerStartKangarooCmd
   | { readonly type: 'pause' }
   | { readonly type: 'resume' }
   | { readonly type: 'stop' }
@@ -41,6 +47,7 @@ let lastProgressMs = 0
 let msgWindowStartMs = 0
 let msgWindowCount = 0
 let stepperRef: ReturnType<typeof createTemplateBatchStepper> | null = null
+let kangarooRef: KangarooWalkerHandle | null = null
 let latestSample: PartialKeyRecoveryLogSample | null = null
 
 const emit = (msg: PartialKeyRecoveryWorkerMessage): void => {
@@ -123,19 +130,33 @@ const runBatch = (): void => {
 globalThis.onmessage = (e: MessageEvent<PartialKeyWorkerCommand>): void => {
   const cmd = e.data
   if (cmd.type === 'stop') {
+    if (kangarooRef) { kangarooRef.stop(); kangarooRef = null; return }
     isRunning = false; isPaused = false; clearLoop(); emitProgress(); return
   }
   if (cmd.type === 'pause') {
+    if (kangarooRef) { kangarooRef.pause(); return }
     if (!isRunning || isPaused) return
     isPaused = true; pauseStartedMs = performance.now(); clearLoop(); emitProgress(); return
   }
   if (cmd.type === 'resume') {
+    if (kangarooRef) { kangarooRef.resume(); return }
     if (!isRunning || !isPaused) return
     if (pauseStartedMs > 0) { pausedAccumMs += Math.max(0, performance.now() - pauseStartedMs); pauseStartedMs = 0 }
     isPaused = false; lastProgressMs = performance.now(); runBatch(); return
   }
 
   clearLoop()
+  if (kangarooRef) { kangarooRef.stop(); kangarooRef = null }
+  if (cmd.type === 'start-kangaroo') {
+    isRunning = false
+    kangarooRef = startKangarooWalker(
+      cmd,
+      (dp) => { globalThis.postMessage(dp) },
+      (prog) => { globalThis.postMessage(prog) },
+    )
+    return
+  }
+
   const parsed = parseKeyTemplate(cmd.template, cmd.granularity)
   if (!parsed.isValid) { emit({ type: 'error', message: parsed.error ?? 'Invalid template' }); return }
 

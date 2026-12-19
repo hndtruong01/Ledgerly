@@ -7,6 +7,7 @@ import {
   createRecoveryLogState,
   flushRecoveryLogIfDue,
   forceRecoveryLogSnapshot,
+  pushRecoveryKangarooProgress,
   pushRecoveryShardProgress,
   recordRecoveryLogMatch,
   resetRecoveryLogForRun,
@@ -14,6 +15,7 @@ import {
   syncIdleRecoveryShards,
   type KeyRecoveryShard,
   type PartialKeyRecoveryLogSample,
+  type RecoveryEngineMode,
   type RecoveryMatchSaveState,
   type RecoveryRecentMatchSnapshot,
   type RecoveryWorkerCardStatus,
@@ -47,9 +49,14 @@ export const usePartialKeyRecoveryLog = (initialShards: readonly KeyRecoveryShar
     setSnapshot(syncIdleRecoveryShards(stateRef.current, shards, total))
   }, [])
 
-  const startRunLog = useCallback((shards: readonly KeyRecoveryShard[], total: bigint): void => {
+  const startRunLog = useCallback((
+    shards: readonly KeyRecoveryShard[],
+    total: bigint,
+    engineMode: RecoveryEngineMode = 'linear',
+    kangarooExpectedSteps = 0,
+  ): void => {
     if (!stateRef.current) return
-    setSnapshot(resetRecoveryLogForRun(stateRef.current, shards, total))
+    setSnapshot(resetRecoveryLogForRun(stateRef.current, shards, total, engineMode, kangarooExpectedSteps))
   }, [])
 
   const pushShardProgress = useCallback((
@@ -63,6 +70,19 @@ export const usePartialKeyRecoveryLog = (initialShards: readonly KeyRecoveryShar
     const s = stateRef.current
     if (!s) return
     pushRecoveryShardProgress(s, shardIdx, tries, offset, speed, totals, sample)
+    const due = flushRecoveryLogIfDue(s, performance.now())
+    if (due) setSnapshot(due)
+  }, [])
+
+  const pushKangarooProgress = useCallback((
+    jumps: number,
+    rate: number,
+    dpCount: number,
+    elapsedMs: number,
+  ): void => {
+    const s = stateRef.current
+    if (!s) return
+    pushRecoveryKangarooProgress(s, jumps, rate, dpCount, elapsedMs)
     const due = flushRecoveryLogIfDue(s, performance.now())
     if (due) setSnapshot(due)
   }, [])
@@ -107,6 +127,7 @@ export const usePartialKeyRecoveryLog = (initialShards: readonly KeyRecoveryShar
     syncIdleShards,
     startRunLog,
     pushShardProgress,
+    pushKangarooProgress,
     recordMatchLog,
     updateMatchSaveLogState,
     setRunLogStatus,

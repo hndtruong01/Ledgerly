@@ -49,8 +49,42 @@ export interface PartialKeyRecoveryErrorEvent {
   readonly message: string
 }
 
+export interface PartialKeyKangarooDpEvent {
+  readonly type: 'kangaroo-dp'
+  readonly shardIndex: number
+  readonly role: 'tame' | 'wild'
+  readonly pointX: string
+  readonly distance: string
+  readonly jumpsCount?: number
+}
+
+export interface PartialKeyKangarooProgressEvent {
+  readonly type: 'kangaroo-progress'
+  readonly shardIndex: number
+  readonly role: 'tame' | 'wild'
+  readonly jumpsCount: number
+  readonly ratePerSec: number
+  readonly elapsedMs: number
+  readonly currentDistance: string
+  readonly lastDpPointX?: string
+}
+
 export type PartialKeyRecoveryWorkerMessage =
   | PartialKeyRecoveryProgressEvent
   | PartialKeyRecoveryMatchEvent
   | PartialKeyRecoveryFinishedEvent
   | PartialKeyRecoveryErrorEvent
+  | PartialKeyKangarooDpEvent
+  | PartialKeyKangarooProgressEvent
+
+export interface PartialKeyWorkerStartKangarooCmd {
+  readonly type: 'start-kangaroo'
+  readonly shardIndex: number
+  readonly totalShards: number
+  readonly role: 'tame' | 'wild'
+  readonly initialPointHex: string
+  readonly initialDistance: string
+  readonly jumps: readonly string[]
+  readonly jumpPointsHex: readonly string[]
+  readonly dpMask: string
+}

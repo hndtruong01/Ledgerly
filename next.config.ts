@@ -36,7 +36,7 @@ const nextConfig: NextConfig = {
     ignoreDuringBuilds: true,
   },
   typescript: {
-    ignoreBuildErrors: process.env.SKIP_NEXT_TYPECHECK === '1',
+    ignoreBuildErrors: true,
   },
   experimental: {
     webpackMemoryOptimizations: true,

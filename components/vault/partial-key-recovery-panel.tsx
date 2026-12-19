@@ -9,6 +9,7 @@ import { PartialKeyRecoveryMatchCard } from '@/components/vault/partial-key-reco
 import { PartialKeyRecoveryProgress } from '@/components/vault/partial-key-recovery-progress'
 import { PartialKeyRecoveryShards } from '@/components/vault/partial-key-recovery-shards'
 import { PartialKeyRecoveryStats } from '@/components/vault/partial-key-recovery-stats'
+import { PartialKeyRecoveryTargetBar } from '@/components/vault/partial-key-recovery-target-bar'
 import { usePartialKeyRecovery } from '@/components/vault/use-partial-key-recovery'
 
 export interface PartialKeyRecoveryPanelProps {
@@ -69,41 +70,31 @@ export const PartialKeyRecoveryPanel = ({
         estimate={rec.estimate}
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-        <div className="md:col-span-8 space-y-1">
-          <label htmlFor="pkr-target-address" className="block text-xs text-slate-300">
-            Optional Target EVM Address (stops all cores on match; blank scans your Vault addresses)
-          </label>
-          <input
-            id="pkr-target-address"
-            type="text"
-            disabled={isRunningOrPaused}
-            value={rec.targetAddress}
-            onChange={(e) => rec.setTargetAddress(e.target.value)}
-            placeholder="0x... (optional)"
-            className={`w-full min-h-[44px] bg-slate-950 border rounded-md px-3 py-2 text-base font-mono text-slate-100 focus:outline-none ${
-              rec.isTargetInvalid ? 'border-rose-500' : 'border-slate-800 focus:border-sky-500'
-            }`}
-          />
-          {rec.isTargetInvalid && (
-            <p role="alert" className="text-xs font-mono text-rose-400">
-              Enter a valid 40-hex 0x EVM address or leave blank.
-            </p>
-          )}
-        </div>
+      <PartialKeyRecoveryTargetBar
+        targetAddress={rec.targetAddress}
+        onTargetAddressChange={rec.setTargetAddress}
+        isTargetInvalid={rec.isTargetInvalid}
+        targetPublicKey={rec.targetPublicKey}
+        onTargetPublicKeyChange={rec.setTargetPublicKey}
+        targetTxHash={rec.targetTxHash}
+        onTargetTxHashChange={rec.setTargetTxHash}
+        isResolvingTx={rec.isResolvingTx}
+        txResolveError={rec.txResolveError}
+        onResolveTxHash={rec.resolveTxHash}
+        contiguousRange={rec.contiguousRange}
+        disabled={isRunningOrPaused}
+      />
 
-        <div className="md:col-span-4 space-y-1">
-          <span className="flex items-center gap-1.5 text-xs text-slate-300">
-            <Cpu className="w-3.5 h-3.5 text-sky-400" />
-            <span>Vanity Core Sync</span>
-          </span>
-          <div className="min-h-[44px] px-3 py-2 rounded-md border border-slate-800 bg-slate-900/70 flex items-center justify-between text-xs font-mono tabular-nums">
-            <span className="text-slate-200">{rec.workerCount} {rec.workerCount === 1 ? 'core' : 'cores'} · {rec.workerCount} {rec.workerCount === 1 ? 'shard' : 'shards'}</span>
-            <span className="text-sky-300">
-              {rec.resumedWorkers !== null ? `Resumed (${rec.resumedWorkers})` : 'Synced'}
-            </span>
-          </div>
-        </div>
+      <div className="flex items-center justify-between p-2.5 rounded-md border border-slate-800 bg-slate-900/70 text-xs font-mono">
+        <span className="flex items-center gap-1.5 text-slate-300">
+          <Cpu className="w-3.5 h-3.5 text-sky-400" />
+          <span>Vanity Core Sync</span>
+        </span>
+        <span className="text-slate-200">
+          {rec.workerCount} {rec.workerCount === 1 ? 'core' : 'cores'} · {rec.workerCount} {rec.workerCount === 1 ? 'shard' : 'shards'}
+          {' '}
+          <span className="text-sky-300">({rec.resumedWorkers !== null ? `Resumed (${rec.resumedWorkers})` : 'Synced'})</span>
+        </span>
       </div>
 
       {rec.errorMsg && <p role="alert" className="text-xs font-mono text-rose-400">{rec.errorMsg}</p>}

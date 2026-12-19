@@ -45,3 +45,13 @@ export interface KeyRecoverySpeedEstimate {
   readonly formattedDuration: string
   readonly formattedCombinations: string
 }
+
+export interface ContiguousBlankRange {
+  readonly isContiguous: boolean
+  readonly startCharOffset: number
+  readonly charLength: number
+  readonly totalCombinations: bigint
+  readonly trailingKnownNibbles: number
+  readonly stride: bigint
+  readonly baseScalar: bigint
+}

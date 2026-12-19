@@ -236,6 +236,91 @@ const run = async (): Promise<void> => {
   clearRecoveryWorkerLog(logState)
   assert.equal(logState.lastSnapshot.recentMatches.length, 0)
   console.log('PASS case 5: Own-vault multi-match completed all shards and worker log retained zero private keys')
+
+  // Case 6: Pollard's Kangaroo O(sqrt(W)) accelerated solver test
+  const { secp256k1 } = await import('@noble/curves/secp256k1')
+  const { createKangarooSession } = await import('../lib/partial-key-recovery/kangaroo-coordinator')
+  const { startKangarooWalker } = await import('../lib/partial-key-recovery/kangaroo-walker')
+  const { findContiguousBlankRange, parseSecp256k1PublicKey } = await import('../lib/partial-key-recovery')
+
+  const kPlantedKey: `0x${string}` = '0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab57c2'
+  const kPlantedAddr = privateKeyToAddress(kPlantedKey).toLowerCase()
+  const kPoint = secp256k1.ProjectivePoint.fromPrivateKey(BigInt(kPlantedKey))
+  const kPubKeyHex = kPoint.toHex(false)
+
+  const parsedPub = parseSecp256k1PublicKey(kPubKeyHex)
+  assert.equal(parsedPub.x, kPoint.toAffine().x)
+  assert.equal(parsedPub.y, kPoint.toAffine().y)
+  assert.equal(parsedPub.evmAddress, kPlantedAddr)
+
+  const parsedComp = parseSecp256k1PublicKey(kPoint.toHex(true))
+  assert.equal(parsedComp.x, kPoint.toAffine().x)
+  assert.equal(parsedComp.y, kPoint.toAffine().y)
+  assert.equal(parsedComp.evmAddress, kPlantedAddr)
+
+  const kTemplate = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab____'
+  const kParsedTemplate = parseKeyTemplate(kTemplate, 'nibble')
+  const kRange = findContiguousBlankRange(kParsedTemplate)
+  assert.equal(kRange.isContiguous, true)
+  assert.equal(kRange.charLength, 4)
+  assert.equal(kRange.totalCombinations, BigInt(65536))
+
+  let kFoundKey = ''
+  let kFoundAddr = ''
+  let kTotalJumps = 0
+  let kResolved = false
+
+  const kSession = createKangarooSession({
+    targetPublicKey: kPubKeyHex,
+    range: kRange,
+    workerCount: 2,
+    onProgress: (jumps) => { kTotalJumps = jumps },
+    onMatch: (foundKey, derivedAddress) => {
+      kFoundKey = foundKey
+      kFoundAddr = derivedAddress
+    },
+    onFinished: () => {},
+  })
+
+  const cmds = kSession.getCommands()
+  assert.equal(cmds.length, 2)
+
+  const walkers = cmds.map((cmd, i) =>
+    startKangarooWalker(
+      cmd,
+      (dp) => {
+        const resolved = kSession.handleWorkerMessage(i, dp)
+        if (resolved) {
+          kResolved = true
+          walkers.forEach((w) => w.stop())
+        }
+      },
+      (p) => {
+        kSession.handleWorkerMessage(i, p)
+      },
+    ),
+  )
+
+  await new Promise<void>((resolve) => {
+    const interval = setInterval(() => {
+      if (kResolved || kTotalJumps > 100000) {
+        clearInterval(interval)
+        walkers.forEach((w) => w.stop())
+        resolve()
+      }
+    }, 10)
+    setTimeout(() => {
+      clearInterval(interval)
+      walkers.forEach((w) => w.stop())
+      resolve()
+    }, 4000)
+  })
+
+  assert.equal(kResolved, true)
+  assert.equal(kFoundKey.toLowerCase(), kPlantedKey.toLowerCase().replace('0x', ''))
+  assert.equal(kFoundAddr.toLowerCase(), kPlantedAddr.toLowerCase())
+  assert.ok(kTotalJumps < 20000, `Expected O(sqrt(W)) jumps, got ${kTotalJumps}`)
+  console.log(`PASS case 6: Pollard's Kangaroo solver recovered planted key '${kFoundKey}' in only ${kTotalJumps} jumps (vs 65,536 linear)`)
 }
 
 void run()

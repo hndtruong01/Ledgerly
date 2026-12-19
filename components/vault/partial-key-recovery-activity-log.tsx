@@ -79,27 +79,38 @@ export const PartialKeyRecoveryActivityLog = ({
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono tabular-nums">
         <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
-          <div className="text-[10px] font-sans text-slate-400">Active Cores</div>
+          <div className="text-[10px] font-sans text-slate-400">
+            {snapshot.engineMode === 'kangaroo' ? 'Kangaroo Herds' : 'Active Cores'}
+          </div>
           <div className="text-sm font-semibold text-violet-300 truncate">
-            {snapshot.activeWorkers} / {snapshot.workerCount} {snapshot.runStatus}
+            {snapshot.activeWorkers} / {snapshot.workerCount} {snapshot.engineMode === 'kangaroo' ? 'Tame+Wild' : snapshot.runStatus}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
-          <div className="text-[10px] font-sans text-slate-400">Keys / s</div>
+          <div className="text-[10px] font-sans text-slate-400">
+            {snapshot.engineMode === 'kangaroo' ? 'Jumps / s' : 'Keys / s'}
+          </div>
           <div className="text-sm font-semibold text-sky-300 truncate">
             {snapshot.keysPerSec > 0 ? snapshot.keysPerSec.toLocaleString() : '—'}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
-          <div className="text-[10px] font-sans text-slate-400">Total Tested</div>
+          <div className="text-[10px] font-sans text-slate-400">
+            {snapshot.engineMode === 'kangaroo' ? 'Total Jumps' : 'Total Tested'}
+          </div>
           <div className="text-sm font-semibold text-slate-100 truncate">
-            {snapshot.totalTested.toLocaleString()} ({spacePct.toFixed(1)}%)
+            {snapshot.totalTested.toLocaleString()}{' '}
+            {snapshot.engineMode === 'kangaroo' && snapshot.kangarooExpectedSteps > 0
+              ? `(~${Math.min(100, Math.round((snapshot.totalTested / snapshot.kangarooExpectedSteps) * 100))}%)`
+              : `(${spacePct.toFixed(1)}%)`}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
-          <div className="text-[10px] font-sans text-slate-400">Matches · ETA</div>
+          <div className="text-[10px] font-sans text-slate-400">
+            {snapshot.engineMode === 'kangaroo' ? 'DP Points · ETA' : 'Matches · ETA'}
+          </div>
           <div className="text-sm font-semibold text-emerald-300 truncate">
-            {snapshot.matchCount} · {formatRecoveryDuration(snapshot.etaSeconds)}
+            {snapshot.engineMode === 'kangaroo' ? `${snapshot.kangarooDpCount} DPs` : snapshot.matchCount} · {formatRecoveryDuration(snapshot.etaSeconds)}
           </div>
         </div>
       </div>
