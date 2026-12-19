@@ -1,16 +1,20 @@
-// components/vault/use-partial-key-recovery.ts — Synced Web Worker pool hook with Pollard's Kangaroo acceleration and 4Hz activity log
+// components/vault/use-partial-key-recovery.ts — Synced Web Worker pool hook with Kangaroo acceleration, history, and exact resume
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RecoveryRunStatus } from '@/components/vault/partial-key-recovery-progress'
+import { usePartialKeyRecoveryHistory } from '@/components/vault/use-partial-key-recovery-history'
 import { usePartialKeyRecoveryLog } from '@/components/vault/use-partial-key-recovery-log'
 import { usePartialKeyRecoveryMatches } from '@/components/vault/use-partial-key-recovery-matches'
 import { useTxPublicKeyResolver } from '@/components/vault/use-tx-public-key-resolver'
 import {
-  clearSavedRecoveryProgress, computeSpeedEstimate, computeTemplateSignature, createRecoveryShards,
-  findContiguousBlankRange, loadSavedRecoveryProgress, parseKeyTemplate, saveRecoveryProgress,
-  startPartialKeyRecoveryPool, type KeyGranularity, type PartialKeyRecoveryPoolHandle, type PersistedRecoveryProgress,
+  buildRecoveryHistoryRecord, clearSavedRecoveryProgress, computeSpeedEstimate,
+  computeTemplateSignature, createRecoveryShards, findContiguousBlankRange,
+  isRecordResumable, parseKeyTemplate, startPartialKeyRecoveryPool,
+  type KeyGranularity, type PartialKeyRecoveryPoolHandle,
+  type RecoveryHistoryRecord, type RecoveryHistoryStatus,
 } from '@/lib/partial-key-recovery'
+import { nowVietnamIsoString } from '@/lib/time-vn'
 import { useWalletStore } from '@/store/wallets'
 
 const SAMPLE_TEMPLATE = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789ab____'
@@ -28,6 +32,8 @@ export const usePartialKeyRecovery = ({
 }: UsePartialKeyRecoveryOptions) => {
   const wallets = useWalletStore((s) => s.wallets)
   const txRes = useTxPublicKeyResolver()
+  const historyStore = usePartialKeyRecoveryHistory()
+
   const [template, setTemplate] = useState<string>(SAMPLE_TEMPLATE)
   const [granularity, setGranularity] = useState<KeyGranularity>('nibble')
   const [resumedWorkers, setResumedWorkers] = useState<number | null>(null)
@@ -38,7 +44,7 @@ export const usePartialKeyRecovery = ({
   const [elapsedMs, setElapsedMs] = useState<number>(0)
   const [evaluatedOffsetCount, setEvaluatedOffsetCount] = useState<bigint>(BigInt(0))
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
-  const [savedProgress, setSavedProgress] = useState<PersistedRecoveryProgress | null>(null)
+  const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null)
 
   const poolRef = useRef<PartialKeyRecoveryPoolHandle | null>(null)
   const shardTestedRef = useRef<number[]>([])
@@ -47,23 +53,38 @@ export const usePartialKeyRecovery = ({
   const baseTestedRef = useRef<number>(0)
   const lastUiFlushRef = useRef<number>(0)
   const runStartMsRef = useRef<number>(0)
+  const runCreatedAtRef = useRef<string>('')
+  const runWorkerCountRef = useRef<number>(1)
+  const runEngineRef = useRef<'linear' | 'kangaroo'>('linear')
+  const runMatchCountRef = useRef<number>(0)
+  const kangarooJumpsRef = useRef<number>(0)
+  const kangarooMetaRef = useRef<{ expectedSteps: number; dpCount: number; lastRatePerSec: number }>({
+    expectedSteps: 0, dpCount: 0, lastRatePerSec: 0,
+  })
 
-  const activeWorkerCount = resumedWorkers ?? Math.max(1, Math.min(16, Math.floor(syncedWorkerCount || 1)))
-  useEffect(() => { setSavedProgress(loadSavedRecoveryProgress()) }, [])
+  const syncedWorkersCount = Math.max(1, Math.min(16, Math.floor(syncedWorkerCount || 1)))
+  const activeWorkerCount = resumedWorkers ?? syncedWorkersCount
 
   const parsed = useMemo(() => parseKeyTemplate(template, granularity), [template, granularity])
   const contiguousRange = useMemo(() => (parsed.isValid ? findContiguousBlankRange(parsed) : null), [parsed])
   const isKangaroo = Boolean(contiguousRange?.isContiguous && txRes.targetPublicKey.trim())
-
   const templateSig = useMemo(
     () => (parsed.isValid ? computeTemplateSignature(parsed.normalizedTemplate, granularity) : ''),
     [parsed.isValid, parsed.normalizedTemplate, granularity],
   )
-  const matchingSaved = useMemo(() => {
-    if (!savedProgress || !parsed.isValid || !templateSig) return null
-    if (savedProgress.templateSignature !== templateSig || savedProgress.granularity !== granularity) return null
-    return savedProgress.totalCombinations === parsed.totalCombinations.toString() ? savedProgress : null
-  }, [savedProgress, parsed.isValid, parsed.totalCombinations, templateSig, granularity])
+
+  const activeResumeRecord = useMemo(() => {
+    if (selectedHistoryId) {
+      const picked = historyStore.history.find((r) => r.id === selectedHistoryId)
+      if (picked && isRecordResumable(picked)) return picked
+    }
+    return templateSig ? historyStore.findResumableForSignature(templateSig) : null
+  }, [selectedHistoryId, historyStore, templateSig])
+
+  const resumeSignatureMatches = Boolean(
+    activeResumeRecord && parsed.isValid && templateSig === activeResumeRecord.templateSignature &&
+    granularity === activeResumeRecord.granularity && parsed.totalCombinations.toString() === activeResumeRecord.totalCombinations,
+  )
 
   const targetTrimmed = targetAddress.trim()
   const isTargetInvalid = targetTrimmed.length > 0 && !/^(0x)?[0-9a-fA-F]{40}$/.test(targetTrimmed)
@@ -78,48 +99,73 @@ export const usePartialKeyRecovery = ({
     [parsed.isValid, parsed.totalCombinations, evaluatedOffsetCount, effectiveSpeed],
   )
 
+  const commitSnapshot = useCallback((nextStatus: RecoveryHistoryStatus, testedTotal: number, force: boolean): void => {
+    const id = historyStore.activeRunIdRef.current
+    if (!id || !parsed.isValid || !templateSig) return
+    const rec = buildRecoveryHistoryRecord({
+      id, createdAt: runCreatedAtRef.current || nowVietnamIsoString(), parsed, templateSignature: templateSig,
+      engineMode: runEngineRef.current, status: nextStatus, workerCount: runWorkerCountRef.current,
+      shardOffsets: shardOffsetsRef.current, testedCount: testedTotal,
+      elapsedMs: Math.max(0, Date.now() - runStartMsRef.current), matchCount: runMatchCountRef.current,
+      targetAddress: targetTrimmed || undefined, targetPublicKey: txRes.targetPublicKey.trim() || undefined,
+      targetTxHash: txRes.targetTxHash.trim() || undefined,
+      kangarooMeta: runEngineRef.current === 'kangaroo' ? kangarooMetaRef.current : undefined,
+    })
+    historyStore.commitRecord(rec, { force, rawTemplate: template })
+  }, [historyStore, parsed, templateSig, targetTrimmed, txRes.targetPublicKey, txRes.targetTxHash, template])
+
   const workerLog = usePartialKeyRecoveryLog(shards, parsed.totalCombinations)
   const { syncIdleShards, startRunLog, pushShardProgress, pushKangarooProgress, recordMatchLog, updateMatchSaveLogState, setRunLogStatus } = workerLog
-  const matchStore = usePartialKeyRecoveryMatches({ getLiveAutoSaveToggle, recordMatchLog, updateMatchSaveLogState })
+  const onMatchLogged = useCallback((match: Parameters<typeof recordMatchLog>[0], bump: boolean): void => {
+    recordMatchLog(match, bump)
+    if (bump) {
+      runMatchCountRef.current += 1
+      commitSnapshot('matched', baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0), true)
+    }
+  }, [recordMatchLog, commitSnapshot])
+
+  const matchStore = usePartialKeyRecoveryMatches({ getLiveAutoSaveToggle, recordMatchLog: onMatchLogged, updateMatchSaveLogState })
   const { clearSecretsMemory, handleDiscoveredMatch, resetMatchesForRun } = matchStore
 
   useEffect(() => {
     if (status === 'idle' || status === 'stopped' || status === 'finished') syncIdleShards(shards, parsed.totalCombinations)
   }, [status, shards, parsed.totalCombinations, syncIdleShards])
-
-  const persistOffsets = useCallback((nextStatus: 'paused' | 'stopped', testedTotal: number): void => {
-    if (!parsed.isValid || !templateSig || shardOffsetsRef.current.length === 0) return
-    const p: PersistedRecoveryProgress = {
-      templateSignature: templateSig, granularity, workerCount: shardOffsetsRef.current.length,
-      totalCombinations: parsed.totalCombinations.toString(), shardOffsets: shardOffsetsRef.current.map((o) => o.toString()),
-      testedCount: testedTotal, elapsedMs: Date.now() - runStartMsRef.current, status: nextStatus, updatedAt: Date.now(),
-    }
-    saveRecoveryProgress(p); setSavedProgress(p)
-  }, [parsed.isValid, parsed.totalCombinations, templateSig, granularity])
-
   useEffect(() => () => { poolRef.current?.stop(); poolRef.current = null; clearSecretsMemory() }, [clearSecretsMemory])
 
-  const launchPool = useCallback((resumeSaved: boolean): void => {
+  const launchPool = useCallback((resumeSaved: boolean, overrideRecord?: RecoveryHistoryRecord): void => {
     if (!parsed.isValid || isTargetInvalid) return
+    const targetRec = resumeSaved ? (overrideRecord ?? activeResumeRecord) : null
+    const canUseRec = Boolean(
+      targetRec && targetRec.engineMode === 'linear' && targetRec.templateSignature === templateSig &&
+      targetRec.shardRanges.length === targetRec.workerCount,
+    )
     poolRef.current?.stop(); setErrorMsg(null)
-    if (!resumeSaved) { resetMatchesForRun(); setResumedWorkers(null) }
-    const activeWc = resumeSaved && matchingSaved ? matchingSaved.workerCount : activeWorkerCount
-    if (resumeSaved && matchingSaved) setResumedWorkers(matchingSaved.workerCount)
+    if (!canUseRec) { resetMatchesForRun(); setResumedWorkers(null); setSelectedHistoryId(null) }
+    const activeWc = canUseRec && targetRec ? targetRec.workerCount : syncedWorkersCount
+    if (canUseRec && targetRec) setResumedWorkers(targetRec.workerCount)
 
     const initShards = createRecoveryShards(parsed.totalCombinations, activeWc)
-    const resOffsets = resumeSaved && matchingSaved ? matchingSaved.shardOffsets.map(BigInt) : initShards.map((s) => s.startIndex)
+    const resOffsets = canUseRec && targetRec ? targetRec.shardRanges.map((s) => BigInt(s.currentOffset)) : initShards.map((s) => s.startIndex)
+    const engine: 'linear' | 'kangaroo' = canUseRec ? 'linear' : (isKangaroo ? 'kangaroo' : 'linear')
+    const kExpected = engine === 'kangaroo' && contiguousRange ? Math.ceil(2 * Math.sqrt(Number(contiguousRange.totalCombinations))) : 0
+
+    historyStore.activeRunIdRef.current = canUseRec && targetRec ? targetRec.id : `pkr-run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    runCreatedAtRef.current = canUseRec && targetRec ? targetRec.createdAt : nowVietnamIsoString()
+    runWorkerCountRef.current = activeWc; runEngineRef.current = engine
+    runMatchCountRef.current = canUseRec && targetRec ? targetRec.matchCount : 0
+    kangarooJumpsRef.current = 0
+    kangarooMetaRef.current = { expectedSteps: kExpected, dpCount: 0, lastRatePerSec: 0 }
     shardTestedRef.current = initShards.map(() => 0); shardRatesRef.current = initShards.map(() => 0); shardOffsetsRef.current = [...resOffsets]
-    baseTestedRef.current = resumeSaved && matchingSaved ? matchingSaved.testedCount : 0
-    runStartMsRef.current = Date.now() - (resumeSaved && matchingSaved ? matchingSaved.elapsedMs : 0); lastUiFlushRef.current = 0
+    baseTestedRef.current = canUseRec && targetRec ? targetRec.testedCount : 0
+    runStartMsRef.current = Date.now() - (canUseRec && targetRec ? targetRec.elapsedMs : 0); lastUiFlushRef.current = 0
     setTestedCount(baseTestedRef.current); setRatePerSec(0); setStatus('running')
+    startRunLog(initShards, parsed.totalCombinations, engine, kExpected)
+    commitSnapshot('running', baseTestedRef.current, true)
 
-    const kExpected = isKangaroo && contiguousRange ? Math.ceil(2 * Math.sqrt(Number(contiguousRange.totalCombinations))) : 0
-    startRunLog(initShards, parsed.totalCombinations, isKangaroo ? 'kangaroo' : 'linear', kExpected)
     const normTarget = targetTrimmed ? (targetTrimmed.startsWith('0x') ? targetTrimmed : `0x${targetTrimmed}`).toLowerCase() : undefined
-
     poolRef.current = startPartialKeyRecoveryPool({
       template: parsed.normalizedTemplate, granularity, workerCount: activeWc,
-      targetAddress: normTarget, targetPublicKey: txRes.targetPublicKey.trim() || undefined,
+      targetAddress: normTarget, targetPublicKey: engine === 'kangaroo' ? txRes.targetPublicKey.trim() : undefined,
       matchAddresses: normTarget ? undefined : ownEvmAddresses, savedOffsets: resOffsets,
       onProgress: (shardIdx, sTested, offset, rate, sample) => {
         shardTestedRef.current[shardIdx] = sTested; shardRatesRef.current[shardIdx] = rate; shardOffsetsRef.current[shardIdx] = offset
@@ -129,51 +175,86 @@ export const usePartialKeyRecovery = ({
         const completed = initShards.reduce((acc, sh, i) => acc + ((shardOffsetsRef.current[i] ?? sh.startIndex) - sh.startIndex), BigInt(0))
         const est = computeSpeedEstimate(parsed.totalCombinations, completed, totalRate > 0 ? totalRate : effectiveSpeed)
         pushShardProgress(shardIdx, sTested, offset, rate, { totalTested: sumTested, keysPerSec: totalRate, elapsedMs: curElapsed, etaSeconds: est.estimatedSeconds }, sample)
+        commitSnapshot('running', sumTested, false)
         const now = performance.now()
         if (now - lastUiFlushRef.current < UI_PROGRESS_INTERVAL_MS) return
-        lastUiFlushRef.current = now; setTestedCount(sumTested); setRatePerSec(totalRate); setElapsedMs(curElapsed)
-        setEvaluatedOffsetCount(completed); persistOffsets('paused', sumTested)
+        lastUiFlushRef.current = now; setTestedCount(sumTested); setRatePerSec(totalRate); setElapsedMs(curElapsed); setEvaluatedOffsetCount(completed)
       },
       onKangarooProgress: (jumps, rate, dpCount) => {
         const curElapsed = Date.now() - runStartMsRef.current
+        kangarooJumpsRef.current = jumps
+        kangarooMetaRef.current = { expectedSteps: kExpected, dpCount, lastRatePerSec: Math.floor(rate) }
         pushKangarooProgress(jumps, rate, dpCount, curElapsed)
+        commitSnapshot('running', jumps, false)
         const now = performance.now()
         if (now - lastUiFlushRef.current < UI_PROGRESS_INTERVAL_MS) return
         lastUiFlushRef.current = now; setTestedCount(jumps); setRatePerSec(rate); setElapsedMs(curElapsed)
       },
       onMatch: handleDiscoveredMatch,
       onFinished: (found) => {
-        setTestedCount(baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0))
-        setRatePerSec(shardRatesRef.current.reduce((a, b) => a + b, 0)); setElapsedMs(Date.now() - runStartMsRef.current)
+        const finalTested = runEngineRef.current === 'kangaroo'
+          ? kangarooJumpsRef.current
+          : baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0)
+        setTestedCount(finalTested); setRatePerSec(shardRatesRef.current.reduce((a, b) => a + b, 0)); setElapsedMs(Date.now() - runStartMsRef.current)
         if (!found) setEvaluatedOffsetCount(parsed.totalCombinations)
-        setResumedWorkers(null); setStatus('finished'); setRunLogStatus('finished'); clearSavedRecoveryProgress(); setSavedProgress(null)
+        commitSnapshot(found ? 'matched' : 'finished', finalTested, true)
+        setResumedWorkers(null); setSelectedHistoryId(null); setStatus('finished'); setRunLogStatus('finished'); clearSavedRecoveryProgress()
       },
-      onError: (msg) => { setResumedWorkers(null); setErrorMsg(msg); setStatus('stopped'); setRunLogStatus('stopped') },
+      onError: (msg) => {
+        commitSnapshot('stopped', baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0), true)
+        setResumedWorkers(null); setErrorMsg(msg); setStatus('stopped'); setRunLogStatus('stopped')
+      },
     })
-  }, [parsed, isTargetInvalid, matchingSaved, activeWorkerCount, isKangaroo, contiguousRange, startRunLog, targetTrimmed, txRes.targetPublicKey, ownEvmAddresses, granularity, effectiveSpeed, pushShardProgress, persistOffsets, pushKangarooProgress, handleDiscoveredMatch, setRunLogStatus, resetMatchesForRun])
+  }, [parsed, isTargetInvalid, activeResumeRecord, templateSig, syncedWorkersCount, isKangaroo, contiguousRange, historyStore, startRunLog, commitSnapshot, targetTrimmed, txRes.targetPublicKey, ownEvmAddresses, granularity, effectiveSpeed, pushShardProgress, pushKangarooProgress, handleDiscoveredMatch, setRunLogStatus, resetMatchesForRun, testedCount])
 
   const handlePause = (): void => {
     poolRef.current?.pause(); setStatus('paused'); setRunLogStatus('paused')
     shardOffsetsRef.current = poolRef.current?.getCurrentOffsets() ?? shardOffsetsRef.current
-    persistOffsets('paused', baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0))
+    commitSnapshot('paused', baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0), true)
   }
-  const handleResume = (): void => { poolRef.current?.resume(); setStatus('running'); setRunLogStatus('running') }
+  const handleResume = (): void => { poolRef.current?.resume(); setStatus('running'); setRunLogStatus('running'); commitSnapshot('running', testedCount, true) }
   const handleCancel = (): void => {
+    shardOffsetsRef.current = poolRef.current?.getCurrentOffsets() ?? shardOffsetsRef.current
     poolRef.current?.stop(); poolRef.current = null; setResumedWorkers(null); setStatus('stopped'); setRunLogStatus('stopped')
-    persistOffsets('stopped', baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0))
+    commitSnapshot('stopped', baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0), true)
   }
-  const clearSaved = (): void => { setResumedWorkers(null); clearSavedRecoveryProgress(); setSavedProgress(null) }
+  const clearCheckpoint = (recordId?: string): void => {
+    setResumedWorkers(null); setSelectedHistoryId(null); clearSavedRecoveryProgress()
+    if (recordId) historyStore.clearCheckpointMarker(recordId)
+    else if (activeResumeRecord) historyStore.clearCheckpointMarker(activeResumeRecord.id)
+  }
+
+  const loadHistoryRun = (record: RecoveryHistoryRecord, mode: 'resume' | 'rerun'): void => {
+    setGranularity(record.granularity); setTargetAddress(record.targetAddress ?? '')
+    txRes.setTargetPublicKey(record.targetPublicKey ?? ''); txRes.setTargetTxHash(record.targetTxHash ?? '')
+    const localTpl = historyStore.lookupLocalTemplate(record.templateSignature)
+    if (localTpl) {
+      setTemplate(localTpl)
+      if (mode === 'resume') {
+        historyStore.unDismissCheckpoint(record.id); setSelectedHistoryId(record.id)
+        historyStore.showNotice('Loaded from history · ready to resume')
+      } else {
+        setSelectedHistoryId(null); historyStore.showNotice('Loaded from history · ready to re-run from 0')
+      }
+      return
+    }
+    if (mode === 'resume') {
+      historyStore.unDismissCheckpoint(record.id); setSelectedHistoryId(record.id)
+      const el = typeof document !== 'undefined' ? document.getElementById('pkr-template-input') : null
+      el?.focus()
+    }
+  }
 
   return {
-    template, setTemplate, granularity, setGranularity, workerCount: activeWorkerCount,
-    syncedWorkersCount: Math.max(1, Math.min(16, Math.floor(syncedWorkerCount || 1))), autoSaveMatches, resumedWorkers,
-    targetAddress, setTargetAddress, isTargetInvalid, status, testedCount, ratePerSec,
-    elapsedMs, evaluatedOffsetCount, matches: matchStore.matches, errorMsg, parsed, shards, estimate,
-    matchingSaved, launchPool, handlePause, handleResume, handleCancel,
-    resolveSecret: matchStore.resolveSecret, saveMatchManually: matchStore.saveMatchManually, clearSaved, workerLog,
+    template, setTemplate, granularity, setGranularity, workerCount: activeWorkerCount, syncedWorkersCount,
+    autoSaveMatches, resumedWorkers, targetAddress, setTargetAddress, isTargetInvalid, status, testedCount,
+    ratePerSec, elapsedMs, evaluatedOffsetCount, matches: matchStore.matches, errorMsg, parsed, shards, estimate,
+    activeResumeRecord, resumeSignatureMatches, launchPool, handlePause, handleResume, handleCancel,
+    resolveSecret: matchStore.resolveSecret, saveMatchManually: matchStore.saveMatchManually, clearCheckpoint,
+    loadHistoryRun, workerLog, historyStore,
     targetPublicKey: txRes.targetPublicKey, setTargetPublicKey: txRes.setTargetPublicKey,
     targetTxHash: txRes.targetTxHash, setTargetTxHash: txRes.setTargetTxHash,
     isResolvingTx: txRes.isResolvingTx, txResolveError: txRes.txResolveError,
-    resolveTxHash: txRes.resolveTxHash, contiguousRange, isKangaroo,
+    resolveTxHash: txRes.resolveTxHash, contiguousRange, isKangaroo, templateSig,
   }
 }

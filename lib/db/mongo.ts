@@ -51,12 +51,29 @@ export interface AddressBookDocument {
   id: string; userId: string; address: string; addressLower: string; label: string; group: string; note: string; source: 'wallets' | 'activity' | 'manual'; updatedAt: string
 }
 
+export interface RecoveryHistoryDocument {
+  id: string; userId: string; templateSignature: string; maskedPreview: string
+  granularity: 'nibble' | 'byte'; engineMode: 'linear' | 'kangaroo'
+  status: 'running' | 'paused' | 'stopped' | 'finished' | 'matched'
+  workerCount: number; totalCombinations: string
+  shardRanges: Array<{
+    shardIndex: number; startIndex: string; endIndex: string; currentOffset: string
+    nextStartIndex: string; remaining: string; isComplete: boolean
+  }>
+  overallNextStartIndex: string | null; evaluatedCount: string; testedCount: number
+  elapsedMs: number; matchCount: number
+  targetAddress?: string; targetPublicKey?: string; targetTxHash?: string
+  kangarooMeta?: { expectedSteps: number; dpCount: number; lastRatePerSec: number }
+  label?: string; createdAt: string; updatedAt: string
+}
+
 interface GlobalMongoCache {
   clientPromise: Promise<MongoClient> | null
   rateLimitIndexesEnsured: boolean
   walletAddressIndexesEnsured: boolean
   portfolioIndexesEnsured: boolean
   addressBookIndexesEnsured: boolean
+  recoveryHistoryIndexesEnsured?: boolean
 }
 
 declare global {
@@ -193,6 +210,21 @@ export const getAddressBookCollection = async (): Promise<Collection<AddressBook
     try {
       await col.createIndex({ userId: 1, addressLower: 1 }, { unique: true, name: 'idx_address_book_user_addr_unique' })
       cache.addressBookIndexesEnsured = true
+    } catch {}
+  }
+  return col
+}
+
+export const getRecoveryHistoryCollection = async (): Promise<Collection<RecoveryHistoryDocument>> => {
+  const db: Db = await getMongoDb()
+  const col = db.collection<RecoveryHistoryDocument>('recovery_history')
+  if (!cache.recoveryHistoryIndexesEnsured) {
+    try {
+      await Promise.all([
+        col.createIndex({ userId: 1, id: 1 }, { unique: true, name: 'idx_recovery_history_user_id_unique' }),
+        col.createIndex({ userId: 1, updatedAt: -1 }, { name: 'idx_recovery_history_user_updatedAt' }),
+      ])
+      cache.recoveryHistoryIndexesEnsured = true
     } catch {}
   }
   return col

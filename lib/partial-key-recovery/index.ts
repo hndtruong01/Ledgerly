@@ -106,3 +106,54 @@ export {
   type RecoveryWorkerLogSnapshot,
   type RecoveryWorkerLogState,
 } from './worker-log'
+
+export type {
+  LocalTemplateEntry,
+  RecoveryHistoryFilter,
+  RecoveryHistoryRecord,
+  RecoveryHistorySource,
+  RecoveryHistoryStatus,
+  RecoveryHistorySyncState,
+  RecoveryKangarooMeta,
+  ShardRangeCheckpoint,
+} from './history-types'
+
+export {
+  computeSummaryFromShards,
+  sanitizeRecoveryHistoryRecord,
+  stripForbiddenTemplateFields,
+  toRemoteSyncPayload,
+} from './history-sanitize'
+
+export {
+  clearLocalTemplates,
+  computeMaskedTemplatePreview,
+  computeShardCheckpoints,
+  filterRecoveryHistory,
+  getLocalTemplate,
+  isRecordResumable,
+  loadLocalTemplates,
+  loadRecoveryHistory,
+  loadSaveTemplatesLocallyFlag,
+  MAX_RECOVERY_HISTORY,
+  mergeRecoveryHistory,
+  PKR_HISTORY_KEY,
+  PKR_SAVE_TEMPLATES_KEY,
+  PKR_TEMPLATES_KEY,
+  saveLocalTemplate,
+  saveRecoveryHistory,
+  setSaveTemplatesLocallyFlag,
+} from './history-storage'
+
+export {
+  clearRemoteRecoveryHistory,
+  deleteRemoteRecoveryHistory,
+  fetchRemoteRecoveryHistory,
+  pushRemoteRecoveryHistory,
+  type FetchRemoteHistoryResult,
+} from './history-sync'
+
+export {
+  buildRecoveryHistoryRecord,
+  type BuildHistoryRecordInput,
+} from './history-builder'

@@ -5,8 +5,10 @@ import React from 'react'
 import { Cpu, KeyRound, ShieldCheck } from 'lucide-react'
 import { PartialKeyRecoveryActivityLog } from '@/components/vault/partial-key-recovery-activity-log'
 import { PartialKeyRecoveryGrid } from '@/components/vault/partial-key-recovery-grid'
+import { PartialKeyRecoveryHistoryPanel } from '@/components/vault/partial-key-recovery-history-panel'
 import { PartialKeyRecoveryMatchCard } from '@/components/vault/partial-key-recovery-match-card'
 import { PartialKeyRecoveryProgress } from '@/components/vault/partial-key-recovery-progress'
+import { PartialKeyRecoveryResumeStrip } from '@/components/vault/partial-key-recovery-resume-strip'
 import { PartialKeyRecoveryShards } from '@/components/vault/partial-key-recovery-shards'
 import { PartialKeyRecoveryStats } from '@/components/vault/partial-key-recovery-stats'
 import { PartialKeyRecoveryTargetBar } from '@/components/vault/partial-key-recovery-target-bar'
@@ -99,11 +101,23 @@ export const PartialKeyRecoveryPanel = ({
 
       {rec.errorMsg && <p role="alert" className="text-xs font-mono text-rose-400">{rec.errorMsg}</p>}
 
+      {!isRunningOrPaused && rec.activeResumeRecord && (
+        <PartialKeyRecoveryResumeStrip
+          record={rec.activeResumeRecord}
+          awaitsTemplatePaste={!rec.historyStore.lookupLocalTemplate(rec.activeResumeRecord.templateSignature)}
+          templateSignatureMatches={rec.resumeSignatureMatches}
+          disabled={!rec.parsed.isValid || rec.isTargetInvalid}
+          onResumeNext={(record) => rec.launchPool(true, record)}
+          onRestartZero={() => rec.launchPool(false)}
+          onClearCheckpoint={(id) => rec.clearCheckpoint(id)}
+        />
+      )}
+
       <PartialKeyRecoveryProgress
         status={rec.status}
         startDisabled={!rec.parsed.isValid || rec.isTargetInvalid}
-        hasMatchingSavedOffset={Boolean(rec.matchingSaved)}
-        savedTestedCount={rec.matchingSaved?.testedCount ?? 0}
+        hasMatchingSavedOffset={Boolean(rec.activeResumeRecord && rec.resumeSignatureMatches)}
+        savedTestedCount={rec.activeResumeRecord?.testedCount ?? 0}
         testedCount={rec.testedCount}
         totalCombinations={rec.parsed.totalCombinations}
         evaluatedOffsetCount={rec.evaluatedOffsetCount}
@@ -115,7 +129,7 @@ export const PartialKeyRecoveryPanel = ({
         onPause={rec.handlePause}
         onResume={rec.handleResume}
         onCancel={rec.handleCancel}
-        onClearSaved={rec.clearSaved}
+        onClearSaved={() => rec.clearCheckpoint()}
       />
 
       <PartialKeyRecoveryActivityLog
@@ -138,6 +152,22 @@ export const PartialKeyRecoveryPanel = ({
           ))}
         </section>
       )}
+
+      <PartialKeyRecoveryHistoryPanel
+        history={rec.historyStore.history}
+        saveTemplatesLocally={rec.historyStore.saveTemplatesLocally}
+        syncState={rec.historyStore.syncState}
+        syncError={rec.historyStore.syncError}
+        isLoadingRemote={rec.historyStore.isLoadingRemote}
+        notice={rec.historyStore.notice}
+        disabled={isRunningOrPaused}
+        onToggleSaveTemplates={(enabled) => rec.historyStore.toggleSaveTemplatesLocally(enabled, rec.templateSig, rec.template)}
+        onSyncNow={() => { void rec.historyStore.syncNow(false) }}
+        onResumeRecord={(record) => rec.loadHistoryRun(record, 'resume')}
+        onLoadRerunRecord={(record) => rec.loadHistoryRun(record, 'rerun')}
+        onDeleteRecord={(id) => { void rec.historyStore.deleteRun(id) }}
+        hasLocalTemplate={(sig) => Boolean(rec.historyStore.lookupLocalTemplate(sig))}
+      />
 
       <PartialKeyRecoveryShards shards={rec.shards} />
     </div>
