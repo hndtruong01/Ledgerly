@@ -26,7 +26,7 @@ export interface PartialKeyRecoveryHistoryPanelProps {
 
 const FILTERS: ReadonlyArray<{ id: RecoveryHistoryFilter; label: string }> = [
   { id: 'all', label: 'All' }, { id: 'resumable', label: 'Resumable' },
-  { id: 'linear', label: 'Linear' }, { id: 'kangaroo', label: 'Kangaroo' },
+  { id: 'linear', label: 'Linear' }, { id: 'bsgs', label: 'BSGS' }, { id: 'kangaroo', label: 'Kangaroo' },
 ]
 
 const STATUS_META: Record<RecoveryHistoryRecord['status'], { label: string; cls: string }> = {
@@ -146,14 +146,18 @@ export const PartialKeyRecoveryHistoryPanel = ({
                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                     <span className={`font-semibold ${st.cls}`}>{st.label}</span>
                     <span className="text-slate-600" aria-hidden="true">·</span>
-                    <span className="text-slate-200">{run.engineMode === 'kangaroo' ? 'Kangaroo' : 'Linear'}</span>
+                    <span className="text-slate-200">
+                      {run.engineMode === 'kangaroo' ? 'Kangaroo' : run.engineMode === 'bsgs' ? 'BSGS' : 'Linear'}
+                    </span>
                     <span className="text-slate-600" aria-hidden="true">·</span>
                     <span className="text-slate-400">{run.granularity}</span>
                     <span className="text-slate-600" aria-hidden="true">·</span>
                     <span className="text-slate-300">
                       {run.engineMode === 'kangaroo'
                         ? `${run.testedCount.toLocaleString()} jumps · ${run.kangarooMeta?.dpCount ?? 0} DPs`
-                        : run.overallNextStartIndex !== null ? `Next ${run.overallNextStartIndex}` : 'Complete'}
+                        : run.engineMode === 'bsgs'
+                          ? `${run.bsgsMeta?.babySteps?.toLocaleString() ?? run.testedCount.toLocaleString()} baby · ${((run.bsgsMeta?.estMemoryKb ?? 0) / 1024).toFixed(2)} MB`
+                          : run.overallNextStartIndex !== null ? `Next ${run.overallNextStartIndex}` : 'Complete'}
                     </span>
                     <span className="text-slate-600" aria-hidden="true">·</span>
                     <span className="text-slate-400">{formatTimestamp(run.updatedAt)}</span>

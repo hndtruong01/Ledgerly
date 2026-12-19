@@ -1,11 +1,11 @@
 // lib/partial-key-recovery/history-types.ts — Types for Key Recovery state, multi-run history, and sequential shard checkpoints
 import type { KeyGranularity } from './recovery-types'
 
-export type RecoveryEngineMode = 'linear' | 'kangaroo'
+export type RecoveryEngineMode = 'linear' | 'bsgs' | 'kangaroo'
 
 export type RecoveryHistoryStatus = 'running' | 'paused' | 'stopped' | 'finished' | 'matched'
 
-export type RecoveryHistoryFilter = 'all' | 'resumable' | 'linear' | 'kangaroo'
+export type RecoveryHistoryFilter = 'all' | 'resumable' | 'linear' | 'bsgs' | 'kangaroo'
 
 export type RecoveryHistorySource = 'local' | 'synced'
 
@@ -27,6 +27,13 @@ export interface RecoveryKangarooMeta {
   readonly lastRatePerSec: number
 }
 
+export interface RecoveryBsgsMeta {
+  readonly babySteps: number
+  readonly giantStepsDone: number
+  readonly maxGiantSteps: number
+  readonly estMemoryKb: number
+}
+
 export interface RecoveryHistoryRecord {
   readonly id: string
   readonly templateSignature: string
@@ -46,6 +53,7 @@ export interface RecoveryHistoryRecord {
   readonly targetPublicKey?: string
   readonly targetTxHash?: string
   readonly kangarooMeta?: RecoveryKangarooMeta
+  readonly bsgsMeta?: RecoveryBsgsMeta
   readonly label?: string
   readonly source: RecoveryHistorySource
   readonly createdAt: string

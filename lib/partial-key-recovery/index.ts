@@ -157,3 +157,33 @@ export {
   buildRecoveryHistoryRecord,
   type BuildHistoryRecordInput,
 } from './history-builder'
+
+export {
+  bigIntCeilSqrt,
+  BSGS_MAX_BABY_STEPS,
+  BSGS_MAX_BITS,
+  BSGS_MAX_COMBINATIONS,
+  computeRangeBits,
+  estimateBsgsParams,
+  selectRecoveryEngine,
+  type EngineSelectionResult,
+} from './engine-selector'
+
+export {
+  batchProjectiveToAffineX,
+  isPointInfinity,
+  pointToEvmAddress,
+  prepareBsgsTarget,
+  verifyBsgsCandidate,
+  type BsgsSolution,
+} from './bsgs-math'
+
+export {
+  startBsgsSearch,
+  type BsgsProgressUpdate,
+  type BsgsRunnerHandle,
+  type BsgsRunnerInput,
+} from './bsgs-runner'
+
+export { pushRecoveryBsgsProgress } from './worker-log'
+export type { RecoveryBsgsMeta } from './history-types'

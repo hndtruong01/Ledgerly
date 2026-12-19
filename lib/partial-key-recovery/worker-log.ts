@@ -82,6 +82,8 @@ export const buildRecoveryLogSnapshot = (state: RecoveryWorkerLogState): Recover
     recentMatches: state.recentMatches.map((m) => ({ ...m })),
     isPaused: state.isPaused, isHidden: state.isHidden, runStatus: state.runStatus,
     engineMode: state.engineMode, kangarooDpCount: state.kangarooDpCount, kangarooExpectedSteps: state.kangarooExpectedSteps,
+    bsgsPhase: state.bsgsPhase, bsgsBabyBuilt: state.bsgsBabyBuilt, bsgsBabyTotal: state.bsgsBabyTotal,
+    bsgsGiantDone: state.bsgsGiantDone, bsgsMaxGiant: state.bsgsMaxGiant, bsgsEstMemoryKb: state.bsgsEstMemoryKb,
   }
 }
 
@@ -89,6 +91,7 @@ export const createRecoveryLogState = (shards: readonly KeyRecoveryShard[], tota
   const slots = shards.map(createSlot)
   const state: RecoveryWorkerLogState = {
     runStatus: 'idle', engineMode: 'linear', kangarooDpCount: 0, kangarooExpectedSteps: 0,
+    bsgsPhase: 'baby', bsgsBabyBuilt: 0, bsgsBabyTotal: 0, bsgsGiantDone: 0, bsgsMaxGiant: 0, bsgsEstMemoryKb: 0,
     isPaused: false, isHidden: false, nextEventId: 0, lastEmitMs: -PKR_LOG_INTERVAL_MS,
     totalCombinations, totalTested: 0, keysPerSec: 0, etaSeconds: 0, elapsedMs: 0, matchCount: 0, recentMatches: [], slots,
     lastSnapshot: {
@@ -112,15 +115,38 @@ export const resetRecoveryLogForRun = (
   state: RecoveryWorkerLogState,
   shards: readonly KeyRecoveryShard[],
   totalCombinations: bigint,
-  engineMode: 'linear' | 'kangaroo' = 'linear',
+  engineMode: 'linear' | 'bsgs' | 'kangaroo' = 'linear',
   kangarooExpectedSteps = 0,
 ): RecoveryWorkerLogSnapshot => {
   state.runStatus = 'running'; state.engineMode = engineMode; state.kangarooDpCount = 0
   state.kangarooExpectedSteps = kangarooExpectedSteps; state.totalCombinations = totalCombinations; state.totalTested = 0
+  state.bsgsPhase = 'baby'; state.bsgsBabyBuilt = 0; state.bsgsBabyTotal = 0; state.bsgsGiantDone = 0; state.bsgsMaxGiant = 0; state.bsgsEstMemoryKb = 0
   state.keysPerSec = 0; state.etaSeconds = 0; state.elapsedMs = 0; state.matchCount = 0; state.recentMatches = []
   state.lastEmitMs = -PKR_LOG_INTERVAL_MS; state.slots = shards.map(createSlot)
   state.lastSnapshot = buildRecoveryLogSnapshot(state)
   return state.lastSnapshot
+}
+
+export const pushRecoveryBsgsProgress = (
+  state: RecoveryWorkerLogState,
+  phase: 'baby' | 'giant',
+  babyBuilt: number,
+  babyTotal: number,
+  giantDone: number,
+  maxGiant: number,
+  rate: number,
+  elapsedMs: number,
+  estMemoryKb: number,
+): void => {
+  state.bsgsPhase = phase; state.bsgsBabyBuilt = babyBuilt; state.bsgsBabyTotal = babyTotal
+  state.bsgsGiantDone = giantDone; state.bsgsMaxGiant = maxGiant; state.bsgsEstMemoryKb = estMemoryKb
+  state.totalTested = Math.max(state.totalTested, babyBuilt + giantDone)
+  state.keysPerSec = Math.max(0, Math.round(rate))
+  state.elapsedMs = Math.max(0, Math.round(elapsedMs))
+  const totalMax = babyTotal + maxGiant
+  if (totalMax > 0 && state.keysPerSec > 0) {
+    state.etaSeconds = Math.round(Math.max(0, totalMax - state.totalTested) / state.keysPerSec)
+  }
 }
 
 export const pushRecoveryKangarooProgress = (

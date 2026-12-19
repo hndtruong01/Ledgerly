@@ -69,6 +69,18 @@ export interface PartialKeyKangarooProgressEvent {
   readonly lastDpPointX?: string
 }
 
+export interface PartialKeyBsgsProgressEvent {
+  readonly type: 'bsgs-progress'
+  readonly phase: 'baby' | 'giant'
+  readonly babyStepsBuilt: number
+  readonly babyStepsTotal: number
+  readonly giantStepsDone: number
+  readonly maxGiantSteps: number
+  readonly ratePerSec: number
+  readonly elapsedMs: number
+  readonly estMemoryKb: number
+}
+
 export type PartialKeyRecoveryWorkerMessage =
   | PartialKeyRecoveryProgressEvent
   | PartialKeyRecoveryMatchEvent
@@ -76,6 +88,7 @@ export type PartialKeyRecoveryWorkerMessage =
   | PartialKeyRecoveryErrorEvent
   | PartialKeyKangarooDpEvent
   | PartialKeyKangarooProgressEvent
+  | PartialKeyBsgsProgressEvent
 
 export interface PartialKeyWorkerStartKangarooCmd {
   readonly type: 'start-kangaroo'
@@ -87,4 +100,11 @@ export interface PartialKeyWorkerStartKangarooCmd {
   readonly jumps: readonly string[]
   readonly jumpPointsHex: readonly string[]
   readonly dpMask: string
+}
+
+export interface PartialKeyWorkerStartBsgsCmd {
+  readonly type: 'start-bsgs'
+  readonly template: string
+  readonly granularity: KeyGranularity
+  readonly targetPublicKey: string
 }

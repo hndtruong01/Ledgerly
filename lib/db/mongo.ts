@@ -53,7 +53,7 @@ export interface AddressBookDocument {
 
 export interface RecoveryHistoryDocument {
   id: string; userId: string; templateSignature: string; maskedPreview: string
-  granularity: 'nibble' | 'byte'; engineMode: 'linear' | 'kangaroo'
+  granularity: 'nibble' | 'byte'; engineMode: 'linear' | 'bsgs' | 'kangaroo'
   status: 'running' | 'paused' | 'stopped' | 'finished' | 'matched'
   workerCount: number; totalCombinations: string
   shardRanges: Array<{
@@ -64,6 +64,7 @@ export interface RecoveryHistoryDocument {
   elapsedMs: number; matchCount: number
   targetAddress?: string; targetPublicKey?: string; targetTxHash?: string
   kangarooMeta?: { expectedSteps: number; dpCount: number; lastRatePerSec: number }
+  bsgsMeta?: { babySteps: number; giantStepsDone: number; maxGiantSteps: number; estMemoryKb: number }
   label?: string; createdAt: string; updatedAt: string
 }
 

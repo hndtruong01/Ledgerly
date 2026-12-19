@@ -1,6 +1,7 @@
 // lib/partial-key-recovery/history-sanitize.ts — Strict allowlist sanitization and forbidden-template stripping for recovery history
 import { toVietnamIsoString } from '../time-vn'
 import type {
+  RecoveryBsgsMeta,
   RecoveryEngineMode,
   RecoveryHistoryRecord,
   RecoveryHistorySource,
@@ -18,7 +19,7 @@ const parseStatus = (v: unknown): RecoveryHistoryStatus | null => {
   return null
 }
 const parseEngine = (v: unknown): RecoveryEngineMode | null => {
-  if (v === 'linear' || v === 'kangaroo') return v
+  if (v === 'linear' || v === 'bsgs' || v === 'kangaroo') return v
   return null
 }
 const DECIMAL_RE = /^\d+$/
@@ -94,6 +95,16 @@ const sanitizeKangarooMeta = (raw: unknown): RecoveryKangarooMeta | undefined =>
   }
 }
 
+const sanitizeBsgsMeta = (raw: unknown): RecoveryBsgsMeta | undefined => {
+  if (!isPlainObject(raw)) return undefined
+  return {
+    babySteps: clampNumber(raw.babySteps, 0, 1_000_000, 0),
+    giantStepsDone: clampNumber(raw.giantStepsDone, 0, 1_000_000, 0),
+    maxGiantSteps: clampNumber(raw.maxGiantSteps, 0, 1_000_000, 0),
+    estMemoryKb: clampNumber(raw.estMemoryKb, 0, 1_000_000, 0),
+  }
+}
+
 export const computeSummaryFromShards = (
   shards: readonly ShardRangeCheckpoint[],
 ): { overallNextStartIndex: string | null; evaluatedCount: string } => {
@@ -153,6 +164,7 @@ export const sanitizeRecoveryHistoryRecord = (
   const targetTxHash = sanitizeHexTarget(safe.targetTxHash, 66)
   const label = sanitizeOptionalString(safe.label, 80)
   const kangarooMeta = sanitizeKangarooMeta(safe.kangarooMeta)
+  const bsgsMeta = sanitizeBsgsMeta(safe.bsgsMeta)
   const updatedAt = typeof safe.updatedAt === 'string' && !Number.isNaN(Date.parse(safe.updatedAt))
     ? toVietnamIsoString(safe.updatedAt)
     : toVietnamIsoString()
@@ -179,6 +191,7 @@ export const sanitizeRecoveryHistoryRecord = (
     ...(targetPublicKey ? { targetPublicKey } : {}),
     ...(targetTxHash ? { targetTxHash } : {}),
     ...(kangarooMeta ? { kangarooMeta } : {}),
+    ...(bsgsMeta ? { bsgsMeta } : {}),
     ...(label ? { label } : {}),
     source,
     createdAt,
@@ -213,6 +226,7 @@ export const toRemoteSyncPayload = (record: RecoveryHistoryRecord): Record<strin
   ...(record.targetPublicKey ? { targetPublicKey: record.targetPublicKey } : {}),
   ...(record.targetTxHash ? { targetTxHash: record.targetTxHash } : {}),
   ...(record.kangarooMeta ? { kangarooMeta: record.kangarooMeta } : {}),
+  ...(record.bsgsMeta ? { bsgsMeta: record.bsgsMeta } : {}),
   ...(record.label ? { label: record.label } : {}),
   createdAt: record.createdAt,
   updatedAt: record.updatedAt,

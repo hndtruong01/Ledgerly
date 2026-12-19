@@ -10,9 +10,9 @@ import { useTxPublicKeyResolver } from '@/components/vault/use-tx-public-key-res
 import {
   buildRecoveryHistoryRecord, clearSavedRecoveryProgress, computeSpeedEstimate,
   computeTemplateSignature, createRecoveryShards, findContiguousBlankRange,
-  isRecordResumable, parseKeyTemplate, startPartialKeyRecoveryPool,
+  isRecordResumable, parseKeyTemplate, selectRecoveryEngine, startPartialKeyRecoveryPool,
   type KeyGranularity, type PartialKeyRecoveryPoolHandle,
-  type RecoveryHistoryRecord, type RecoveryHistoryStatus,
+  type RecoveryEngineMode, type RecoveryHistoryRecord, type RecoveryHistoryStatus,
 } from '@/lib/partial-key-recovery'
 import { nowVietnamIsoString } from '@/lib/time-vn'
 import { useWalletStore } from '@/store/wallets'
@@ -55,11 +55,15 @@ export const usePartialKeyRecovery = ({
   const runStartMsRef = useRef<number>(0)
   const runCreatedAtRef = useRef<string>('')
   const runWorkerCountRef = useRef<number>(1)
-  const runEngineRef = useRef<'linear' | 'kangaroo'>('linear')
+  const runEngineRef = useRef<RecoveryEngineMode>('linear')
   const runMatchCountRef = useRef<number>(0)
   const kangarooJumpsRef = useRef<number>(0)
   const kangarooMetaRef = useRef<{ expectedSteps: number; dpCount: number; lastRatePerSec: number }>({
     expectedSteps: 0, dpCount: 0, lastRatePerSec: 0,
+  })
+  const bsgsStepsRef = useRef<number>(0)
+  const bsgsMetaRef = useRef<{ babySteps: number; giantStepsDone: number; maxGiantSteps: number; estMemoryKb: number }>({
+    babySteps: 0, giantStepsDone: 0, maxGiantSteps: 0, estMemoryKb: 0,
   })
 
   const syncedWorkersCount = Math.max(1, Math.min(16, Math.floor(syncedWorkerCount || 1)))
@@ -67,7 +71,12 @@ export const usePartialKeyRecovery = ({
 
   const parsed = useMemo(() => parseKeyTemplate(template, granularity), [template, granularity])
   const contiguousRange = useMemo(() => (parsed.isValid ? findContiguousBlankRange(parsed) : null), [parsed])
-  const isKangaroo = Boolean(contiguousRange?.isContiguous && txRes.targetPublicKey.trim())
+  const engineSelection = useMemo(
+    () => selectRecoveryEngine(contiguousRange, txRes.targetPublicKey),
+    [contiguousRange, txRes.targetPublicKey],
+  )
+  const isKangaroo = engineSelection.mode === 'kangaroo'
+  const isBsgs = engineSelection.mode === 'bsgs'
   const templateSig = useMemo(
     () => (parsed.isValid ? computeTemplateSignature(parsed.normalizedTemplate, granularity) : ''),
     [parsed.isValid, parsed.normalizedTemplate, granularity],
@@ -110,12 +119,13 @@ export const usePartialKeyRecovery = ({
       targetAddress: targetTrimmed || undefined, targetPublicKey: txRes.targetPublicKey.trim() || undefined,
       targetTxHash: txRes.targetTxHash.trim() || undefined,
       kangarooMeta: runEngineRef.current === 'kangaroo' ? kangarooMetaRef.current : undefined,
+      bsgsMeta: runEngineRef.current === 'bsgs' ? bsgsMetaRef.current : undefined,
     })
     historyStore.commitRecord(rec, { force, rawTemplate: template })
   }, [historyStore, parsed, templateSig, targetTrimmed, txRes.targetPublicKey, txRes.targetTxHash, template])
 
   const workerLog = usePartialKeyRecoveryLog(shards, parsed.totalCombinations)
-  const { syncIdleShards, startRunLog, pushShardProgress, pushKangarooProgress, recordMatchLog, updateMatchSaveLogState, setRunLogStatus } = workerLog
+  const { syncIdleShards, startRunLog, pushShardProgress, pushKangarooProgress, pushBsgsProgress, recordMatchLog, updateMatchSaveLogState, setRunLogStatus } = workerLog
   const onMatchLogged = useCallback((match: Parameters<typeof recordMatchLog>[0], bump: boolean): void => {
     recordMatchLog(match, bump)
     if (bump) {
@@ -146,7 +156,7 @@ export const usePartialKeyRecovery = ({
 
     const initShards = createRecoveryShards(parsed.totalCombinations, activeWc)
     const resOffsets = canUseRec && targetRec ? targetRec.shardRanges.map((s) => BigInt(s.currentOffset)) : initShards.map((s) => s.startIndex)
-    const engine: 'linear' | 'kangaroo' = canUseRec ? 'linear' : (isKangaroo ? 'kangaroo' : 'linear')
+    const engine: RecoveryEngineMode = canUseRec ? 'linear' : engineSelection.mode
     const kExpected = engine === 'kangaroo' && contiguousRange ? Math.ceil(2 * Math.sqrt(Number(contiguousRange.totalCombinations))) : 0
 
     historyStore.activeRunIdRef.current = canUseRec && targetRec ? targetRec.id : `pkr-run-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
@@ -155,6 +165,8 @@ export const usePartialKeyRecovery = ({
     runMatchCountRef.current = canUseRec && targetRec ? targetRec.matchCount : 0
     kangarooJumpsRef.current = 0
     kangarooMetaRef.current = { expectedSteps: kExpected, dpCount: 0, lastRatePerSec: 0 }
+    bsgsStepsRef.current = 0
+    bsgsMetaRef.current = { babySteps: engineSelection.babySteps, giantStepsDone: 0, maxGiantSteps: engineSelection.maxGiantSteps, estMemoryKb: engineSelection.estMemoryKb }
     shardTestedRef.current = initShards.map(() => 0); shardRatesRef.current = initShards.map(() => 0); shardOffsetsRef.current = [...resOffsets]
     baseTestedRef.current = canUseRec && targetRec ? targetRec.testedCount : 0
     runStartMsRef.current = Date.now() - (canUseRec && targetRec ? targetRec.elapsedMs : 0); lastUiFlushRef.current = 0
@@ -165,7 +177,7 @@ export const usePartialKeyRecovery = ({
     const normTarget = targetTrimmed ? (targetTrimmed.startsWith('0x') ? targetTrimmed : `0x${targetTrimmed}`).toLowerCase() : undefined
     poolRef.current = startPartialKeyRecoveryPool({
       template: parsed.normalizedTemplate, granularity, workerCount: activeWc,
-      targetAddress: normTarget, targetPublicKey: engine === 'kangaroo' ? txRes.targetPublicKey.trim() : undefined,
+      targetAddress: normTarget, targetPublicKey: engine === 'kangaroo' || engine === 'bsgs' ? txRes.targetPublicKey.trim() : undefined,
       matchAddresses: normTarget ? undefined : ownEvmAddresses, savedOffsets: resOffsets,
       onProgress: (shardIdx, sTested, offset, rate, sample) => {
         shardTestedRef.current[shardIdx] = sTested; shardRatesRef.current[shardIdx] = rate; shardOffsetsRef.current[shardIdx] = offset
@@ -179,6 +191,16 @@ export const usePartialKeyRecovery = ({
         const now = performance.now()
         if (now - lastUiFlushRef.current < UI_PROGRESS_INTERVAL_MS) return
         lastUiFlushRef.current = now; setTestedCount(sumTested); setRatePerSec(totalRate); setElapsedMs(curElapsed); setEvaluatedOffsetCount(completed)
+      },
+      onBsgsProgress: (p) => {
+        const ops = p.babyStepsBuilt + p.giantStepsDone
+        bsgsStepsRef.current = ops
+        bsgsMetaRef.current = { babySteps: p.babyStepsTotal, giantStepsDone: p.giantStepsDone, maxGiantSteps: p.maxGiantSteps, estMemoryKb: p.estMemoryKb }
+        pushBsgsProgress(p.phase, p.babyStepsBuilt, p.babyStepsTotal, p.giantStepsDone, p.maxGiantSteps, p.ratePerSec, p.elapsedMs, p.estMemoryKb)
+        commitSnapshot('running', ops, false)
+        const now = performance.now()
+        if (now - lastUiFlushRef.current < UI_PROGRESS_INTERVAL_MS) return
+        lastUiFlushRef.current = now; setTestedCount(ops); setRatePerSec(p.ratePerSec); setElapsedMs(p.elapsedMs)
       },
       onKangarooProgress: (jumps, rate, dpCount) => {
         const curElapsed = Date.now() - runStartMsRef.current
@@ -194,7 +216,9 @@ export const usePartialKeyRecovery = ({
       onFinished: (found) => {
         const finalTested = runEngineRef.current === 'kangaroo'
           ? kangarooJumpsRef.current
-          : baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0)
+          : runEngineRef.current === 'bsgs'
+            ? bsgsStepsRef.current
+            : baseTestedRef.current + shardTestedRef.current.reduce((a, b) => a + b, 0)
         setTestedCount(finalTested); setRatePerSec(shardRatesRef.current.reduce((a, b) => a + b, 0)); setElapsedMs(Date.now() - runStartMsRef.current)
         if (!found) setEvaluatedOffsetCount(parsed.totalCombinations)
         commitSnapshot(found ? 'matched' : 'finished', finalTested, true)
@@ -205,7 +229,7 @@ export const usePartialKeyRecovery = ({
         setResumedWorkers(null); setErrorMsg(msg); setStatus('stopped'); setRunLogStatus('stopped')
       },
     })
-  }, [parsed, isTargetInvalid, activeResumeRecord, templateSig, syncedWorkersCount, isKangaroo, contiguousRange, historyStore, startRunLog, commitSnapshot, targetTrimmed, txRes.targetPublicKey, ownEvmAddresses, granularity, effectiveSpeed, pushShardProgress, pushKangarooProgress, handleDiscoveredMatch, setRunLogStatus, resetMatchesForRun, testedCount])
+  }, [parsed, isTargetInvalid, activeResumeRecord, templateSig, syncedWorkersCount, engineSelection, contiguousRange, historyStore, startRunLog, commitSnapshot, targetTrimmed, txRes.targetPublicKey, ownEvmAddresses, granularity, effectiveSpeed, pushShardProgress, pushBsgsProgress, pushKangarooProgress, handleDiscoveredMatch, setRunLogStatus, resetMatchesForRun])
 
   const handlePause = (): void => {
     poolRef.current?.pause(); setStatus('paused'); setRunLogStatus('paused')
@@ -255,6 +279,6 @@ export const usePartialKeyRecovery = ({
     targetPublicKey: txRes.targetPublicKey, setTargetPublicKey: txRes.setTargetPublicKey,
     targetTxHash: txRes.targetTxHash, setTargetTxHash: txRes.setTargetTxHash,
     isResolvingTx: txRes.isResolvingTx, txResolveError: txRes.txResolveError,
-    resolveTxHash: txRes.resolveTxHash, contiguousRange, isKangaroo, templateSig,
+    resolveTxHash: txRes.resolveTxHash, contiguousRange, engineSelection, isKangaroo, isBsgs, templateSig,
   }
 }

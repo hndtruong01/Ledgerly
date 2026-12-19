@@ -1,9 +1,9 @@
-// components/vault/partial-key-recovery-target-bar.tsx — Dual target bar supporting Target EVM Address and Kangaroo Public Key/TX Hash resolution
+// components/vault/partial-key-recovery-target-bar.tsx — Dual target bar with unboxed auto-routing readout for Linear, BSGS (<=32-bit), and Pollard's Kangaroo
 'use client'
 
 import React, { useId } from 'react'
-import { AlertTriangle, FileText, Key, Loader2, Sparkles } from 'lucide-react'
-import type { ContiguousBlankRange } from '@/lib/partial-key-recovery'
+import { AlertTriangle, FileText, Key, Loader2 } from 'lucide-react'
+import { selectRecoveryEngine, type ContiguousBlankRange, type EngineSelectionResult } from '@/lib/partial-key-recovery'
 
 export interface PartialKeyRecoveryTargetBarProps {
   readonly targetAddress: string
@@ -17,6 +17,7 @@ export interface PartialKeyRecoveryTargetBarProps {
   readonly txResolveError: string | null
   readonly onResolveTxHash: () => void
   readonly contiguousRange: ContiguousBlankRange | null
+  readonly engineSelection?: EngineSelectionResult
   readonly disabled?: boolean
 }
 
@@ -32,33 +33,27 @@ export const PartialKeyRecoveryTargetBar: React.FC<PartialKeyRecoveryTargetBarPr
   txResolveError,
   onResolveTxHash,
   contiguousRange,
+  engineSelection,
   disabled = false,
 }) => {
   const txId = useId()
-  const isKangarooEligible = Boolean(contiguousRange && contiguousRange.isContiguous)
-  const isKangarooActive = isKangarooEligible && Boolean(targetPublicKey.trim())
+  const routing = engineSelection ?? selectRecoveryEngine(contiguousRange, targetPublicKey)
+  const routeTone = routing.mode === 'bsgs' || routing.mode === 'kangaroo'
+    ? 'text-emerald-400'
+    : contiguousRange?.isContiguous
+      ? 'text-amber-300'
+      : 'text-slate-400'
 
   return (
-    <div className="space-y-3 rounded-lg border border-border/60 bg-muted/20 p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-3 rounded-lg border border-slate-800 bg-slate-900/60 p-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
         <div className="flex items-center gap-2">
-          <Key className="h-4 w-4 text-primary" />
-          <span className="text-xs font-semibold tracking-wide uppercase text-foreground">Target Configuration</span>
+          <Key className="h-4 w-4 text-sky-400 shrink-0" />
+          <span className="text-xs font-semibold text-slate-100">Target Configuration</span>
         </div>
-        {isKangarooActive ? (
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-            <Sparkles className="h-3 w-3 animate-pulse" />
-            Kangaroo Accelerated (O(√W))
-          </span>
-        ) : isKangarooEligible ? (
-          <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
-            Contiguous range detected — add Public Key for Kangaroo
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
-            Linear Stepper Mode
-          </span>
-        )}
+        <span className={`text-xs font-mono tabular-nums ${routeTone}`}>
+          {routing.reason}
+        </span>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -75,7 +70,7 @@ export const PartialKeyRecoveryTargetBar: React.FC<PartialKeyRecoveryTargetBarPr
             onChange={(e) => onTargetAddressChange(e.target.value)}
             disabled={disabled}
             className={`w-full min-h-[44px] rounded-md border bg-slate-950 px-3 py-2 text-base font-mono text-slate-100 transition-colors focus:outline-none focus:ring-1 ${
-              isTargetInvalid ? 'border-rose-500 focus:ring-rose-500' : 'border-slate-800 focus:border-sky-500 focus:ring-sky-500'
+              isTargetInvalid ? 'border-rose-500 focus:ring-rose-500' : 'border-slate-800 focus:border-sky-400 focus:ring-sky-400'
             }`}
           />
           {isTargetInvalid && (
@@ -86,9 +81,9 @@ export const PartialKeyRecoveryTargetBar: React.FC<PartialKeyRecoveryTargetBarPr
         </div>
 
         <div className="space-y-1.5">
-          <label htmlFor={txId} className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+          <label htmlFor={txId} className="flex items-center justify-between text-xs font-medium text-slate-300">
             <span>Target Public Key or Outgoing TX Hash</span>
-            {targetPublicKey && <span className="text-[11px] text-emerald-500 font-mono">Curve Point Active</span>}
+            {targetPublicKey && <span className="text-[11px] text-emerald-400 font-mono">Curve point active</span>}
           </label>
           <div className="flex items-center gap-1.5">
             <input
@@ -104,13 +99,13 @@ export const PartialKeyRecoveryTargetBar: React.FC<PartialKeyRecoveryTargetBarPr
                 }
               }}
               disabled={disabled || isResolvingTx}
-              className="w-full min-h-[44px] rounded-md border border-slate-800 bg-slate-950 px-3 py-2 text-base font-mono text-slate-100 transition-colors focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+              className="w-full min-h-[44px] rounded-md border border-slate-800 bg-slate-950 px-3 py-2 text-base font-mono text-slate-100 transition-colors focus:border-sky-400 focus:outline-none focus:ring-1 focus:ring-sky-400"
             />
             <button
               type="button"
               onClick={onResolveTxHash}
               disabled={disabled || isResolvingTx || !targetTxHash.trim()}
-              className="inline-flex shrink-0 items-center gap-1 min-h-[44px] rounded-md border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex shrink-0 items-center gap-1 min-h-[44px] rounded-md border border-slate-800 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 disabled:opacity-50 cursor-pointer whitespace-nowrap"
               title="Resolve uncompressed public key from Ethereum transaction"
             >
               {isResolvingTx ? (
@@ -127,15 +122,15 @@ export const PartialKeyRecoveryTargetBar: React.FC<PartialKeyRecoveryTargetBarPr
       </div>
 
       {txResolveError && (
-        <div className="flex items-center gap-1.5 rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
+        <div className="flex items-center gap-1.5 text-xs text-rose-400">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span>{txResolveError}</span>
         </div>
       )}
 
       {targetPublicKey && (
-        <div className="flex items-center justify-between gap-2 rounded-md bg-background/50 px-2.5 py-1 text-[11px] font-mono text-muted-foreground border border-border/40">
-          <span className="truncate">Public Key: {targetPublicKey}</span>
+        <div className="flex items-center justify-between gap-2 border-t border-slate-800/70 pt-2 text-[11px] font-mono text-slate-400">
+          <span className="truncate">Public key: {targetPublicKey}</span>
           <button
             type="button"
             onClick={() => {
@@ -143,7 +138,7 @@ export const PartialKeyRecoveryTargetBar: React.FC<PartialKeyRecoveryTargetBarPr
               onTargetTxHashChange('')
             }}
             disabled={disabled}
-            className="text-xs text-muted-foreground hover:text-foreground hover:underline shrink-0"
+            className="text-xs text-slate-300 hover:text-slate-100 hover:underline shrink-0 cursor-pointer"
           >
             Clear
           </button>

@@ -7,6 +7,7 @@ import {
   createRecoveryLogState,
   flushRecoveryLogIfDue,
   forceRecoveryLogSnapshot,
+  pushRecoveryBsgsProgress,
   pushRecoveryKangarooProgress,
   pushRecoveryShardProgress,
   recordRecoveryLogMatch,
@@ -87,6 +88,23 @@ export const usePartialKeyRecoveryLog = (initialShards: readonly KeyRecoveryShar
     if (due) setSnapshot(due)
   }, [])
 
+  const pushBsgsProgress = useCallback((
+    phase: 'baby' | 'giant',
+    babyBuilt: number,
+    babyTotal: number,
+    giantDone: number,
+    maxGiant: number,
+    rate: number,
+    elapsedMs: number,
+    estMemoryKb: number,
+  ): void => {
+    const s = stateRef.current
+    if (!s) return
+    pushRecoveryBsgsProgress(s, phase, babyBuilt, babyTotal, giantDone, maxGiant, rate, elapsedMs, estMemoryKb)
+    const due = flushRecoveryLogIfDue(s, performance.now())
+    if (due) setSnapshot(due)
+  }, [])
+
   const recordMatchLog = useCallback((match: RecoveryRecentMatchSnapshot, bumpCount: boolean): void => {
     const s = stateRef.current
     if (!s) return
@@ -128,6 +146,7 @@ export const usePartialKeyRecoveryLog = (initialShards: readonly KeyRecoveryShar
     startRunLog,
     pushShardProgress,
     pushKangarooProgress,
+    pushBsgsProgress,
     recordMatchLog,
     updateMatchSaveLogState,
     setRunLogStatus,

@@ -1,11 +1,14 @@
 // lib/partial-key-recovery/worker.ts — Dedicated Web Worker for batched-affine Partial Key Recovery (250ms progress + safe address samples)
 import { createTemplateBatchStepper } from './batch-stepper'
+import { startBsgsSearch, type BsgsRunnerHandle } from './bsgs-runner'
+import { findContiguousBlankRange } from './kangaroo-math'
 import { startKangarooWalker, type KangarooWalkerHandle } from './kangaroo-walker'
 import { parseKeyTemplate } from './key-template'
 import type { KeyGranularity } from './recovery-types'
 import type {
   PartialKeyRecoveryLogSample,
   PartialKeyRecoveryWorkerMessage,
+  PartialKeyWorkerStartBsgsCmd,
   PartialKeyWorkerStartKangarooCmd,
 } from './worker-types'
 
@@ -29,6 +32,7 @@ export interface PartialKeyWorkerStartCmd {
 export type PartialKeyWorkerCommand =
   | PartialKeyWorkerStartCmd
   | PartialKeyWorkerStartKangarooCmd
+  | PartialKeyWorkerStartBsgsCmd
   | { readonly type: 'pause' }
   | { readonly type: 'resume' }
   | { readonly type: 'stop' }
@@ -48,6 +52,7 @@ let msgWindowStartMs = 0
 let msgWindowCount = 0
 let stepperRef: ReturnType<typeof createTemplateBatchStepper> | null = null
 let kangarooRef: KangarooWalkerHandle | null = null
+let bsgsRef: BsgsRunnerHandle | null = null
 let latestSample: PartialKeyRecoveryLogSample | null = null
 
 const emit = (msg: PartialKeyRecoveryWorkerMessage): void => {
@@ -130,15 +135,18 @@ const runBatch = (): void => {
 globalThis.onmessage = (e: MessageEvent<PartialKeyWorkerCommand>): void => {
   const cmd = e.data
   if (cmd.type === 'stop') {
+    if (bsgsRef) { bsgsRef.stop(); bsgsRef = null; return }
     if (kangarooRef) { kangarooRef.stop(); kangarooRef = null; return }
     isRunning = false; isPaused = false; clearLoop(); emitProgress(); return
   }
   if (cmd.type === 'pause') {
+    if (bsgsRef) { bsgsRef.pause(); return }
     if (kangarooRef) { kangarooRef.pause(); return }
     if (!isRunning || isPaused) return
     isPaused = true; pauseStartedMs = performance.now(); clearLoop(); emitProgress(); return
   }
   if (cmd.type === 'resume') {
+    if (bsgsRef) { bsgsRef.resume(); return }
     if (kangarooRef) { kangarooRef.resume(); return }
     if (!isRunning || !isPaused) return
     if (pauseStartedMs > 0) { pausedAccumMs += Math.max(0, performance.now() - pauseStartedMs); pauseStartedMs = 0 }
@@ -146,7 +154,28 @@ globalThis.onmessage = (e: MessageEvent<PartialKeyWorkerCommand>): void => {
   }
 
   clearLoop()
+  if (bsgsRef) { bsgsRef.stop(); bsgsRef = null }
   if (kangarooRef) { kangarooRef.stop(); kangarooRef = null }
+  if (cmd.type === 'start-bsgs') {
+    isRunning = false
+    const parsedBsgs = parseKeyTemplate(cmd.template, cmd.granularity)
+    if (!parsedBsgs.isValid) { emit({ type: 'error', message: parsedBsgs.error ?? 'Invalid template' }); return }
+    const range = findContiguousBlankRange(parsedBsgs)
+    bsgsRef = startBsgsSearch({
+      targetPublicKey: cmd.targetPublicKey,
+      range,
+      onProgress: (p) => { globalThis.postMessage({ type: 'bsgs-progress', ...p }) },
+      onMatch: (sol, totalSteps) => {
+        globalThis.postMessage({ type: 'match', shardIndex: 0, foundKey: sol.privateKeyHex, derivedAddress: sol.derivedAddress, index: sol.scalarX.toString(), testedCount: totalSteps })
+      },
+      onFinished: (found, totalSteps) => {
+        bsgsRef = null
+        globalThis.postMessage({ type: 'finished', shardIndex: 0, testedCount: totalSteps, finalOffset: parsedBsgs.totalCombinations.toString(), found })
+      },
+      onError: (message) => { bsgsRef = null; emit({ type: 'error', message }) },
+    })
+    return
+  }
   if (cmd.type === 'start-kangaroo') {
     isRunning = false
     kangarooRef = startKangarooWalker(

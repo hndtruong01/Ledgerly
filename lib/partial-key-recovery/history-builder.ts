@@ -2,6 +2,7 @@
 import { nowVietnamIsoString } from '../time-vn'
 import { computeMaskedTemplatePreview, computeShardCheckpoints } from './history-storage'
 import type {
+  RecoveryBsgsMeta,
   RecoveryEngineMode,
   RecoveryHistoryRecord,
   RecoveryHistoryStatus,
@@ -25,6 +26,7 @@ export interface BuildHistoryRecordInput {
   readonly targetPublicKey?: string
   readonly targetTxHash?: string
   readonly kangarooMeta?: RecoveryKangarooMeta
+  readonly bsgsMeta?: RecoveryBsgsMeta
 }
 
 export const buildRecoveryHistoryRecord = (input: BuildHistoryRecordInput): RecoveryHistoryRecord => {
@@ -56,6 +58,7 @@ export const buildRecoveryHistoryRecord = (input: BuildHistoryRecordInput): Reco
     ...(normPub ? { targetPublicKey: normPub.toLowerCase() } : {}),
     ...(normTx ? { targetTxHash: normTx.toLowerCase() } : {}),
     ...(input.kangarooMeta ? { kangarooMeta: input.kangarooMeta } : {}),
+    ...(input.bsgsMeta ? { bsgsMeta: input.bsgsMeta } : {}),
     source: 'local',
     createdAt: input.createdAt,
     updatedAt: nowIso,

@@ -80,15 +80,17 @@ export const PartialKeyRecoveryActivityLog = ({
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono tabular-nums">
         <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
           <div className="text-[10px] font-sans text-slate-400">
-            {snapshot.engineMode === 'kangaroo' ? 'Kangaroo Herds' : 'Active Cores'}
+            {snapshot.engineMode === 'kangaroo' ? 'Kangaroo Herds' : snapshot.engineMode === 'bsgs' ? 'BSGS Phase' : 'Active Cores'}
           </div>
           <div className="text-sm font-semibold text-violet-300 truncate">
-            {snapshot.activeWorkers} / {snapshot.workerCount} {snapshot.engineMode === 'kangaroo' ? 'Tame+Wild' : snapshot.runStatus}
+            {snapshot.engineMode === 'bsgs'
+              ? (snapshot.bsgsPhase === 'giant' ? 'Giant Steps' : 'Baby Table')
+              : `${snapshot.activeWorkers} / ${snapshot.workerCount} ${snapshot.engineMode === 'kangaroo' ? 'Tame+Wild' : snapshot.runStatus}`}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
           <div className="text-[10px] font-sans text-slate-400">
-            {snapshot.engineMode === 'kangaroo' ? 'Jumps / s' : 'Keys / s'}
+            {snapshot.engineMode === 'kangaroo' ? 'Jumps / s' : snapshot.engineMode === 'bsgs' ? 'Ops / s' : 'Keys / s'}
           </div>
           <div className="text-sm font-semibold text-sky-300 truncate">
             {snapshot.keysPerSec > 0 ? snapshot.keysPerSec.toLocaleString() : '—'}
@@ -96,21 +98,31 @@ export const PartialKeyRecoveryActivityLog = ({
         </div>
         <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
           <div className="text-[10px] font-sans text-slate-400">
-            {snapshot.engineMode === 'kangaroo' ? 'Total Jumps' : 'Total Tested'}
+            {snapshot.engineMode === 'kangaroo' ? 'Total Jumps' : snapshot.engineMode === 'bsgs' ? 'Steps (Max)' : 'Total Tested'}
           </div>
           <div className="text-sm font-semibold text-slate-100 truncate">
-            {snapshot.totalTested.toLocaleString()}{' '}
-            {snapshot.engineMode === 'kangaroo' && snapshot.kangarooExpectedSteps > 0
-              ? `(~${Math.min(100, Math.round((snapshot.totalTested / snapshot.kangarooExpectedSteps) * 100))}%)`
-              : `(${spacePct.toFixed(1)}%)`}
+            {snapshot.engineMode === 'bsgs'
+              ? `${(snapshot.bsgsPhase === 'giant' ? snapshot.bsgsGiantDone ?? 0 : snapshot.bsgsBabyBuilt ?? 0).toLocaleString()} / ${(snapshot.bsgsPhase === 'giant' ? snapshot.bsgsMaxGiant ?? 0 : snapshot.bsgsBabyTotal ?? 0).toLocaleString()}`
+              : (
+                <>
+                  {snapshot.totalTested.toLocaleString()}{' '}
+                  {snapshot.engineMode === 'kangaroo' && snapshot.kangarooExpectedSteps > 0
+                    ? `(~${Math.min(100, Math.round((snapshot.totalTested / snapshot.kangarooExpectedSteps) * 100))}%)`
+                    : `(${spacePct.toFixed(1)}%)`}
+                </>
+              )}
           </div>
         </div>
         <div className="p-2 rounded bg-slate-950/80 border border-slate-800/80 min-w-0">
           <div className="text-[10px] font-sans text-slate-400">
-            {snapshot.engineMode === 'kangaroo' ? 'DP Points · ETA' : 'Matches · ETA'}
+            {snapshot.engineMode === 'kangaroo' ? 'DP Points · ETA' : snapshot.engineMode === 'bsgs' ? 'Table RAM · ETA' : 'Matches · ETA'}
           </div>
           <div className="text-sm font-semibold text-emerald-300 truncate">
-            {snapshot.engineMode === 'kangaroo' ? `${snapshot.kangarooDpCount} DPs` : snapshot.matchCount} · {formatRecoveryDuration(snapshot.etaSeconds)}
+            {snapshot.engineMode === 'kangaroo'
+              ? `${snapshot.kangarooDpCount} DPs`
+              : snapshot.engineMode === 'bsgs'
+                ? `${((snapshot.bsgsEstMemoryKb ?? 0) / 1024).toFixed(2)} MB`
+                : snapshot.matchCount} · {formatRecoveryDuration(snapshot.etaSeconds)}
           </div>
         </div>
       </div>

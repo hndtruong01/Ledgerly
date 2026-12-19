@@ -15,7 +15,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
   Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
 const parseFilter = (raw: string | null): RecoveryHistoryFilter => {
-  if (raw === 'resumable' || raw === 'linear' || raw === 'kangaroo') return raw
+  if (raw === 'resumable' || raw === 'linear' || raw === 'bsgs' || raw === 'kangaroo') return raw
   return 'all'
 }
 
@@ -50,6 +50,7 @@ const toDocument = (raw: Record<string, unknown>, userId: string): RecoveryHisto
     ...(cleaned.targetPublicKey ? { targetPublicKey: cleaned.targetPublicKey } : {}),
     ...(cleaned.targetTxHash ? { targetTxHash: cleaned.targetTxHash } : {}),
     ...(cleaned.kangarooMeta ? { kangarooMeta: cleaned.kangarooMeta } : {}),
+    ...(cleaned.bsgsMeta ? { bsgsMeta: cleaned.bsgsMeta } : {}),
     ...(cleaned.label ? { label: cleaned.label } : {}),
     createdAt: cleaned.createdAt,
     updatedAt: cleaned.updatedAt,

@@ -78,6 +78,7 @@ export const filterRecoveryHistory = (
   return records.filter((r) => {
     if (filter === 'resumable' && !isRecordResumable(r)) return false
     if (filter === 'linear' && r.engineMode !== 'linear') return false
+    if (filter === 'bsgs' && r.engineMode !== 'bsgs') return false
     if (filter === 'kangaroo' && r.engineMode !== 'kangaroo') return false
     if (!q) return true
     return (
