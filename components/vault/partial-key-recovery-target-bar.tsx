@@ -94,8 +94,11 @@ export const PartialKeyRecoveryTargetBar: React.FC<PartialKeyRecoveryTargetBarPr
               onChange={(e) => {
                 const val = e.target.value
                 onTargetTxHashChange(val)
-                if (val.startsWith('04') || val.startsWith('02') || val.startsWith('03')) {
-                  onTargetPublicKeyChange(val)
+                const clean = val.trim().replace(/^0x/i, '')
+                if (!clean) {
+                  onTargetPublicKeyChange('')
+                } else if (clean.startsWith('04') || clean.startsWith('02') || clean.startsWith('03')) {
+                  onTargetPublicKeyChange(val.trim())
                 }
               }}
               disabled={disabled || isResolvingTx}

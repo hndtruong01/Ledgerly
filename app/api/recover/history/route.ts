@@ -1,15 +1,30 @@
-// app/api/recover/history/route.ts — Non-secret CRUD endpoint for Key Recovery run history & shard offsets (never stores templates)
+// app/api/recover/history/route.ts — Non-secret CRUD endpoint for Key Recovery run history with stable cross-device userId scoping (never stores templates)
 import { NextRequest, NextResponse } from 'next/server'
+import { verifyCsrfOrigin } from '@/lib/auth/cookie-policy'
+import { SESSION_COOKIE_NAME, validateSessionToken } from '@/lib/auth/session'
 import { getRecoveryHistoryCollection, type RecoveryHistoryDocument } from '@/lib/db/mongo'
 import {
   filterRecoveryHistory,
   MAX_RECOVERY_HISTORY,
+  mergeRecoveryHistory,
   sanitizeRecoveryHistoryRecord,
   stripForbiddenTemplateFields,
   toRemoteSyncPayload,
   type RecoveryHistoryFilter,
+  type RecoveryHistoryRecord,
 } from '@/lib/partial-key-recovery'
-import { resolveVanityUserId } from '@/lib/vanity-db'
+import { resolveVanityPresetUserScope } from '@/lib/vanity-preset-db-helpers'
+
+export const dynamic = 'force-dynamic'
+
+const SESSION_TOKEN_HEX_RE = /^[0-9a-fA-F]{64}$/
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, max-age=0' }
+
+interface RecoveryHistoryScope {
+  readonly writeUserId: string
+  readonly readUserIds: string[]
+  readonly includeLegacySessions: boolean
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   Boolean(v && typeof v === 'object' && !Array.isArray(v))
@@ -18,6 +33,24 @@ const parseFilter = (raw: string | null): RecoveryHistoryFilter => {
   if (raw === 'resumable' || raw === 'linear' || raw === 'bsgs' || raw === 'kangaroo') return raw
   return 'all'
 }
+
+const resolveScope = async (req: NextRequest): Promise<RecoveryHistoryScope> => {
+  const rawToken = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
+  const [sessionData, baseScope] = await Promise.all([
+    validateSessionToken(rawToken),
+    resolveVanityPresetUserScope(req),
+  ])
+  return {
+    writeUserId: baseScope.writeUserId,
+    readUserIds: baseScope.readUserIds,
+    includeLegacySessions: Boolean(sessionData && sessionData.user.id === 'site-owner'),
+  }
+}
+
+const buildReadFilter = (scope: RecoveryHistoryScope): Record<string, unknown> =>
+  scope.includeLegacySessions
+    ? { $or: [{ userId: { $in: scope.readUserIds } }, { userId: SESSION_TOKEN_HEX_RE }] }
+    : { userId: { $in: scope.readUserIds } }
 
 const toDocument = (raw: Record<string, unknown>, userId: string): RecoveryHistoryDocument | null => {
   const cleaned = sanitizeRecoveryHistoryRecord(stripForbiddenTemplateFields(raw), 'synced')
@@ -57,26 +90,62 @@ const toDocument = (raw: Record<string, unknown>, userId: string): RecoveryHisto
   }
 }
 
+const migrateLegacyDocs = async (
+  col: Awaited<ReturnType<typeof getRecoveryHistoryCollection>>,
+  docs: readonly RecoveryHistoryDocument[],
+  mergedRecords: readonly RecoveryHistoryRecord[],
+  writeUserId: string,
+): Promise<void> => {
+  const legacyById = new Map<string, string[]>()
+  for (const d of docs) {
+    if (d.userId !== writeUserId) {
+      const list = legacyById.get(d.id) ?? []
+      list.push(d.userId)
+      legacyById.set(d.id, list)
+    }
+  }
+  if (legacyById.size === 0) return
+  try {
+    for (const rec of mergedRecords) {
+      const legacyUsers = legacyById.get(rec.id)
+      if (!legacyUsers || legacyUsers.length === 0) continue
+      const migrated = toDocument(toRemoteSyncPayload(rec), writeUserId)
+      if (!migrated) continue
+      await col.updateOne({ userId: writeUserId, id: migrated.id }, { $set: migrated }, { upsert: true })
+      await col.deleteMany({ id: migrated.id, userId: { $in: legacyUsers } })
+    }
+  } catch {
+    // Best-effort migration; GET still returns merged records
+  }
+}
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
-    const userId = resolveVanityUserId(req)
+    const scope = await resolveScope(req)
     const filter = parseFilter(req.nextUrl.searchParams.get('filter'))
     const query = (req.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 120)
     const col = await getRecoveryHistoryCollection()
-    const docs = await col.find({ userId }).sort({ updatedAt: -1 }).limit(MAX_RECOVERY_HISTORY).toArray()
+    const docs = await col.find(buildReadFilter(scope)).sort({ updatedAt: -1 }).limit(MAX_RECOVERY_HISTORY * 2).toArray()
     const normalized = docs
       .map((d) => sanitizeRecoveryHistoryRecord(d, 'synced'))
       .filter((r): r is NonNullable<typeof r> => r !== null)
-    const filtered = filterRecoveryHistory(normalized, filter, query)
-    return NextResponse.json({ runs: filtered.map((r) => ({ ...toRemoteSyncPayload(r), source: 'synced' })) })
+    const merged = mergeRecoveryHistory(normalized, [])
+    await migrateLegacyDocs(col, docs, merged, scope.writeUserId)
+    const filtered = filterRecoveryHistory(merged, filter, query)
+    return NextResponse.json(
+      { runs: filtered.map((r) => ({ ...toRemoteSyncPayload(r), source: 'synced' })) },
+      { headers: NO_STORE_HEADERS },
+    )
   } catch {
-    return NextResponse.json({ runs: [], offline: true }, { status: 503 })
+    return NextResponse.json({ runs: [], offline: true }, { status: 503, headers: NO_STORE_HEADERS })
   }
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
-    const userId = resolveVanityUserId(req)
+    const csrf = verifyCsrfOrigin(req)
+    if (!csrf.ok) return NextResponse.json({ error: csrf.error }, { status: 403 })
+    const scope = await resolveScope(req)
     const body: unknown = await req.json().catch(() => null)
     if (!isRecord(body)) return NextResponse.json({ error: 'Invalid recovery history payload' }, { status: 400 })
     const items: unknown[] = Array.isArray(body.items) ? body.items.slice(0, 25) : [body]
@@ -84,16 +153,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     let saved = 0
     for (const item of items) {
       if (!isRecord(item)) continue
-      const doc = toDocument(item, userId)
+      const doc = toDocument(item, scope.writeUserId)
       if (!doc) continue
-      await col.updateOne({ userId, id: doc.id }, { $set: doc }, { upsert: true })
+      await col.updateOne({ userId: scope.writeUserId, id: doc.id }, { $set: doc }, { upsert: true })
       saved += 1
     }
     if (saved === 0) return NextResponse.json({ error: 'No valid recovery records' }, { status: 400 })
-    const excess = await col.find({ userId }).sort({ updatedAt: -1 }).skip(MAX_RECOVERY_HISTORY).project({ id: 1 }).toArray()
+    const excess = await col.find({ userId: scope.writeUserId }).sort({ updatedAt: -1 }).skip(MAX_RECOVERY_HISTORY).project({ id: 1 }).toArray()
     if (excess.length > 0) {
       const ids = excess.map((e) => (typeof e.id === 'string' ? e.id : '')).filter(Boolean)
-      if (ids.length > 0) await col.deleteMany({ userId, id: { $in: ids } })
+      if (ids.length > 0) await col.deleteMany({ userId: scope.writeUserId, id: { $in: ids } })
     }
     return NextResponse.json({ ok: true, saved })
   } catch {
@@ -103,18 +172,21 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
 export async function DELETE(req: NextRequest): Promise<NextResponse> {
   try {
-    const userId = resolveVanityUserId(req)
+    const csrf = verifyCsrfOrigin(req)
+    if (!csrf.ok) return NextResponse.json({ error: csrf.error }, { status: 403 })
+    const scope = await resolveScope(req)
     const all = req.nextUrl.searchParams.get('all') === '1'
     const id = req.nextUrl.searchParams.get('id')?.trim()
     const col = await getRecoveryHistoryCollection()
+    const scopeFilter = buildReadFilter(scope)
     if (all) {
-      await col.deleteMany({ userId })
+      await col.deleteMany(scopeFilter)
       return NextResponse.json({ ok: true })
     }
     if (!id || !/^[a-zA-Z0-9._-]{1,80}$/.test(id)) {
       return NextResponse.json({ error: 'Invalid id' }, { status: 400 })
     }
-    await col.deleteOne({ userId, id })
+    await col.deleteMany({ ...scopeFilter, id })
     return NextResponse.json({ ok: true })
   } catch {
     return NextResponse.json({ error: 'Failed to delete recovery history', offline: true }, { status: 503 })

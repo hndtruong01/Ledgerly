@@ -4,10 +4,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   clearRemoteRecoveryHistory, deleteRemoteRecoveryHistory,
-  fetchRemoteRecoveryHistory, getLocalTemplate, isRecordResumable, loadRecoveryHistory,
-  loadSaveTemplatesLocallyFlag, MAX_RECOVERY_HISTORY, mergeRecoveryHistory,
-  PKR_HISTORY_KEY, pushRemoteRecoveryHistory, saveLocalTemplate, saveRecoveryHistory,
-  setSaveTemplatesLocallyFlag, type RecoveryHistoryRecord, type RecoveryHistorySyncState,
+  fetchRemoteRecoveryHistory, getLocalTemplate, getRecordsNeedingRemoteSync,
+  isRecordResumable, loadRecoveryHistory, loadSaveTemplatesLocallyFlag,
+  MAX_RECOVERY_HISTORY, mergeRecoveryHistory, PKR_HISTORY_KEY,
+  pushRemoteRecoveryHistory, pushRemoteRecoveryHistoryBatch, saveLocalTemplate,
+  saveRecoveryHistory, setSaveTemplatesLocallyFlag,
+  type RecoveryHistoryRecord, type RecoveryHistorySyncState,
 } from '@/lib/partial-key-recovery'
 
 const LOCAL_FLUSH_INTERVAL_MS = 2_000
@@ -53,6 +55,28 @@ export const usePartialKeyRecoveryHistory = () => {
     if (!res.ok) {
       setSyncState('offline')
       setSyncError(res.error)
+      return
+    }
+    const localSnapshot = historyRef.current
+    const pendingUpload = getRecordsNeedingRemoteSync(localSnapshot, res.runs, !isInitial)
+    if (pendingUpload.length > 0) {
+      const pendingIds = new Set(pendingUpload.map((r) => r.id))
+      const uploaded = await pushRemoteRecoveryHistoryBatch(pendingUpload)
+      const latestMerged = mergeRecoveryHistory(historyRef.current, res.runs)
+      if (!uploaded) {
+        applyLocalHistory(
+          latestMerged.map((r) => (pendingIds.has(r.id) ? { ...r, source: 'local' as const } : r)),
+        )
+        setSyncState('offline')
+        setSyncError('Sync offline · saved locally')
+        return
+      }
+      const syncedMerged = latestMerged.map((r) => (pendingIds.has(r.id) ? { ...r, source: 'synced' as const } : r))
+      applyLocalHistory(syncedMerged)
+      lastRemoteFlushRef.current = Date.now()
+      setSyncState('synced')
+      setSyncError(null)
+      if (!isInitial) showNotice(`Synced (${pendingUpload.length} uploaded)`)
       return
     }
     const merged = mergeRecoveryHistory(historyRef.current, res.runs)

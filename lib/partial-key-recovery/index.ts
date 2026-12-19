@@ -149,7 +149,9 @@ export {
   clearRemoteRecoveryHistory,
   deleteRemoteRecoveryHistory,
   fetchRemoteRecoveryHistory,
+  getRecordsNeedingRemoteSync,
   pushRemoteRecoveryHistory,
+  pushRemoteRecoveryHistoryBatch,
   type FetchRemoteHistoryResult,
 } from './history-sync'
 

@@ -137,15 +137,17 @@ export const PartialKeyRecoveryPanel = ({
       {rec.errorMsg && <p role="alert" className="text-xs font-mono text-rose-400">{rec.errorMsg}</p>}
 
       {!isRunningOrPaused && rec.activeResumeRecord && (
-        <PartialKeyRecoveryResumeStrip
-          record={rec.activeResumeRecord}
-          awaitsTemplatePaste={!rec.historyStore.lookupLocalTemplate(rec.activeResumeRecord.templateSignature)}
-          templateSignatureMatches={rec.resumeSignatureMatches}
-          disabled={!rec.parsed.isValid || rec.isTargetInvalid}
-          onResumeNext={(record) => rec.launchPool(true, record)}
-          onRestartZero={() => rec.launchPool(false)}
-          onClearCheckpoint={(id) => rec.clearCheckpoint(id)}
-        />
+        <div id="pkr-resume-strip" className="scroll-mt-4">
+          <PartialKeyRecoveryResumeStrip
+            record={rec.activeResumeRecord}
+            awaitsTemplatePaste={!rec.historyStore.lookupLocalTemplate(rec.activeResumeRecord.templateSignature)}
+            templateSignatureMatches={rec.resumeSignatureMatches}
+            disabled={!rec.parsed.isValid || rec.isTargetInvalid}
+            onResumeNext={(record) => rec.launchPool(true, record)}
+            onRestartZero={() => rec.launchPool(false)}
+            onClearCheckpoint={(id) => rec.clearCheckpoint(id)}
+          />
+        </div>
       )}
 
       <PartialKeyRecoveryProgress

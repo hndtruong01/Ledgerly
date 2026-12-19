@@ -192,6 +192,33 @@ const run = async (): Promise<void> => {
     await act(async () => { delBtn.click() })
     assert.equal(deletedId, 'k-1')
     console.log('PASS case 6: History Panel renders offline state, opt-in warning toggle, filter tabs, search, Kangaroo metadata, and delete')
+
+    // Case 7: Two-way sync upload detection (missing local-only, missing synced auto vs manual, ahead shard offset, identical)
+    const localOnly = { ...recOlder, id: 'local-only-1', source: 'local' as const }
+    const missingSynced = { ...recOlder, id: 'missing-synced-1', source: 'synced' as const }
+    const aheadLocal = {
+      ...recOlder,
+      id: 'ahead-1',
+      source: 'synced' as const,
+      shardRanges: pkr.computeShardCheckpoints(parsed.totalCombinations, 2, [BigInt(250), BigInt(33000)]).shardRanges,
+      testedCount: 482,
+    }
+    const remoteBehind = { ...recOlder, id: 'ahead-1', source: 'synced' as const }
+    const autoPending = pkr.getRecordsNeedingRemoteSync([localOnly, missingSynced, aheadLocal], [remoteBehind], false)
+    assert.deepEqual(
+      autoPending.map((r) => r.id).sort(),
+      ['ahead-1', 'local-only-1'],
+      'Auto sync must upload local-only and ahead runs without resurrecting already-synced deletions',
+    )
+    const manualPending = pkr.getRecordsNeedingRemoteSync([localOnly, missingSynced, aheadLocal], [remoteBehind], true)
+    assert.deepEqual(
+      manualPending.map((r) => r.id).sort(),
+      ['ahead-1', 'local-only-1', 'missing-synced-1'],
+      'Manual Sync Now must push missing records even if previously flagged synced',
+    )
+    const upToDate = pkr.getRecordsNeedingRemoteSync([remoteBehind], [remoteBehind], true)
+    assert.equal(upToDate.length, 0, 'Identical records must not trigger redundant uploads')
+    console.log('PASS case 7: getRecordsNeedingRemoteSync detects local-only, ahead, and manual backfill records accurately')
   } finally {
     await act(async () => { root.unmount() })
     host.remove()

@@ -169,8 +169,13 @@ export const usePartialKeyRecovery = ({
     bsgsMetaRef.current = { babySteps: engineSelection.babySteps, giantStepsDone: 0, maxGiantSteps: engineSelection.maxGiantSteps, estMemoryKb: engineSelection.estMemoryKb }
     shardTestedRef.current = initShards.map(() => 0); shardRatesRef.current = initShards.map(() => 0); shardOffsetsRef.current = [...resOffsets]
     baseTestedRef.current = canUseRec && targetRec ? targetRec.testedCount : 0
-    runStartMsRef.current = Date.now() - (canUseRec && targetRec ? targetRec.elapsedMs : 0); lastUiFlushRef.current = 0
-    setTestedCount(baseTestedRef.current); setRatePerSec(0); setStatus('running')
+    const initCompleted = canUseRec && targetRec
+      ? initShards.reduce((acc, sh, i) => acc + ((resOffsets[i] ?? sh.startIndex) - sh.startIndex), BigInt(0))
+      : BigInt(0)
+    const initElapsed = canUseRec && targetRec ? targetRec.elapsedMs : 0
+    runStartMsRef.current = Date.now() - initElapsed; lastUiFlushRef.current = 0
+    setTestedCount(baseTestedRef.current); setEvaluatedOffsetCount(initCompleted); setElapsedMs(initElapsed)
+    setRatePerSec(0); setStatus('running')
     startRunLog(initShards, parsed.totalCombinations, engine, kExpected)
     commitSnapshot('running', baseTestedRef.current, true)
 
@@ -244,29 +249,74 @@ export const usePartialKeyRecovery = ({
   }
   const clearCheckpoint = (recordId?: string): void => {
     setResumedWorkers(null); setSelectedHistoryId(null); clearSavedRecoveryProgress()
+    if (status !== 'running' && status !== 'paused') {
+      setTestedCount(0); setEvaluatedOffsetCount(BigInt(0)); setElapsedMs(0); setRatePerSec(0); setStatus('idle')
+    }
     if (recordId) historyStore.clearCheckpointMarker(recordId)
     else if (activeResumeRecord) historyStore.clearCheckpointMarker(activeResumeRecord.id)
   }
 
+  const focusRecoveryElement = (elementId: string, shouldFocus: boolean): void => {
+    if (typeof document === 'undefined') return
+    const run = (): void => {
+      const el = document.getElementById(elementId)
+      el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      if (shouldFocus && el instanceof HTMLElement) el.focus()
+    }
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run)
+    else run()
+  }
+
   const loadHistoryRun = (record: RecoveryHistoryRecord, mode: 'resume' | 'rerun'): void => {
-    setGranularity(record.granularity); setTargetAddress(record.targetAddress ?? '')
-    txRes.setTargetPublicKey(record.targetPublicKey ?? ''); txRes.setTargetTxHash(record.targetTxHash ?? '')
+    setErrorMsg(null)
+    setGranularity(record.granularity)
+    setTargetAddress(record.targetAddress ?? '')
+    txRes.setTargetPublicKey(record.targetPublicKey ?? '')
+    txRes.setTargetTxHash(record.targetTxHash ?? '')
     const localTpl = historyStore.lookupLocalTemplate(record.templateSignature)
-    if (localTpl) {
-      setTemplate(localTpl)
-      if (mode === 'resume') {
-        historyStore.unDismissCheckpoint(record.id); setSelectedHistoryId(record.id)
-        historyStore.showNotice('Loaded from history · ready to resume')
+
+    if (mode === 'rerun') {
+      setSelectedHistoryId(null)
+      setResumedWorkers(null)
+      setTestedCount(0)
+      setEvaluatedOffsetCount(BigInt(0))
+      setElapsedMs(0)
+      setRatePerSec(0)
+      setStatus('idle')
+      if (localTpl) {
+        setTemplate(localTpl)
+        historyStore.showNotice('Loaded from history · ready to re-run from 0')
       } else {
-        setSelectedHistoryId(null); historyStore.showNotice('Loaded from history · ready to re-run from 0')
+        historyStore.showNotice('Targets loaded · paste matching 64-hex template above to re-run')
       }
+      focusRecoveryElement('pkr-template-input', true)
       return
     }
-    if (mode === 'resume') {
-      historyStore.unDismissCheckpoint(record.id); setSelectedHistoryId(record.id)
-      const el = typeof document !== 'undefined' ? document.getElementById('pkr-template-input') : null
-      el?.focus()
+
+    historyStore.unDismissCheckpoint(record.id)
+    setSelectedHistoryId(record.id)
+    setResumedWorkers(record.workerCount)
+    setRatePerSec(0)
+    const alreadyMatches = Boolean(
+      parsed.isValid && templateSig === record.templateSignature &&
+      granularity === record.granularity && parsed.totalCombinations.toString() === record.totalCombinations,
+    )
+    if (localTpl || alreadyMatches) {
+      if (localTpl) setTemplate(localTpl)
+      setTestedCount(record.testedCount)
+      setEvaluatedOffsetCount(BigInt(record.evaluatedCount || '0'))
+      setElapsedMs(record.elapsedMs)
+      setStatus('stopped')
+      historyStore.showNotice(`Checkpoint loaded · ${record.testedCount.toLocaleString()} tested, locked to ${record.workerCount} ${record.workerCount === 1 ? 'shard' : 'shards'}`)
+      focusRecoveryElement('pkr-resume-strip', false)
+      return
     }
+    setTestedCount(0)
+    setEvaluatedOffsetCount(BigInt(0))
+    setElapsedMs(0)
+    setStatus('idle')
+    historyStore.showNotice('Targets & offsets loaded · paste matching 64-hex template above to unlock Resume Next')
+    focusRecoveryElement('pkr-template-input', true)
   }
 
   return {
