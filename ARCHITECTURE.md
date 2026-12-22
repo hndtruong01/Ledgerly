@@ -167,3 +167,165 @@ Configured temporary redirects in `next.config.ts`: `/derive` (built dynamically
 - **Secrets & DB (`RULES.md §5–6`)**: Route all `wallet_addresses` writes through `writeWalletAddressRecord()`. Never include private keys/seeds/WIF in `/api/addresses*`, `/api/vanity/*`, logs, URLs, or RPC payloads. Use stable `userId` scoping (`resolveVanityPresetUserScope` / `validateSessionToken`), never raw per-device session cookies. Env vars stay server-only except explicit `NEXT_PUBLIC_*` build metadata.
 - **Verification & versioning (`RULES.md §9–10`, `GLOBAL-RULES.md`)**: Bump `package.json` patch version for code/UI/config changes (docs/reports/offline scripts exempt). Run `typecheck`, `lint`, and `build`; save a new timestamped report in `report/` every run; update `STATE.md` every run.
 - **UI**: Tailwind CSS utilities, `lucide-react` icons, `motion/react` animations, `min-h-[44px]` touch targets and `text-base` inputs on mobile, max 4Hz UI updates from worker loops.
+
+---
+
+# Part 2 — Data Models, Endpoints, Services & Storage
+
+Appended from read-only data/services scan at `2026-12-22T07-16-22Z` (app version `0.1.17`, no code modified).
+
+## 7. Data Models & MongoDB Collections (21 Collections)
+
+All MongoDB access runs through `getMongoDb()` (`lib/db/mongo.ts`) except `wordlist_progress`, which calls `getMongoDb()` directly inside `app/api/wordlist/progress/route.ts`.
+
+| # | Collection | Defined In | Key Fields | Indexes & TTL | Logical Relations |
+| ---: | --- | --- | --- | --- | --- |
+| 1 | `users` | `lib/auth/session.ts` | `id`, `username`, `passwordHash`, `createdAt` | Unique `username`; unique `id` | Referenced by `sessions.userId` and scoped collections |
+| 2 | `sessions` | `lib/auth/session.ts` | `id`, `tokenHash`, `userId`, `createdAt`, `expiresAt`, `ip`, `userAgent` | Unique `tokenHash`; TTL `expiresAt` (0s); `userId` | `userId -> users.id` |
+| 3 | `one_time_tokens` | `lib/auth/session.ts` | `nonce`, `expiry`, `token`, `used`, `createdAt`, `expiresAt`, `usedAt?` | Unique `nonce`; TTL `expiresAt` (0s) | Exchanges into `sessions` row on login |
+| 4 | `wallet_addresses` | `lib/db/mongo.ts` (+ write guard) | `id`, `userId?`, `family?`, `chainFamily?`, `batchId?`, `runId?`, `label`, `chain`, `chains?`, `address`, `addressLower`, `type?`, `wordCount?`, `tracked`, `trackedAt?`, `createdAt`, `updatedAt?`, `tags?`, `listIds?`, `note?`, `contractType?`, `chainTypes?`, `seenIn?`, `balance?`, `balances?`, `isInternalBatch?`, `isVaultRecovery?` | Unique `(userId, family, address)`; `(userId, batchId)`; `(userId, tracked)`; no TTL | Soft-linked to `wallet_secrets.walletId` / `address`, `wallet_list_members.walletId` / `addressLower`, `wallet_alert_rules.walletId` / `addressLower`, `vanity_runs.id` via `runId` |
+| 5 | `rate_limits` | `lib/db/mongo.ts` | `key`, `ip`, `windowMinute`, `count`, `createdAt`, `expiresAt` | Unique `key`; TTL `expiresAt` (0s, 120s window) | Shared by `checkSecretRateLimit()` |
+| 6 | `app_settings` | `lib/db/mongo.ts` | `key: 'global'`, `customChains`, `rpcUrls`, `tokens`, `vanityPresets?`, `allowLinkAutostart?`, `autostartDelaySeconds?`, `rollingBufferCap?`, `saveResultsToSheet?`, `updatedAt` | **None created in code** | Singleton keyed by `key: 'global'` |
+| 7 | `vanity_presets` | `lib/db/mongo.ts` | `id`, `userId`, `name`, `patterns[]`, `targetGroups?[]`, `workerCount`, `stopMode`, `generationMode?`, `seedScanMode?`, `seedWordCount?`, `targetMatches`, `targetSeconds`, `maxRunMinutes`, `maxAttemptsCap`, `updatedAt` | **None created in code** | Scoped by `userId` (`resolveVanityPresetUserScope`) |
+| 8 | `vanity_runs` | `lib/db/mongo.ts` | `id`, `userId`, `timestamp`, `patterns[]`, `targetGroups?[]`, `patternSummary`, `mode`, `workerCount`, `stopMode`, `generationMode?`, `seedScanMode?`, `seedWordCount?`, `targetMatches`, `targetSeconds`, `maxRunMinutes`, `maxAttemptsCap`, `attempts`, `durationMs`, `speed`, `stopReason`, `interrupted`, `matchCount`, `savedCount?`, `source?` | **None created in code** | Referenced by `vanity_matches.runId` and `wallet_addresses.runId` |
+| 9 | `vanity_matches` | `lib/db/mongo.ts` | `id`, `userId`, `runId?`, `address`, `privateKey` *(legacy field; `upsertVanityMatchMetaBatch` writes `''`, GET excludes it)*, `matchedPattern`, `matchedLabel?`, `matchedPatternIds?`, `matchedLabels?`, `wordCount?`, `highlightRanges`, `attempts`, `elapsedMs`, `createdAt`, `targetGroupId?`, `targetGroupLabel?`, `matchedRuleCount?`, `totalGroupRules?`, `targetQualified?` | **None created in code** | `runId -> vanity_runs.id` |
+| 10 | `portfolio_daily_snapshots` | `lib/db/mongo.ts` | `userId`, `dateKey`, `totalUsd`, `byChain`, `byCoin`, `stale`, `updatedAt` | Unique `(userId, dateKey)` | One row per user per Vietnam date key |
+| 11 | `address_book` | `lib/db/mongo.ts` | `id`, `userId`, `address`, `addressLower`, `label`, `group`, `note`, `source`, `updatedAt` | Unique `(userId, addressLower)` | Independent user-scoped contact records |
+| 12 | `recovery_history` | `lib/db/mongo.ts` | `id`, `userId`, `templateSignature`, `maskedPreview`, `granularity`, `engineMode`, `status`, `workerCount`, `totalCombinations`, `shardRanges[]`, `overallNextStartIndex`, `evaluatedCount`, `testedCount`, `elapsedMs`, `matchCount`, `targetAddress?`, `targetPublicKey?`, `targetTxHash?`, `kangarooMeta?`, `bsgsMeta?`, `label?`, `createdAt`, `updatedAt` | Unique `(userId, id)`; `(userId, updatedAt desc)` | Non-secret checkpoints; optional `targetAddress` matches wallet EVM address |
+| 13 | `wallet_secrets` | `lib/db/secrets-db.ts` | `walletId`, `userId`, `family?`, `address?`, `type: 'seed'|'key'|'wif'`, `wordCount?`, `secret` *(plain per owner decision in `RULES.md §5`)*, `createdAt`, `updatedAt?` | Unique `(walletId, userId)`; `(userId, family, address)`; `userId`; `walletId` | `walletId -> wallet_addresses.id` (or `address` fallback) |
+| 14 | `wallet_secret_audit` | `lib/db/secrets-db.ts` | `time`, `walletId`, `ip` | **None created in code** | Append-only audit log for `GET /api/secrets/[id]` and `POST /api/secrets/batch` |
+| 15 | `wallet_lists` | `lib/db/lists-db.ts` | `userId`, `id`, `name`, `color`, `createdAt`, `updatedAt` | Unique `(userId, id)` | Parent of `wallet_list_members.listId` |
+| 16 | `wallet_list_members` | `lib/db/lists-db.ts` | `userId`, `listId`, `memberKey` (`chain:addressLower`), `walletId?`, `address`, `addressLower`, `chain`, `createdAt`, `updatedAt` | Unique `(userId, listId, memberKey)`; `(userId, memberKey)` | `listId -> wallet_lists.id`; `walletId -> wallet_addresses.id` |
+| 17 | `deleted_wallet_ids` | `lib/db/deleted-wallets.ts` | `id` (or `addr:<addressLower>`), `addressLower?`, `reason: 'deleted'|'migrated_to_sheet'`, `deletedAt` | Unique `id`; `addressLower` | Tombstones preventing deleted/migrated wallets from re-appearing on sync |
+| 18 | `vanity_shared_plans` | `lib/db/vanity-plans-db.ts` | `id`, `userId`, `patterns[]`, `targetGroups[]`, `options`, `createdAt`, `expiresAt` | Unique `id`; TTL `expiresAt` (0s, 30-day TTL) | Shareable zero-secret plan snapshots |
+| 19 | `wallet_alert_rules` | `lib/db/alerts-db.ts` | `id`, `userId`, `walletId`, `address`, `addressLower`, `chain`, `label`, `enabled`, `mode`, `thresholdAmount`, `lastBalanceFormatted`, `lastCheckedAt`, `updatedAt` | Unique `(userId, addressLower, chain)`; `enabled` | Parent of `wallet_alert_history.ruleId`; soft-linked to `wallet_addresses` |
+| 20 | `wallet_alert_history` | `lib/db/alerts-db.ts` | `id`, `userId`, `dedupeKey`, `ruleId`, `address`, `chain`, `symbol`, `previousBalance`, `newBalance`, `deltaFormatted`, `explorerUrl`, `triggeredAt` | Unique `dedupeKey`; `(userId, triggeredAt desc)` | `ruleId -> wallet_alert_rules.id` |
+| 21 | `wordlist_progress` | `app/api/wordlist/progress/route.ts` | `userId`, `shardId`, `dateKey`, `daySlot`, `workerId`, `workerCount`, `mode`, `wordCount`, `rangeStart`, `rangeEnd`, `rangeTotal`, `visitIndex`, `cursor`, `total`, `attempts`, `phase`, `updatedAt` | **None created in code** | MongoDB fallback mirror of Sheet `saveProgress`/`loadProgress` checkpoints |
+
+*Note on relations*: MongoDB stores no enforced foreign-key constraints; links above are logical string references. Bulk deletes (`POST /api/addresses/bulk-delete`) delete from `wallet_addresses` and `wallet_secrets` and write tombstones to `deleted_wallet_ids`, but do not cascade-delete `wallet_list_members` or `wallet_alert_rules`.
+
+## 8. API Endpoints & Returned Fields (33 Route Files)
+
+### Secret-Field List Response Audit (Flagged)
+- **FLAGGED — `POST /api/secrets/batch`** (`app/api/secrets/batch/route.ts:46-54`): Returns a **list** (`{ ok, items: [{ walletId, type, secret, address?, createdAt }] }`) containing plaintext `secret` values (up to 200 ids per request). Intentional for Wallets table in-memory display per `RULES.md §5`. **Risk multiplier**: `authenticateSecretRoute()` (`lib/auth/secret-auth.ts:72-88`) falls back to `userId: 'site-owner'` when no valid cookie or Bearer token is present, so route isolation relies entirely on `middleware.ts`.
+- **FLAGGED (proxy passthrough) — `POST /api/sheet-store`** (`app/api/sheet-store/route.ts`, `lib/sheets/runs-proxy.ts:59-72`): `sanitizeSheetProxyResponse()` strips `secret`/`privateKey`/`seed`/`seedPhrase`/`wif`/`mnemonic` for `listByRun`, `listRuns`, `list`, and `loadProgress`, but intentionally passes upstream responses through unmodified for `revealSecret` and **`revealSecretsBatch`** (batch list of secrets from Google Sheets). Uses soft `authenticateSecretRoute()`.
+- **Single-record secret read (not a list) — `GET /api/secrets/[id]`**: Returns `{ walletId, type, secret, createdAt }` for one `walletId`/address. Uses soft `authenticateSecretRoute()`.
+- **All other list endpoints verified free of secret fields**: `GET /api/secrets/status` returns only `{ walletId, present }`; `GET /api/addresses` uses `toPublicDto`; `GET /api/vanity/matches` projects `{ _id: 0, privateKey: 0 }`; `GET /api/vanity/presets`, `GET /api/vanity/runs`, `GET /api/recover/history`, `GET /api/wordlist/progress`, `GET /api/lists`, `GET /api/address-book`, `GET /api/alerts`, and `GET /api/portfolio/snapshots` return public metadata only.
+
+### Complete Endpoint Reference
+
+| Endpoint | Methods | Auth / Scope Helper | Success JSON Returned Fields | Error Fields |
+| --- | --- | --- | --- | --- |
+| `/api/health` | `GET` | Public | `{ ok, status, timestamp }` | — |
+| `/api/version` | `GET` | Public (`no-store`) | `{ version, sha, buildId, buildTime }` | — |
+| `/api/auth` | `GET`, `POST` | Cookie / CSRF + passcode or OTT | `GET`: `{ ok, authenticated, user: { id, username } }` · `POST`: `{ ok, authenticated, ... }` + sets session cookie | `{ ok: false, authenticated?, error }` |
+| `/api/auth/session` | `GET` | Session cookie (auto-creates session if `SITE_PASSCODE` unset) | `{ ok, authenticated, user?: { id, username } }` | `{ ok: false, authenticated: false, error }` |
+| `/api/auth/logout` | `POST` | Session cookie | `{ ok: true }` + clears cookie | `{ ok: false, error }` |
+| `/api/addresses` | `GET`, `POST`, `PATCH`, `DELETE` | `authenticateSecretRoute` *(soft)* | `GET`: `{ addresses[], deletedIds[], migratedIds[] }` · `POST`/`PATCH`: `{ address }` (`toPublicDto`) · `DELETE`: `{ ok: true }` | `{ error }` |
+| `/api/addresses/bulk` | `POST` | `authenticateSecretRoute` *(soft)* | `{ ok, succeededCount, failedCount, failures[] }` | `{ error }` |
+| `/api/addresses/bulk-delete` | `POST` | **None inside route** *(relies on `middleware.ts`)* | `{ ok: true, deletedCount }` | `{ error }` |
+| `/api/addresses/check-batch` | `GET`, `POST` | `authenticateSecretRoute` *(soft)* | `{ job }` (`CheckBatchJobSnapshot`) | `{ error }` |
+| `/api/address-book` | `GET`, `POST`, `DELETE` | `authenticateSecretRoute` *(soft)* | `GET`: `{ items[] }` · `POST`/`DELETE`: `{ ok: true }` | `{ error }` / empty `items[]` |
+| `/api/lists` | `GET`, `POST` | Local `resolveUserId` *(falls back to `'site-owner'`)* | `GET`: `{ ok, lists[], memberships[] }` · `POST`: `{ ok, list? \| updatedCount? }` | `{ ok: false, error \| lists/memberships }` |
+| `/api/portfolio/snapshots` | `GET`, `POST` | `authenticateSecretRoute` *(soft)* | `{ ok: true, snapshots: [{ day, totalUsd }] }` | `{ ok: true, snapshots: [] }` |
+| `/api/secrets` | `POST` | `authenticateSecretRoute` *(soft)* + rate limit (60/m) | `{ success, uploadedCount, failedCount, results: [{ walletId, verified, error? }] }` | `{ error }` |
+| `/api/secrets/bulk` | `POST` | `authenticateSecretRoute` *(soft)* + rate limit (120/m) | `{ ok, succeededCount, failedCount, failures: [{ address?, error }] }` | `{ error }` |
+| `/api/secrets/batch` | `POST` | `authenticateSecretRoute` *(soft)* + rate limit (120/m) | **`{ ok: true, items: [{ walletId, type, secret, address?, createdAt }] }`** *(FLAGGED)* | `{ error }` |
+| `/api/secrets/[id]` | `GET`, `PATCH`, `DELETE` | `authenticateSecretRoute` *(soft)* + rate limit (60/30/none) | `GET`: **`{ walletId, type, secret, createdAt }`** *(single reveal)* · `PATCH`/`DELETE`: `{ ok: true }` | `{ error }` |
+| `/api/secrets/status` | `GET` | `authenticateSecretRoute` *(soft)* | `{ items: [{ walletId, present: true }] }` | `{ items: [] }` |
+| `/api/settings` | `GET`, `PUT` | **None inside route** *(relies on `middleware.ts`)* | `{ settings }` (`AppSettingsDocument`) | `{ error }` / defaults |
+| `/api/sheet-store` | `POST` | `authenticateSecretRoute` *(soft)* | Proxied Apps Script JSON (`{ ok, ... }`); **strips secret keys on `list*`/`loadProgress`, passes through `revealSecret`/`revealSecretsBatch`** *(FLAGGED)* | `{ ok: false, error, busy? }` |
+| `/api/explorer` | `GET` | **None inside route** *(relies on `middleware.ts`)* | Coverage: `{ ok, action, chainKey, chainId, coveredByKey, coverageMode, coverageNote, supportedChains[] }` · Query: `{ ok, action, chainKey, chainId, source, coveredByKey, coverageMode, coverageNote, result[] }` | `{ ok: false, errorCode, message }` |
+| `/api/alerts` | `GET`, `POST`, `DELETE` | `authenticateSecretRoute` *(soft)* | `GET`: `{ rules[], history[] }` · `POST`: `{ ok: true, rule? \| checkedCount?, triggeredCount?, alerts? }` · `DELETE`: `{ ok: true }` | `{ error }` / empty arrays |
+| `/api/cron/alerts` | `GET`, `POST` | `authenticateSecretRoute` *(soft)* | Digest (`?digest=1`): `{ ok: true, digest: { source, messageText } }` · Check: `{ ok: true, checkedCount, triggeredCount, alerts[] }` | `{ ok: false, error }` |
+| `/api/ai` | `POST` | **None inside route** *(relies on `middleware.ts`)* + `redactAiPayload` | `{ ok: true, result: { explanationVi, summary }, addressMap }` | `{ ok: false, error }` |
+| `/api/market` | `GET` | **None inside route** *(relies on `middleware.ts`)* | Shared market snapshot payload (`ok, source, stale, updatedAt, usedWeight1m, endpointWeights, coins[]`) | Same shape with `ok: false, stale: true, coins: [], error` |
+| `/api/market/klines` | `GET` | **None inside route** *(relies on `middleware.ts`)* | `{ ok: true, symbol, interval, range, candles[] }` | `{ ok: false, candles: [] }` |
+| `/api/market/macro` | `GET` | **None inside route** *(relies on `middleware.ts`)* | `{ updatedAt, disclaimer, apiTermsNote, series[] }` | Same shape (HTTP 200 fallback) |
+| `/api/vanity/presets` | `GET`, `POST`, `PATCH`, `DELETE` | `resolveVanityPresetUserScope` *(accepts `x-user-id`/`ledgerly_user`, falls back to `'site-owner'`)* | `GET`: `{ presets[] }` · `POST`: `{ ok: true, savedCount }` · `PATCH`/`DELETE`: `{ ok: true }` | `{ error }` / `{ presets: [] }` |
+| `/api/vanity/runs` | `GET`, `POST`, `DELETE` | `resolveVanityUserId` *(per-session cookie/header, fallback `'global'`)* | `GET`: `{ runs[] }` · `POST`/`DELETE`: `{ ok: true }` | `{ error }` / `{ runs: [] }` |
+| `/api/vanity/matches` | `GET`, `POST`, `DELETE` | `resolveVanityUserId` *(per-session cookie/header, fallback `'global'`)* | `GET`: `{ matches[] }` *(no `privateKey`)* · `POST`: `{ ok: true, savedCount, skippedCount }` · `DELETE`: `{ ok: true }` | `{ error }` / `{ matches: [] }` |
+| `/api/vanity/plans` | `POST` | CSRF + `requirePlanRouteSession` *(falls back to `'site-owner'`)* + rate limit (60/m) | `{ ok: true, id, createdAt, expiresAt, patternCount, groupCount }` | `{ ok: false, error }` |
+| `/api/vanity/plans/[id]` | `GET` | `requirePlanRouteSession` *(falls back to `'site-owner'`)* | `{ ok: true, plan }` | `{ ok: false, error }` |
+| `/api/wordlist/progress` | `GET`, `POST` | `resolveVanityUserId` *(per-session cookie/header, fallback `'global'`)* | `GET`: `{ ok: true, shards[] }` · `POST`: `{ ok: true, saved }` | `{ ok: false, error \| shards: [] }` |
+| `/api/recover/history` | `GET`, `POST`, `DELETE` | `resolveScope` (`resolveVanityPresetUserScope`) + CSRF on write | `GET`: `{ runs[] }` *(source `'synced'`)` · `POST`: `{ ok: true, saved }` · `DELETE`: `{ ok: true }` | `{ error, offline? }` / `{ runs: [], offline: true }` |
+
+## 9. External Services & RPC Chains
+
+### External HTTP Services (Verified Hosts)
+- **Market Data**: Binance (`api.binance.com`, `data-api.binance.vision`), CoinGecko (`api.coingecko.com`, optional `COINGECKO_API_KEY`).
+- **Macro Data**: Federal Reserve FRED (`api.stlouisfed.org`, `fred.stlouisfed.org`, `FRED_API_KEY`).
+- **Block Explorers / Indexing APIs**: Etherscan V2 (`api.etherscan.io`, `ETHERSCAN_API_KEY`), plus chain explorer hosts referenced for links/fallbacks (`api.arbiscan.io`, `api.basescan.org`, `api.bscscan.com`, `api-optimistic.etherscan.io`, `api.polygonscan.com`, `api.snowtrace.io`, `api.blockcypher.com`, `blockstream.info`, `blockchair.com`, `lineascan.build`, `etherscan.io`, `bscscan.com`, `polygonscan.com`, `arbiscan.io`, `basescan.org`, `optimistic.etherscan.io`, `snowtrace.io`, `mempool.space`, `litecoinspace.org`, `dogechain.info`, `solscan.io`, `nearblocks.io`, `explorer.aptoslabs.com`, `suiscan.xyz`, `tonviewer.com`, `stellar.expert`, `tronscan.org`, `www.mintscan.io`, `xrpscan.com`).
+- **AI**: Google Gemini via `@google/genai` (`GEMINI_API_KEY`, `GEMINI_MODEL`, default `gemini-3.5-flash`).
+- **Google Sheets**: Deployed Apps Script Web App (`SHEETS_WEBAPP_URL`, `SHEETS_TOKEN`) via `POST /api/sheet-store`.
+- **Database**: MongoDB (`MONGODB_URI`, `MONGODB_DB`).
+- **Additional EVM Public RPC Fallbacks Referenced in Code**: `cloudflare-eth.com`, `endpoints.omniatech.io`, `eth.llamarpc.com`, `eth.merkle.io`, `polygon-rpc.com`, `rpc.ankr.com`, `rpc.flashbots.net`, `solana.drpc.org`, `solana-rpc.publicnode.com`, `tron-rpc.publicnode.com`.
+
+### Seeded RPC Chains (`lib/chains/registry-data.ts` — 20 Chains)
+
+| Chain ID | Family | Numeric ID | Symbol | Default RPC / API Endpoint | Explorer Base | Capabilities (feed / history / lookup) |
+| --- | --- | ---: | --- | --- | --- | --- |
+| `ethereum` | `evm` | `1` | `ETH` | `https://ethereum-rpc.publicnode.com` | `etherscan.io` | true / true / true |
+| `bnb` | `evm` | `56` | `BNB` | `https://bsc-rpc.publicnode.com` | `bscscan.com` | true / false / true |
+| `polygon` | `evm` | `137` | `POL` | `https://polygon-bor-rpc.publicnode.com` | `polygonscan.com` | true / true / true |
+| `arbitrum` | `evm` | `42161` | `ETH` | `https://arbitrum-one-rpc.publicnode.com` | `arbiscan.io` | true / true / true |
+| `base` | `evm` | `8453` | `ETH` | `https://base-rpc.publicnode.com` | `basescan.org` | true / false / true |
+| `optimism` | `evm` | `10` | `ETH` | `https://optimism-rpc.publicnode.com` | `optimistic.etherscan.io` | true / true / true |
+| `avalanche` | `evm` | `43114` | `AVAX` | `https://avalanche-c-chain-rpc.publicnode.com` | `snowtrace.io` | true / true / true |
+| `bitcoin` | `bitcoin` | `0` | `BTC` | `https://mempool.space/api` | `mempool.space` | true / true / true |
+| `litecoin` | `bitcoin` | `2` | `LTC` | `https://litecoinspace.org/api` | `litecoinspace.org` | false / false / false |
+| `dogecoin` | `bitcoin` | `3` | `DOGE` | `https://dogechain.info/api/v1` | `dogechain.info` | false / false / false |
+| `bitcoincash` | `bitcoin` | `145` | `BCH` | `https://api.haskoin.com/bch` | `blockchair.com/bitcoin-cash` | false / false / false |
+| `solana` | `solana` | `501` | `SOL` | `https://api.mainnet-beta.solana.com` | `solscan.io` | false / false / false |
+| `near` | `ed25519` | `397` | `NEAR` | `https://rpc.mainnet.near.org` | `nearblocks.io` | false / false / false |
+| `aptos` | `ed25519` | `637` | `APT` | `https://fullnode.mainnet.aptoslabs.com` | `explorer.aptoslabs.com` | false / false / false |
+| `sui` | `ed25519` | `784` | `SUI` | `https://fullnode.mainnet.sui.io` | `suiscan.xyz` | false / false / false |
+| `ton` | `ed25519` | `607` | `TON` | `https://toncenter.com/api/v2` | `tonviewer.com` | false / false / false |
+| `stellar` | `ed25519` | `148` | `XLM` | `https://horizon.stellar.org` | `stellar.expert/explorer/public` | false / false / false |
+| `tron` | `tron` | `195` | `TRX` | `https://api.trongrid.io` | `tronscan.org` | false / false / false |
+| `cosmos` | `cosmos` | `118` | `ATOM` | `https://rest.cosmos.directory/cosmoshub` | `www.mintscan.io/cosmos` | false / false / false |
+| `xrp` | `xrp` | `144` | `XRP` | `https://s1.ripple.com:51234` | `xrpscan.com` | false / false / false |
+
+## 10. Storage Layers
+
+### MongoDB
+Primary server persistence for the 21 collections documented in Section 7. `app/api/addresses/*` protects `wallet_addresses` via `writeWalletAddressRecord()` and tombstones via `deleted_wallet_ids`.
+
+### Google Sheets (`POST /api/sheet-store` / `lib/sheets/client.ts`)
+Optional Apps Script backend (chunk size `200`, timeout `30s`, max busy retries `2`). All 16 supported `SheetStoreAction` values:
+`ping`, `upsertWallets`, `upsertRuns`, `listRuns`, `listByRun`, `listIndex`, `list`, `revealSecret`, `revealSecretsBatch`, `listForCheck`, `updateBalances`, `setPrices`, `deleteWallets`, `rollup`, `saveProgress`, `loadProgress`.
+Client routing (`lib/storage-backend/*`) switches between MongoDB, Sheet, or Both per source (`ledgerly.storage_config.v1`).
+
+### Browser `localStorage`, `IndexedDB`, and `sessionStorage`
+- **Core / Vault / Settings**: `ledgerly.wallets.v1`, `ledgerly.address_book.v1`, `ledgerly.deleted_wallet_ids.v1`, `ledgerly.wallet_origins.v1`, `ledgerly.source_prefixes.v1`, `ledgerly.token_meta.v1`, `ledgerly.analytics.trait_groups.v1`, `ledgerly.eip8117_compressed.v1`, `ledgerly.storage_config.v1`, `ledgerly.storage_banner_dismissed.v1`, `ledgerly.initial_upload_done.v1`, `ledgerly.last_sync_at`, `ledgerly.last_backup_at`, `ledgerly.allow_link_autostart`, `ledgerly.autostart_delay_seconds`, `ledgerly.rolling_buffer_cap.v1`, `ledgerly.rolling_buffer_warn_seen.v1`, `ledgerly.save_results_to_sheet`, `ledgerly_wallets_ownership_tab_v1`, `ledgerly.background_tasks.v1`.
+- **Named Lists**: `ledgerly_named_lists_v1`, `ledgerly_named_list_members_v1`, `ledgerly_named_list_member_records_v1`.
+- **Markets**: `ledgerly_market_alerts_v1`, `ledgerly_market_alert_history_v1`, `ledgerly_market_watchlist_v1`.
+- **Vanity**: `ledgerly.vanity_auto_save`, `ledgerly.vanity_odds_display.v1`, `ledgerly.vanity.draft.v2`, `ledgerly.vanity.presets.v1`, `ledgerly.vanity.history.v1`, `ledgerly.vanity.inprogress.v1`, `ledgerly.vanity.deleted_runs.v1`, `ledgerly.vanity.measured_speed.v1`, `ledgerly.vanity.mongoImported.v1`, `ledgerly.vanity.working_patterns.v1`, `ledgerly.vanity.base58_state.v1`, `ledgerly.vanity.planDefaultKinds.v1`, `ledgerly.vanity.planDefaultSettings.v1`, `ledgerly.vanity.autostart.claims.local.v1`, `ledgerly.vanity.autostart.consumed.session.v1`.
+- **Wordlist**: `ledgerly.wordlist_auto_save`, `ledgerly.wordlist.config.v1`, `ledgerly.wordlist.ordering_mode.v1`, `ledgerly.wordlist.runs.v1`, `ledgerly.wordlist.shard.progress.v2`, `ledgerly.wordlist.log_effects.v1`, `ledgerly.wordlist.log_show_history.v1`, `ledgerly.wordlist.show_seeds.v1`.
+- **Partial Key Recovery (`lib/partial-key-recovery/history-storage.ts`)**: `ledgerly:partial-key-recovery:history:v1`, `ledgerly:partial-key-recovery:save-templates:v1`, `ledgerly:partial-key-recovery:templates:v1` *(opt-in, default OFF, never synced to server)*.
+- **Legacy Non-`ledgerly` Keys**: `vault_explorer_settings`, `vault_exposure_ledger_v1`, `web3_vault_balance_dust_usd_v1`, `web3_vault_balance_fresh_hours_v1`.
+- **IndexedDB Databases**: `ledgerly-background-tasks` (`lib/tasks/task-manager-storage.ts`), `ledgerly_vanity_drafts` (`lib/vanity-draft-store.ts`).
+- **Volatile RAM Caches / In-Memory State**: In-memory Wallets table secret map (cleared on lock/reload), explorer 60s cache (`lib/explorer-proxy.ts`), market snapshot cache (`lib/market-proxy.ts`), batch balance check job map (`lib/addresses/check-batch-job.ts`), Sheet in-flight read deduplicator (`lib/sheets/in-flight-dedup.ts`), OTT fallback memory map (`lib/auth/session.ts`).
+- **Other Identifiers (not `localStorage` keys)**: Cookies `ledgerly_session` / `ledgerly_user`; DOM event `ledgerly-storage-routing-change`; default vault key constant `ledgerly-unlocked-vault-key` (`store/wallets.ts:29`).
+
+## 11. Environment Variable Names (Names Only — Never Values)
+
+**23** names referenced across repo:
+- **App/Auth/Hosting (8)**: `APP_URL`, `DISABLE_HMR`, `LOGIN_LINK_SECRET`, `NEXT_BUILD_DIR`, `NEXT_OUTPUT_STANDALONE`, `NODE_ENV`, `PREVIEW_ORIGIN`, `SITE_PASSCODE`.
+- **Build Metadata (5)**: `NEXT_PUBLIC_APP_VERSION`, `NEXT_PUBLIC_BUILD_ID`, `NEXT_PUBLIC_BUILD_TIME`, `NEXT_PUBLIC_GIT_SHA`, `VERCEL_GIT_COMMIT_SHA`.
+- **Databases & Storage (4)**: `MONGODB_DB`, `MONGODB_URI`, `SHEETS_TOKEN`, `SHEETS_WEBAPP_URL`.
+- **External APIs (5)**: `COINGECKO_API_KEY`, `ETHERSCAN_API_KEY`, `FRED_API_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`.
+- **Offline Script Only (1)**: `API_URL` (`scripts/test-balance-persist.ts:7`).
+
+## 12. Known Gaps (Data & Services)
+
+1. **Soft auth fallback in route handlers**: `authenticateSecretRoute()` (`lib/auth/secret-auth.ts:72-88`), `resolveVanityPresetUserScope()`, `requirePlanRouteSession()`, and `app/api/lists/route.ts` all fall back to `userId: 'site-owner'` when no valid session cookie/Bearer token is sent. Several routes (`bulk-delete`, `settings`, `explorer`, `ai`, `market*`) have no auth check inside the handler. Protection depends solely on `middleware.ts`.
+2. **Fail-open rate limiter**: `checkSecretRateLimit()` (`lib/auth/secret-auth.ts:41-43`) returns `true` on any MongoDB error.
+3. **Plaintext secret storage & batch list return**: `wallet_secrets.secret` and Google Sheets store plaintext secrets (documented owner decision in `RULES.md §5`), and `POST /api/secrets/batch` + `POST /api/sheet-store` (`revealSecretsBatch`) return arrays of plaintext secrets.
+4. **6 collections missing explicit indexes**: `app_settings`, `vanity_presets`, `vanity_runs`, `vanity_matches`, `wallet_secret_audit`, `wordlist_progress`.
+5. **Inconsistent `userId` scoping**: `app/api/vanity/runs/route.ts`, `app/api/vanity/matches/route.ts`, and `app/api/wordlist/progress/route.ts` still use per-session `resolveVanityUserId` (fallback `'global'`) instead of stable `resolveVanityPresetUserScope`.
+6. **Non-cascading bulk deletes**: `POST /api/addresses/bulk-delete` deletes `wallet_addresses` and `wallet_secrets` and writes `deleted_wallet_ids` tombstones, but does not delete orphaned `wallet_list_members` or `wallet_alert_rules`.
+7. **Legacy `privateKey` field in vanity match types/helper**: `VanityMatchDocument.privateKey` (`lib/db/mongo.ts`) and `sanitizeVanityMatch` (`lib/vanity-db.ts`) remain even though `app/api/vanity/matches/route.ts` no longer stores or returns keys.
+8. **Volatile server-side job/cache state**: `check-batch-job.ts` stores active balance-check jobs in process RAM (lost on serverless cold start/restart); `one_time_tokens` also keeps an in-memory fallback map when MongoDB is unavailable.
+9. **Mixed/legacy browser storage**: Four non-`ledgerly` `localStorage` keys (`vault_explorer_settings`, `vault_exposure_ledger_v1`, `web3_vault_balance_dust_usd_v1`, `web3_vault_balance_fresh_hours_v1`) coexist with `ledgerly.*` and `ledgerly_*` naming conventions.
+10. **Docs typo in Part 1**: Row `app/` in Section 2 table above states `34 route.ts` while Section 3 accurately lists all `33` `route.ts` files.
