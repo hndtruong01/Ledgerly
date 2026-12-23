@@ -66,7 +66,13 @@ export const ensureAuthIndexes = async (): Promise<void> => {
   } catch {}
 }
 
-export const createSession = async (userId: string = 'site-owner', ip: string = '127.0.0.1', userAgent: string = 'unknown'): Promise<{ token: string; session: SessionDocument }> => {
+export const SITE_OWNER_USER_ID = 'site-owner'
+
+export const isSitePasscodeConfigured = (): boolean =>
+  Boolean((process.env.SITE_PASSCODE ?? '').trim())
+
+export const createSession = async (userId: string, ip: string = '127.0.0.1', userAgent: string = 'unknown'): Promise<{ token: string; session: SessionDocument }> => {
+  if (!userId.trim()) throw new Error('userId is required to create a session')
   await ensureAuthIndexes()
   const rawToken = randomBytes(32).toString('hex')
   const tokenHash = hashSessionToken(rawToken)

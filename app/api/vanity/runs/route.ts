@@ -1,5 +1,6 @@
 // app/api/vanity/runs/route.ts — CRUD endpoint for vanity run history metadata (never touches secrets)
 import { NextRequest, NextResponse } from 'next/server'
+import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getVanityRunsCollection } from '@/lib/db/mongo'
 import {
   enforceRunCap,
@@ -13,6 +14,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const userId = resolveVanityUserId(req)
     const col = await getVanityRunsCollection()
     const docs = await col.find({ userId }).sort({ timestamp: -1 }).limit(200).toArray()
@@ -24,6 +27,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const userId = resolveVanityUserId(req)
     const rawBody: unknown = await req.json().catch(() => null)
     if (!isRecord(rawBody)) {
@@ -49,6 +54,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
 export async function DELETE(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const userId = resolveVanityUserId(req)
     const all = req.nextUrl.searchParams.get('all') === '1'
     const id = req.nextUrl.searchParams.get('id')?.trim()

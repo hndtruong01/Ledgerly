@@ -1,25 +1,31 @@
 # Ledgerly — Project State
 
-Last updated: `2026-12-22T07-24-03Z` (created `ROADMAP.md`).
+Last updated: `2026-12-22T07-33-06Z` (fail-closed auth, `v0.1.18`).
 
 ## What Exists
-- **App**: Ledgerly `v0.1.17` (`package.json`), Next.js 15 App Router, React 19, TypeScript 5.9, Tailwind CSS v4, Zustand, Zod, MongoDB (**21 collections**; 15 indexed, 6 unindexed), optional Google Sheets Apps Script proxy (16 actions).
-- **Scale**: 48 files in `app/` (12 pages, **33** API `route.ts` endpoints, `layout.tsx`, `not-found.tsx`, `globals.css`), 260 files in `components/` (`layout`: 6, `markets`: 14, `ui`: 6, `vault`: 234), 314 files in `lib/` (16 subfolders), 9 files in `hooks/`, 3 files in `store/`, 4 files in `types/`, 107 files in `scripts/`, 56+ files in `report/`, 1 doc (`docs/SETUP.md`), 10 static assets in `public/`, 20 seeded blockchain RPC chains, 2 IndexedDB databases.
+- **App**: Ledgerly `v0.1.18` (`package.json`), Next.js 15 App Router, React 19, TypeScript 5.9, Tailwind CSS v4, Zustand, Zod, MongoDB (**21 collections**; 15 indexed, 6 unindexed), optional Google Sheets Apps Script proxy (16 actions).
+- **Scale**: 48 files in `app/` (12 pages, **33** API `route.ts` endpoints, `layout.tsx`, `not-found.tsx`, `globals.css`), 260 files in `components/` (`layout`: 6, `markets`: 14, `ui`: 6, `vault`: 234), 314 files in `lib/` (16 subfolders), 9 files in `hooks/`, 3 files in `store/`, 4 files in `types/`, 108 files in `scripts/`, 57+ files in `report/`, 1 doc (`docs/SETUP.md`), 10 static assets in `public/`, 20 seeded blockchain RPC chains, 2 IndexedDB databases.
 - **Environment variable names referenced in code** (23 total; values never read/printed): `API_URL` *(offline script only)*, `APP_URL`, `COINGECKO_API_KEY`, `DISABLE_HMR`, `ETHERSCAN_API_KEY`, `FRED_API_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `LOGIN_LINK_SECRET`, `MONGODB_DB`, `MONGODB_URI`, `NEXT_BUILD_DIR`, `NEXT_OUTPUT_STANDALONE`, `NEXT_PUBLIC_APP_VERSION`, `NEXT_PUBLIC_BUILD_ID`, `NEXT_PUBLIC_BUILD_TIME`, `NEXT_PUBLIC_GIT_SHA`, `NODE_ENV`, `PREVIEW_ORIGIN`, `SHEETS_TOKEN`, `SHEETS_WEBAPP_URL`, `SITE_PASSCODE`, `VERCEL_GIT_COMMIT_SHA`.
-- **Docs**: `GLOBAL-RULES.md`, `RULES.md`, `README.md`, `docs/SETUP.md`, `ARCHITECTURE.md` (parts 1 & 2 complete), `STATE.md`, `ROADMAP.md` (created this run).
+- **Docs**: `GLOBAL-RULES.md`, `RULES.md`, `README.md`, `docs/SETUP.md`, `ARCHITECTURE.md` (parts 1 & 2, updated for fail-closed auth), `STATE.md`, `ROADMAP.md` (item 1 ticked `[x]`).
 
 ## Done (Recent Verified State)
 - Created `GLOBAL-RULES.md` (`2026-12-22T07-05-50Z`).
 - Completed read-only structural scan part 1 of 2 (`2026-12-22T07-09-59Z`): created `ARCHITECTURE.md` and `STATE.md`.
 - Completed read-only data/services scan part 2 of 2 (`2026-12-22T07-16-22Z`): appended 21 MongoDB collections, 33 API endpoints with secret-field list audit, 20 RPC chains, external services, storage keys, 23 env var names, and data/service gaps to `ARCHITECTURE.md`.
-- Flagged secret-returning list endpoints: `POST /api/secrets/batch` (returns `{ ok, items: [{ walletId, type, secret, address?, createdAt }] }`, intentional per `RULES.md §5`) and `POST /api/sheet-store` (`revealSecretsBatch` passthrough, no response stripping). Also flagged soft `'site-owner'` auth fallback in `lib/auth/secret-auth.ts:72-88` and missing route-level auth checks on several routes.
 - Created `ROADMAP.md` verbatim from owner prompt (`2026-12-22T07-24-03Z`).
-- Prior feature work present on disk: Partial Key Recovery with auto-BSGS (`<=32`-bit), Pollard's Kangaroo, DLP Algorithm Lab, history & exact per-shard sequential resume, cross-device `userId` scoping in `/api/recover/history`, and Resume field-sync fixes (`v0.1.17`).
+- Implemented fail-closed core auth (`v0.1.18`, `2026-12-22T07-33-06Z`, `ROADMAP.md` item 1 `[x]`):
+  - Removed `'site-owner'` fallback from `lib/auth/secret-auth.ts`, `lib/db/vanity-plans-db.ts`, `lib/vanity-preset-db-helpers.ts`, `lib/auth/session.ts` default arg, and `app/api/lists/route.ts`.
+  - Returned `503` when `SITE_PASSCODE` is unset and `401` when session/Bearer token is missing, invalid, or revoked.
+  - Stopped `app/api/auth/session/route.ts` from auto-creating sessions.
+  - Updated `middleware.ts` to keep `/api/auth*`, `/api/health`, and `/api/version` reachable while failing closed (`503`/`401`) on protected `/api/*` routes and forwarding `Authorization: Bearer` tokens to route-level `authenticateSecretRoute`.
+  - Added in-handler `authenticateSecretRoute` checks to `/api/addresses/bulk-delete`, `/api/settings`, `/api/lists`, `/api/vanity/presets`, `/api/vanity/runs`, `/api/vanity/matches`, `/api/wordlist/progress`, and `/api/recover/history`.
+  - Kept existing `'site-owner'` records visible to the authenticated owner (`SITE_OWNER_USER_ID = 'site-owner'`) without rewriting data.
+  - Verified with `scripts/test-fail-closed-auth.ts`, `scripts/test-preview-auth-cookie.ts`, `npm run typecheck`, `lint_applet`, and `compile_applet` (all exit `0` / succeeded).
 
 ## Next
-- Start `ROADMAP.md` "Now: protect what exists" items as directed by the owner (fail-closed auth, bind dev/start to `127.0.0.1`, backup & tested restore, build type/lint enforcement, git init; encryption at rest requires owner decision on `RULES.md §5`).
-- Trigger/confirm a fresh `build` in a stable container window for `v0.1.17` (previous turn noted transient container filesystem timeout during `compile_applet`).
-- Fix `RULES.md` violations listed below only when explicitly requested (e.g., `lib/named-lists.ts` importing `store/wallets.ts`, 3 routes still calling `resolveVanityUserId`, oversized API routes/components).
+- Continue `ROADMAP.md` "Now: protect what exists" items (item 2 bind dev/start to `127.0.0.1`, item 3 backup & tested restore, item 5 enforce type/lint errors in `next.config.ts`, item 6 git init; item 4 encryption at rest needs owner decision on `RULES.md §5`).
+- Note: ensure `SITE_PASSCODE` is configured in server env before deploying or testing protected routes (unset returns `503`).
+- Fix `RULES.md` violations listed below only when explicitly requested (e.g., `lib/named-lists.ts` importing `store/wallets.ts`, 3 routes still calling `resolveVanityUserId` for scoping, oversized API routes/components).
 
 ## Known Issues & Where Code Breaks `RULES.md`
 `RULES.md` was **not** edited. Verified violations found during this read-only scan:

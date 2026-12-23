@@ -7,7 +7,7 @@ Never: signing/sending, live trade signals, mining, checking generated keys
 against external address lists.
 
 ## Now: protect what exists
-1. [S] Fail-closed auth: require SITE_PASSCODE, remove the 'site-owner'
+1. [x] [S] Fail-closed auth: require SITE_PASSCODE, remove the 'site-owner'
    fallback, check auth inside secret, delete and settings routes.
 2. [S] Bind dev/start to 127.0.0.1 so other LAN devices cannot connect.
 3. [M] Backup and tested restore for MongoDB (and Sheet data).

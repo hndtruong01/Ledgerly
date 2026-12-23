@@ -1,5 +1,6 @@
 // app/api/wordlist/progress/route.ts — MongoDB fallback store for Wordlist Sequential & Permuted shard checkpoints (never stores secrets)
 import { NextRequest, NextResponse } from 'next/server'
+import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getMongoDb } from '@/lib/db/mongo'
 import { resolveVanityUserId } from '@/lib/vanity-db'
 import { nowVietnamIsoString, toVietnamDateKey, toVietnamIsoString } from '@/lib/time-vn'
@@ -56,6 +57,8 @@ const sanitizeShardDoc = (raw: Record<string, unknown>, userId: string): Wordlis
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const userId = resolveVanityUserId(req)
     const modeParam = req.nextUrl.searchParams.get('mode')?.trim()
     const wordParam = req.nextUrl.searchParams.get('wordCount')?.trim()
@@ -75,6 +78,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const userId = resolveVanityUserId(req)
     const rawBody: unknown = await req.json().catch(() => null)
     if (!isRecord(rawBody)) {

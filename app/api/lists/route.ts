@@ -1,6 +1,6 @@
 // app/api/lists/route.ts — Named wallet lists and membership CRUD endpoint
 import { NextRequest, NextResponse } from 'next/server'
-import { SESSION_COOKIE_NAME, validateSessionToken } from '@/lib/auth/session'
+import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import {
   assignUserWalletListMembers,
   deleteUserWalletList,
@@ -9,16 +9,11 @@ import {
 } from '@/lib/db/lists-db'
 import { PostActionSchema } from '@/lib/validations/lists'
 
-const resolveUserId = async (req: NextRequest): Promise<string> => {
-  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
-  const sessionData = await validateSessionToken(token)
-  return sessionData?.user.id ?? 'site-owner'
-}
-
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
-    const userId = await resolveUserId(req)
-    const data = await fetchUserListsAndMembers(userId)
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
+    const data = await fetchUserListsAndMembers(auth.ctx.userId)
     return NextResponse.json({ ok: true, ...data })
   } catch {
     return NextResponse.json({ ok: false, lists: [], memberships: [] }, { status: 500 })
@@ -27,7 +22,9 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
-    const userId = await resolveUserId(req)
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
+    const userId = auth.ctx.userId
     const rawBody: unknown = await req.json().catch(() => null)
     const parsed = PostActionSchema.safeParse(rawBody)
     if (!parsed.success) {

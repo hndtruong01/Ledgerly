@@ -1,6 +1,12 @@
 // lib/auth/secret-auth.ts — Hard gate 503 auth verifier, login middleware validator, and IP rate limiter
 import { NextRequest, NextResponse } from 'next/server'
-import { SESSION_COOKIE_NAME, validateSessionToken, type SessionDocument, type UserDocument } from '@/lib/auth/session'
+import {
+  isSitePasscodeConfigured,
+  SESSION_COOKIE_NAME,
+  validateSessionToken,
+  type SessionDocument,
+  type UserDocument,
+} from '@/lib/auth/session'
 import { getRateLimitsCollection } from '@/lib/db/mongo'
 
 export interface SecretAuthContext {
@@ -46,43 +52,43 @@ export const checkSecretRateLimit = async (ip: string, maxPerMinute: number = 30
 export const authenticateSecretRoute = async (
   req: NextRequest
 ): Promise<{ success: true; ctx: SecretAuthContext } | { success: false; response: NextResponse }> => {
-  const clientIp = getClientIp(req)
-  const now = new Date()
+  if (!isSitePasscodeConfigured()) {
+    return {
+      success: false,
+      response: NextResponse.json(
+        { ok: false, error: 'SITE_PASSCODE is not configured on the server' },
+        { status: 503 },
+      ),
+    }
+  }
 
+  const clientIp = getClientIp(req)
   const rawCookieToken = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
   const authHeader = req.headers.get('authorization')
   const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined
   const token = rawCookieToken || bearerToken
 
-  if (token) {
-    const sessionData = await validateSessionToken(token)
-    if (sessionData) {
-      return {
-        success: true,
-        ctx: {
-          userId: sessionData.user.id,
-          user: sessionData.user,
-          session: sessionData.session,
-          clientIp,
-        },
-      }
+  if (!token) {
+    return {
+      success: false,
+      response: NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 }),
+    }
+  }
+
+  const sessionData = await validateSessionToken(token)
+  if (!sessionData) {
+    return {
+      success: false,
+      response: NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 }),
     }
   }
 
   return {
     success: true,
     ctx: {
-      userId: 'site-owner',
-      user: { id: 'site-owner', username: 'owner', passwordHash: '', createdAt: now },
-      session: {
-        id: 'default-session',
-        tokenHash: '',
-        userId: 'site-owner',
-        createdAt: now,
-        expiresAt: new Date(now.getTime() + 86_400_000),
-        ip: clientIp,
-        userAgent: req.headers.get('user-agent') || 'unknown',
-      },
+      userId: sessionData.user.id,
+      user: sessionData.user,
+      session: sessionData.session,
       clientIp,
     },
   }

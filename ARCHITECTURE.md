@@ -207,48 +207,48 @@ All MongoDB access runs through `getMongoDb()` (`lib/db/mongo.ts`) except `wordl
 ## 8. API Endpoints & Returned Fields (33 Route Files)
 
 ### Secret-Field List Response Audit (Flagged)
-- **FLAGGED — `POST /api/secrets/batch`** (`app/api/secrets/batch/route.ts:46-54`): Returns a **list** (`{ ok, items: [{ walletId, type, secret, address?, createdAt }] }`) containing plaintext `secret` values (up to 200 ids per request). Intentional for Wallets table in-memory display per `RULES.md §5`. **Risk multiplier**: `authenticateSecretRoute()` (`lib/auth/secret-auth.ts:72-88`) falls back to `userId: 'site-owner'` when no valid cookie or Bearer token is present, so route isolation relies entirely on `middleware.ts`.
-- **FLAGGED (proxy passthrough) — `POST /api/sheet-store`** (`app/api/sheet-store/route.ts`, `lib/sheets/runs-proxy.ts:59-72`): `sanitizeSheetProxyResponse()` strips `secret`/`privateKey`/`seed`/`seedPhrase`/`wif`/`mnemonic` for `listByRun`, `listRuns`, `list`, and `loadProgress`, but intentionally passes upstream responses through unmodified for `revealSecret` and **`revealSecretsBatch`** (batch list of secrets from Google Sheets). Uses soft `authenticateSecretRoute()`.
-- **Single-record secret read (not a list) — `GET /api/secrets/[id]`**: Returns `{ walletId, type, secret, createdAt }` for one `walletId`/address. Uses soft `authenticateSecretRoute()`.
+- **FLAGGED — `POST /api/secrets/batch`** (`app/api/secrets/batch/route.ts:46-54`): Returns a **list** (`{ ok, items: [{ walletId, type, secret, address?, createdAt }] }`) containing plaintext `secret` values (up to 200 ids per request). Intentional for Wallets table in-memory display per `RULES.md §5`. Protected by fail-closed `authenticateSecretRoute()` (`503` if `SITE_PASSCODE` unset, `401` if missing/invalid session/token) and `middleware.ts` (`v0.1.18`).
+- **FLAGGED (proxy passthrough) — `POST /api/sheet-store`** (`app/api/sheet-store/route.ts`, `lib/sheets/runs-proxy.ts:59-72`): `sanitizeSheetProxyResponse()` strips `secret`/`privateKey`/`seed`/`seedPhrase`/`wif`/`mnemonic` for `listByRun`, `listRuns`, `list`, and `loadProgress`, but intentionally passes upstream responses through unmodified for `revealSecret` and **`revealSecretsBatch`** (batch list of secrets from Google Sheets). Protected by fail-closed `authenticateSecretRoute()`.
+- **Single-record secret read (not a list) — `GET /api/secrets/[id]`**: Returns `{ walletId, type, secret, createdAt }` for one `walletId`/address. Protected by fail-closed `authenticateSecretRoute()`.
 - **All other list endpoints verified free of secret fields**: `GET /api/secrets/status` returns only `{ walletId, present }`; `GET /api/addresses` uses `toPublicDto`; `GET /api/vanity/matches` projects `{ _id: 0, privateKey: 0 }`; `GET /api/vanity/presets`, `GET /api/vanity/runs`, `GET /api/recover/history`, `GET /api/wordlist/progress`, `GET /api/lists`, `GET /api/address-book`, `GET /api/alerts`, and `GET /api/portfolio/snapshots` return public metadata only.
 
 ### Complete Endpoint Reference
 
 | Endpoint | Methods | Auth / Scope Helper | Success JSON Returned Fields | Error Fields |
 | --- | --- | --- | --- | --- |
-| `/api/health` | `GET` | Public | `{ ok, status, timestamp }` | — |
-| `/api/version` | `GET` | Public (`no-store`) | `{ version, sha, buildId, buildTime }` | — |
-| `/api/auth` | `GET`, `POST` | Cookie / CSRF + passcode or OTT | `GET`: `{ ok, authenticated, user: { id, username } }` · `POST`: `{ ok, authenticated, ... }` + sets session cookie | `{ ok: false, authenticated?, error }` |
-| `/api/auth/session` | `GET` | Session cookie (auto-creates session if `SITE_PASSCODE` unset) | `{ ok, authenticated, user?: { id, username } }` | `{ ok: false, authenticated: false, error }` |
+| `/api/health` | `GET` | Public *(allowed in `middleware.ts`)* | `{ ok, status, timestamp }` | — |
+| `/api/version` | `GET` | Public (`no-store`, allowed in `middleware.ts`) | `{ version, sha, buildId, buildTime }` | — |
+| `/api/auth` | `GET`, `POST` | Fail-closed (`503` unset `SITE_PASSCODE`, `401` invalid) + CSRF | `GET`: `{ ok, authenticated, user: { id, username } }` · `POST`: `{ ok, authenticated, ... }` + sets session cookie | `{ ok: false, authenticated?, error }` |
+| `/api/auth/session` | `GET` | Fail-closed (`503`/`401`, never auto-creates sessions) | `{ ok, authenticated, user: { id, username } }` | `{ ok: false, authenticated: false, error }` |
 | `/api/auth/logout` | `POST` | Session cookie | `{ ok: true }` + clears cookie | `{ ok: false, error }` |
-| `/api/addresses` | `GET`, `POST`, `PATCH`, `DELETE` | `authenticateSecretRoute` *(soft)* | `GET`: `{ addresses[], deletedIds[], migratedIds[] }` · `POST`/`PATCH`: `{ address }` (`toPublicDto`) · `DELETE`: `{ ok: true }` | `{ error }` |
-| `/api/addresses/bulk` | `POST` | `authenticateSecretRoute` *(soft)* | `{ ok, succeededCount, failedCount, failures[] }` | `{ error }` |
-| `/api/addresses/bulk-delete` | `POST` | **None inside route** *(relies on `middleware.ts`)* | `{ ok: true, deletedCount }` | `{ error }` |
-| `/api/addresses/check-batch` | `GET`, `POST` | `authenticateSecretRoute` *(soft)* | `{ job }` (`CheckBatchJobSnapshot`) | `{ error }` |
-| `/api/address-book` | `GET`, `POST`, `DELETE` | `authenticateSecretRoute` *(soft)* | `GET`: `{ items[] }` · `POST`/`DELETE`: `{ ok: true }` | `{ error }` / empty `items[]` |
-| `/api/lists` | `GET`, `POST` | Local `resolveUserId` *(falls back to `'site-owner'`)* | `GET`: `{ ok, lists[], memberships[] }` · `POST`: `{ ok, list? \| updatedCount? }` | `{ ok: false, error \| lists/memberships }` |
-| `/api/portfolio/snapshots` | `GET`, `POST` | `authenticateSecretRoute` *(soft)* | `{ ok: true, snapshots: [{ day, totalUsd }] }` | `{ ok: true, snapshots: [] }` |
-| `/api/secrets` | `POST` | `authenticateSecretRoute` *(soft)* + rate limit (60/m) | `{ success, uploadedCount, failedCount, results: [{ walletId, verified, error? }] }` | `{ error }` |
-| `/api/secrets/bulk` | `POST` | `authenticateSecretRoute` *(soft)* + rate limit (120/m) | `{ ok, succeededCount, failedCount, failures: [{ address?, error }] }` | `{ error }` |
-| `/api/secrets/batch` | `POST` | `authenticateSecretRoute` *(soft)* + rate limit (120/m) | **`{ ok: true, items: [{ walletId, type, secret, address?, createdAt }] }`** *(FLAGGED)* | `{ error }` |
-| `/api/secrets/[id]` | `GET`, `PATCH`, `DELETE` | `authenticateSecretRoute` *(soft)* + rate limit (60/30/none) | `GET`: **`{ walletId, type, secret, createdAt }`** *(single reveal)* · `PATCH`/`DELETE`: `{ ok: true }` | `{ error }` |
-| `/api/secrets/status` | `GET` | `authenticateSecretRoute` *(soft)* | `{ items: [{ walletId, present: true }] }` | `{ items: [] }` |
-| `/api/settings` | `GET`, `PUT` | **None inside route** *(relies on `middleware.ts`)* | `{ settings }` (`AppSettingsDocument`) | `{ error }` / defaults |
-| `/api/sheet-store` | `POST` | `authenticateSecretRoute` *(soft)* | Proxied Apps Script JSON (`{ ok, ... }`); **strips secret keys on `list*`/`loadProgress`, passes through `revealSecret`/`revealSecretsBatch`** *(FLAGGED)* | `{ ok: false, error, busy? }` |
-| `/api/explorer` | `GET` | **None inside route** *(relies on `middleware.ts`)* | Coverage: `{ ok, action, chainKey, chainId, coveredByKey, coverageMode, coverageNote, supportedChains[] }` · Query: `{ ok, action, chainKey, chainId, source, coveredByKey, coverageMode, coverageNote, result[] }` | `{ ok: false, errorCode, message }` |
-| `/api/alerts` | `GET`, `POST`, `DELETE` | `authenticateSecretRoute` *(soft)* | `GET`: `{ rules[], history[] }` · `POST`: `{ ok: true, rule? \| checkedCount?, triggeredCount?, alerts? }` · `DELETE`: `{ ok: true }` | `{ error }` / empty arrays |
-| `/api/cron/alerts` | `GET`, `POST` | `authenticateSecretRoute` *(soft)* | Digest (`?digest=1`): `{ ok: true, digest: { source, messageText } }` · Check: `{ ok: true, checkedCount, triggeredCount, alerts[] }` | `{ ok: false, error }` |
-| `/api/ai` | `POST` | **None inside route** *(relies on `middleware.ts`)* + `redactAiPayload` | `{ ok: true, result: { explanationVi, summary }, addressMap }` | `{ ok: false, error }` |
-| `/api/market` | `GET` | **None inside route** *(relies on `middleware.ts`)* | Shared market snapshot payload (`ok, source, stale, updatedAt, usedWeight1m, endpointWeights, coins[]`) | Same shape with `ok: false, stale: true, coins: [], error` |
-| `/api/market/klines` | `GET` | **None inside route** *(relies on `middleware.ts`)* | `{ ok: true, symbol, interval, range, candles[] }` | `{ ok: false, candles: [] }` |
-| `/api/market/macro` | `GET` | **None inside route** *(relies on `middleware.ts`)* | `{ updatedAt, disclaimer, apiTermsNote, series[] }` | Same shape (HTTP 200 fallback) |
-| `/api/vanity/presets` | `GET`, `POST`, `PATCH`, `DELETE` | `resolveVanityPresetUserScope` *(accepts `x-user-id`/`ledgerly_user`, falls back to `'site-owner'`)* | `GET`: `{ presets[] }` · `POST`: `{ ok: true, savedCount }` · `PATCH`/`DELETE`: `{ ok: true }` | `{ error }` / `{ presets: [] }` |
-| `/api/vanity/runs` | `GET`, `POST`, `DELETE` | `resolveVanityUserId` *(per-session cookie/header, fallback `'global'`)* | `GET`: `{ runs[] }` · `POST`/`DELETE`: `{ ok: true }` | `{ error }` / `{ runs: [] }` |
-| `/api/vanity/matches` | `GET`, `POST`, `DELETE` | `resolveVanityUserId` *(per-session cookie/header, fallback `'global'`)* | `GET`: `{ matches[] }` *(no `privateKey`)* · `POST`: `{ ok: true, savedCount, skippedCount }` · `DELETE`: `{ ok: true }` | `{ error }` / `{ matches: [] }` |
-| `/api/vanity/plans` | `POST` | CSRF + `requirePlanRouteSession` *(falls back to `'site-owner'`)* + rate limit (60/m) | `{ ok: true, id, createdAt, expiresAt, patternCount, groupCount }` | `{ ok: false, error }` |
-| `/api/vanity/plans/[id]` | `GET` | `requirePlanRouteSession` *(falls back to `'site-owner'`)* | `{ ok: true, plan }` | `{ ok: false, error }` |
-| `/api/wordlist/progress` | `GET`, `POST` | `resolveVanityUserId` *(per-session cookie/header, fallback `'global'`)* | `GET`: `{ ok: true, shards[] }` · `POST`: `{ ok: true, saved }` | `{ ok: false, error \| shards: [] }` |
-| `/api/recover/history` | `GET`, `POST`, `DELETE` | `resolveScope` (`resolveVanityPresetUserScope`) + CSRF on write | `GET`: `{ runs[] }` *(source `'synced'`)` · `POST`: `{ ok: true, saved }` · `DELETE`: `{ ok: true }` | `{ error, offline? }` / `{ runs: [], offline: true }` |
+| `/api/addresses` | `GET`, `POST`, `PATCH`, `DELETE` | `authenticateSecretRoute` *(fail-closed)* | `GET`: `{ addresses[], deletedIds[], migratedIds[] }` · `POST`/`PATCH`: `{ address }` (`toPublicDto`) · `DELETE`: `{ ok: true }` | `{ error }` |
+| `/api/addresses/bulk` | `POST` | `authenticateSecretRoute` *(fail-closed)* | `{ ok, succeededCount, failedCount, failures[] }` | `{ error }` |
+| `/api/addresses/bulk-delete` | `POST` | `authenticateSecretRoute` *(fail-closed)* | `{ ok: true, deletedCount }` | `{ error }` |
+| `/api/addresses/check-batch` | `GET`, `POST` | `authenticateSecretRoute` *(fail-closed)* | `{ job }` (`CheckBatchJobSnapshot`) | `{ error }` |
+| `/api/address-book` | `GET`, `POST`, `DELETE` | `authenticateSecretRoute` *(fail-closed)* | `GET`: `{ items[] }` · `POST`/`DELETE`: `{ ok: true }` | `{ error }` / empty `items[]` |
+| `/api/lists` | `GET`, `POST` | `authenticateSecretRoute` *(fail-closed; reads keep legacy `'site-owner'` docs)* | `GET`: `{ ok, lists[], memberships[] }` · `POST`: `{ ok, list? \| updatedCount? }` | `{ ok: false, error \| lists/memberships }` |
+| `/api/portfolio/snapshots` | `GET`, `POST` | `authenticateSecretRoute` *(fail-closed)* | `{ ok: true, snapshots: [{ day, totalUsd }] }` | `{ ok: true, snapshots: [] }` |
+| `/api/secrets` | `POST` | `authenticateSecretRoute` *(fail-closed)* + rate limit (60/m) | `{ success, uploadedCount, failedCount, results: [{ walletId, verified, error? }] }` | `{ error }` |
+| `/api/secrets/bulk` | `POST` | `authenticateSecretRoute` *(fail-closed)* + rate limit (120/m) | `{ ok, succeededCount, failedCount, failures: [{ address?, error }] }` | `{ error }` |
+| `/api/secrets/batch` | `POST` | `authenticateSecretRoute` *(fail-closed)* + rate limit (120/m) | **`{ ok: true, items: [{ walletId, type, secret, address?, createdAt }] }`** *(FLAGGED)* | `{ error }` |
+| `/api/secrets/[id]` | `GET`, `PATCH`, `DELETE` | `authenticateSecretRoute` *(fail-closed)* + rate limit (60/30/none) | `GET`: **`{ walletId, type, secret, createdAt }`** *(single reveal)* · `PATCH`/`DELETE`: `{ ok: true }` | `{ error }` |
+| `/api/secrets/status` | `GET` | `authenticateSecretRoute` *(fail-closed)* | `{ items: [{ walletId, present: true }] }` | `{ items: [] }` |
+| `/api/settings` | `GET`, `PUT` | `authenticateSecretRoute` *(fail-closed)* | `{ settings }` (`AppSettingsDocument`) | `{ error }` / defaults |
+| `/api/sheet-store` | `POST` | `authenticateSecretRoute` *(fail-closed)* | Proxied Apps Script JSON (`{ ok, ... }`); **strips secret keys on `list*`/`loadProgress`, passes through `revealSecret`/`revealSecretsBatch`** *(FLAGGED)* | `{ ok: false, error, busy? }` |
+| `/api/explorer` | `GET` | `middleware.ts` fail-closed *(no handler check)* | Coverage: `{ ok, action, chainKey, chainId, coveredByKey, coverageMode, coverageNote, supportedChains[] }` · Query: `{ ok, action, chainKey, chainId, source, coveredByKey, coverageMode, coverageNote, result[] }` | `{ ok: false, errorCode, message }` |
+| `/api/alerts` | `GET`, `POST`, `DELETE` | `authenticateSecretRoute` *(fail-closed)* | `GET`: `{ rules[], history[] }` · `POST`: `{ ok: true, rule? \| checkedCount?, triggeredCount?, alerts? }` · `DELETE`: `{ ok: true }` | `{ error }` / empty arrays |
+| `/api/cron/alerts` | `GET`, `POST` | `authenticateSecretRoute` *(fail-closed)* | Digest (`?digest=1`): `{ ok: true, digest: { source, messageText } }` · Check: `{ ok: true, checkedCount, triggeredCount, alerts[] }` | `{ ok: false, error }` |
+| `/api/ai` | `POST` | `middleware.ts` fail-closed + `redactAiPayload` | `{ ok: true, result: { explanationVi, summary }, addressMap }` | `{ ok: false, error }` |
+| `/api/market` | `GET` | `middleware.ts` fail-closed | Shared market snapshot payload (`ok, source, stale, updatedAt, usedWeight1m, endpointWeights, coins[]`) | Same shape with `ok: false, stale: true, coins: [], error` |
+| `/api/market/klines` | `GET` | `middleware.ts` fail-closed | `{ ok: true, symbol, interval, range, candles[] }` | `{ ok: false, candles: [] }` |
+| `/api/market/macro` | `GET` | `middleware.ts` fail-closed | `{ updatedAt, disclaimer, apiTermsNote, series[] }` | Same shape (HTTP 200 fallback) |
+| `/api/vanity/presets` | `GET`, `POST`, `PATCH`, `DELETE` | `authenticateSecretRoute` + `buildVanityPresetUserScope` | `GET`: `{ presets[] }` · `POST`: `{ ok: true, savedCount }` · `PATCH`/`DELETE`: `{ ok: true }` | `{ error }` / `{ presets: [] }` |
+| `/api/vanity/runs` | `GET`, `POST`, `DELETE` | `authenticateSecretRoute` + `resolveVanityUserId` | `GET`: `{ runs[] }` · `POST`/`DELETE`: `{ ok: true }` | `{ error }` / `{ runs: [] }` |
+| `/api/vanity/matches` | `GET`, `POST`, `DELETE` | `authenticateSecretRoute` + `resolveVanityUserId` | `GET`: `{ matches[] }` *(no `privateKey`)* · `POST`: `{ ok: true, savedCount, skippedCount }` · `DELETE`: `{ ok: true }` | `{ error }` / `{ matches: [] }` |
+| `/api/vanity/plans` | `POST` | CSRF + `requirePlanRouteSession` *(delegates to `authenticateSecretRoute`)* + rate limit (60/m) | `{ ok: true, id, createdAt, expiresAt, patternCount, groupCount }` | `{ ok: false, error }` |
+| `/api/vanity/plans/[id]` | `GET` | `requirePlanRouteSession` *(delegates to `authenticateSecretRoute`)* | `{ ok: true, plan }` | `{ ok: false, error }` |
+| `/api/wordlist/progress` | `GET`, `POST` | `authenticateSecretRoute` + `resolveVanityUserId` | `GET`: `{ ok: true, shards[] }` · `POST`: `{ ok: true, saved }` | `{ ok: false, error \| shards: [] }` |
+| `/api/recover/history` | `GET`, `POST`, `DELETE` | `authenticateSecretRoute` + `buildVanityPresetUserScope` + CSRF on write | `GET`: `{ runs[] }` *(source `'synced'`)` · `POST`: `{ ok: true, saved }` · `DELETE`: `{ ok: true }` | `{ error, offline? }` / `{ runs: [], offline: true }` |
 
 ## 9. External Services & RPC Chains
 
@@ -319,7 +319,7 @@ Client routing (`lib/storage-backend/*`) switches between MongoDB, Sheet, or Bot
 
 ## 12. Known Gaps (Data & Services)
 
-1. **Soft auth fallback in route handlers**: `authenticateSecretRoute()` (`lib/auth/secret-auth.ts:72-88`), `resolveVanityPresetUserScope()`, `requirePlanRouteSession()`, and `app/api/lists/route.ts` all fall back to `userId: 'site-owner'` when no valid session cookie/Bearer token is sent. Several routes (`bulk-delete`, `settings`, `explorer`, `ai`, `market*`) have no auth check inside the handler. Protection depends solely on `middleware.ts`.
+1. **Remaining route-level auth defense-in-depth**: Core auth (`authenticateSecretRoute`, `requirePlanRouteSession`, `resolveVanityPresetUserScope`, `/api/auth`, `/api/auth/session`, `/api/lists`, `/api/addresses/bulk-delete`, `/api/settings`, `/api/vanity/*`, `/api/wordlist/progress`, `/api/recover/history`) and `middleware.ts` now fail closed (`503` if `SITE_PASSCODE` unset, `401` if unauthenticated). `explorer`, `ai`, and `market*` still rely on `middleware.ts` rather than in-handler checks.
 2. **Fail-open rate limiter**: `checkSecretRateLimit()` (`lib/auth/secret-auth.ts:41-43`) returns `true` on any MongoDB error.
 3. **Plaintext secret storage & batch list return**: `wallet_secrets.secret` and Google Sheets store plaintext secrets (documented owner decision in `RULES.md §5`), and `POST /api/secrets/batch` + `POST /api/sheet-store` (`revealSecretsBatch`) return arrays of plaintext secrets.
 4. **6 collections missing explicit indexes**: `app_settings`, `vanity_presets`, `vanity_runs`, `vanity_matches`, `wallet_secret_audit`, `wordlist_progress`.

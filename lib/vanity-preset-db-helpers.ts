@@ -1,6 +1,7 @@
 // lib/vanity-preset-db-helpers.ts — Stable session userId resolution and lossless multi-mode pattern sanitization for Vanity presets/runs
 import type { NextRequest } from 'next/server'
-import { SESSION_COOKIE_NAME, validateSessionToken } from '@/lib/auth/session'
+import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
+import { SESSION_COOKIE_NAME, SITE_OWNER_USER_ID } from '@/lib/auth/session'
 import { parseCharCountSpec, serializeCharCountSpec, type VanityCharCountComparator, type VanityCharCountTarget } from '@/lib/vanity-char-count'
 import { parseFixedPositionsSpec } from '@/lib/vanity-fixed-positions'
 import { clampPalindromeOddLength, type VanityPalindromeLengthMode } from '@/lib/vanity-palindrome'
@@ -41,24 +42,31 @@ const sanitizeFixedPositions = (raw: unknown): Record<number, string> | undefine
   return Object.keys(normalized).length > 0 ? normalized : undefined
 }
 
-export const resolveVanityPresetUserScope = async (
-  req: NextRequest
-): Promise<{ writeUserId: string; readUserIds: string[] }> => {
+export const buildVanityPresetUserScope = (
+  req: NextRequest,
+  verifiedUserId: string,
+): { writeUserId: string; readUserIds: string[] } => {
   const rawToken = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
-  const sessionData = await validateSessionToken(rawToken)
-  const fromHeader = req.headers.get('x-user-id')?.trim()
-  const fromUserCookie = req.cookies.get('ledgerly_user')?.value?.trim()
-
-  const writeUserId = sessionData?.user.id
-    || (fromHeader && /^[a-zA-Z0-9._@-]{1,120}$/.test(fromHeader) ? fromHeader : '')
-    || (fromUserCookie && /^[a-zA-Z0-9._@-]{1,120}$/.test(fromUserCookie) ? fromUserCookie : '')
-    || 'site-owner'
-
-  const legacyIds: string[] = [writeUserId, 'site-owner', 'global']
-  if (rawToken && /^[a-zA-Z0-9._@-]{1,120}$/.test(rawToken)) {
-    legacyIds.push(rawToken)
+  const readIds: string[] = [verifiedUserId]
+  if (verifiedUserId === SITE_OWNER_USER_ID) {
+    readIds.push(SITE_OWNER_USER_ID, 'global')
   }
-  return { writeUserId, readUserIds: Array.from(new Set(legacyIds)) }
+  if (rawToken && /^[a-zA-Z0-9._@-]{1,120}$/.test(rawToken)) {
+    readIds.push(rawToken)
+  }
+  return { writeUserId: verifiedUserId, readUserIds: Array.from(new Set(readIds)) }
+}
+
+export const resolveVanityPresetUserScope = async (
+  req: NextRequest,
+  verifiedUserId?: string,
+): Promise<{ writeUserId: string; readUserIds: string[] } | null> => {
+  if (verifiedUserId && verifiedUserId.trim()) {
+    return buildVanityPresetUserScope(req, verifiedUserId.trim())
+  }
+  const auth = await authenticateSecretRoute(req)
+  if (!auth.success) return null
+  return buildVanityPresetUserScope(req, auth.ctx.userId)
 }
 
 export const sanitizeStoredVanityPatterns = (raw: unknown): VanityPatternInput[] => {

@@ -42,14 +42,20 @@ const parseRedeemResponse = async (res: Response): Promise<{ ok?: boolean; sessi
 export async function middleware(req: NextRequest): Promise<NextResponse> {
   const { pathname, search, searchParams } = req.nextUrl
 
-  // 1. Allow /api/auth and /api/auth/* (passcode login, logout, token redemption, session verify)
-  if (pathname === '/api/auth' || pathname.startsWith('/api/auth/')) {
+  // 1. Allow public auth, health, and version endpoints
+  if (
+    pathname === '/api/auth' ||
+    pathname.startsWith('/api/auth/') ||
+    pathname === '/api/health' ||
+    pathname === '/api/version'
+  ) {
     const requestHeaders = new Headers(req.headers)
     requestHeaders.set('x-login-middleware', 'active')
     return NextResponse.next({ request: { headers: requestHeaders } })
   }
 
   const isApiRoute = pathname.startsWith('/api/')
+  const passcodeConfigured = Boolean((process.env.SITE_PASSCODE ?? '').trim())
 
   // 2. If any page other than /login is requested with ?token=... (e.g. /vanity?token=...&autostart=1&delay=30),
   // redirect to /login?token=...&next=/vanity?autostart=1&delay=30 so GET /login verifies and redeems the token
@@ -98,21 +104,37 @@ export async function middleware(req: NextRequest): Promise<NextResponse> {
       }
     }
 
-    if (req.method === 'GET' && (await verifySessionCookie(req, rawSession))) {
+    if (passcodeConfigured && req.method === 'GET' && (await verifySessionCookie(req, rawSession))) {
       return NextResponse.redirect(new URL(targetPath, req.url), 302)
     }
 
     return NextResponse.next()
   }
 
-  // 4. Verify session cookie for all protected pages and API routes
+  // 4. Fail closed if SITE_PASSCODE is not configured
+  if (!passcodeConfigured) {
+    if (isApiRoute) {
+      return NextResponse.json(
+        { ok: false, error: 'SITE_PASSCODE is not configured on the server' },
+        { status: 503 },
+      )
+    }
+    const fullTarget = pathname + (search || '')
+    return NextResponse.redirect(buildLoginRedirectUrl(req.url, fullTarget), 302)
+  }
+
+  // 5. Verify session cookie (or forward Bearer token to route-level authenticateSecretRoute)
+  const hasBearerHeader = Boolean(req.headers.get('authorization')?.startsWith('Bearer '))
   const sessionValid = await verifySessionCookie(req, rawSession)
 
   if (!sessionValid) {
     if (isApiRoute) {
-      const requestHeaders = new Headers(req.headers)
-      requestHeaders.set('x-login-middleware', 'active')
-      return NextResponse.next({ request: { headers: requestHeaders } })
+      if (hasBearerHeader) {
+        const requestHeaders = new Headers(req.headers)
+        requestHeaders.set('x-login-middleware', 'active')
+        return NextResponse.next({ request: { headers: requestHeaders } })
+      }
+      return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 })
     }
     const fullTarget = pathname + (search || '')
     const redirectRes = NextResponse.redirect(buildLoginRedirectUrl(req.url, fullTarget), 302)

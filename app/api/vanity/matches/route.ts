@@ -1,5 +1,6 @@
 // app/api/vanity/matches/route.ts — Vanity match metadata endpoint supporting bulk upsert up to 200 items (never stores or returns private keys or seeds per RULES.md §5)
 import { NextRequest, NextResponse } from 'next/server'
+import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getVanityMatchesCollection } from '@/lib/db/mongo'
 import { resolveVanityUserId } from '@/lib/vanity-db'
 import { MAX_VANITY_MATCH_META_BATCH, upsertVanityMatchMetaBatch } from '@/lib/vanity-matches-bulk'
@@ -9,6 +10,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const userId = resolveVanityUserId(req)
     const col = await getVanityMatchesCollection()
     const docs = await col
@@ -24,6 +27,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const userId = resolveVanityUserId(req)
     const rawBody: unknown = await req.json().catch(() => null)
     if (!isRecord(rawBody)) {
@@ -50,6 +55,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
 export async function DELETE(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const userId = resolveVanityUserId(req)
     const col = await getVanityMatchesCollection()
     await col.deleteMany({ userId })

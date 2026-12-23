@@ -3,7 +3,7 @@ import { randomBytes } from 'crypto'
 import type { Collection } from 'mongodb'
 import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
-import { SESSION_COOKIE_NAME, validateSessionToken } from '@/lib/auth/session'
+import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { getMongoDb } from '@/lib/db/mongo'
 import { toVietnamIsoString } from '@/lib/time-vn'
 import {
@@ -51,19 +51,9 @@ export const getVanitySharedPlansCollection = async (): Promise<Collection<Vanit
 export const requirePlanRouteSession = async (
   req: NextRequest
 ): Promise<{ ok: true; userId: string } | { ok: false; response: NextResponse }> => {
-  const rawToken = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
-  const sessionData = await validateSessionToken(rawToken)
-  if (sessionData) {
-    return { ok: true, userId: sessionData.user.id }
-  }
-  const passcodeConfigured = Boolean((process.env.SITE_PASSCODE ?? '').trim())
-  if (!passcodeConfigured) {
-    return { ok: true, userId: 'site-owner' }
-  }
-  return {
-    ok: false,
-    response: NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 }),
-  }
+  const auth = await authenticateSecretRoute(req)
+  if (!auth.success) return { ok: false, response: auth.response }
+  return { ok: true, userId: auth.ctx.userId }
 }
 
 export const createVanitySharedPlan = async (

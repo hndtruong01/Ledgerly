@@ -1,7 +1,8 @@
 // app/api/recover/history/route.ts — Non-secret CRUD endpoint for Key Recovery run history with stable cross-device userId scoping (never stores templates)
 import { NextRequest, NextResponse } from 'next/server'
 import { verifyCsrfOrigin } from '@/lib/auth/cookie-policy'
-import { SESSION_COOKIE_NAME, validateSessionToken } from '@/lib/auth/session'
+import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
+import { SITE_OWNER_USER_ID } from '@/lib/auth/session'
 import { getRecoveryHistoryCollection, type RecoveryHistoryDocument } from '@/lib/db/mongo'
 import {
   filterRecoveryHistory,
@@ -13,7 +14,7 @@ import {
   type RecoveryHistoryFilter,
   type RecoveryHistoryRecord,
 } from '@/lib/partial-key-recovery'
-import { resolveVanityPresetUserScope } from '@/lib/vanity-preset-db-helpers'
+import { buildVanityPresetUserScope } from '@/lib/vanity-preset-db-helpers'
 
 export const dynamic = 'force-dynamic'
 
@@ -34,16 +35,19 @@ const parseFilter = (raw: string | null): RecoveryHistoryFilter => {
   return 'all'
 }
 
-const resolveScope = async (req: NextRequest): Promise<RecoveryHistoryScope> => {
-  const rawToken = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
-  const [sessionData, baseScope] = await Promise.all([
-    validateSessionToken(rawToken),
-    resolveVanityPresetUserScope(req),
-  ])
+const resolveScope = async (
+  req: NextRequest,
+): Promise<{ ok: true; scope: RecoveryHistoryScope } | { ok: false; response: NextResponse }> => {
+  const auth = await authenticateSecretRoute(req)
+  if (!auth.success) return { ok: false, response: auth.response }
+  const baseScope = buildVanityPresetUserScope(req, auth.ctx.userId)
   return {
-    writeUserId: baseScope.writeUserId,
-    readUserIds: baseScope.readUserIds,
-    includeLegacySessions: Boolean(sessionData && sessionData.user.id === 'site-owner'),
+    ok: true,
+    scope: {
+      writeUserId: baseScope.writeUserId,
+      readUserIds: baseScope.readUserIds,
+      includeLegacySessions: auth.ctx.userId === SITE_OWNER_USER_ID,
+    },
   }
 }
 
@@ -121,7 +125,9 @@ const migrateLegacyDocs = async (
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
-    const scope = await resolveScope(req)
+    const resolved = await resolveScope(req)
+    if (!resolved.ok) return resolved.response
+    const { scope } = resolved
     const filter = parseFilter(req.nextUrl.searchParams.get('filter'))
     const query = (req.nextUrl.searchParams.get('q') ?? '').trim().slice(0, 120)
     const col = await getRecoveryHistoryCollection()
@@ -145,7 +151,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     const csrf = verifyCsrfOrigin(req)
     if (!csrf.ok) return NextResponse.json({ error: csrf.error }, { status: 403 })
-    const scope = await resolveScope(req)
+    const resolved = await resolveScope(req)
+    if (!resolved.ok) return resolved.response
+    const { scope } = resolved
     const body: unknown = await req.json().catch(() => null)
     if (!isRecord(body)) return NextResponse.json({ error: 'Invalid recovery history payload' }, { status: 400 })
     const items: unknown[] = Array.isArray(body.items) ? body.items.slice(0, 25) : [body]
@@ -174,7 +182,9 @@ export async function DELETE(req: NextRequest): Promise<NextResponse> {
   try {
     const csrf = verifyCsrfOrigin(req)
     if (!csrf.ok) return NextResponse.json({ error: csrf.error }, { status: 403 })
-    const scope = await resolveScope(req)
+    const resolved = await resolveScope(req)
+    if (!resolved.ok) return resolved.response
+    const { scope } = resolved
     const all = req.nextUrl.searchParams.get('all') === '1'
     const id = req.nextUrl.searchParams.get('id')?.trim()
     const col = await getRecoveryHistoryCollection()

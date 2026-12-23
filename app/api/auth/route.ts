@@ -5,17 +5,26 @@ import { getClientIp } from '@/lib/auth/secret-auth'
 import {
   comparePasscodeTimingSafe,
   createSession,
+  isSitePasscodeConfigured,
   redeemOneTimeLoginToken,
   SESSION_COOKIE_NAME,
   SESSION_TTL_SECONDS,
+  SITE_OWNER_USER_ID,
   validateSessionToken,
 } from '@/lib/auth/session'
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   Boolean(v && typeof v === 'object' && !Array.isArray(v))
 
+const missingPasscodeResponse = (): NextResponse =>
+  NextResponse.json(
+    { ok: false, authenticated: false, error: 'SITE_PASSCODE is not configured on the server' },
+    { status: 503 },
+  )
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
+    if (!isSitePasscodeConfigured()) return missingPasscodeResponse()
     const rawToken = req.cookies.get(SESSION_COOKIE_NAME)?.value?.trim()
     const sessionData = await validateSessionToken(rawToken)
     if (!sessionData) {
@@ -39,6 +48,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
+    if (!isSitePasscodeConfigured()) return missingPasscodeResponse()
     const csrf = verifyCsrfOrigin(req)
     if (!csrf.ok) {
       return NextResponse.json({ ok: false, error: csrf.error }, { status: 403 })
@@ -58,7 +68,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         return NextResponse.json({ ok: false, error: redeemed.error }, { status: 401 })
       }
       const created = await createSession(
-        'site-owner',
+        SITE_OWNER_USER_ID,
         getClientIp(req),
         req.headers.get('user-agent') || 'unknown',
       )
@@ -72,12 +82,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     }
 
     const expectedPasscode = (process.env.SITE_PASSCODE ?? '').trim()
-    if (!expectedPasscode || !passcodeInput || !comparePasscodeTimingSafe(passcodeInput, expectedPasscode)) {
+    if (!passcodeInput || !comparePasscodeTimingSafe(passcodeInput, expectedPasscode)) {
       return NextResponse.json({ ok: false, error: 'Invalid passcode' }, { status: 401 })
     }
 
     const created = await createSession(
-      'site-owner',
+      SITE_OWNER_USER_ID,
       getClientIp(req),
       req.headers.get('user-agent') || 'unknown',
     )

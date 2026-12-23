@@ -1,5 +1,6 @@
 // app/api/addresses/bulk-delete/route.ts — Chunked bulk delete endpoint recording tombstones in deleted_wallet_ids and purging wallet_secrets
 import { NextRequest, NextResponse } from 'next/server'
+import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { recordDeletedWalletIds, type DeletedWalletReason } from '@/lib/db/deleted-wallets'
 import { getWalletAddressesCollection } from '@/lib/db/mongo'
 import { getWalletSecretsCollection } from '@/lib/db/secrets-db'
@@ -9,6 +10,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const rawBody: unknown = await req.json().catch(() => null)
     if (!isRecord(rawBody)) {
       return NextResponse.json({ error: 'Invalid bulk-delete payload' }, { status: 400 })

@@ -1,5 +1,6 @@
 // app/api/settings/route.ts — Global application settings GET and PUT endpoint backed by MongoDB app_settings
 import { NextRequest, NextResponse } from 'next/server'
+import { authenticateSecretRoute } from '@/lib/auth/secret-auth'
 import { clampAutostartDelay, DEFAULT_AUTOSTART_DELAY_SECONDS } from '@/lib/autostart-manager'
 import { getAppSettingsCollection, type AppSettingsDocument } from '@/lib/db/mongo'
 import { getDefaultRpcUrls } from '@/lib/rpc'
@@ -29,8 +30,10 @@ const buildDefaultSettings = (): AppSettingsDocument => ({
   updatedAt: nowVietnamIsoString(),
 })
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const col = await getAppSettingsCollection()
     const doc = await col.findOne({ key: 'global' }, { projection: { _id: 0 } })
     const defaults = buildDefaultSettings()
@@ -50,6 +53,8 @@ export async function GET(): Promise<NextResponse> {
 
 export async function PUT(req: NextRequest): Promise<NextResponse> {
   try {
+    const auth = await authenticateSecretRoute(req)
+    if (!auth.success) return auth.response
     const rawBody: unknown = await req.json().catch(() => null)
     if (!isRecord(rawBody)) {
       return NextResponse.json({ error: 'Invalid settings payload' }, { status: 400 })
